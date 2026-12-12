@@ -1,0 +1,198 @@
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.pm.FeatureInfo;
+import android.content.pm.InstallSourceInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.PermissionInfo;
+import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+import android.content.res.Resources;
+import android.content.res.XmlResourceParser;
+import android.os.Parcel;
+import android.os.Parcelable;
+
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Read-only installation records. Nothing in the APK selects the device features or grants. */
+final class SessionCatalog {
+    private static final String ANDROID = "http://schemas.android.com/apk/res/android";
+    final List<FeatureInfo> features = new ArrayList<>();
+    final String signers;
+    private final Signature[] history;
+    private final List<IntentFilter> mainFilters;
+    private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
+
+    SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters)
+            throws Exception {
+        this.mainFilters = mainFilters;
+        if (screen) {
+            for (String name : new String[] {PackageManager.FEATURE_TOUCHSCREEN,
+                    PackageManager.FEATURE_FAKETOUCH, PackageManager.FEATURE_SCREEN_PORTRAIT}) {
+                FeatureInfo feature = new FeatureInfo();
+                feature.name = name;
+                features.add(feature);
+            }
+        }
+        if (pkg.signingInfo == null) throw new IllegalStateException("Unsigned APK");
+        Signature[] current = pkg.signingInfo.getApkContentsSigners();
+        List<String> digests = new ArrayList<>();
+        for (Signature signer : current) {
+            StringBuilder hash = new StringBuilder();
+            for (byte b : digest(signer.toByteArray()))
+                hash.append(Integer.toHexString((b & 255) | 256).substring(1));
+            digests.add(hash.toString());
+        }
+        Collections.sort(digests);
+        signers = String.join(",", digests);
+        if (current.length == 0 || !signers.equals(expected))
+            throw new IllegalStateException("Host and Framework APK signer sets disagree");
+        // For multiple signers there is no single certificate lineage.
+        history = pkg.signingInfo.hasMultipleSigners() ? current : pkg.signingInfo.getSigningCertificateHistory();
+        if (history == null || history.length < 1 || history.length > 16)
+            throw new IllegalStateException("Unsupported signing history");
+        readPermissions(pkg);
+    }
+
+    private static byte[] digest(byte[] data) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(data);
+    }
+
+    private void readPermissions(PackageInfo pkg) throws Exception {
+        Set<String> requested = new HashSet<>();
+        if (pkg.requestedPermissions != null) {
+            requested.addAll(Arrays.asList(pkg.requestedPermissions));
+            for (int flags : pkg.requestedPermissionsFlags)
+                if ((flags & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0)
+                    throw new IllegalStateException("Unexpected permission grant");
+        }
+        // Use the frozen platform's compiled resources, including its real protection bits.
+        if (!requested.isEmpty()) {
+            try (XmlResourceParser xml = Resources.getSystem().getAssets()
+                    .openXmlResourceParser("AndroidManifest.xml")) {
+                while (xml.next() != XmlResourceParser.END_DOCUMENT) {
+                    if (xml.getEventType() != XmlResourceParser.START_TAG || xml.getDepth() != 2
+                            || !"permission".equals(xml.getName())) continue;
+                    String name = xml.getAttributeValue(ANDROID, "name");
+                    if (!requested.remove(name)) continue;
+                    PermissionInfo info = new PermissionInfo();
+                    info.name = name;
+                    info.packageName = "android";
+                    info.group = xml.getAttributeValue(ANDROID, "permissionGroup");
+                    info.protectionLevel = xml.getAttributeIntValue(ANDROID, "protectionLevel", 0);
+                    info.flags = xml.getAttributeIntValue(ANDROID, "permissionFlags", 0);
+                    info.labelRes = xml.getAttributeResourceValue(ANDROID, "label", 0);
+                    info.descriptionRes = xml.getAttributeResourceValue(ANDROID, "description", 0);
+                    info.icon = xml.getAttributeResourceValue(ANDROID, "icon", 0);
+                    permissions.put(name, info);
+                }
+            }
+        }
+        if (pkg.permissions != null) {
+            for (PermissionInfo info : pkg.permissions) {
+                // Local declarations cannot replace platform permission metadata.
+                if (pkg.packageName.equals(info.packageName) && info.name.startsWith(pkg.packageName + "."))
+                    permissions.putIfAbsent(info.name, info);
+            }
+        }
+        if (permissions.size() > 128) throw new IllegalStateException("Permission catalog too large");
+    }
+
+    private static void writeList(Parcel target, List<?> list) throws Exception {
+        Parcelable slice = (Parcelable) Class.forName("android.content.pm.ParceledListSlice")
+                .getConstructor(List.class).newInstance(list);
+        // A ParceledListSlice can otherwise emit a continuation Binder owned by
+        // the soon-to-exit parser when the outer parcel has already grown large.
+        Parcel body = Parcel.obtain();
+        try {
+            body.writeTypedObject(slice, 0);
+            target.writeInt(body.dataSize());
+            target.appendFrom(body, 0, body.dataSize());
+        } finally {
+            body.recycle();
+        }
+    }
+
+    private static void resolution(Parcel data, Intent query, ActivityInfo activity, IntentFilter filter)
+            throws Exception {
+        ResolveInfo result = new ResolveInfo();
+        result.activityInfo = activity;
+        result.match = IntentFilter.MATCH_CATEGORY_EMPTY + IntentFilter.MATCH_ADJUSTMENT_NORMAL;
+        if (filter != null) {
+            result.priority = filter.getPriority();
+            result.isDefault = filter.hasCategory(Intent.CATEGORY_DEFAULT);
+            result.filter = filter;
+        }
+        data.writeInt(filter == null || result.isDefault ? 1 : 0);
+        PackageStage.writeItem(data, query);
+        PackageStage.writeItem(data, result);
+        writeList(data, Collections.singletonList(result));
+    }
+
+    private void writeResolutions(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
+        int at = data.dataPosition();
+        data.writeInt(0);
+        int count = 0;
+        List<ActivityInfo> visible = TaskStage.destinations(pkg.activities, launcher);
+        visible.add(launcher);
+        for (ActivityInfo activity : visible) {
+            Intent query = new Intent().setComponent(new ComponentName(pkg.packageName, activity.name));
+            resolution(data, query, activity, null);
+            ++count;
+        }
+        // Let Android's IntentFilter perform category and data checks. An
+        // explicitly selected MAIN component need not be a launcher icon.
+        for (String category : new String[] {Intent.CATEGORY_INFO, Intent.CATEGORY_LAUNCHER}) {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+            for (IntentFilter filter : mainFilters) {
+                if (filter.match(query.getAction(), null, null, null, query.getCategories(), "bndroid") < 0)
+                    continue;
+                resolution(data, query, launcher, filter);
+                resolution(data, new Intent(query).setPackage(pkg.packageName), launcher, filter);
+                count += 2;
+                break;
+            }
+        }
+        int end = data.dataPosition();
+        data.setDataPosition(at);
+        data.writeInt(count);
+        data.setDataPosition(end);
+    }
+
+    void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
+        writeResolutions(data, pkg, launcher);
+        writeList(data, Collections.singletonList(pkg));
+        writeList(data, Collections.singletonList(pkg.applicationInfo));
+        InstallSourceInfo origin = InstallSourceInfo.class.getConstructor(String.class, SigningInfo.class,
+                String.class, String.class).newInstance(null, null, null, null);
+        PackageStage.writeItem(data, origin);
+        writeList(data, features);
+        data.writeInt(features.size());
+        for (FeatureInfo feature : features) {
+            data.writeString(feature.name);
+            data.writeInt(feature.version);
+        }
+        data.writeInt(history.length);
+        for (Signature signature : history) {
+            byte[] cert = signature.toByteArray();
+            data.writeByteArray(cert);
+            data.writeByteArray(digest(cert));
+        }
+        data.writeInt(permissions.size());
+        for (PermissionInfo permission : permissions.values()) {
+            data.writeString(permission.name);
+            PackageStage.writeItem(data, permission);
+        }
+    }
+}

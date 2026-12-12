@@ -29,6 +29,33 @@ class ReportTests(unittest.TestCase):
             (self.folder / (name + ".json")).write_text(json.dumps(data))
         return inspect(self.folder)
 
+    def test_signer_evidence_must_come_from_parser(self):
+        self.summary["apk_signers_verified"] = True
+        with self.assertRaises(ValueError):
+            self.read()
+        digest = "c" * 64
+        self.package.update(certificates=[digest], signer_sha256=digest)
+        with self.assertRaises(ValueError):
+            self.read()
+        parser = "ANDROID_LOG pid=4294967300 buffer=0 priority="
+        text = (parser + "3 tag=AndroidRuntime message=Calling main entry PackageStage\n"
+                + parser + "4 tag=bndroid-package message=PACKAGE_STAGE_OK pid=4 uid=1003 package=example.test"
+                + f" sha256={self.package['sha256']} signers={digest} features=0\n"
+                + "ANDROID_LOG pid=8589934596 buffer=0 priority=3 tag=AndroidRuntime "
+                  "message=Calling main entry android.app.ActivityThread\n")
+        serial = self.folder / "serial.log"
+        serial.write_text(text)
+        self.assertEqual(self.read()["checks"], ["bind", "signers"])
+        for tampered in (text.replace("signers=c", "signers=b"), text.replace("features=0", "features=3"),
+                         text.replace("4294967300 buffer=0 priority=4", "8589934596 buffer=0 priority=4")):
+            serial.write_text(tampered)
+            with self.assertRaises(ValueError):
+                self.read()
+        serial.write_text(text)
+        self.summary["counter_policy_verified"] = True
+        with self.assertRaises(ValueError):
+            self.read()
+
     def test_distinguish_bind_from_capture(self):
         self.assertEqual(self.read()["checks"], ["bind"])
         self.package.update(activity=True, screen="capture")
@@ -124,6 +151,13 @@ class ReportTests(unittest.TestCase):
         self.package.update(activity=True, screen="capture", counter_demo=True)
         with self.assertRaises(ValueError):
             self.read()
+
+    def test_collect_service_and_signing_diagnostics_without_app_details(self):
+        registry = "ANDROID_LOG pid=7 buffer=0 priority=5 tag=SystemServiceRegistry message=No service published for: "
+        text = (registry + "appops\n" + registry + "appops\n" + registry + "not a service\n"
+                + "ANDROID_LOG pid=4 buffer=0 priority=6 tag=bndroid-package message=Package preparation failed "
+                  "java.lang.Exception: Failed to collect certificates from /private/path\n")
+        self.assertEqual(gaps(text), ["Framework certificate verification failed", "Unavailable service appops"])
 
     def test_deduplicate_diagnostics_without_copying_messages(self):
         text = ("APK_ACTIVITY_MANAGER_UNSUPPORTED code=215\n"

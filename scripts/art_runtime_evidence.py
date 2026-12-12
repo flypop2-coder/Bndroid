@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+from android_catalog import catalog_proof
 from linux_runtime_evidence import parse_marker
 
 
@@ -65,6 +66,9 @@ def apk_status(text, package, attached, client, exits):
     if (not proof or owner not in exits or int(owner) & 0xffffffff != int(registered["pid"])
             or proof.get("uid") != "1003" or any(proof.get(k) != registered[k] for k in ("pid", "package", "sha256"))):
         return "invalid-package-stage"
+    if ("signer_sha256" in package or (package.get("counter_demo") and int(package["version"]) >= 4)):
+        if not catalog_proof(text, package):
+            return "invalid-apk-catalog"
     shutdown = f"ANDROID_LOG pid={owner} buffer=0 priority=3 tag=AndroidRuntime message=Shutting down VM"
     if (len(re.findall("^" + re.escape(shutdown) + r" *\n", text, re.MULTILINE)) != 1
             or "Warning: VM did not shut down cleanly" in text or "Warning: unable to detach main thread" in text):
@@ -690,6 +694,9 @@ def main():
                "activity_thread_attach_verified": mode in ("framework-activitythread", "framework-apk") and status == mode + "-passed",
                "apk_application_bound_verified": mode == "framework-apk" and status == "framework-apk-passed",
                "activity_started_verified": bool(package and package.get("activity") and status == "framework-apk-passed"),
+               "apk_signers_verified": bool(package and package.get("signer_sha256") and status == "framework-apk-passed"),
+               "counter_policy_verified": bool(package and package.get("counter_demo") and int(package["version"]) >= 4
+                                               and status == "framework-apk-passed"),
                "input_devices_verified": bool(package and package.get("input_devices") and status == "framework-apk-passed"),
                "window_attachment_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),

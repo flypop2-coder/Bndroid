@@ -45,6 +45,36 @@ struct input_devices {
     AParcel *keyboard, *touch;
     bool keys[512];
 };
+#define MAX_SIGNING_CERTS 16
+#define MAX_PERMISSION_INFO 128
+#define MAX_DEVICE_FEATURES 16
+struct certificate {
+    int8_t *data;
+    int32_t size;
+};
+struct permission_entry {
+    char name[512];
+    AParcel *info;
+};
+#define MAX_RESOLUTIONS (MAX_TASK_TARGETS + 5)
+struct intent_resolution {
+    int32_t matches_default;
+    AParcel *query, *single, *list;
+};
+struct session_catalog {
+    int32_t resolution_count;
+    struct intent_resolution resolution[MAX_RESOLUTIONS];
+    AParcel *packages, *applications, *source, *features;
+    int32_t feature_count, cert_count, permission_count;
+    struct {
+        char name[128];
+        int32_t version;
+    } feature[MAX_DEVICE_FEATURES];
+    struct {
+        struct certificate raw, digest;
+    } signer[MAX_SIGNING_CERTS];
+    struct permission_entry *permissions;
+};
 struct package {
     const char *name, *launcher, *digest;
     int32_t target;
@@ -59,6 +89,7 @@ struct package {
     AParcel *launch, *pause, *stop, *destroy;
     struct task_catalog tasks;
     struct input_devices devices;
+    struct session_catalog catalog;
 };
 binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, const AParcel *in,
                                           AParcel *out);
@@ -75,7 +106,7 @@ bool package_result(const struct task_catalog *catalog, struct task_call *call, 
 void package_release_call(struct task_call *call);
 binder_status_t package_schedule(AParcel **item, AIBinder *thread);
 binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
-binder_status_t package_check_permission(const AParcel *in, AParcel *out);
+binder_status_t package_check_permission(transaction_code_t code, const AParcel *in, AParcel *out);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);
 binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out);

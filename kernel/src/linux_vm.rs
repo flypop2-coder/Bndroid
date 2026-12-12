@@ -158,10 +158,18 @@ impl Layout {
         const FIXED: u64 = 0x10;
         const NOREPLACE: u64 = 0x100000;
         const HINTS: u64 = 0x4000 | 0x20000; // NORESERVE, STACK
+        const POPULATE: u64 = 0x8000;
+        // Immutable file pages are already populated by apply(). Android's
+        // APK verifier requests this hint on each read-only digest window.
+        let hints = if file_bytes.is_some_and(|f| !f.memory) {
+            HINTS | POPULATE
+        } else {
+            HINTS
+        };
         let shared = cfg!(feature = "art-runtime") && flags & 3 == 1;
         let kind = if shared { 0x21 } else { PRIVATE_ANONYMOUS };
         if flags & kind != kind
-            || flags & !(kind | FIXED | NOREPLACE | HINTS) != 0
+            || flags & !(kind | FIXED | NOREPLACE | hints) != 0
             || !offset.is_multiple_of(PAGE)
         {
             return Err(EINVAL);
@@ -551,6 +559,38 @@ mod tests {
         assert_eq!(layout.regions.len(), 1);
         assert_eq!(layout.regions[0].protection, Protection::ReadWrite);
     }
+    #[test]
+    #[cfg(feature = "art-runtime")]
+    fn prefault_immutable_file_windows_preserve_offsets_eof_and_access() {
+        let layout = Layout::default();
+        let backing = FileBacking {
+            offset: PAGE,
+            may_execute: false,
+            ..file(PAGE + 1)
+        };
+        let window =
+            |prot, offset, file| layout.map_with_backing(0, PAGE * 3, prot, 0x8021, offset, file);
+        let mapped = window(1, PAGE, Some(backing)).unwrap();
+        let r = mapped.layout.regions[0];
+        assert!(r.shared);
+        assert_eq!(r.file, Some(backing));
+        assert_eq!(r.file_page_end, mapped.start + PAGE * 2);
+        for prot in [3, 5] {
+            assert_eq!(window(prot, PAGE, Some(backing)).err(), Some(EACCES));
+            assert_eq!(
+                mapped.layout.protect(mapped.start, PAGE, prot).err(),
+                Some(EACCES)
+            );
+        }
+        assert_eq!(window(1, 1, Some(backing)).err(), Some(EINVAL));
+        assert_eq!(window(1, 0, None).err(), Some(EINVAL));
+        let memory = FileBacking {
+            memory: true,
+            ..backing
+        };
+        assert_eq!(window(1, PAGE, Some(memory)).err(), Some(EINVAL));
+    }
+
     #[test]
     #[cfg(feature = "art-runtime")]
     fn device_receive_buffers_reject_write_and_execute_after_splitting() {

@@ -117,8 +117,9 @@ def include_apk(inputs, work, contract):
     info = manifest(badging, os.environ.get("BNDROID_APK_COMPONENT"))
     certificates = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([\da-f]{64})$",
                               signature.stdout, re.MULTILINE)
-    if not certificates:
-        raise ValueError("Missing verified signing certificate")
+    if not 1 <= len(certificates) <= 16 or len(set(certificates)) != len(certificates):
+        raise ValueError("Missing, oversized or ambiguous signer set")
+    info["signer_sha256"] = ",".join(sorted(certificates))
     info.update(sha256=hashlib.sha256(data).hexdigest(), native=str(bool(libraries)).lower(),
                 bind=contract["transactions"]["APPLICATION_BIND"])
     if os.environ.get("BNDROID_APK_ACTIVITY") == "1":

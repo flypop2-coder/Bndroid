@@ -81,7 +81,19 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 6 handoff includes a bounded directory of private, same-process
+The version 7 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+Framework verifies the signing history before publication and compares the
+current signers with the SDK verifier. The manager supports self-only UID,
+installation and certificate queries. The parser receives only the split
+permission query on the permission endpoint. The attached app may inspect
+permission descriptions and denial state. The platform callback handles
+unrequestable permissions without posting a grant request to another app.
+The catalog also holds plain same-package Activity resolutions and the
+selected launcher’s matching MAIN queries. The same portrait and single-touch
+features populate both the application shared memory and Binder service.
+See [package queries](../../docs/milestones/androidbox/APK_BINDING.md#session-package-queries).
+
+The handoff also includes a bounded directory of private, same-process
 providers. The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live

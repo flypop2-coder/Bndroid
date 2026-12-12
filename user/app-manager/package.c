@@ -87,7 +87,36 @@ static void close_tasks(struct task_catalog *tasks) {
             AParcel_delete(items[i]);
 }
 
+static void close_catalog(struct session_catalog *c) {
+    for (int32_t i = 0; i < MAX_RESOLUTIONS; ++i) {
+        struct intent_resolution *entry = &c->resolution[i];
+        if (entry->query)
+            AParcel_delete(entry->query);
+        if (entry->single)
+            AParcel_delete(entry->single);
+        if (entry->list)
+            AParcel_delete(entry->list);
+    }
+    if (c->packages)
+        AParcel_delete(c->packages);
+    if (c->applications)
+        AParcel_delete(c->applications);
+    if (c->features)
+        AParcel_delete(c->features);
+    if (c->source)
+        AParcel_delete(c->source);
+    for (int i = 0; i < MAX_SIGNING_CERTS; ++i) {
+        free(c->signer[i].raw.data);
+        free(c->signer[i].digest.data);
+    }
+    for (int i = 0; i < c->permission_count; ++i)
+        if (c->permissions[i].info)
+            AParcel_delete(c->permissions[i].info);
+    free(c->permissions);
+}
+
 void package_close(struct package *pkg) {
+    close_catalog(&pkg->catalog);
     close_tasks(&pkg->tasks);
     if (pkg->devices.keyboard)
         AParcel_delete(pkg->devices.keyboard);
@@ -139,6 +168,82 @@ static bool take_item(const AParcel *in, AParcel **item) {
     // appendFrom duplicates descriptor ownership before the caller exits.
     return *item && OK(AParcel_appendFrom(in, *item, at, length)) &&
            OK(AParcel_setDataPosition(in, at + length));
+}
+
+static bool allocate_certificate(void *opaque, int32_t length, int8_t **buffer) {
+    struct certificate *cert = opaque;
+    if (length < 1 || length > 16384)
+        return false;
+    cert->size = length;
+    cert->data = malloc((size_t)length);
+    *buffer = cert->data;
+    return cert->data != NULL;
+}
+
+static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
+    struct string name;
+    if (!OK(AParcel_readInt32(in, &c->resolution_count)) || c->resolution_count < 1 ||
+        c->resolution_count > MAX_RESOLUTIONS)
+        return false;
+    for (int32_t i = 0; i < c->resolution_count; ++i) {
+        struct intent_resolution *entry = &c->resolution[i];
+        if (!OK(AParcel_readInt32(in, &entry->matches_default)) ||
+            (entry->matches_default != 0 && entry->matches_default != 1) || !take_item(in, &entry->query) ||
+            !take_item(in, &entry->single) || !take_item(in, &entry->list))
+            return false;
+    }
+    if (!take_item(in, &c->packages) || !take_item(in, &c->applications) || !take_item(in, &c->source) ||
+        !take_item(in, &c->features) || !OK(AParcel_readInt32(in, &c->feature_count)) ||
+        c->feature_count < 0 || c->feature_count > MAX_DEVICE_FEATURES || screen != (c->feature_count > 0))
+        return false;
+    for (int32_t i = 0; i < c->feature_count; ++i) {
+        if (!read_string(in, &name) || (size_t)name.length > sizeof(c->feature[i].name) ||
+            !OK(AParcel_readInt32(in, &c->feature[i].version)) || c->feature[i].version < 0)
+            return false;
+        memcpy(c->feature[i].name, name.text, name.length);
+    }
+    if (!OK(AParcel_readInt32(in, &c->cert_count)) || c->cert_count < 1 ||
+        c->cert_count > MAX_SIGNING_CERTS)
+        return false;
+    for (int32_t i = 0; i < c->cert_count; ++i) {
+        if (!OK(AParcel_readByteArray(in, &c->signer[i].raw, allocate_certificate)) ||
+            !OK(AParcel_readByteArray(in, &c->signer[i].digest, allocate_certificate)) ||
+            c->signer[i].digest.size != 32)
+            return false;
+    }
+    int32_t count;
+    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > MAX_PERMISSION_INFO)
+        return false;
+    if (!count)
+        return true;
+    c->permissions = calloc(count, sizeof(*c->permissions));
+    if (!c->permissions)
+        return false;
+    c->permission_count = count;
+    for (int32_t i = 0; i < count; ++i) {
+        if (!read_string(in, &name) || !take_item(in, &c->permissions[i].info))
+            return false;
+        memcpy(c->permissions[i].name, name.text, name.length);
+    }
+    return true;
+}
+
+static bool has_feature(const struct session_catalog *c, const char *name, int32_t version) {
+    for (int32_t i = 0; i < c->feature_count; ++i)
+        if (!strcmp(c->feature[i].name, name))
+            return c->feature[i].version >= version;
+    return false;
+}
+
+static bool has_signer(const struct session_catalog *c, const struct certificate *input, int32_t format) {
+    if (format != 0 && format != 1)
+        return false;
+    for (int32_t i = 0; i < c->cert_count; ++i) {
+        const struct certificate *cert = format ? &c->signer[i].digest : &c->signer[i].raw;
+        if (input->size == cert->size && !memcmp(input->data, cert->data, cert->size))
+            return true;
+    }
+    return false;
 }
 
 static bool take_devices(struct input_devices *d, const AParcel *in) {
@@ -256,14 +361,15 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 6 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 7 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     struct package next = {0};
     if (!take_item(in, &next.application) || !take_item(in, &next.info) || !take_item(in, &next.activity) ||
-        !take_providers(&next, in) || !take_item(in, &next.bind) ||
+        !take_catalog(&next.catalog, in, pkg->screen) || !take_providers(&next, in) ||
+        !take_item(in, &next.bind) ||
         (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview) ||
                          !take_devices(&next.devices, in))) ||
         (pkg->launch_activity && (!take_item(in, &next.display) || !take_item(in, &next.settings) ||
@@ -276,6 +382,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     }
     pkg->application = next.application;
     pkg->info = next.info;
+    pkg->catalog = next.catalog;
     pkg->activity = next.activity;
     pkg->providers = next.providers;
     pkg->provider_count = next.provider_count;
@@ -690,11 +797,12 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
     return AParcel_writeInt32(out, 0); // Empty Bundle for an unset key
 }
 
-binder_status_t package_check_permission(const AParcel *in, AParcel *out) {
+binder_status_t package_check_permission(transaction_code_t code, const AParcel *in, AParcel *out) {
     struct string permission;
     int32_t pid, uid, device;
     if (!read_string(in, &permission) || !OK(AParcel_readInt32(in, &pid)) ||
-        !OK(AParcel_readInt32(in, &uid)) || !OK(AParcel_readInt32(in, &device)) || !END(in))
+        !OK(AParcel_readInt32(in, &uid)) ||
+        (code == ACTIVITY_CHECK_DEVICE && !OK(AParcel_readInt32(in, &device))) || !END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     // No permission grants exist for this offline package profile, including
     // permissions requested in its manifest or checks on virtual devices.
@@ -704,12 +812,86 @@ binder_status_t package_check_permission(const AParcel *in, AParcel *out) {
 
 binder_status_t package_permissions(struct package *pkg, transaction_code_t code, const AParcel *in,
                                     AParcel *out) {
-    if (code != PERMISSION_SPLITS)
+    struct string name, permission, device;
+    int32_t user, value;
+    switch (code) {
+    case PERMISSION_SPLITS:
+        if (!END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        return append(pkg->splits, out);
+    case PERMISSION_INFO:
+        if (!read_string(in, &permission) || !matches(in, pkg->name) ||
+            !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        for (int32_t i = 0; i < pkg->catalog.permission_count; ++i) {
+            const struct permission_entry *entry = &pkg->catalog.permissions[i];
+            if (!strcmp(permission.text, entry->name))
+                return append(entry->info, out);
+        }
+        return AParcel_writeInt32(out, 0);
+    case PERMISSION_REQUEST_STATE:
+        if (!read_string(in, &name) || !read_string(in, &permission) ||
+            !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        // No permission controller exists in this profile. The Framework
+        // posts onRequestPermissionsResult() with PERMISSION_DENIED.
+        return AParcel_writeInt32(out, 2); // Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE
+    case PERMISSION_CHECK_UID:
+        if (!OK(AParcel_readInt32(in, &value)) || !read_string(in, &permission) ||
+            !OK(AParcel_readInt32(in, &user)) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        break;
+    case PERMISSION_CHECK:
+    case PERMISSION_FLAGS:
+        if (!read_string(in, &name) || !read_string(in, &permission) || !read_string(in, &device) ||
+            !OK(AParcel_readInt32(in, &user)) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        break;
+    case PERMISSION_RATIONALE:
+    case PERMISSION_REVOKED:
+        if (!read_string(in, &name) || !read_string(in, &permission) ||
+            !OK(AParcel_readInt32(in, &value)) || !OK(AParcel_readInt32(in, &user)) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        // There has been neither a previous user decision nor a policy revocation.
+        return AParcel_writeBool(out, false);
+    default:
         return STATUS_UNKNOWN_TRANSACTION;
-    if (!END(in))
-        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
     TRY(platform_status(out, EX_NONE));
-    return append(pkg->splits, out);
+    return AParcel_writeInt32(out, code == PERMISSION_FLAGS ? 0 : -1);
+}
+
+// Queries confer no authority to launch. Accept only platform-generated
+// typed Intent shapes with null MIME type, matching user and exact extent.
+// A different package, action, data, selector or component has no match.
+static binder_status_t resolve_intent(struct session_catalog *catalog, transaction_code_t code,
+                                      const AParcel *in, AParcel *out) {
+    const int32_t footer = 4 + 8 + 4; // null resolvedType, flags, userId
+    int32_t size = AParcel_getDataSize(in) - AParcel_getDataPosition(in);
+    if (size <= footer || size > 65536)
+        return STATUS_BAD_VALUE;
+    for (int32_t i = 0; i < catalog->resolution_count; ++i) {
+        struct intent_resolution *entry = &catalog->resolution[i];
+        if (size - footer != AParcel_getDataSize(entry->query) || !flat_item_matches(in, entry->query))
+            continue;
+        int32_t type, user;
+        int64_t flags;
+        if (!OK(AParcel_readInt32(in, &type)) || !OK(AParcel_readInt64(in, &flags)) ||
+            !OK(AParcel_readInt32(in, &user)) || !END(in))
+            return STATUS_BAD_VALUE;
+        if (type != -1 || user != 0 || ((flags & 0x10000) && !entry->matches_default))
+            break;
+        TRY(platform_status(out, EX_NONE));
+        return append(code == PM_RESOLVE_INTENT ? entry->single : entry->list, out);
+    }
+    TRY(platform_status(out, EX_NONE));
+    if (code == PM_QUERY_ACTIVITIES)
+        TRY(AParcel_writeInt32(out, 1));
+    return AParcel_writeInt32(out, 0);
 }
 
 // Only the current installed package for user 0 is visible to this profile.
@@ -720,6 +902,9 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
     int32_t value;
     int64_t flags;
     switch (code) {
+    case PM_RESOLVE_INTENT:
+    case PM_QUERY_ACTIVITIES:
+        return resolve_intent(&pkg->catalog, code, in, out);
     case PM_QUERY_PROPERTY:
         // No product-level window compatibility properties are installed.
         // Android expects a present ParceledListSlice with zero elements.
@@ -742,6 +927,107 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
             return STATUS_BAD_VALUE;
         TRY(platform_status(out, EX_NONE));
         return AParcel_writeString(out, NULL, -1);
+    case PM_FEATURES:
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        return append(pkg->catalog.features, out);
+    case PM_PACKAGES:
+    case PM_APPLICATIONS:
+        if (!OK(AParcel_readInt64(in, &flags)) || !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        if (value != 0) {
+            TRY(AParcel_writeInt32(out, 1));
+            return AParcel_writeInt32(out, 0);
+        }
+        return append(code == PM_PACKAGES ? pkg->catalog.packages : pkg->catalog.applications, out);
+    case PM_TARGET_SDK:
+    case PM_INSTALLER:
+        if (!read_string(in, &name) || !END(in))
+            return STATUS_BAD_VALUE;
+        if (code == PM_INSTALLER && strcmp(pkg->name, name.text))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        if (code == PM_TARGET_SDK)
+            return AParcel_writeInt32(out, strcmp(pkg->name, name.text) ? -1 : pkg->target);
+        return AParcel_writeString(out, NULL, -1);
+    case PM_SOURCE:
+    case PM_AVAILABLE:
+    case PM_ENABLED: {
+        if (!read_string(in, &name) || !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return STATUS_BAD_VALUE;
+        bool visible = !value && !strcmp(pkg->name, name.text);
+        if (code == PM_ENABLED && !visible)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        if (code == PM_AVAILABLE)
+            return AParcel_writeBool(out, visible);
+        if (code == PM_SOURCE && visible)
+            return append(pkg->catalog.source, out);
+        // No per-user override (COMPONENT_ENABLED_STATE_DEFAULT), or an absent typed object.
+        return AParcel_writeInt32(out, 0);
+    }
+    case PM_CHECK_PERMISSION:
+    case PM_CHECK_UID_PERMISSION:
+        if (!read_string(in, &name) || (code == PM_CHECK_PERMISSION && !read_string(in, &component)) ||
+            !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeInt32(out, -1);
+    case PM_SIGNATURES:
+    case PM_UID_SIGNATURES: {
+        bool visible;
+        if (code == PM_SIGNATURES) {
+            if (!read_string(in, &name) || !read_string(in, &component) ||
+                !OK(AParcel_readInt32(in, &value)) || !END(in))
+                return STATUS_BAD_VALUE;
+            visible = !value && !strcmp(pkg->name, name.text) && !strcmp(pkg->name, component.text);
+        } else {
+            int32_t second;
+            if (!OK(AParcel_readInt32(in, &value)) || !OK(AParcel_readInt32(in, &second)) || !END(in))
+                return STATUS_BAD_VALUE;
+            visible = value == uid && second == uid;
+        }
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeInt32(out, visible ? 0 : -4); // MATCH or UNKNOWN_PACKAGE
+    }
+    case PM_HAS_SIGNER:
+    case PM_UID_HAS_SIGNER: {
+        bool visible;
+        if (code == PM_HAS_SIGNER) {
+            if (!read_string(in, &name))
+                return STATUS_BAD_VALUE;
+            visible = !strcmp(name.text, pkg->name);
+        } else {
+            TRY(AParcel_readInt32(in, &value));
+            visible = uid == value;
+        }
+        struct certificate input = {0};
+        bool valid = OK(AParcel_readByteArray(in, &input, allocate_certificate)) &&
+                     OK(AParcel_readInt32(in, &value)) && END(in);
+        bool match = valid && visible && has_signer(&pkg->catalog, &input, value);
+        free(input.data);
+        if (!valid)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeBool(out, match);
+    }
+    case PM_NAMES_FOR_UIDS: {
+        int32_t count;
+        TRY(AParcel_readInt32(in, &count));
+        if (count < 0 || count > 1024 || AParcel_getDataSize(in) - AParcel_getDataPosition(in) != count * 4)
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        TRY(AParcel_writeInt32(out, count));
+        for (int32_t i = 0; i < count; ++i) {
+            TRY(AParcel_readInt32(in, &value));
+            TRY(value == uid ? AParcel_writeString(out, pkg->name, (int32_t)strlen(pkg->name))
+                             : AParcel_writeString(out, NULL, -1));
+        }
+        return STATUS_OK;
+    }
+    case PM_NAME_FOR_UID:
     case PM_PACKAGES_FOR_UID:
         TRY(AParcel_readInt32(in, &value));
         if (!END(in))
@@ -749,7 +1035,8 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         TRY(platform_status(out, EX_NONE));
         if (value != uid)
             return AParcel_writeInt32(out, -1);
-        TRY(AParcel_writeInt32(out, 1));
+        if (code == PM_PACKAGES_FOR_UID)
+            TRY(AParcel_writeInt32(out, 1));
         return AParcel_writeString(out, pkg->name, (int32_t)strlen(pkg->name));
     case PM_HAS_FEATURE:
     case PM_IS_INSTANT:
@@ -763,10 +1050,10 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
             printf("APK_USE package=%s reason=%d\n", pkg->name, value);
             return STATUS_OK;
         }
-        // The product currently registers no optional system features and
-        // admits installed (non-instant) packages only.
+        // Session packages are installed (non-instant).
         TRY(platform_status(out, EX_NONE));
-        return AParcel_writeBool(out, false);
+        return AParcel_writeBool(out,
+                                 code == PM_HAS_FEATURE && has_feature(&pkg->catalog, name.text, value));
     case PM_PROVIDER_INFO:
     case PM_ACTIVITY_INFO:
         TRY(AParcel_readInt32(in, &value));
@@ -777,6 +1064,7 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
     case PM_APPLICATION_INFO:
     case PM_PACKAGE_INFO:
     case PM_PACKAGE_UID:
+    case PM_PACKAGE_GIDS:
         break;
     default:
         fprintf(stderr, "APK_PM_UNSUPPORTED code=%u\n", code);
@@ -806,6 +1094,8 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
     if (pkg->screen && code == PM_APPLICATION_INFO && value == 0 &&
         strcmp(name.text, "org.bndroid.preview") == 0)
         return append(pkg->preview, out);
+    if (code == PM_PACKAGE_GIDS)
+        return AParcel_writeInt32(out, found ? 0 : -1);
     if (code == PM_PACKAGE_UID)
         return AParcel_writeInt32(out, found ? uid : -1);
     if (!found)

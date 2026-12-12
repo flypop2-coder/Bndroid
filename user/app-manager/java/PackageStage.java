@@ -24,7 +24,6 @@ import java.lang.reflect.Method;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -54,7 +53,7 @@ public final class PackageStage {
         return result.toString();
     }
 
-    private static PackageInfo parse(Properties spec, File apk) throws Exception {
+    private static PackageInfo parse(Properties spec, File apk, List<IntentFilter> mainFilters) throws Exception {
         Class<?> parser = Class.forName("android.content.pm.PackageParser");
         Object parsed = parser.getMethod("parseMonolithicPackage", File.class, int.class)
                 .invoke(parser.getConstructor().newInstance(), apk, 0);
@@ -84,9 +83,9 @@ public final class PackageStage {
                     || info.permission != null || !name.equals(info.processName)) continue;
             for (Object item : (List<?>) component.getField("intents").get(activity)) {
                 IntentFilter filter = (IntentFilter) item;
-                if (filter.hasAction(Intent.ACTION_MAIN)
-                        && (explicitMain || filter.hasCategory(Intent.CATEGORY_LAUNCHER)))
-                    launchable = true;
+                if (!filter.hasAction(Intent.ACTION_MAIN)) continue;
+                if (explicitMain || filter.hasCategory(Intent.CATEGORY_LAUNCHER)) launchable = true;
+                mainFilters.add(new IntentFilter(filter));
             }
         }
         require(launchable, "missing enabled, exported, permission-free MAIN entry");
@@ -103,7 +102,10 @@ public final class PackageStage {
         ApplicationInfo.class.getMethod("initForUser", int.class).invoke(app, 0);
         // PackageParser expects the direct-boot match flags normally supplied
         // by the system package service. User 0 starts unlocked here.
-        int flags = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+        // Run the original Framework verifier on the same immutable base.apk.
+        parser.getMethod("collectCertificates", type, boolean.class).invoke(null, parsed, false);
+        int flags = PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_SIGNATURES
+                | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
                 | PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA | PackageManager.GET_PROVIDERS
                 | PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES | PackageManager.GET_RECEIVERS;
         PackageInfo pkg = (PackageInfo) parser.getMethod("generatePackageInfo", type,
@@ -235,7 +237,8 @@ public final class PackageStage {
         }
     }
 
-    private static void publish(Properties spec, PackageInfo pkg, FileDescriptor fd) throws Exception {
+    private static void publish(Properties spec, PackageInfo pkg, SessionCatalog catalog, FileDescriptor fd)
+            throws Exception {
         IBinder manager = (IBinder) Class.forName("android.os.ServiceManager")
                 .getMethod("checkService", String.class).invoke(null, "bndroid.application");
         require(manager != null, "application manager unavailable");
@@ -243,7 +246,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(6);
+            data.writeInt(7);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -257,6 +260,7 @@ public final class PackageStage {
                 if (activity.name.equals(spec.getProperty("launcher"))) launcher = activity;
             require(launcher != null, "missing installed activity");
             writeItem(data, launcher);
+            catalog.write(data, pkg, launcher);
             List<ProviderInfo> providers = localProviders(pkg);
             data.writeInt(providers.size());
             for (ProviderInfo info : providers) {
@@ -290,23 +294,27 @@ public final class PackageStage {
             File apk = new File("/data/app/" + spec.getProperty("package") + "/base.apk");
             require(sha256(apk).equals(spec.getProperty("sha256")), "APK digest mismatch");
             Log.i(TAG, "Parsing " + apk);
-            PackageInfo pkg = parse(spec, apk);
+            List<IntentFilter> mainFilters = new ArrayList<>();
+            PackageInfo pkg = parse(spec, apk, mainFilters);
             Log.i(TAG, "Parsed " + pkg.packageName + " data_dir=" + pkg.applicationInfo.dataDir);
             Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
-            Object cache = features.getConstructor(Collection.class).newInstance(Collections.emptyList());
+            SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
+                    spec.getProperty("signer_sha256"), mainFilters);
+            Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
             Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
             try (AutoCloseable shared = (AutoCloseable) memory.getMethod("create").invoke(null)) {
                 memory.getMethod("writeSystemFeaturesCache", int[].class).invoke(shared, versions);
                 FileDescriptor fd = (FileDescriptor) memory.getMethod("getReadOnlyFileDescriptor").invoke(shared);
                 try {
-                    publish(spec, pkg, fd);
+                    publish(spec, pkg, catalog, fd);
                 } finally {
                     Os.close(fd);
                 }
             }
             Log.i(TAG, "PACKAGE_STAGE_OK pid=" + Process.myPid() + " uid=" + Process.myUid()
-                    + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256"));
+                    + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
+                    + " signers=" + catalog.signers + " features=" + catalog.features.size());
         } catch (Exception | Error failure) {
             Log.e(TAG, "Package preparation failed", failure);
             throw failure;

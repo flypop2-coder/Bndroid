@@ -61,7 +61,8 @@ Use only trusted local applications on this experimental kernel.
   manager runs under UID 1001 and owns one immutable launch permit. Only
   Init can spawn or terminate the other processes.
 * An independent `app_process64` parser, UID 1003, verifies the APK digest,
-  reads the actual binary manifest with the source Framework PackageParser,
+  reads the binary manifest, verifies the APK with the frozen Framework,
+  compares the current signer SHA-256 set with the host's verified set,
   and checks a matching enabled, exported, permission-free MAIN/LAUNCHER
   component. An explicit component can select an eligible MAIN Activity
   without a LAUNCHER category. The parser and
@@ -71,7 +72,7 @@ Use only trusted local applications on this experimental kernel.
   through the permission service. The profile enables no optional split
   permission feature flags. The parser uses the original AIDL proxy to
   serialize the bind request, including a read-only application shared
-  memory descriptor with the product's empty optional feature cache.
+  memory descriptor populated with the session's device features.
   Binder duplicates that descriptor into the manager. The manager retains
   the original parcel bodies so the parser can shut down normally.
 * After Init reaps the parser, original ActivityThread starts under UID
@@ -87,6 +88,43 @@ Use only trusted local applications on this experimental kernel.
   reaped children, three normal exits, two supervised kills, and full thread,
   Binder, descriptor, page, table and event cleanup. Parser and application
   can reuse a Linux PID slot. Their generation-qualified log IDs must differ.
+
+## Session package queries
+
+The Android 16 package service exposes one installed package for user 0,
+its UID, its target SDK, its install source with no installer of record,
+and its signing information. Verification happens before publication.
+A single signer can have a verified history. Multiple current signers
+are compared as a set. The catalog holds up to 16 certificates of up to
+16 KiB each. Both X.509 bytes and SHA-256 digests are queryable. A different
+package or UID has no visible signing record. This small catalog reuses
+the installed PackageInfo snapshot across query flags.
+
+The same device feature list feeds Android's shared cache and Binder APIs.
+Preview exposes single-touch, basic pointing and portrait screens. No
+additional hardware is advertised for application-only launches. Up to
+128 permission descriptions come from requested declarations in the
+frozen framework-res manifest and the app's own namespaced definitions.
+Queries return no grants, policy revocations or previous user decisions.
+The profile has no grant UI or camera service. The Android 16 request-state
+endpoint reports permissions as unrequestable. The platform Activity posts
+the normal asynchronous denial callback. Counter v4 declares an optional
+camera, checks its protection level and calls requestPermissions on resume.
+The guest must deliver one denial and leave checkSelfPermission unchanged.
+The demo also checks both matching and incorrect certificate inputs.
+
+For discovery the parser matches the selected public MAIN Activity against
+the actual INFO and LAUNCHER filters. It serializes the resulting implicit
+queries with and without a package name, plus plain explicit Intents for the
+root and up to 12 eligible private or public same-process destinations.
+The native manager checks the complete typed query and MATCH_DEFAULT_ONLY.
+Unsupported selectors, data, other packages and nonzero users yield no match.
+Discovery does not widen the task manager's separate launch policy.
+
+Archived runs without signer evidence retain their original labels. Current
+runs require an exact signer set from the parser's log generation. The new
+Counter also requires the app's own identity, feature, resolution and
+permission checks. The offline report rechecks those records.
 
 ## Private providers
 

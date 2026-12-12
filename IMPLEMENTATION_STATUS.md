@@ -2,6 +2,33 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Package identity, permission results and discovery — December 13, 2026
+
+Host apksigner and the guest Framework verify the same captured APK.
+Android's v3 verifier initially failed when prefaulting its digest window.
+The kernel now accepts MAP_POPULATE for immutable files whose pages it
+already populates. Permission, offset and end-of-file checks stay in place.
+The [package service](docs/milestones/androidbox/APK_BINDING.md#session-package-queries)
+retains signing history, single-package visibility, permission descriptions,
+device features and a small set of Android-generated intent resolutions.
+
+Counter v4 checks raw certificates, SHA-256, a changed digest, foreign
+UIDs, package enumeration, launcher lookup and its private Activity. It
+checks that CAMERA is dangerous and denied, and receives the asynchronous
+denial callback on Android's main thread before continuing navigation.
+The guest has no camera or interactive grant UI. The offline report
+requires distinct parser and app log identities and records missing
+optional services separately from failed tests.
+
+The kernel apk-display profile passed 464 host tests and Clippy. The Python
+suite passed 74 tests. The capture used a fresh temporary disk for each APK.
+The SDK Paint Activity drew its stroke in 14 frames, the notebook completed
+its save and version sequence in 34 frames and the JNI Counter completed
+both result paths in 21 frames. The prebuilt Resources APK displayed
+its XML layout and finished cleanly. All four runs had matching signer
+sets, zero unsupported syscalls and zero invalid addresses. Logs identified
+missing netstats, appops and legacy_permission services.
+
 ## Local APK launcher and input devices — December 13, 2026
 
 The [launcher](Bndroid.command) offers a Chinese menu for three demos,

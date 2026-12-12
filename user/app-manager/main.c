@@ -214,10 +214,10 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
             return STATUS_PERMISSION_DENIED;
         return package_report_optimization(m->application, in);
     }
-    if (code == ACTIVITY_CHECK_DEVICE && m->pkg.name) {
+    if ((code == ACTIVITY_CHECK_DEVICE || code == ACTIVITY_CHECK_PERMISSION) && m->pkg.name) {
         if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
-        return package_check_permission(in, out);
+        return package_check_permission(code, in, out);
     }
     if (code == ACTIVITY_FROZEN && m->pkg.name) {
         if (!app_caller(m, true))
@@ -337,7 +337,8 @@ static binder_status_t permissions(AIBinder *binder, transaction_code_t code, co
                                    AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
     uint32_t pid, uid, profile;
-    if (!peer(m, &pid, &uid, &profile) || !pid || (!(uid == 1003 && profile == 4) && !app_caller(m, false)))
+    if (!peer(m, &pid, &uid, &profile) || !pid ||
+        (!(uid == 1003 && profile == 4 && code == PERMISSION_SPLITS) && !app_caller(m, false)))
         return platform_status(out, EX_SECURITY);
     return package_permissions(&m->pkg, code, in, out);
 }

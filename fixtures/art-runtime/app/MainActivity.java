@@ -17,12 +17,15 @@ import java.io.IOException;
 public final class MainActivity extends Activity {
     private int count;
     private boolean visiting, received;
+    private boolean permissionPending, requesting;
     private int request = 41;
     private long session;
     private TextView label;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA))
+            throw new IllegalStateException("Unexpected previous permission decision");
         setContentView(R.layout.main);
         label = findViewById(R.id.count);
         count = state == null ? readCount() : state.getInt("count");
@@ -30,6 +33,18 @@ public final class MainActivity extends Activity {
         findViewById(R.id.reset).setOnClickListener(v -> show(0));
         findViewById(R.id.details).setOnClickListener(v -> openDetails());
         show(count);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(code, permissions, grants);
+        if (code != 19 || !permissionPending || requesting || permissions.length != 1
+                || !android.Manifest.permission.CAMERA.equals(permissions[0])
+                || grants.length != 1 || grants[0] != PackageManager.PERMISSION_DENIED
+                || checkSelfPermission(permissions[0]) != PackageManager.PERMISSION_DENIED
+                || shouldShowRequestPermissionRationale(permissions[0]))
+            throw new IllegalStateException("Unexpected permission callback");
+        permissionPending = false;
+        Log.i("bndroid-counter", "COUNTER_PERMISSION_RESULT request=19 denied=1 async=1");
     }
 
     private void openDetails() {
@@ -83,6 +98,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (request == 41 && !permissionPending) {
+            permissionPending = true;
+            requesting = true;
+            requestPermissions(new String[] {android.Manifest.permission.CAMERA}, 19);
+            requesting = false;
+        }
         if (visiting) {
             if (!received || count != readCount()) throw new IllegalStateException("Parent state lost");
             visiting = false;

@@ -112,8 +112,7 @@ final class TaskStage {
         filter(new Intent(), true);
     }
 
-    void write(ActivityInfo[] installed, ActivityInfo root, Object start, Object resume,
-               Object pause, Object stop, Object destroy) throws Exception {
+    static List<ActivityInfo> destinations(ActivityInfo[] installed, ActivityInfo root) {
         List<ActivityInfo> targets = new ArrayList<>();
         for (ActivityInfo info : installed) {
             if (root.name.equals(info.name) || !info.enabled || info.targetActivity != null
@@ -124,6 +123,12 @@ final class TaskStage {
             targets.add(info);
             if (targets.size() == 12) break;
         }
+        return targets;
+    }
+
+    void write(ActivityInfo[] installed, ActivityInfo root, Object start, Object resume,
+               Object pause, Object stop, Object destroy) throws Exception {
+        List<ActivityInfo> targets = destinations(installed, root);
         target.writeInt(targets.size());
         if (targets.isEmpty()) return;
         Object cover = Class.forName(ActivityStage.TRANSACTIONS + "PauseActivityItem")

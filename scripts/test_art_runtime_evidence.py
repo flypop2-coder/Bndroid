@@ -89,6 +89,21 @@ LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivere
         success = "framework-apk-passed"
         self.assertEqual(completion_status(records, "framework-apk", package), success)
         self.assertNotEqual(completion_status(records, "framework-apk"), success)
+        signer = "d" * 64
+        catalog = dict(package, version=4, certificates=[signer], signer_sha256=signer)
+        signed = records.replace("version=2", "version=4").replace(
+            f"sha256={package['sha256']}\n", f"sha256={package['sha256']} signers={signer} features=0\n"
+        ).replace("provider_query=1", "provider_query=1 identity=1 signatures=1 resolver=1 camera_denied=1 features=0")
+        self.assertEqual(completion_status(signed, "framework-apk", catalog), success)
+        for old, new in (("signers=d", "signers=b"), ("features=0", "features=3"),
+                         ("identity=1", "identity=0"), ("camera_denied=1", "camera_denied=0"),
+                         ("resolver=1", "resolver=0"),
+                         ("signatures=1", "signatures=0"), ("8589934596 buffer=0 priority=4",
+                                                           "4294967300 buffer=0 priority=4")):
+            with self.subTest(field=old):
+                self.assertNotEqual(completion_status(signed.replace(old, new), "framework-apk", catalog), success)
+        for invalid in ([], [signer, signer], ["0" * 64]):
+            self.assertNotEqual(completion_status(signed, "framework-apk", dict(catalog, certificates=invalid)), success)
         for old, new in (("on_create_ns=123", "on_create_ns=0"), ("phase=6", "phase=3"),
                          ("resources=1", "resources=0"), ("private_files=1", "private_files=0"),
                          ("preferences=1", "preferences=0"), ("fds_delivered=2", "fds_delivered=1"),
@@ -217,6 +232,17 @@ LINUX_PROCESS_EXIT pid=4294967301""")
         both = both.replace("frames=9 touches=3", "frames=14 touches=5").replace("version=2", "version=3")
         updated = dict(screen, version=3)
         self.assertEqual(completion_status(both, "framework-apk", updated), success)
+        policy = dict(catalog, activity=True, screen="capture")
+        with_policy = both.replace("version=3", "version=4").replace(
+            f"sha256={package['sha256']}\n", f"sha256={package['sha256']} signers={signer} features=3\n"
+        ).replace("provider_query=1", "provider_query=1 identity=1 signatures=1 resolver=1 camera_denied=1 features=3")
+        self.assertNotEqual(completion_status(with_policy, "framework-apk", policy), success)
+        callback = prefix + "PERMISSION_RESULT request=19 denied=1 async=1\n"
+        with_policy = with_policy.replace("APK_FRAME seq=1 touches=0", callback + "APK_FRAME seq=1 touches=0")
+        self.assertEqual(completion_status(with_policy, "framework-apk", policy), success)
+        for wrong in [callback * 2, callback.replace("async=1", "async=0"), callback.replace("denied=1", "denied=0"),
+                      callback.replace("8589934596", "4294967300")]:
+            self.assertNotEqual(completion_status(with_policy.replace(callback, wrong), "framework-apk", policy), success)
         for old, new in (("request=43", "request=42"), ("result=-1", "result=0"),
                          ("RESULT seq=1 visit=2", "RESULT seq=1 visit=1"),
                          ("PARENT_RESUMED count=2", "PARENT_RESUMED count=1"),

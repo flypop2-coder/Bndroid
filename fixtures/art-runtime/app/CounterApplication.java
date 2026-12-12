@@ -1,10 +1,15 @@
 package org.bndroid.counter;
 
 import android.app.Application;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.ComponentName;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PermissionInfo;
+import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
@@ -16,10 +21,99 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HashSet;
 
 /** A plain APK, built and signed separately from the system package parser. */
 public final class CounterApplication extends Application {
+    private void verifyIdentity(PackageInfo pkg) throws PackageManager.NameNotFoundException {
+        PackageManager pm = getPackageManager();
+        String name = pkg.packageName;
+        int uid = Process.myUid();
+        if (!name.equals(pm.getNameForUid(uid)) || pm.getNameForUid(uid + 1) != null
+                || !Arrays.equals(new String[] {name}, pm.getPackagesForUid(uid))
+                || pm.getPackageUid(name, 0) != uid || pm.getPackageGids(name).length != 0
+                || pm.getApplicationEnabledSetting(name) != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                || pm.getInstallSourceInfo(name).getInstallingPackageName() != null
+                || pm.getInstallerPackageName(name) != null)
+            throw new IllegalStateException("Unexpected installation identity");
+        if (pm.getInstalledPackages(0).size() != 1 || pm.getInstalledApplications(0).size() != 1
+                || !name.equals(pm.getInstalledPackages(0).get(0).packageName)
+                || pm.getInstalledApplications(0).get(0).uid != uid)
+            throw new IllegalStateException("Unexpected package visibility");
+
+        Signature[] signers = pkg.signingInfo.getApkContentsSigners();
+        if (signers.length != 1 || !Arrays.equals(signers, pkg.signatures))
+            throw new IllegalStateException("Unexpected signing history");
+        byte[] cert = signers[0].toByteArray();
+        byte[] hash;
+        try {
+            hash = MessageDigest.getInstance("SHA-256").digest(cert);
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException(failure);
+        }
+        if (pm.checkSignatures(name, name) != PackageManager.SIGNATURE_MATCH
+                || pm.checkSignatures(uid, uid) != PackageManager.SIGNATURE_MATCH
+                || pm.checkSignatures(name, name + ".other") != PackageManager.SIGNATURE_UNKNOWN_PACKAGE
+                || !pm.hasSigningCertificate(name, cert, PackageManager.CERT_INPUT_RAW_X509)
+                || !pm.hasSigningCertificate(uid, hash, PackageManager.CERT_INPUT_SHA256)
+                || pm.hasSigningCertificate(uid + 1, hash, PackageManager.CERT_INPUT_SHA256))
+            throw new IllegalStateException("Unexpected certificate match");
+        hash[0] ^= 1;
+        if (pm.hasSigningCertificate(name, hash, PackageManager.CERT_INPUT_SHA256))
+            throw new IllegalStateException("Accepted a different signer");
+    }
+
+    private void verifyResolver() {
+        PackageManager pm = getPackageManager();
+        String name = getPackageName();
+        Intent launch = pm.getLaunchIntentForPackage(name);
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        Intent child = new Intent(this, DetailsActivity.class);
+        ResolveInfo result = pm.resolveActivity(child, PackageManager.MATCH_DEFAULT_ONLY);
+        if (launch == null || !new ComponentName(this, MainActivity.class).equals(launch.getComponent())
+                || pm.getLaunchIntentForPackage(name + ".other") != null
+                || pm.queryIntentActivities(main, 0).size() != 1
+                || !pm.queryIntentActivities(main, PackageManager.MATCH_DEFAULT_ONLY).isEmpty()
+                || result == null || !DetailsActivity.class.getName().equals(result.activityInfo.name)
+                || pm.resolveActivity(new Intent(Intent.ACTION_VIEW), 0) != null)
+            throw new IllegalStateException("Unexpected Activity resolution");
+    }
+
+    private int verifyPolicy(PackageInfo pkg) throws PackageManager.NameNotFoundException {
+        String camera = android.Manifest.permission.CAMERA;
+        PackageManager pm = getPackageManager();
+        int at = Arrays.asList(pkg.requestedPermissions).indexOf(camera);
+        PermissionInfo info = pm.getPermissionInfo(camera, 0);
+        if (at < 0 || (pkg.requestedPermissionsFlags[at] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                || !camera.equals(info.name) || !"android".equals(info.packageName)
+                || info.getProtection() != PermissionInfo.PROTECTION_DANGEROUS
+                || pm.checkPermission(camera, pkg.packageName) != PackageManager.PERMISSION_DENIED
+                || checkSelfPermission(camera) != PackageManager.PERMISSION_DENIED
+                || pm.isPermissionRevokedByPolicy(camera, pkg.packageName))
+            throw new IllegalStateException("Unexpected permission state");
+        try {
+            pm.getPermissionInfo(pkg.packageName + ".unknown", 0);
+            throw new IllegalStateException("Unexpected permission record");
+        } catch (PackageManager.NameNotFoundException expected) {
+            // No manifest or platform declaration.
+        }
+        HashSet<String> known = new HashSet<>();
+        for (FeatureInfo feature : pm.getSystemAvailableFeatures()) {
+            if (!known.add(feature.name) || !pm.hasSystemFeature(feature.name, feature.version)
+                    || pm.hasSystemFeature(feature.name, feature.version + 1))
+                throw new IllegalStateException("Inconsistent device feature " + feature.name);
+        }
+        if (pm.hasSystemFeature(PackageManager.FEATURE_CAMERA) || pm.hasSystemFeature("unknown.feature")
+                || (!known.isEmpty() && !known.equals(new HashSet<>(Arrays.asList(
+                        PackageManager.FEATURE_TOUCHSCREEN, PackageManager.FEATURE_FAKETOUCH,
+                        PackageManager.FEATURE_SCREEN_PORTRAIT)))))
+            throw new IllegalStateException("Unexpected device capabilities");
+        return known.size();
+    }
+
     private void verifyProvider() {
         ProviderInfo info = getPackageManager().resolveContentProvider(StartupProvider.AUTHORITY, 0);
         if (info == null || !StartupProvider.class.getName().equals(info.name)
@@ -84,11 +178,13 @@ public final class CounterApplication extends Application {
         super.onCreate();
         try {
             String name = getPackageName();
-            PackageInfo pkg = getPackageManager().getPackageInfo(name, PackageManager.GET_ACTIVITIES);
+            PackageInfo pkg = getPackageManager().getPackageInfo(name, PackageManager.GET_ACTIVITIES
+                    | PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNATURES
+                    | PackageManager.GET_SIGNING_CERTIFICATES);
             ApplicationInfo info = pkg.applicationInfo;
             if (!getString(R.string.app_name).equals("Bndroid Counter")
                     || !getString(R.string.label).equals("计数器")
-                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 3
+                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 4
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
                     || pkg.activities == null || pkg.activities.length != 2
@@ -96,13 +192,17 @@ public final class CounterApplication extends Application {
                     || Looper.getMainLooper() != Looper.myLooper()) {
                 throw new IllegalStateException("Unexpected application context");
             }
+            verifyIdentity(pkg);
+            verifyResolver();
+            int features = verifyPolicy(pkg);
             verifyProvider();
             verifyFiles();
             verifyPreferences();
             CounterMath.initialize(info.nativeLibraryDir);
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name
                     + " pid=" + Process.myPid() + " uid=" + Process.myUid()
-                    + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1");
+                    + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1"
+                    + " identity=1 signatures=1 resolver=1 camera_denied=1 features=" + features);
         } catch (PackageManager.NameNotFoundException | IOException error) {
             throw new IllegalStateException(error);
         }

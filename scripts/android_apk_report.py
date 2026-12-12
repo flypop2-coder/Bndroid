@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import sys
 
+from android_catalog import catalog_proof
+
 
 def gaps(text):
     result = set()
@@ -14,6 +16,9 @@ def gaps(text):
         result.add(f"Binder {name} #{int(code)}")
     for code in re.findall(r"^LINUX_SYSCALL_UNSUPPORTED pid=\d+ number=(\d+)$", text, re.MULTILINE):
         result.add(f"arm64 syscall #{int(code)}")
+    for service in re.findall(r"^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=SystemServiceRegistry "
+                              r"message=No service published for: ([a-zA-Z0-9_./-]{1,128}) *$", text, re.MULTILINE):
+        result.add(f"Unavailable service {service}")
     for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=\d+ tag=[^ ]+ message="
                            r"Failed to registerForNotifications in waitForService for ([a-zA-Z0-9_./-]+):",
                            text, re.MULTILINE):
@@ -21,6 +26,9 @@ def gaps(text):
     for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime "
                            r"message=FATAL EXCEPTION: .*? PID: \d+ ([a-zA-Z0-9_.$]+)", text, re.MULTILINE):
         result.add(f"Java {name}")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
+                 r"message=Package preparation failed .*?Failed to collect certificates from ", text, re.MULTILINE):
+        result.add("Framework certificate verification failed")
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=7 tag=GraphicBufferMapper ", text, re.MULTILINE):
         result.add("Graphics allocator failure")
     for number in re.findall(r"^(?:LINUX_SIGNAL_FATAL pid=\d+ tid=\d+ signal=|"
@@ -57,6 +65,21 @@ def inspect(folder):
         if summary["disk_unchanged"] is not True or summary["apk_application_bound_verified"] is not True:
             raise ValueError("a pass lacks binding or disk proof")
         checks.append("bind")
+        policy = package["counter_demo"] and int(package["version"]) >= 4
+        if "signer_sha256" in package or policy:
+            if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
+                raise ValueError("missing or inconsistent signer or package policy evidence")
+            checks.append("signers")
+        elif summary.get("apk_signers_verified"):
+            raise ValueError("unexpected signer evidence")
+        if policy:
+            if summary.get("counter_policy_verified") is not True:
+                raise ValueError("missing Counter package queries")
+            checks.extend(["policy", "resolve"])
+            if package.get("screen"):
+                checks.append("denial")
+        elif summary.get("counter_policy_verified"):
+            raise ValueError("unexpected Counter package queries")
         for flag, label in (("counter_provider_query_verified", "provider"),
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
