@@ -1,0 +1,75 @@
+# Native application-thread manager
+
+This component starts the real application-thread registration path needed for
+APK lifecycle support. `crates/bndr-sm/src/application_lifecycle.rs` owns launch
+admission and lifecycle state. The same allocation-free Rust implementation is
+linked into the native Bionic service through a small internal FFI adapter.
+Android Binder does not maintain a second permission or application database.
+
+The service registers `activity` with the original ServiceManager and implements
+the original `IActivityManager.attachApplication` transaction. It retains the
+application's original `IApplicationThread` Binder and checks authenticated UID,
+native launch profile and the supervisor-selected start sequence. Unknown
+operations return `STATUS_UNKNOWN_TRANSACTION`; they are not successful no-ops.
+
+The admitted thread receives `IApplicationThread.schedulePing(RemoteCallback)`.
+Its original ActivityThread handler must run on the main Looper and send the
+callback before native state becomes `Responsive`. The adapter authenticates the
+callback's UID/profile and the per-launch endpoint/sequence. Standard Binder
+oneway callbacks report PID zero, so the callback does not claim a PID that the
+transport did not supply. The synchronous attach retains the actual process PID.
+Death notifications carry the retained endpoint and launch sequence, preventing
+stale notifications from revoking a later PID/endpoint reuse.
+Application death also clears the shared readiness property before publication
+of the terminal state, so the resident manager does not advertise a dead thread.
+
+The current manager has one immutable launch permit per process. The native
+policy library supports authorizing a later sequence after death; exposing that
+through the resident supervisor/package catalog remains further work. Only Init
+holds native process creation/termination authority. The Android adapter cannot
+spawn or kill other native processes.
+
+## Integration mode
+
+ActivityThread's certificate-provider initialization loads Conscrypt JNI before
+`attachApplication`. Extend the frozen Framework/service inputs from the same
+installed SDK image (requires erofs-utils and e2fsprogs):
+
+```sh
+python3 scripts/extract-activitythread-inputs.py \
+  --runtime .bndroid/runtime-inputs/framework \
+  --system-image "$ANDROID_SDK_ROOT/system-images/android-36.1/google_apis_playstore/arm64-v8a"
+```
+
+This preserves the baseline receipt, verifies the SDK image hash and original
+app_process/Conscrypt-jar anchors, then unwraps the factory compressed APEX in a
+temporary directory. Only the original JNI dependency closure is added. The SDK
+image is read only, and the original linker namespace policy stays unchanged.
+Packaging refuses an incomplete Conscrypt closure before booting the guest.
+
+```sh
+BNDROID_ART_MODE=framework-activitythread scripts/check-art-runtime.sh
+```
+
+This launches original ServiceManager (UID 1000), native application manager
+(1001), original `app_process64` with entry `android.app.ActivityThread` (10000),
+and an owned controller (1002). There is no repository-owned Java entry or DEX in
+this rootfs. AIDL transaction numbers and method signatures are extracted from
+the verified frozen Framework DEX; the receipt records its source hash. Original
+Framework binaries and service-context files are unchanged. An owned product
+context overlay declares only the native application-control service.
+
+The controller first verifies that its own identity cannot attach an application
+thread. It then waits on the manager's granted readiness property and reads the
+native responsive state. Init reaps the controller, terminates/reaps its own
+application process, and waits for the manager to observe the genuine Binder
+death. `--exit-on-death` ends the demonstration manager normally; otherwise it
+retains its terminal state and continues serving queries. Init finally stops
+its daemon. Evidence distinguishes two normal exits from two forced exits.
+
+`Responsive` proves original ActivityThread registration and main-Looper message
+dispatch. It does **not** mean that an APK has been bound, an Application created,
+or an Activity displayed. Package-derived `ApplicationInfo`, bindApplication,
+application data, permissions, resources/windows and broader lifecycle delivery
+remain required; A1–A6 stay open. This bridge is an implementation step toward
+those capabilities, not a replacement ActivityThread or a completed Android OS.

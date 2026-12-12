@@ -22,6 +22,24 @@ SERVICE_ENTRYPOINTS = ("/system/bin/servicemanager", "/system/lib64/libbinder_nd
 SERVICE_METADATA = ("/system/etc/init/servicemanager.rc",
                     "/system/etc/selinux/plat_service_contexts",
                     "/system_ext/etc/selinux/system_ext_service_contexts")
+# ActivityThread initializes certificate providers before attaching its thread.
+# This System.loadLibrary edge is not in app_process's ELF dependency graph.
+ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacrypto.so",)
+
+
+def activitythread_inputs_complete(receipt):
+    if not service_inputs_complete(receipt) or "activitythread" not in receipt:
+        return False
+    pending, visited = list(ACTIVITYTHREAD_JNI_ENTRYPOINTS), set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        if path not in receipt["files"] or path not in receipt["dependencies"]:
+            return False
+        visited.add(path)
+        pending.extend(receipt["dependencies"][path])
+    return True
 
 
 def service_inputs_complete(receipt):

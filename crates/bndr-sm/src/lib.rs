@@ -9,6 +9,7 @@
 
 use core::array;
 
+pub mod application_lifecycle;
 pub mod health;
 pub mod maintenance_authorization;
 pub mod maintenance_plan;

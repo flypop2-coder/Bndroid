@@ -1,0 +1,54 @@
+#define _GNU_SOURCE
+#include "../../user/app-manager/protocol.h"
+#include "activitythread-contract.h"
+#include <errno.h>
+#include <inttypes.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#define CHECK(x) do {if(!(x)){fprintf(stderr,"ACTIVITY_THREAD_CLIENT_FAIL line=%d errno=%d\n",__LINE__,errno);exit(81);}}while(0)
+static atomic_bool done;
+static void *watchdog(void *unused) {
+    (void)unused;for(int i=0;i<2400;++i){if(atomic_load(&done))return NULL;usleep(100000);}
+    fputs("ACTIVITY_THREAD_CLIENT_TIMEOUT\n",stderr);_exit(82);
+}
+static void *create(void *state){return state;}
+static void destroy(void *state){(void)state;}
+static binder_status_t unused(AIBinder *b,transaction_code_t c,const AParcel *in,AParcel *out){(void)b;(void)c;(void)in;(void)out;return STATUS_UNKNOWN_TRANSACTION;}
+static AIBinder *discover(struct platform_api *api,const char *name,const char *descriptor) {
+    AIBinder *binder=NULL;
+    for(int n=0;n<1000 && !binder;++n){binder=api->check(name);if(!binder)usleep(5000);}
+    AIBinder_Class *type=AIBinder_Class_define(descriptor,create,destroy,unused);
+    CHECK(binder && type && AIBinder_associateClass(binder,type));return binder;
+}
+static void status(AParcel *reply,binder_exception_t expected) {
+    AStatus *value=NULL;CHECK(reply && AParcel_readStatusHeader(reply,&value)==STATUS_OK && value);
+    CHECK(AStatus_getExceptionCode(value)==expected);AStatus_delete(value);
+}
+int main(void) {
+    CHECK(setvbuf(stdout,NULL,_IOLBF,0)==0 && getuid()==1002);
+    pthread_t timeout;CHECK(pthread_create(&timeout,NULL,watchdog,NULL)==0);
+    struct platform_api api;CHECK(platform_api_open(&api));
+    AIBinder *activity=discover(&api,"activity",ACTIVITY_DESCRIPTOR);
+    AIBinder_Class *type=AIBinder_Class_define(APPLICATION_THREAD_DESCRIPTOR,create,destroy,unused);
+    AIBinder *fake=type?AIBinder_new(type,NULL):NULL;CHECK(fake);
+    AParcel *request=NULL,*reply=NULL;
+    CHECK(AIBinder_prepareTransaction(activity,&request)==STATUS_OK);
+    CHECK(AParcel_writeStrongBinder(request,fake)==STATUS_OK && AParcel_writeInt64(request,1)==STATUS_OK);
+    CHECK(AIBinder_transact(activity,ACTIVITY_ATTACH,&request,&reply,0)==STATUS_OK);
+    status(reply,EX_SECURITY);AParcel_delete(reply);reply=NULL;
+    AIBinder_decStrong(fake);AIBinder_decStrong(activity);
+    CHECK(platform_wait_property(APPLICATION_READY,"true",180000));
+    AIBinder *control=discover(&api,APPLICATION_SERVICE,APPLICATION_DESCRIPTOR);
+    CHECK(AIBinder_prepareTransaction(control,&request)==STATUS_OK && AParcel_writeInt32(request,1)==STATUS_OK);
+    CHECK(AIBinder_transact(control,1,&request,&reply,0)==STATUS_OK);status(reply,EX_NONE);
+    uint64_t state[5];for(size_t i=0;i<5;++i)CHECK(AParcel_readUint64(reply,&state[i])==STATUS_OK);
+    CHECK(AParcel_getDataPosition(reply)==AParcel_getDataSize(reply));
+    CHECK(state[0]==3 && state[1]>0 && state[1]!=(uint64_t)getpid() && state[2]==10000 && state[3]==2 && state[4]==1);
+    printf("ACTIVITY_THREAD_CLIENT_OK pid=%d uid=%u app_pid=%" PRIu64 " seq=%" PRIu64 " unauthorized_attach=1 original_looper=1\n",getpid(),getuid(),state[1],state[4]);
+    AParcel_delete(reply);AIBinder_decStrong(control);
+    atomic_store(&done,true);CHECK(pthread_join(timeout,NULL)==0);return 0;
+}

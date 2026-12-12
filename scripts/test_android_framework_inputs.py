@@ -7,10 +7,29 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from android_framework_inputs import (REQUIRED_METADATA, RUNTIME_JNI_ENTRYPOINTS,
-                                      canonical_path, extract_framework, framework_inputs_complete, validate_inputs)
+                                      ACTIVITYTHREAD_JNI_ENTRYPOINTS, SERVICE_ENTRYPOINTS, SERVICE_METADATA,
+                                      activitythread_inputs_complete, canonical_path, extract_framework,
+                                      framework_inputs_complete, validate_inputs)
 
 
 class FrameworkInputsTests(unittest.TestCase):
+    def test_activitythread_requires_receipted_conscrypt_transitive_closure(self):
+        jni, = ACTIVITYTHREAD_JNI_ENTRYPOINTS
+        crypto = "/apex/com.android.conscrypt/lib64/libcrypto.so"
+        names = (*REQUIRED_METADATA, *RUNTIME_JNI_ENTRYPOINTS, *SERVICE_ENTRYPOINTS,
+                 *SERVICE_METADATA, jni, crypto)
+        receipt = {"framework": {}, "services": {}, "activitythread": {},
+                   "files": dict.fromkeys(names, {}), "dependencies": {path: [] for path in names}}
+        receipt["dependencies"][jni] = [crypto]
+        self.assertTrue(activitythread_inputs_complete(receipt))
+        for path in (jni, crypto):
+            for field in ("files", "dependencies"):
+                saved = receipt[field].pop(path)
+                self.assertFalse(activitythread_inputs_complete(receipt))
+                receipt[field][path] = saved
+        del receipt["activitythread"]
+        self.assertFalse(activitythread_inputs_complete(receipt))
+
     def test_resume_extends_runtime_jni_without_reclassifying_core_or_losing_dependencies(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "inputs"

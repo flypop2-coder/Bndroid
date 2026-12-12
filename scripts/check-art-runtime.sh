@@ -36,6 +36,9 @@ elif [[ "$BNDROID_ART_MODE" == framework-services ]]; then
 elif [[ "$BNDROID_ART_MODE" == framework-bridge || "$BNDROID_ART_MODE" == framework-client ]]; then
   FEATURES+=,service-bridge-runtime
   USER_FEATURES+=,service-bridge-runtime
+elif [[ "$BNDROID_ART_MODE" == framework-activitythread ]]; then
+  FEATURES+=,activity-thread-runtime
+  USER_FEATURES+=,activity-thread-runtime
 fi
 [[ "${BNDROID_ART_SYSCALL_TRACE:-0}" != 1 ]] || FEATURES+=,linux-syscall-trace
 CARGO_TARGET_DIR="$ROOT/target/art-build" BNDROID_PROFILE=release \

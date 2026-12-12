@@ -554,6 +554,8 @@ pub fn monitor() -> ! {
         if syscalls.ready {
             let children = if cfg!(feature = "service-bridge-runtime") {
                 5
+            } else if cfg!(feature = "activity-thread-runtime") {
+                4
             } else {
                 2
             };
@@ -561,6 +563,8 @@ pub fn monitor() -> ! {
             assert_eq!(processes.reaped, children);
             let exits = if cfg!(feature = "service-bridge-runtime") {
                 3
+            } else if cfg!(feature = "activity-thread-runtime") {
+                2
             } else if cfg!(feature = "service-manager-runtime") {
                 1
             } else {

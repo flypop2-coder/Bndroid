@@ -1,11 +1,14 @@
 import hashlib
+import io
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+import warnings
+import zipfile
 import zlib
 
-from android_sdk_image import Image
+from android_sdk_image import Image, OfflineFiles
 
 
 def fixture():
@@ -49,6 +52,20 @@ def fixture():
 
 
 class ImageTests(unittest.TestCase):
+    def test_apex_members_refuse_ambiguous_and_oversized_payloads(self):
+        for names, limit in [(["unrelated"], 10), (["apex_payload.img"] * 2, 10),
+                             (["apex_payload.img"], 2)]:
+            with self.subTest(names=names, limit=limit):
+                stream = io.BytesIO()
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    with zipfile.ZipFile(stream, "w") as archive:
+                        for name in names:
+                            archive.writestr(name, b"image")
+                with zipfile.ZipFile(stream) as archive:
+                    with self.assertRaises(ValueError):
+                        OfflineFiles.member(archive, "apex_payload.img", limit)
+
     def test_checked_extent_extraction_preserves_source_and_refuses_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); source = root / "source.img"; original = fixture(); source.write_bytes(original)

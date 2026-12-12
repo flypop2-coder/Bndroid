@@ -9,7 +9,8 @@ import tarfile
 import zipfile
 
 from android_properties import encode_properties, runtime_properties
-from android_framework_inputs import framework_inputs_complete, service_inputs_complete
+from android_framework_inputs import (activitythread_inputs_complete,
+                                     framework_inputs_complete, service_inputs_complete)
 
 
 def service_profiles(mode):
@@ -18,7 +19,16 @@ def service_profiles(mode):
     profiles = [dict(uid=1000, executable="servicemanager", args=[], binder_managers=1,
                      service_grants=[(3, manager), (4, "u:r:bndroid_profile_0:s0")],
                      property_grants=["servicemanager.ready"], control_grants=[])]
-    if mode in ("framework-bridge", "framework-client"):
+    if mode == "framework-activitythread":
+        activity = "u:object_r:activity_service:s0"
+        control = "u:object_r:bndroid_application_service:s0"
+        profiles += [dict(uid=1001, executable="bndroid-app-manager", args=["10000", "2", "1", "--exit-on-death"], binder_managers=0,
+                          service_grants=[(2, manager), (3, activity), (3, control)], property_grants=["bndroid.application.ready"], control_grants=[]),
+                     dict(uid=10000, executable="app_process64", args=[], binder_managers=0,
+                          service_grants=[(2, manager), (2, activity)], property_grants=[], control_grants=[]),
+                     dict(uid=1002, executable="activitythread-client", args=[], binder_managers=0,
+                          service_grants=[(2, manager), (2, activity), (2, control)], property_grants=[], control_grants=[])]
+    elif mode in ("framework-bridge", "framework-client"):
         profiles += [dict(uid=1001, executable="bndroid-runtime-service", args=[], binder_managers=0,
                           service_grants=[(2, manager), (3, runtime)], property_grants=[], control_grants=[]),
                      dict(uid=10000, executable="service-bridge-client", args=["client"], binder_managers=0,
@@ -43,7 +53,7 @@ def main():
     parser.add_argument("--runtime", required=True, type=Path)
     parser.add_argument("--dex", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--mode", choices=("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"), default="java")
+    parser.add_argument("--mode", choices=("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"), default="java")
     args = parser.parse_args()
     provenance = json.loads((args.runtime / "art-provenance.json").read_text())
     framework = args.mode.startswith("framework")
@@ -52,9 +62,12 @@ def main():
     if framework and not framework_inputs_complete(provenance):
         raise SystemExit("Framework metadata/JNI inputs are incomplete; re-run extraction with --resume-framework --include-framework")
     bridge = args.mode in ("framework-bridge", "framework-client")
-    service_mode = args.mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client")
+    activity_thread = args.mode == "framework-activitythread"
+    service_mode = args.mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread")
     if service_mode and not service_inputs_complete(provenance):
         raise SystemExit("Service mode requires verified inputs from extract-android-services.py")
+    if activity_thread and not activitythread_inputs_complete(provenance):
+        raise SystemExit("ActivityThread requires verified JNI inputs from extract-activitythread-inputs.py")
     inputs = {}
     owned_inputs = {}
     for name, receipt in provenance["files"].items():
@@ -105,6 +118,9 @@ def main():
         if bridge:
             properties["bndroid.runtime.client_ready"] = ""
             mutable.append("bndroid.runtime.client_ready")
+        if activity_thread:
+            properties["bndroid.application.ready"] = ""
+            mutable.append("bndroid.application.ready")
         inputs["dev/__properties__"] = encode_properties(properties, mutable=mutable)
     if args.mode == "memfd":
         inputs["system/bin/memfd-probe"] = (args.dex.parent / "memfd-probe").read_bytes()
@@ -112,16 +128,16 @@ def main():
         inputs["system/bin/binder-probe"] = (args.dex.parent / "binder-probe").read_bytes()
     if args.mode == "poll":
         inputs["system/bin/poll-probe"] = (args.dex.parent / "poll-probe").read_bytes()
-    if service_mode and not bridge:
+    if service_mode and not bridge and not activity_thread:
         inputs["system/bin/launch-probe"] = (args.dex.parent / "launch-probe").read_bytes()
-    if bridge:
-        for name in ("bndroid-runtime-service", "service-bridge-client"):
+    if bridge or activity_thread:
+        for name in (("bndroid-app-manager", "activitythread-client") if activity_thread else ("bndroid-runtime-service", "service-bridge-client")):
             inputs["system/bin/" + name] = (args.dex.parent / name).read_bytes()
             owned_inputs["/system/bin/" + name] = hashlib.sha256(inputs["system/bin/" + name]).hexdigest()
         overlay = "product/etc/selinux/product_service_contexts"
         if overlay in inputs:
             raise SystemExit("Owned service-context overlay must not replace a verified source input")
-        inputs[overlay] = b"bndroid.runtime u:object_r:bndroid_runtime_service:s0\n"
+        inputs[overlay] = (b"bndroid.application u:object_r:bndroid_application_service:s0\n" if activity_thread else b"bndroid.runtime u:object_r:bndroid_runtime_service:s0\n")
         owned_inputs["/" + overlay] = hashlib.sha256(inputs[overlay]).hexdigest()
     if args.mode == "properties":
         inputs["system/bin/properties-probe"] = (args.dex.parent / "properties-probe").read_bytes()
@@ -139,6 +155,8 @@ def main():
     if not inputs["system/framework/bndroid-probe.dex"].startswith(b"dex\n"):
         raise SystemExit("Expected a standard DEX input")
     selected_dex = inputs["system/framework/bndroid-probe.dex"]
+    if activity_thread:
+        del inputs["system/framework/bndroid-probe.dex"]
     if args.mode == "managed":
         with zipfile.ZipFile(io.BytesIO(inputs["data/app/bndroid.runtime/base.apk"])) as apk:
             if apk.testzip() or len(apk.namelist()) != len(set(apk.namelist())):
@@ -201,14 +219,20 @@ def main():
         arguments += ["/system/bin", "--application", "--nice-name=bndroid.framework", "FrameworkMain"]
         if args.mode == "framework-client":
             arguments[-1] = "FrameworkServiceMain"
+        elif activity_thread:
+            arguments[-1] = "android.app.ActivityThread"
+            arguments.append("seq=1")
         environment += ["BOOTCLASSPATH=" + ":".join(provenance["framework"]["bootclasspath"]),
-                        "DEX2OATBOOTCLASSPATH=" + compiler_classpath,
-                        "CLASSPATH=/system/framework/bndroid-probe.dex"]
+                        "DEX2OATBOOTCLASSPATH=" + compiler_classpath]
+        # ActivityThread is already a boot class. Putting framework.jar in the
+        # application classpath makes ART extract its DEX a second time.
+        if not activity_thread:
+            environment.append("CLASSPATH=/system/framework/bndroid-probe.dex")
     launch = ["arg=" + s for s in arguments] + ["env=" + s for s in environment]
     if service_mode:
         launch = []
         profiles = service_profiles(args.mode)
-        if args.mode == "framework-client":
+        if args.mode == "framework-client" or activity_thread:
             profiles[2]["args"] = arguments[2:]
         for profile in profiles:
             launch += [f"profile={profile['index']}", f"uid={profile['uid']}", f"gid={profile['gid']}",
@@ -233,6 +257,14 @@ def main():
         receipt["launch_profiles"] = profiles
     if owned_inputs:
         receipt["owned_inputs_sha256"] = owned_inputs
+    if activity_thread:
+        contract = json.loads((args.dex.parent / "activitythread-contract.json").read_text())
+        if contract["sha256"] != provenance["files"]["/system/framework/framework.jar"]["sha256"]:
+            raise SystemExit("ActivityThread contract differs from frozen Framework")
+        receipt.pop("dex_sha256")
+        receipt["activitythread_contract"] = contract
+        receipt["application_entry_class"] = "android.app.ActivityThread"
+        receipt["apk_bound"] = False
     if framework or args.mode == "properties":
         receipt["boot_properties"] = properties
     args.output.with_suffix(".json").write_text(json.dumps(receipt, indent=2) + "\n")

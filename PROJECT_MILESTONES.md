@@ -14,6 +14,7 @@ This index follows the milestone locations established on GitHub. English pages 
 
 | Milestone | Recorded scope |
 | --- | --- |
+| [ActivityThread startup](docs/milestones/androidbox/ACTIVITY_THREAD_0.md) | Original application-thread registration, native launch admission, main-Looper callback and supervised death cleanup; APK binding remains open |
 | [Local APK](docs/milestones/androidbox/ANDROIDBOX_LOCAL_APK.md) | Local APK ingestion and early compatibility evidence |
 | [APK Install-0](docs/milestones/androidbox/ANDROIDBOX_APK_INSTALL_0.md) | Durable bounded package installation |
 | [APK Update-0](docs/milestones/androidbox/ANDROIDBOX_APK_UPDATE_0.md) | Persistent package updates |

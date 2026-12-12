@@ -1,0 +1,19 @@
+#ifndef BNDROID_APPLICATION_PROTOCOL_H
+#define BNDROID_APPLICATION_PROTOCOL_H
+#include "../runtime-service/protocol.h"
+
+#define ACTIVITY_DESCRIPTOR "android.app.IActivityManager"
+#define APPLICATION_THREAD_DESCRIPTOR "android.app.IApplicationThread"
+#define CALLBACK_DESCRIPTOR "android.os.IRemoteCallback"
+#define APPLICATION_SERVICE "bndroid.application"
+#define APPLICATION_DESCRIPTOR "org.bndroid.core.IApplicationControl"
+#define APPLICATION_CONTEXT "u:object_r:bndroid_application_service:s0"
+#define APPLICATION_READY "bndroid.application.ready"
+
+// Internal native-owner ABI; Android callers cannot reach these entry points.
+int32_t bndroid_app_authorize(uint32_t uid,uint32_t profile,uint64_t sequence);
+int32_t bndroid_app_attach(uint32_t pid,uint32_t uid,uint32_t profile,uint64_t sequence,uint64_t endpoint,uint64_t callback);
+int32_t bndroid_app_ack(uint32_t pid,uint32_t uid,uint32_t profile,uint64_t sequence,uint64_t callback);
+int32_t bndroid_app_death(uint64_t sequence,uint64_t endpoint);
+int32_t bndroid_app_snapshot(uint64_t output[5]);
+#endif

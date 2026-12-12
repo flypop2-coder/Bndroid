@@ -20,6 +20,28 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_activity_thread_requires_real_handler_callback_and_forced_app_teardown(self):
+        records = "APPLICATION_MANAGER_READY pid=3 uid=1001 target_uid=10000 profile=2 seq=1\n"
+        records += "ACTIVITY_THREAD_ATTACHED pid=4 uid=10000 profile=2 seq=1\n"
+        records += "ACTIVITY_THREAD_LOOPER_OK pid=4 uid=10000 profile=2 seq=1 callback_pid=0 original_handler=1\n"
+        records += "ACTIVITY_THREAD_CLIENT_OK pid=5 uid=1002 app_pid=4 seq=1 unauthorized_attach=1 original_looper=1\n"
+        records += "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=0 profile=1\n"
+        records += "ACTIVITY_THREAD_DEAD pid=4 uid=10000 profile=2 seq=1\n"
+        records += "LINUX_BINDER_OK opened=4 closed=4 submitted=12 replied=10 oneway=2 deaths=1 security_contexts=8 connections=0 transactions=0 buffers=0 nodes=0 references=0 call_frames=0 pending_fds=0\n"
+        records += "LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivered=3 live=0 watches=0\n"
+        records += "LINUX_PROCESS_EXIT pid=4294967299 code=0 native_handles=0\nLINUX_PROCESS_EXIT pid=4294967301 code=0 native_handles=0\nLINUX_THREADS_OK created=9 reaped=9 live=0 waiting=0\n"
+        records += PROOF.replace("native_processes=2 native_exits=2 native_reaped=2", "native_processes=4 native_exits=2 native_killed=2 native_reaped=4")
+        self.assertEqual(completion_status(records, "framework-activitythread"), "framework-activitythread-passed")
+        for old, new, error in (("callback_pid=0", "callback_pid=4", "invalid-activity-thread-callback"),
+                                ("ACTIVITY_THREAD_DEAD", "MISSING_DEATH", "missing-activity-thread-proof"),
+                                ("pid=4294967299", "pid=4294967300", "invalid-activity-thread-exits"),
+                                ("native_killed=2", "native_killed=0", "invalid-cleanup-proof"),
+                                ("opened=4", "opened=3", "missing-activity-thread-transport-proof"),
+                                ("bytes=0 profile=1", "bytes=0 profile=2", "missing-activity-thread-readiness-revocation"),
+                                ("oneway=2", "oneway=0", "missing-activity-thread-transport-proof"),
+                                ("seq=1", "seq=2", "invalid-native-launch-permit-proof")):
+            self.assertEqual(completion_status(records.replace(old, new), "framework-activitythread"), error)
+
     def test_service_bridge_requires_restart_authority_and_all_process_owners(self):
         provider = "RUNTIME_SERVICE_READY pid=3 uid=1001 instance=100\nRUNTIME_SERVICE_STOPPED instance=100\nRUNTIME_SERVICE_READY pid=3 uid=1001 instance=200\n"
         controller = "SERVICE_BRIDGE_CONTROLLER_OK pid=5 uid=1002 instance=100 control=authorized\n"

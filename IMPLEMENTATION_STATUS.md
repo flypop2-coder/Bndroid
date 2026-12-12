@@ -2,6 +2,26 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Original ActivityThread startup — November 7, 2026
+
+Original app_process/ART now enters `android.app.ActivityThread`. A native
+application manager admits its original IApplicationThread using native UID,
+launch profile and sequence, delivers a main-Looper ping, rejects foreign
+attachment, and observes Binder death after Init terminates the application.
+Death revokes the shared readiness property. The reusable Rust lifecycle owner
+guards stale callbacks/death events across PID and endpoint reuse.
+
+Verified offline Conscrypt extraction adds four original APEX libraries from the
+same local SDK image. All 354 previous input records are preserved; the new
+358-file set remains local. The launcher uses the original boot classpath without
+duplicating Framework DEX in an application classpath. No original library,
+boot class or service-context file is changed.
+
+See [ActivityThread startup](docs/milestones/androidbox/ACTIVITY_THREAD_0.md) for
+runtime evidence, input provenance and exact limits. This establishes original
+thread registration and main-loop dispatch. APK binding, Application/Activity
+creation, general app graphics and A1–A6 remain unfinished.
+
 ## Original ServiceManager and native policy update — November 6, 2026
 
 The unmodified local ServiceManager starts on Bndroid and answers the original

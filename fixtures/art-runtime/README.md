@@ -104,6 +104,15 @@ See [ART Managed-0](../../docs/milestones/androidbox/ART_MANAGED_0.md) for curre
 
 ## Framework entry
 
+`BNDROID_ART_MODE=framework-activitythread scripts/check-art-runtime.sh` enters
+the original `android.app.ActivityThread`, registers its application thread with
+the native application manager, verifies the original main-handler callback and
+reclaims the supervised process after Binder death. It requires the additional
+verified Conscrypt inputs described in [ActivityThread startup](../../docs/milestones/androidbox/ACTIVITY_THREAD_0.md)
+and [the manager guide](../../user/app-manager/README.md). There is no owned Java
+entry or application DEX in this mode. This does not bind an APK or create an
+Activity window; `full_android_apps` remains false.
+
 Extract the full source boot classpath, platform resources, timezone data and the recursive native dependencies of unmodified `app_process64` into a separate receipt directory:
 
 ```sh

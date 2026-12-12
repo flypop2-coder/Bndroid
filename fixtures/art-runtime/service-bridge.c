@@ -68,24 +68,8 @@ static AIBinder *discover(struct platform_api *api,AIBinder_Class *type) {
     }
     CHECK(binder && AIBinder_associateClass(binder,type));return binder;
 }
-struct property_value {uint32_t serial;bool ready;};
-static void read_property(void *cookie,const char *name,const char *value,uint32_t serial) {
-    (void)name;
-    struct property_value *result=cookie;result->serial=serial;result->ready=strcmp(value,"true")==0;
-}
 static void wait_property(const char *name) {
-    const prop_info *property=__system_property_find(name);CHECK(property);
-    struct timespec now;CHECK(clock_gettime(CLOCK_MONOTONIC,&now)==0);
-    int64_t deadline=(int64_t)now.tv_sec*1000000000+now.tv_nsec+(int64_t)property_wait_seconds*1000000000;
-    for(;;) {
-        struct property_value value;uint32_t next;
-        __system_property_read_callback(property,read_property,&value);
-        if(value.ready)return;
-        CHECK(clock_gettime(CLOCK_MONOTONIC,&now)==0);
-        int64_t remaining=deadline-((int64_t)now.tv_sec*1000000000+now.tv_nsec);CHECK(remaining>0);
-        struct timespec timeout={.tv_sec=remaining/1000000000,.tv_nsec=remaining%1000000000};
-        (void)__system_property_wait(property,value.serial,&next,&timeout);
-    }
+    CHECK(platform_wait_property(name,"true",(uint64_t)property_wait_seconds*1000));
 }
 static unsigned deaths;
 static void died(void *cookie){CHECK(cookie==&deaths);++deaths;}

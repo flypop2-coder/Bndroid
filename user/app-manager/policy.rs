@@ -1,0 +1,119 @@
+#![no_std]
+// The same allocation-free owner is exercised by bndr-sm's host tests.
+#[path = "../../crates/bndr-sm/src/application_lifecycle.rs"]
+mod lifecycle;
+use core::{
+    cell::UnsafeCell,
+    sync::atomic::{AtomicBool, Ordering},
+};
+use lifecycle::{Application, Error, LaunchPermit, Peer, Phase};
+
+struct Store {
+    locked: AtomicBool,
+    application: UnsafeCell<Application>,
+}
+// Every access is serialized; the guard is dropped before any Binder/FFI call.
+unsafe impl Sync for Store {}
+static STORE: Store = Store {
+    locked: AtomicBool::new(false),
+    application: UnsafeCell::new(Application::new()),
+};
+struct Guard;
+impl Drop for Guard {
+    fn drop(&mut self) {
+        STORE.locked.store(false, Ordering::Release);
+    }
+}
+fn with<T>(action: impl FnOnce(&mut Application) -> T) -> T {
+    while STORE
+        .locked
+        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+    let _guard = Guard;
+    action(unsafe { &mut *STORE.application.get() })
+}
+fn status(result: Result<(), Error>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(Error::PermissionDenied) => 1,
+        Err(Error::InvalidArgument) => 2,
+        Err(Error::InvalidState) => 3,
+        Err(Error::Stale) => 4,
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_authorize(uid: u32, profile: u32, sequence: u64) -> i32 {
+    status(with(|app| {
+        app.authorize_launch(LaunchPermit {
+            uid,
+            profile,
+            sequence,
+        })
+    }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_attach(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+    endpoint: u64,
+    callback: u64,
+) -> i32 {
+    status(with(|app| {
+        app.attach(Peer { pid, uid, profile }, sequence, endpoint, callback)
+    }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_ack(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+    callback: u64,
+) -> i32 {
+    status(with(|app| {
+        app.acknowledge(Peer { pid, uid, profile }, sequence, callback)
+    }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_death(sequence: u64, endpoint: u64) -> i32 {
+    status(with(|app| app.died(sequence, endpoint)))
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_app_snapshot(output: *mut u64) -> i32 {
+    if output.is_null() {
+        return 2;
+    }
+    let values = with(|app| {
+        let (phase, permit, peer) = app.snapshot();
+        [
+            match phase {
+                Phase::Vacant => 0,
+                Phase::AwaitingAttach => 1,
+                Phase::Attached => 2,
+                Phase::Responsive => 3,
+                Phase::Dead => 4,
+            },
+            peer.map_or(0, |p| p.pid as u64),
+            permit.map_or(0, |p| p.uid as u64),
+            permit.map_or(0, |p| p.profile as u64),
+            permit.map_or(0, |p| p.sequence),
+        ]
+    });
+    // Internal C adapter supplies writable storage for exactly five u64s.
+    unsafe {
+        core::ptr::copy_nonoverlapping(values.as_ptr(), output, values.len());
+    }
+    0
+}
+unsafe extern "C" {
+    fn abort() -> !;
+}
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    unsafe { abort() }
+}

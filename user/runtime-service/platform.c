@@ -2,6 +2,9 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <stdarg.h>
+#include <string.h>
+#include <sys/system_properties.h>
+#include <time.h>
 
 // Minimal platform callback ABI; SDK stubs do not ship libselinux headers.
 // All union members in the platform header are function pointers.
@@ -39,4 +42,26 @@ binder_status_t platform_status(AParcel *out,binder_exception_t exception) {
     if(!status)return STATUS_NO_MEMORY;
     binder_status_t result=AParcel_writeStatusHeader(out,status);
     AStatus_delete(status);return result;
+}
+
+struct property_value {const char *expected;uint32_t serial;bool matched;};
+static void read_property(void *cookie,const char *name,const char *value,uint32_t serial) {
+    (void)name;struct property_value *result=cookie;
+    result->serial=serial;result->matched=strcmp(value,result->expected)==0;
+}
+bool platform_wait_property(const char *name,const char *expected,uint64_t timeout_ms) {
+    if(!name || !expected || timeout_ms==0 || timeout_ms>86400000)return false;
+    const prop_info *property=__system_property_find(name);if(!property)return false;
+    struct timespec now;if(clock_gettime(CLOCK_MONOTONIC,&now)!=0)return false;
+    int64_t deadline=(int64_t)now.tv_sec*1000000000+now.tv_nsec+(int64_t)timeout_ms*1000000;
+    for(;;) {
+        struct property_value value={.expected=expected};uint32_t next;
+        __system_property_read_callback(property,read_property,&value);
+        if(value.matched)return true;
+        if(clock_gettime(CLOCK_MONOTONIC,&now)!=0)return false;
+        int64_t remaining=deadline-((int64_t)now.tv_sec*1000000000+now.tv_nsec);
+        if(remaining<=0)return false;
+        struct timespec timeout={.tv_sec=remaining/1000000000,.tv_nsec=remaining%1000000000};
+        (void)__system_property_wait(property,value.serial,&next,&timeout);
+    }
 }

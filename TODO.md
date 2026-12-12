@@ -173,6 +173,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Start the original ServiceManager with Init-issued service grants, authenticated Binder security contexts and a live shared readiness property; verify original NDK lookup/ping, denied property spoofing and full teardown.
 - [x] Register an owned native runtime provider with the original ServiceManager; verify real calls/caller identity, distinct maintenance authority, death notifications, stale references and rediscovery after Init reaps/restarts the provider.
 - [x] Run the original Framework Java client stack against a native provider using a reusable Java binding, authentic caller identity, denied maintenance/replacement, Binder-worker-to-main-Looper death delivery, rediscovery and normal VM cleanup; bound per-process mapping metadata for concurrent ART/services.
+- [x] Enter original ActivityThread, admit its IApplicationThread through native UID/profile/sequence policy, dispatch a main-Looper callback, reject foreign attachment and reclaim the supervised process after real Binder death. APK binding and A1 acceptance remain open.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
 - [ ] Run a non-customized managed APK through ActivityThread and Framework.

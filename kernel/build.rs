@@ -922,6 +922,7 @@ fn add_userspace_feature_cfgs(command: &mut Command) {
         "linux-launch-runtime",
         "service-manager-runtime",
         "service-bridge-runtime",
+        "activity-thread-runtime",
     ] {
         let key = format!("CARGO_FEATURE_{}", feature.replace('-', "_").to_uppercase());
         if env::var_os(key).is_some() {

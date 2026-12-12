@@ -16285,6 +16285,8 @@ fn init_ready(
         && stack_sentinel
             == if cfg!(feature = "service-bridge-runtime") {
                 5
+            } else if cfg!(feature = "activity-thread-runtime") {
+                4
             } else {
                 2
             }

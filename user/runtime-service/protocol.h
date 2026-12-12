@@ -27,5 +27,6 @@ struct platform_api {
 };
 bool platform_api_open(struct platform_api *api);
 binder_status_t platform_status(AParcel *out, binder_exception_t exception);
+bool platform_wait_property(const char *name,const char *expected,uint64_t timeout_ms);
 
 #endif

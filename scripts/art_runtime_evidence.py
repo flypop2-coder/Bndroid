@@ -18,6 +18,45 @@ def complete_lines(text, line):
     return len(re.findall("^" + re.escape(line + "\n"), text, re.MULTILINE))
 
 
+def activity_thread_status(text):
+    try:
+        manager = parse_marker(text, "APPLICATION_MANAGER_READY")
+        attached = parse_marker(text, "ACTIVITY_THREAD_ATTACHED")
+        looper = parse_marker(text, "ACTIVITY_THREAD_LOOPER_OK")
+        dead = parse_marker(text, "ACTIVITY_THREAD_DEAD")
+        client = parse_marker(text, "ACTIVITY_THREAD_CLIENT_OK")
+        if not all((manager, attached, looper, dead, client)):
+            return "missing-activity-thread-proof"
+        if manager.get("uid") != "1001" or manager.get("target_uid") != "10000" or manager.get("profile") != "2" or manager.get("seq") != "1":
+            return "invalid-native-launch-permit-proof"
+        if any(record.get(key) != value for record in (attached, looper, dead)
+               for key, value in (("uid", "10000"), ("profile", "2"), ("seq", "1"))):
+            return "invalid-activity-thread-identity"
+        if not attached.get("pid") or any(record.get("pid") != attached["pid"] for record in (looper, dead)):
+            return "invalid-activity-thread-identity"
+        if looper.get("callback_pid") != "0" or looper.get("original_handler") != "1":
+            return "invalid-activity-thread-callback"
+        if client.get("uid") != "1002" or client.get("app_pid") != attached["pid"] or client.get("seq") != "1" or any(client.get(k) != "1" for k in ("unauthorized_attach", "original_looper")):
+            return "invalid-activity-thread-client-proof"
+        positions = [text.index(marker + " ") for marker in ("ACTIVITY_THREAD_ATTACHED", "ACTIVITY_THREAD_LOOPER_OK", "ACTIVITY_THREAD_CLIENT_OK", "ACTIVITY_THREAD_DEAD")]
+        if positions != sorted(positions):
+            return "invalid-activity-thread-order"
+        cleared = "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=0 profile=1"
+        if complete_lines(text, cleared) != 1 or not positions[2] < text.index(cleared) < positions[3]:
+            return "missing-activity-thread-readiness-revocation"
+        exits = re.findall(r"^LINUX_PROCESS_EXIT pid=(\d+) code=0 native_handles=0$", text, re.MULTILINE)
+        owners = [int(manager["pid"]), int(client["pid"]), int(attached["pid"])]
+        if any(pid <= 0 for pid in owners) or len(set(owners)) != 3 or sorted(int(pid) & 0xffffffff for pid in exits) != sorted(owners[:2]):
+            return "invalid-activity-thread-exits"
+        binder = parse_marker(text, "LINUX_BINDER_OK")
+        # Four resident participants, with no provider restart in this mode.
+        if not binder or any(int(binder.get(key, 0)) < minimum for key, minimum in (("opened", 4), ("oneway", 2), ("deaths", 1), ("security_contexts", 3))):
+            return "missing-activity-thread-transport-proof"
+    except (ValueError, KeyError):
+        return "invalid-activity-thread-record"
+    return None
+
+
 def service_bridge_status(text, managed=False):
     """Require both provider instances, authority checks and generation cleanup."""
     try:
@@ -83,13 +122,18 @@ def completion_status(text, mode):
         "framework-services": "SERVICE_MANAGER_CLIENT_OK upstream=1 lookup=1 ping=1 uid=10000\n",
         "framework-bridge": "",
         "framework-client": "",
+        "framework-activitythread": "",
         "framework": "FRAMEWORK_MAIN_OK parcel=1 bundle=1 looper=1 delayed=1 wake=1\n",
         "java": "ART_JAVA_CORE_OK sum=4950 exceptions=1 collections=1\n",
         "managed": "ART_MANAGED_OK java_threads=3 monitors=1 interrupt=1 gc=1 jni=1 native_thread=1 clocks=1\n",
         "signals": "ART_SIGNALS_OK handlers=1 altstack=1 registers=1 masks=1 realtime=1 faults=1 threads=1 restart=1 waits=1\n",
     }[mode]
-    if mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client"):
-        if mode in ("framework-bridge", "framework-client"):
+    if mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread"):
+        if mode == "framework-activitythread":
+            activity_error = activity_thread_status(text)
+            if activity_error:
+                return activity_error
+        elif mode in ("framework-bridge", "framework-client"):
             bridge_error = service_bridge_status(text, managed=mode == "framework-client")
             if bridge_error:
                 return bridge_error
@@ -189,6 +233,8 @@ def completion_status(text, mode):
         required.update(native_exits="1", native_killed="1")
     elif mode in ("framework-bridge", "framework-client"):
         required.update(native_processes="5", native_exits="3", native_killed="2", native_reaped="5")
+    elif mode == "framework-activitythread":
+        required.update(native_processes="4", native_exits="2", native_killed="2", native_reaped="4")
     if any(proof.get(key) != value for key, value in required.items()):
         return "invalid-cleanup-proof"
     exits = re.findall(r"^LINUX_PROCESS_EXIT pid=(\d+) code=0 native_handles=0$", text, re.MULTILINE)
@@ -317,7 +363,7 @@ def main():
     process = None
     text = ""
     status = "timeout"
-    if mode not in ("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"):
+    if mode not in ("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"):
         raise SystemExit("Unknown ART mode")
     with tempfile.NamedTemporaryFile(prefix="bndroid-art-entropy-") as entropy:
         entropy.write(os.urandom(65536))
@@ -360,7 +406,8 @@ def main():
                "managed_runtime_verified": mode == "managed" and status == "managed-passed",
                "apk_dex_jni_verified": mode == "managed" and status == "managed-passed",
                "launch_profiles_verified": mode == "framework-identities" and status == "framework-identities-passed",
-               "service_manager_verified": mode in ("framework-services", "framework-bridge", "framework-client") and status == mode + "-passed",
+               "service_manager_verified": mode in ("framework-services", "framework-bridge", "framework-client", "framework-activitythread") and status == mode + "-passed",
+               "activity_thread_attach_verified": mode == "framework-activitythread" and status == "framework-activitythread-passed",
                "service_bridge_verified": mode in ("framework-bridge", "framework-client") and status == mode + "-passed",
                "framework_service_client_verified": mode == "framework-client" and status == "framework-client-passed",
                "framework_frontend_verified": mode == "framework-help" and status == "framework-help-passed",

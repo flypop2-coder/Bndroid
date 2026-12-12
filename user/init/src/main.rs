@@ -2155,7 +2155,13 @@ fn process_terminate_self_test() -> ! {
     }
 }
 
-#[cfg(all(feature = "linux-abi-runtime", not(feature = "service-bridge-runtime")))]
+#[cfg(all(
+    feature = "linux-abi-runtime",
+    not(any(
+        feature = "service-bridge-runtime",
+        feature = "activity-thread-runtime"
+    ))
+))]
 fn linux_abi_init(system_root: u64) -> ! {
     let mut previous_pid = 0;
     #[cfg(feature = "binder-runtime")]
@@ -2241,40 +2247,49 @@ fn linux_abi_init(system_root: u64) -> ! {
     }
 }
 
+#[cfg(any(
+    feature = "service-bridge-runtime",
+    feature = "activity-thread-runtime"
+))]
+fn spawn_linux_profile(profile: u64) -> Option<u64> {
+    let channel = syscall(SyscallNumber::ChannelCreate, 0, 0, 0);
+    if channel.status != Status::Ok.raw() {
+        return None;
+    }
+    let child = syscall(
+        SyscallNumber::ProcessSpawn,
+        channel.out2,
+        UserImageId::LinuxApp.raw(),
+        profile << bndr_abi::PROCESS_SPAWN_LINUX_PROFILE_SHIFT,
+    );
+    let _ = syscall(SyscallNumber::HandleClose, channel.out1, 0, 0);
+    if child.status != Status::Ok.raw() {
+        let _ = syscall(SyscallNumber::HandleClose, channel.out2, 0, 0);
+        None
+    } else {
+        Some(child.out1)
+    }
+}
+#[cfg(any(
+    feature = "service-bridge-runtime",
+    feature = "activity-thread-runtime"
+))]
+fn cleanup_linux_children(children: &mut [u64; 4]) {
+    for pid in children.iter().copied().filter(|p| *p != 0) {
+        let _ = syscall(SyscallNumber::ProcessTerminate, pid, 0, 0);
+    }
+    for pid in children.iter_mut().filter(|p| **p != 0) {
+        let _ = syscall(SyscallNumber::ProcessWait, *pid, 0, 0);
+        *pid = 0;
+    }
+}
+
 #[cfg(feature = "service-bridge-runtime")]
 fn linux_abi_init(system_root: u64) -> ! {
-    fn spawn(profile: u64) -> Option<u64> {
-        let channel = syscall(SyscallNumber::ChannelCreate, 0, 0, 0);
-        if channel.status != Status::Ok.raw() {
-            return None;
-        }
-        let child = syscall(
-            SyscallNumber::ProcessSpawn,
-            channel.out2,
-            UserImageId::LinuxApp.raw(),
-            profile << bndr_abi::PROCESS_SPAWN_LINUX_PROFILE_SHIFT,
-        );
-        let _ = syscall(SyscallNumber::HandleClose, channel.out1, 0, 0);
-        if child.status != Status::Ok.raw() {
-            let _ = syscall(SyscallNumber::HandleClose, channel.out2, 0, 0);
-            None
-        } else {
-            Some(child.out1)
-        }
-    }
-    fn cleanup(children: &mut [u64; 4]) {
-        for pid in children.iter().copied().filter(|p| *p != 0) {
-            let _ = syscall(SyscallNumber::ProcessTerminate, pid, 0, 0);
-        }
-        for pid in children.iter_mut().filter(|p| **p != 0) {
-            let _ = syscall(SyscallNumber::ProcessWait, *pid, 0, 0);
-            *pid = 0;
-        }
-    }
     let mut children = [0; 4];
     for index in 0..children.len() {
-        let Some(pid) = spawn(index as u64) else {
-            cleanup(&mut children);
+        let Some(pid) = spawn_linux_profile(index as u64) else {
+            cleanup_linux_children(&mut children);
             fail(0x7301);
         };
         children[index] = pid;
@@ -2282,7 +2297,7 @@ fn linux_abi_init(system_root: u64) -> ! {
     if syscall(SyscallNumber::ProcessWait, children[0], 2, 0).status
         != Status::InvalidArgument.raw()
     {
-        cleanup(&mut children);
+        cleanup_linux_children(&mut children);
         fail(0x7302);
     }
     let mut restarted = false;
@@ -2303,18 +2318,18 @@ fn linux_abi_init(system_root: u64) -> ! {
                 continue;
             }
             if result.status != Status::Ok.raw() {
-                cleanup(&mut children);
+                cleanup_linux_children(&mut children);
                 fail(0x7303);
             }
             children[index] = 0;
             if result.out1 != 0 || result.out2 != ProcessTerminationReason::Exited.raw() {
-                cleanup(&mut children);
+                cleanup_linux_children(&mut children);
                 fail(0x7303);
             }
             match index {
                 1 if !restarted => {
-                    let Some(next) = spawn(1) else {
-                        cleanup(&mut children);
+                    let Some(next) = spawn_linux_profile(1) else {
+                        cleanup_linux_children(&mut children);
                         fail(0x7304);
                     };
                     children[1] = next;
@@ -2329,14 +2344,14 @@ fn linux_abi_init(system_root: u64) -> ! {
                         .status
                             != Status::NotFound.raw()
                     {
-                        cleanup(&mut children);
+                        cleanup_linux_children(&mut children);
                         fail(0x7305);
                     }
                 }
                 2 if restarted => client_done = true,
                 3 => {}
                 _ => {
-                    cleanup(&mut children);
+                    cleanup_linux_children(&mut children);
                     fail(0x7306);
                 }
             }
@@ -2357,7 +2372,7 @@ fn linux_abi_init(system_root: u64) -> ! {
             || waited.out1 != PROCESS_KILLED_EXIT_CODE
             || waited.out2 != ProcessTerminationReason::Killed.raw()
         {
-            cleanup(&mut children);
+            cleanup_linux_children(&mut children);
             fail(0x7307);
         }
     }
@@ -2366,6 +2381,96 @@ fn linux_abi_init(system_root: u64) -> ! {
             != Status::Ok.raw()
     {
         fail(0x7308);
+    }
+    loop {
+        wait_for_lower_el_timer_preemption();
+    }
+}
+
+#[cfg(feature = "activity-thread-runtime")]
+fn linux_abi_init(system_root: u64) -> ! {
+    let mut children = [0; 4];
+    for index in 0..4 {
+        let Some(pid) = spawn_linux_profile(index as u64) else {
+            cleanup_linux_children(&mut children);
+            fail(0x7401);
+        };
+        children[index] = pid;
+    }
+    let mut controller_done = false;
+    let mut application_stopped = false;
+    let mut manager_done = false;
+    loop {
+        if controller_done && !application_stopped {
+            let stopped = syscall(SyscallNumber::ProcessTerminate, children[2], 0, 0);
+            let waited = syscall(SyscallNumber::ProcessWait, children[2], 0, 0);
+            if waited.status == Status::Ok.raw() {
+                children[2] = 0;
+            }
+            if stopped.status != Status::Ok.raw()
+                || waited.status != Status::Ok.raw()
+                || waited.out1 != PROCESS_KILLED_EXIT_CODE
+                || waited.out2 != ProcessTerminationReason::Killed.raw()
+            {
+                cleanup_linux_children(&mut children);
+                fail(0x7402);
+            }
+            application_stopped = true;
+        }
+        for index in 0..4 {
+            if children[index] == 0 {
+                continue;
+            }
+            let waited = syscall(
+                SyscallNumber::ProcessWait,
+                children[index],
+                bndr_abi::PROCESS_WAIT_NONBLOCK,
+                0,
+            );
+            if waited.status == Status::ShouldWait.raw() {
+                continue;
+            }
+            if waited.status != Status::Ok.raw() {
+                cleanup_linux_children(&mut children);
+                fail(0x7403);
+            }
+            children[index] = 0;
+            if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
+                cleanup_linux_children(&mut children);
+                fail(0x7404);
+            }
+            match index {
+                3 => controller_done = true,
+                1 if application_stopped => manager_done = true,
+                _ => {
+                    cleanup_linux_children(&mut children);
+                    fail(0x7405);
+                }
+            }
+        }
+        if manager_done {
+            break;
+        }
+        wait_for_lower_el_timer_preemption();
+    }
+    let stopped = syscall(SyscallNumber::ProcessTerminate, children[0], 0, 0);
+    let waited = syscall(SyscallNumber::ProcessWait, children[0], 0, 0);
+    if waited.status == Status::Ok.raw() {
+        children[0] = 0;
+    }
+    if stopped.status != Status::Ok.raw()
+        || waited.status != Status::Ok.raw()
+        || waited.out1 != PROCESS_KILLED_EXIT_CODE
+        || waited.out2 != ProcessTerminationReason::Killed.raw()
+    {
+        cleanup_linux_children(&mut children);
+        fail(0x7406);
+    }
+    if syscall(SyscallNumber::HandleClose, system_root, 0, 0).status != Status::Ok.raw()
+        || syscall(SyscallNumber::InitReady, INIT_READY_MAGIC, 0x4c4e5831, 4).status
+            != Status::Ok.raw()
+    {
+        fail(0x7407);
     }
     loop {
         wait_for_lower_el_timer_preemption();
