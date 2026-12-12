@@ -66,10 +66,12 @@ def inspect(folder):
             raise ValueError("a pass lacks binding or disk proof")
         checks.append("bind")
         policy = package["counter_demo"] and int(package["version"]) >= 4
-        if "signer_sha256" in package or policy:
+        if "signer_sha256" in package or policy or "configuration_splits" in package:
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
+            if package.get("configuration_splits"):
+                checks.append(f"splits={package['split_count']}")
         elif summary.get("apk_signers_verified"):
             raise ValueError("unexpected signer evidence")
         if policy:
@@ -210,7 +212,8 @@ def inspect(folder):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
-                version=int(package["version"]), sha256=digest,
+                version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
+                configuration_splits=package.get("configuration_splits", []),
                 minimum=int(package["minimum"]), target=int(package["target"]),
                 abi="arm64-v8a" if package["native"] == "true" else "DEX", mode=mode,
                 framework_sha256=contract, build=root["source"]["source"]["build_fingerprint"],
@@ -226,11 +229,11 @@ def markdown(rows):
     yield "Each row describes one guest run. Empty checks indicate no verified pass."
     yield "Diagnostics include optional API calls. These observations do not establish general compatibility."
     yield ""
-    yield "| Run | Package | Activity | SHA-256 prefix | Min / target | Payload | Mode | Result | Verified | Diagnostics |"
+    yield "| Run | Package | Activity | Install SHA-256 prefix | Min / target | Payload | Mode | Result | Verified | Diagnostics |"
     yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     for row in rows:
         activity = row["component"].removeprefix(row["package"] + ".") if row["mode"] != "application" else ""
-        fields = [row["run"], row["package"], activity, row["sha256"][:12], f"{row['minimum']} / {row['target']}",
+        fields = [row["run"], row["package"], activity, row.get("install_sha256", row["sha256"])[:12], f"{row['minimum']} / {row['target']}",
                   row["abi"], row["mode"], row["status"], ", ".join(row["checks"]), ", ".join(row["gaps"])]
         yield "| " + " | ".join(field.replace("|", r"\|").replace("\n", " ") or "—" for field in fields) + " |"
 

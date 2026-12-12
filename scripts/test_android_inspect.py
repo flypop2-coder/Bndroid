@@ -130,7 +130,7 @@ class InspectionTests(unittest.TestCase):
         with patch("android_apk_input.subprocess.run") as tool, self.assertRaisesRegex(ValueError, "损坏"):
             inspect_apk(self.path, {})
         tool.assert_not_called()
-        with patch("android_inspect.verified_apk", side_effect=ValueError("untrusted payload")), \
+        with patch("android_inspect.verified_package", side_effect=ValueError("untrusted payload")), \
                 self.assertRaisesRegex(ValueError, "无法解析"):
             inspect_apk(self.path, {})
         for suffix in ("apks", "apkm", "xapk", "aab"):

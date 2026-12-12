@@ -66,7 +66,7 @@ def apk_status(text, package, attached, client, exits):
     if (not proof or owner not in exits or int(owner) & 0xffffffff != int(registered["pid"])
             or proof.get("uid") != "1003" or any(proof.get(k) != registered[k] for k in ("pid", "package", "sha256"))):
         return "invalid-package-stage"
-    if ("signer_sha256" in package or (package.get("counter_demo") and int(package["version"]) >= 4)):
+    if ("signer_sha256" in package or "configuration_splits" in package or (package.get("counter_demo") and int(package["version"]) >= 4)):
         if not catalog_proof(text, package):
             return "invalid-apk-catalog"
     shutdown = f"ANDROID_LOG pid={owner} buffer=0 priority=3 tag=AndroidRuntime message=Shutting down VM"

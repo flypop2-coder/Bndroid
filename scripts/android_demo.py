@@ -28,7 +28,7 @@ HINTS = {
     "paint": "在画布上按住鼠标拖动绘画。",
     "notes": "英文键盘输入，Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「加一」「查看详情」，再试试「加一并返回」。也可用 Tab 或方向键选中按钮，回车确认。",
-    "apk": "仅限你信任的单文件签名 APK。依赖其他系统服务的应用可能无法启动。",
+    "apk": "仅限你信任的签名 APK 或配置包目录。依赖其他系统服务的应用可能无法启动。",
 }
 
 
@@ -92,15 +92,17 @@ def local_path(raw):
     if isinstance(raw, str):
         raw = raw.strip()
     path = Path(raw).expanduser()
-    if not path.is_file() and isinstance(raw, str):
+    if (not raw or not path.exists()) and isinstance(raw, str):
         parts = shlex.split(str(raw))
         if len(parts) != 1:
-            raise ValueError("请拖入一个 APK 文件。")
+            raise ValueError("请拖入一个 APK 文件或一个包含 base.apk 的文件夹。")
         path = Path(parts[0]).expanduser()
+    if path.is_dir() and (path / "base.apk").is_file():
+        return path.resolve()
     if path.suffix.lower() in (".apks", ".aab", ".xapk", ".apkm"):
-        raise ValueError("当前仅支持独立签名的 .apk 文件。请使用包含完整资源和代码的单文件版本。")
+        raise ValueError("不支持直接打开此格式。请选择单文件 APK 或包含 base.apk 和匹配配置包的目录。")
     if not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() != ".apk":
-        raise ValueError("找不到可读取的 APK 文件。")
+        raise ValueError("找不到可读取的 APK 文件或含 base.apk 的目录。")
     return path.resolve()
 
 
@@ -219,6 +221,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False):
             return
         component = choose(info, component, interactive)
         env["BNDROID_APK_SHA256"] = info["apk_sha256"]
+        env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
     preflight(env, name in ("paint", "suite", "check"), name in ("counter", "suite", "check"))
     if name == "check":
         return
@@ -252,7 +255,7 @@ def menu():
         print("  1  原版画板        鼠标绘画")
         print("  2  随手记          键盘输入和历史版本")
         print("  3  计数器          原生库、页面跳转和结果回传")
-        print("  4  本地 APK        只打开你信任的单文件签名应用")
+        print("  4  本地 APK        打开可信签名 APK 或含 base.apk 的文件夹")
         print("  5  统一验收        顺序运行前三项，保存截图和报告")
         print("  6  检查运行环境    不启动虚拟机")
         print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
@@ -265,7 +268,7 @@ def menu():
             continue
         try:
             name = options[int(choice) - 1]
-            apk = local_path(input("将 APK 拖到这里并按回车  ")) if name in ("apk", "inspect") else None
+            apk = local_path(input("将 APK 或配置包文件夹拖到这里并按回车  ")) if name in ("apk", "inspect") else None
             launch(name, apk, interactive=True)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
@@ -275,7 +278,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--demo", choices=DEMOS, help="运行内置演示")
-    group.add_argument("--apk", type=Path, help="运行本地签名 APK")
+    group.add_argument("--apk", type=Path, help="运行本地签名 APK 或含 base.apk 的配置包目录")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
     group.add_argument("--suite", action="store_true", help="在三个新会话中统一验收")

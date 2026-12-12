@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
   echo "Usage: scripts/run-android-apk.sh [--activity|--window|--capture] [--native|--notes|[--component CLASS] local-signed.apk]"
+  echo "A local path can also be a folder of base.apk and matching configuration APKs."
   echo "Omit the path for the signed Counter. All modes use temporary storage."
   echo "By default, run the Application callback headlessly."
   echo "--native builds Counter with its arm64-v8a JNI library."
@@ -52,8 +53,14 @@ if [[ -n "$mode" ]]; then export BNDROID_APK_ACTIVITY=1; fi
 if [[ "$mode" == --capture || "$mode" == --window ]]; then export BNDROID_APK_SCREEN="$mode"; fi
 if [[ -n "$native" ]]; then export BNDROID_APK_NATIVE=1; fi
 if [[ "$#" -eq 1 ]]; then
-  if [[ ! -f "$1" || ! -r "$1" ]]; then echo "APK is not a readable file: $1" >&2; exit 2; fi
-  export BNDROID_APK="$(cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"
+  if [[ -d "$1" && -f "$1/base.apk" && -r "$1/base.apk" ]]; then
+    export BNDROID_APK="$(cd -- "$1" && pwd)"
+  elif [[ -f "$1" && -r "$1" ]]; then
+    export BNDROID_APK="$(cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"
+  else
+    echo "Expected a readable APK or directory containing base.apk" >&2
+    exit 2
+  fi
 fi
 cd "$ROOT"
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"

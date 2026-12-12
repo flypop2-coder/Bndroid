@@ -10,7 +10,7 @@ KEYS="$ROOT/fixtures/androidbox-resource-demo"
 
 sign_app() {
   local work="$1" output="$2"
-  python3 - "$work" <<'PY'
+  python3 - "$work" "${3:-include}" <<'PY'
 from pathlib import Path
 import sys
 import zipfile
@@ -18,12 +18,18 @@ app = Path(sys.argv[1])
 with zipfile.ZipFile(app / "unsigned.apk", "a") as archive:
     archive.writestr(zipfile.ZipInfo("classes.dex"), (app / "dex/classes.dex").read_bytes())
     library = app / "libcounter.so"
-    if library.is_file():
+    if library.is_file() and sys.argv[2] == "include":
         archive.writestr(zipfile.ZipInfo("lib/arm64-v8a/libcounter.so"), library.read_bytes())
 PY
-  "$TOOLS/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
+  align_and_sign "$work/unsigned.apk" "$output"
+}
+
+align_and_sign() {
+  local unsigned="$1" output="$2"
+  local aligned="$unsigned.aligned"
+  "$TOOLS/zipalign" -P 16 -f 4 "$unsigned" "$aligned"
   "$TOOLS/apksigner" sign --key "$KEYS/test-only-apk-signing-key.pk8" --cert "$KEYS/test-only-apk-signing-cert.pem" \
-    --v4-signing-enabled false --out "$output" "$work/aligned.apk"
+    --v4-signing-enabled false --out "$output" "$aligned"
 }
 
 # Called only after admission, using the name from the verified APK snapshot.
@@ -35,6 +41,14 @@ if [[ "${1:-}" == --preview ]]; then
   "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/preview/dex" "$OUT/preview/classes/org/bndroid/preview/"*.class
   sign_app "$OUT/preview" "$OUT/preview.apk"
   exit 0
+fi
+
+# Build a separate test input with its own language, density and ABI packages.
+split=false
+if [[ "${1:-}" == --split-counter ]]; then
+  split=true
+  export BNDROID_APK_NATIVE=1
+  unset BNDROID_APK_NOTES BNDROID_APK BNDROID_APK_CRASH_PROBE
 fi
 
 mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
@@ -57,16 +71,24 @@ if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
 elif [[ -z "${BNDROID_APK:-}" ]]; then
   mkdir -p "$OUT/app/generated" "$OUT/app/classes" "$OUT/app/dex"
   "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/app/res.zip"
+  resources=("$OUT/app/res.zip")
+  if [[ "$split" == true ]]; then
+    mkdir "$OUT/split-counter"
+    "$TOOLS/aapt2" compile --dir "$SOURCE/split/res" -o "$OUT/app/config.zip"
+    resources+=("$OUT/app/config.zip" --split "$OUT/app/en.apk:en" --split "$OUT/app/density.apk:xhdpi")
+  fi
   "$TOOLS/aapt2" link -o "$OUT/app/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
-    --java "$OUT/app/generated" -I "$ANDROID" "$OUT/app/res.zip"
+    --java "$OUT/app/generated" -I "$ANDROID" "${resources[@]}"
   # Keep the application's independent PackageManager check synchronized
   # with the input manifest when a capture protocol changes.
-  python3 - "$SOURCE/AndroidManifest.xml" > "$OUT/app/generated/BuildConfig.java" <<'PY'
+  version=$(python3 - "$SOURCE/AndroidManifest.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
-version = int(ET.parse(sys.argv[1]).getroot().attrib["{http://schemas.android.com/apk/res/android}versionCode"])
-print("package org.bndroid.counter; final class BuildConfig { static final long VERSION_CODE = %dL; }" % version)
+print(int(ET.parse(sys.argv[1]).getroot().attrib["{http://schemas.android.com/apk/res/android}versionCode"]))
 PY
+)
+  printf 'package org.bndroid.counter; final class BuildConfig { static final long VERSION_CODE = %sL; static final boolean SPLIT = %s; }\n' \
+    "$version" "$split" > "$OUT/app/generated/BuildConfig.java"
   math="$SOURCE/java/CounterMath.java"
   if [[ "${BNDROID_APK_NATIVE:-}" == 1 ]]; then
     math="$SOURCE/native/CounterMath.java"
@@ -86,5 +108,23 @@ PY
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/app/classes" \
     "$SOURCE/"*.java "$math" "$OUT/app/generated/BuildConfig.java" "$OUT/app/generated/org/bndroid/counter/R.java"
   "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/app/dex" "$OUT/app/classes/org/bndroid/counter/"*.class
-  sign_app "$OUT/app" "$OUT/counter.apk"
+  if [[ "$split" == true ]]; then
+    "$TOOLS/aapt2" link -o "$OUT/app/abi.apk" -I "$ANDROID" --version-code "$version" \
+      --manifest "$SOURCE/split/AndroidManifest.xml"
+    python3 - "$OUT/app" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+folder = Path(sys.argv[1])
+with zipfile.ZipFile(folder / "abi.apk", "a") as archive:
+    archive.writestr(zipfile.ZipInfo("lib/arm64-v8a/libcounter.so"), (folder / "libcounter.so").read_bytes())
+PY
+    sign_app "$OUT/app" "$OUT/split-counter/base.apk" separate
+    for name in en density abi; do
+      align_and_sign "$OUT/app/$name.apk" "$OUT/split-counter/$name.apk"
+    done
+    echo "SPLIT_COUNTER_DIR=$OUT/split-counter"
+  else
+    sign_app "$OUT/app" "$OUT/counter.apk"
+  fi
 fi

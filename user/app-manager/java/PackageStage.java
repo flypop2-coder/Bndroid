@@ -23,6 +23,7 @@ import java.io.FileInputStream;
 import java.lang.reflect.Method;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -48,15 +49,51 @@ public final class PackageStage {
             int n;
             while ((n = input.read(buffer)) != -1) digest.update(buffer, 0, n);
         }
+        return hex(digest.digest());
+    }
+
+    private static String hex(byte[] hash) {
         StringBuilder result = new StringBuilder();
-        for (byte b : digest.digest()) result.append(Integer.toHexString((b & 255) | 256).substring(1));
+        for (byte b : hash) result.append(Integer.toHexString((b & 255) | 256).substring(1));
         return result.toString();
+    }
+
+    // Directory parsing sorts by the split name inside each binary manifest.
+    // Match it against the host receipt and never use names as file paths.
+    private static void installSplits(Object parsed, ApplicationInfo app, File base,
+                                      Properties spec, int count) throws Exception {
+        Class<?> type = parsed.getClass();
+        String[] paths = (String[])type.getField("splitCodePaths").get(parsed);
+        int[] flags = (int[])type.getField("splitFlags").get(parsed);
+        require(base.getPath().equals(type.getField("baseCodePath").get(parsed))
+                && app.splitNames != null && app.splitNames.length == count
+                && flags != null && flags.length == count && paths != null && paths.length == count,
+                "unexpected cluster layout");
+        StringBuilder receipt = new StringBuilder(spec.getProperty("sha256")).append('\n');
+        for (int i = 0; i < count; i++) {
+            String key = "split." + i;
+            String name = app.splitNames[i];
+            File file = new File(base.getParentFile(), "split_" + i + ".apk");
+            require(name.matches("config\\.[A-Za-z0-9_]{1,96}") && name.equals(spec.getProperty(key + ".name"))
+                    && file.getPath().equals(paths[i]) && (flags[i] & ApplicationInfo.FLAG_HAS_CODE) == 0,
+                    "unsupported configuration split");
+            String hash = sha256(file);
+            require(hash.equals(spec.getProperty(key + ".sha256")), "split digest mismatch");
+            receipt.append(name).append('=').append(hash).append('\n');
+        }
+        String digest = hex(MessageDigest.getInstance("SHA-256").digest(receipt.toString().getBytes("US-ASCII")));
+        require(digest.equals(spec.getProperty("install_sha256")), "package set digest mismatch");
+        app.splitSourceDirs = paths.clone();
+        app.splitPublicSourceDirs = paths.clone();
     }
 
     private static PackageInfo parse(Properties spec, File apk, List<IntentFilter> mainFilters) throws Exception {
         Class<?> parser = Class.forName("android.content.pm.PackageParser");
-        Object parsed = parser.getMethod("parseMonolithicPackage", File.class, int.class)
-                .invoke(parser.getConstructor().newInstance(), apk, 0);
+        int count = Integer.parseInt(spec.getProperty("split_count", "0"));
+        require(count >= 0 && count <= 16, "split count");
+        Object parsed = parser.getMethod(count == 0 ? "parseMonolithicPackage" : "parsePackage",
+                        File.class, int.class)
+                .invoke(parser.getConstructor().newInstance(), count == 0 ? apk : apk.getParentFile(), 0);
         Class<?> type = parsed.getClass();
         String name = spec.getProperty("package");
         String launcher = spec.getProperty("launcher");
@@ -99,10 +136,11 @@ public final class PackageStage {
             ApplicationInfo.class.getMethod(method, String.class).invoke(app, apk.getParent());
         for (String method : new String[] {"setBaseCodePath", "setBaseResourcePath"})
             ApplicationInfo.class.getMethod(method, String.class).invoke(app, apk.getPath());
+        if (count > 0) installSplits(parsed, app, apk, spec, count);
         ApplicationInfo.class.getMethod("initForUser", int.class).invoke(app, 0);
         // PackageParser expects the direct-boot match flags normally supplied
         // by the system package service. User 0 starts unlocked here.
-        // Run the original Framework verifier on the same immutable base.apk.
+        // The original verifier checks base.apk and each split, including signer equality.
         parser.getMethod("collectCertificates", type, boolean.class).invoke(null, parsed, false);
         int flags = PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_SIGNATURES
                 | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
@@ -113,6 +151,12 @@ public final class PackageStage {
         require(pkg != null && pkg.getLongVersionCode() == Long.parseLong(spec.getProperty("version"))
                 && pkg.applicationInfo.uid == app.uid && apk.getPath().equals(pkg.applicationInfo.sourceDir)
                 && pkg.applicationInfo.dataDir != null, "installed package metadata");
+        if (count > 0) {
+            require(Arrays.equals(app.splitNames, pkg.splitNames)
+                    && Arrays.equals(app.splitSourceDirs, pkg.applicationInfo.splitSourceDirs)
+                    && Arrays.equals(app.splitPublicSourceDirs, pkg.applicationInfo.splitPublicSourceDirs),
+                    "incomplete installed splits");
+        }
         require(pkg.activities != null, "no installed launchable activities for user 0");
         return pkg;
     }
@@ -315,7 +359,9 @@ public final class PackageStage {
             Log.i(TAG, "PACKAGE_STAGE_OK pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
-                    + " network_state=" + (catalog.networkState ? 1 : 0));
+                    + " network_state=" + (catalog.networkState ? 1 : 0)
+                    + (spec.containsKey("split_count") ? " splits=" + pkg.splitNames.length
+                            + " install=" + spec.getProperty("install_sha256") : ""));
         } catch (Exception | Error failure) {
             Log.e(TAG, "Package preparation failed", failure);
             throw failure;

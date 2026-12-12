@@ -1,6 +1,6 @@
 # Android Activity preview
 
-The [APK runner](../../../scripts/run-android-apk.sh) opens one signed APK on
+The [APK runner](../../../scripts/run-android-apk.sh) opens one signed application on
 Bndroid in QEMU. It uses the [local SDK inputs and package admission checks](APK_BINDING.md).
 Run one guest build at a time. Use trusted APKs on this experimental system.
 The runner saves its receipts, screenshots and logs in a local
@@ -11,7 +11,8 @@ The runner saves its receipts, screenshots and logs in a local
 Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
 it from a terminal. Its Chinese menu opens the SDK Paint Activity,
 SQLite notebook, JNI Counter or a trusted local APK. You can drag an APK
-path into the terminal after choosing option 4. The launcher detects
+path or a [folder with base.apk and its configuration APKs](APK_BINDING.md#configuration-apks)
+into the terminal after choosing option 4. The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
 `BNDROID_ART_ACCEL` to override this choice. The menu disables the crash
 probe and always releases generated disk images after a normal exit.
@@ -31,7 +32,7 @@ without compiling the system, booting a guest or executing app code. It
 shows the package, version, SDK levels, code and library counts, signer
 and APK hashes, permissions and public MAIN candidates. Inspection
 checks the archive and signature. Only the guest can verify runtime
-compatibility. The 24 MiB APK ceiling is an upper bound. The 320 MiB
+compatibility. The 24 MiB combined APK ceiling is an upper bound. The 320 MiB
 guest archive also includes the SDK files and extracted arm64 libraries.
 
 Option 4 runs the same inspection before launch. When several entry
@@ -97,7 +98,7 @@ ten minutes. Closing QEMU directly interrupts the cleanup checks.
 | `--component CLASS` | Select an exported, permission-free MAIN entry by its fully qualified name. Defaults to --activity if no mode was given |
 | `--native` | Use the Counter build containing `libcounter.so` with any mode |
 
-Pass a path to a signed monolithic APK in place of `--native` to try a
+Pass a signed APK or a folder with base.apk and its configurations in place of `--native` to try a
 different app. The original file is never rewritten. With no path, the
 runner builds a Java Counter by default. The two Counter variants differ in
 how they compute an increment.
@@ -283,7 +284,7 @@ and builds, so review it before sharing.
   input channels, multitouch, system IME, deeper task stacks,
   background execution, general services and networking remain open.
   Timing, insets and animations can differ from system-composited windows.
-  Apps requiring remote providers, split APKs or other missing services
+  Apps requiring remote providers, dynamic feature modules or other missing services
   may fail. `full_android_apps` stays false.
 
 ## Temporary application files

@@ -178,6 +178,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
+- [x] Admit a directory of signed base and configuration APKs and verify language and density resources plus an arm64 library loaded from three splits.
+- [ ] Extend split support to verified feature modules, code dependencies and device-specific bundle selection.
 - [x] Inspect local APK identity, code, permissions and launcher candidates before boot and check the selected digest again at build time.
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.

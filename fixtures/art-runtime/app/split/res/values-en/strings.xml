@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="label">Counter</string>
+    <string name="reset">Reset</string>
+    <string name="details">Details</string>
+    <string name="heading">Current count</string>
+    <string name="tip">Go back to keep counting</string>
+    <string name="apply">Add one and return</string>
+    <string name="back">Back to counter</string>
+</resources>

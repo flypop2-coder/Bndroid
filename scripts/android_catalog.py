@@ -4,6 +4,33 @@ import re
 from linux_runtime_evidence import parse_marker
 
 
+def split_proof(stage, package):
+    from android_apk_input import MAX_SPLITS, install_digest
+    records = package.get("configuration_splits")
+    if records is None:
+        return not any(k in stage for k in ("install", "splits")) and not any(
+            k in package for k in ("install_sha256", "split_count")) and not any(
+                key.startswith("data/app/") and key.endswith(".apk") and not key.endswith("/base.apk")
+                for key in package.get("inputs", {}))
+    if (not isinstance(records, list) or not 1 <= len(records) <= MAX_SPLITS
+            or package.get("split_count") != len(records) or stage.get("splits") != str(len(records))):
+        return False
+    last = ""
+    expected = {f"data/app/{package['package']}/base.apk": package["sha256"]}
+    for i, item in enumerate(records):
+        if (not isinstance(item, dict) or set(item) != {"name", "sha256"}
+                or not isinstance(item["name"], str) or not isinstance(item["sha256"], str)
+                or not re.fullmatch(r"config\.[A-Za-z0-9_]{1,96}", item["name"]) or item["name"] <= last
+                or not re.fullmatch("[a-f0-9]{64}", item["sha256"])):
+            return False
+        last = item["name"]
+        expected[f"data/app/{package['package']}/split_{i}.apk"] = item["sha256"]
+    digest = install_digest(package["sha256"], records)
+    return (digest == package.get("install_sha256") == stage.get("install")
+            and expected == {k: v for k, v in package["inputs"].items()
+                             if k.startswith("data/app/") and k.endswith(".apk")})
+
+
 def catalog_proof(text, package):
     signers = package.get("certificates")
     if (not isinstance(signers, list) or not 1 <= len(signers) <= 16
@@ -34,7 +61,7 @@ def catalog_proof(text, package):
 
     stage = log(0, "bndroid-package", "PACKAGE_STAGE_OK")
     if (stage.get("signers") != package["signer_sha256"] or stage.get("uid") != "1003"
-            or stage.get("sha256") != package["sha256"]):
+            or stage.get("sha256") != package["sha256"] or not split_proof(stage, package)):
         return False
     services = package.get("offline_services")
     if services:

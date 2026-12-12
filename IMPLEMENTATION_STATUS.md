@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android configuration APKs — December 13, 2026
+
+The [APK launcher](docs/milestones/androidbox/APK_BINDING.md#configuration-apks)
+can open a local directory with a signed base APK and up to 16 configuration
+APKs. The host checks version, signer set and content digests for the
+whole installation. Android PackageParser handles the installed directory,
+verifies all four signatures in the example, and delivers the resource
+paths to the original ActivityThread. The report identifies a group by
+its installation digest and retains individual hashes in JSON.
+
+The local-file capture loaded the Counter title from config.en, the Add one
+label from config.xhdpi and the JNI library from config.arm64_v8a. The
+application checked all three records and the JNI result before drawing
+the first frame. No tap was sent to this external input. The guest reaped
+22 threads after 285,187 Linux calls with no unsupported call or invalid
+address. All 88 script tests passed. Code splits, dynamic features, archive
+selection and automatic downloads remain outside this implementation.
+
 ## Window metrics and keyboard focus — December 13, 2026
 
 The [software window](user/app-manager/preview/SoftwareWindow.java) now

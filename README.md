@@ -84,7 +84,7 @@ To type into an Android EditText, run the [temporary notebook](docs/milestones/a
 
     BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --notes
 
-With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a single trusted local APK. The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
+With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a trusted local APK or a [folder of base.apk and matching configuration APKs](docs/milestones/androidbox/APK_BINDING.md#configuration-apks). The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 
 For the underlying kernel boot checks:
 

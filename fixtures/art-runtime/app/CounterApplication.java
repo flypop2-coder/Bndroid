@@ -235,7 +235,7 @@ public final class CounterApplication extends Application {
                     | PackageManager.GET_SIGNING_CERTIFICATES);
             ApplicationInfo info = pkg.applicationInfo;
             if (!getString(R.string.app_name).equals("Bndroid Counter")
-                    || !getString(R.string.label).equals("计数器")
+                    || !getString(R.string.label).equals(BuildConfig.SPLIT ? "Counter" : "计数器")
                     || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != BuildConfig.VERSION_CODE
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
@@ -252,6 +252,15 @@ public final class CounterApplication extends Application {
             verifyFiles();
             verifyPreferences();
             CounterMath.initialize(info.nativeLibraryDir);
+            if (BuildConfig.SPLIT) {
+                String[] names = {"config.arm64_v8a", "config.en", "config.xhdpi"};
+                if (!Arrays.equals(pkg.splitNames, names) || !Arrays.equals(info.splitNames, names)
+                        || info.splitSourceDirs.length != names.length
+                        || !Arrays.equals(info.splitSourceDirs, info.splitPublicSourceDirs)
+                        || !getString(R.string.increment).equals("Add one"))
+                    throw new IllegalStateException("Missing installed configurations");
+                Log.i("bndroid-counter", "COUNTER_SPLIT_OK configs=3 language=1 density=1 native=1");
+            }
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name
                     + " pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1"

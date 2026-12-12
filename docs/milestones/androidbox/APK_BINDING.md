@@ -1,6 +1,6 @@
 # Supervised APK startup
 
-The `framework-apk` profile runs one local APK in an isolated Bndroid VM.
+The `framework-apk` profile runs one local application in an isolated Bndroid VM.
 The default mode stops after the Application lifecycle check. The optional
 [Activity and preview modes](APK_PREVIEW.md) continue into the launcher.
 The mobile UI demo uses a separate AndroidBox path.
@@ -50,6 +50,52 @@ rootfs archive and temporary disk on exit. Set `BNDROID_KEEP_RUNTIME_IMAGES=1`
 to retain both for debugging. The verified SDK inputs, example APK and logs
 remain local. Generated artifacts are excluded from Git.
 Use only trusted local applications on this experimental kernel.
+
+## Configuration APKs
+
+Use a folder containing `base.apk` and up to 16 matching resource or
+arm64 library APKs. Put only the APKs for one installation in that folder.
+The files must be regular files directly in the folder. Names other than
+`base.apk` are arbitrary. The runner reads each split name from its own
+binary manifest. Supply the required configurations for US English,
+320 dpi and arm64-v8a. The launcher does not select device variants from
+a bundle or download missing resources.
+
+```sh
+./Bndroid.command --inspect /absolute/path/to/folder
+./Bndroid.command --apk /absolute/path/to/folder
+```
+
+The total APK input limit is 24 MiB and the declared uncompressed limit
+is 128 MiB. The guest archive has an independent 320 MiB limit. The host
+checks matching package names, versions, signer sets and unique `config.*`
+names. It rejects extra DEX files in configuration APKs, duplicate libraries,
+extra components and symlink members. Each inspected file has a SHA-256
+digest. A separate digest covers the base digest and ordered split names
+and hashes. The launcher rechecks both before boot.
+
+Android PackageParser reads the installed directory, checks the split
+paths, order and absence of executable DEX flags, and verifies the
+signatures of the complete package. ActivityThread receives the split
+resource paths. The app sees the original resource qualifiers and the
+guest uses the verified arm64 library directory. The offline report
+checks the base, split records and guest's computed installation digest.
+
+To build a reproducible example, run the following from the project root.
+
+```sh
+mkdir -p target
+work=$(mktemp -d "$PWD/target/counter.XXXXXX")
+BNDROID_ART_PROBE_DIR="$work" bash fixtures/art-runtime/build-app.sh --split-counter
+./Bndroid.command --apk "$work/split-counter" --capture
+```
+
+The base contains DEX and fallback strings. Two AAPT2 resource packages
+supply the English title and the xhdpi button label. A fourth package
+supplies `libcounter.so`. The fixture checks these resources, package
+metadata and its JNI function during startup. A successful run writes
+`COUNTER_SPLIT_OK` to the session log. As with other local APKs, capture
+saves the first screen and sends no automatic taps.
 
 ## How admission works
 
@@ -212,9 +258,10 @@ these workloads. The CPU uses interpreter mode without a compiled boot image.
 
 ## Current limits
 
-Admission covers a single signed APK, one user, one default application
+Admission covers one signed application, one user, one default application
 process and one selected MAIN Activity. Exported, multiprocess and remote
-providers, shared-user installation, and split APKs remain unsupported.
+providers, shared-user installation, dynamic feature modules, separate
+DEX splits and direct bundle archives remain unsupported.
 Guest archive and catalog limits still apply. Native-library
 extraction is limited to arm64. Package queries expose the installed record
 and selected launcher, with a fixed set of metadata fields. Arbitrary query

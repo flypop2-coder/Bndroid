@@ -6,15 +6,22 @@ import re
 import subprocess
 import zipfile
 
-from android_apk_input import component_name, package_metadata, verified_apk
+from android_apk_input import (ANDROID, component_name, install_digest, package_metadata,
+                               split_records, tree, verified_package)
 
-ANDROID = "http://schemas.android.com/apk/res/android:"
 MAIN = "android.intent.action.MAIN"
 LAUNCHER = "android.intent.category.LAUNCHER"
 ERRORS = {
     "APK exceeds the temporary rootfs budget": "APK 超出当前的 24 MiB 上限。",
     "Unreadable APK archive": "文件损坏、已加密或使用了不支持的压缩格式。",
-    "Split APK requires the full application": "检测到拆分 APK。请使用包含完整资源和代码的单文件版本。",
+    "Split APK requires the full application": "这是配置包。请提供包含 base.apk 和配套配置包的文件夹。",
+    "Invalid APK member": "请选择普通 APK 文件。每组最多 16 个配置包，目录中的 APK 不能是符号链接。",
+    "Missing base APK": "文件夹中缺少 base.apk。",
+    "Mismatched split identity": "配置包与基础包的包名或版本号不同。",
+    "Mismatched split signers": "配置包与基础包的签名证书不同。",
+    "Duplicate split or native library": "配置包名称或 arm64 原生库重复。",
+    "Invalid split manifest": "仅支持应用本身的 config.* 配置包，暂不支持动态功能模块。",
+    "Executable split APK": "配置包中含额外代码或组件，暂不支持动态功能模块。",
     "Missing DEX/manifest, duplicate entries or oversized APK": "APK 缺少主 DEX 或清单，含重复条目，或解压后过大。",
     "Noncanonical APK entry": "APK 内含不规范路径。",
     "Corrupt APK or missing standard DEX": "APK 校验失败或主 DEX 格式不正确。",
@@ -24,37 +31,8 @@ ERRORS = {
     "APK signature verification failed": "签名验证失败，请使用原始签名 APK。",
     "Missing, oversized or ambiguous signer set": "无法确认签名证书集合。",
     "Expected one package, numeric SDK and exported launcher in the APK": "无法读取唯一的包名、版本或 Android API 级别。",
-    "APK requires an unsupported package name, component, SDK, version or split": "包名、版本或 API 级别不受支持。当前支持 API 1 至 36 的单文件 APK。",
+    "APK requires an unsupported package name, component, SDK, version or split": "包名、版本或 API 级别不受支持。当前识别的 API 级别范围为 1 至 36。",
 }
-
-
-def tree(dump):
-    """Read the element structure from the pinned aapt2 xmltree format.
-
-    This is an advisory index. Only the guest PackageParser admits launches.
-    Ignore raw display labels and resolve no resource references on the host.
-    """
-    stack, roots = [], []
-    for line in dump.splitlines():
-        entry = re.fullmatch(r"( *)E: ([\w.-]+)(?: \(line=\d+\))?", line)
-        if entry:
-            level = len(entry[1])
-            while stack and stack[-1][0] >= level:
-                stack.pop()
-            node = (level, entry[2], {}, [])
-            if stack:
-                stack[-1][3].append(node)
-            else:
-                roots.append(node)
-            stack.append(node)
-        elif stack and line.lstrip().startswith("A: " + ANDROID):
-            name, sep, raw = line.lstrip()[3 + len(ANDROID):].partition("=")
-            if not sep:
-                continue
-            key = name.partition("(")[0]
-            string = re.fullmatch(r'"([^"]*)"(?: \(Raw: .*\))?', raw)
-            stack[-1][2][key] = string[1] if string else raw
-    return roots
 
 
 def components(xml, package):
@@ -104,7 +82,7 @@ def inspect_apk(path, env):
     sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
     tools = sdk / "build-tools/36.1.0"
     try:
-        data, libs, signers, badging, xml = verified_apk(path, tools, discover=True)
+        data, libs, signers, badging, xml, splits = verified_package(path, tools, discover=True)
         meta = package_metadata(badging)
     except ValueError as error:
         raise ValueError(ERRORS.get(str(error), "无法解析 APK 的签名、版本或清单。")) from error
@@ -125,7 +103,11 @@ def inspect_apk(path, env):
     permissions = sorted(set(re.findall(r"^uses-permission: name='([A-Za-z0-9_.]{1,255})'", badging, re.M)))
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         dex = sum(bool(re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name)) for name in archive.namelist())
-    return dict(**meta, size=len(data), dex=dex, native=len(libs), apk_sha256=hashlib.sha256(data).hexdigest(),
+    records = split_records(splits)
+    digest = hashlib.sha256(data).hexdigest()
+    return dict(**meta, size=len(data) + sum(len(blob) for _, blob in splits), dex=dex,
+                native=len(libs), apk_sha256=digest, configuration_splits=records,
+                install_sha256=install_digest(digest, records),
                 signers=sorted(signers), entries=entries, default=default, permissions=permissions, issues=issues)
 
 
@@ -134,6 +116,11 @@ def describe(info):
     print(f"最低 API {info['minimum']}，目标 API {info['target']}，{info['dex']} 个 DEX，"
           f"{info['native']} 个 arm64 原生库")
     print("APK SHA-256   " + info["apk_sha256"])
+    if info.get("configuration_splits"):
+        print(f"配置包        {len(info['configuration_splits'])} 个，与基础包同版本、同签名")
+        for item in info["configuration_splits"]:
+            print(f"  {item['name']}  {item['sha256']}")
+        print("整组 SHA-256  " + info["install_sha256"])
     for signer in info["signers"]:
         print("证书 SHA-256  " + signer)
     permissions = info["permissions"]
