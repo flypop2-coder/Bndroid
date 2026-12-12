@@ -14,7 +14,8 @@ import subprocess
 import tempfile
 
 from android_art_inputs import LIMIT
-from android_framework_inputs import (ACTIVITYTHREAD_JNI_ENTRYPOINTS,
+from android_framework_inputs import (ACTIVITYTHREAD_JNI_ENTRYPOINTS, APK_INPUTS,
+                                     apk_inputs_complete,
                                      activitythread_inputs_complete,
                                      service_inputs_complete, validate_inputs)
 from android_sdk_image import Image, OfflineFiles, digest, require
@@ -27,6 +28,7 @@ def main():
     parser.add_argument("--sdk", type=Path, default=Path.home() / "Library/Android/sdk")
     parser.add_argument("--dump-erofs", type=Path, default=Path(shutil.which("dump.erofs") or "/opt/homebrew/opt/erofs-utils/bin/dump.erofs"))
     parser.add_argument("--debugfs", type=Path, default=Path(shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"))
+    parser.add_argument("--include-apk", action="store_true", help="include original fonts and package policy")
     args = parser.parse_args()
     output = args.runtime.resolve()
     receipt = validate_inputs(output)
@@ -40,12 +42,13 @@ def main():
     if activitythread_inputs_complete(receipt):
         require(receipt["activitythread"]["source_image_sha256"] == source_hash,
                 "SDK image changed since ActivityThread extraction")
-        print(f"ACTIVITYTHREAD_INPUTS_ALREADY_COMPLETE path={output}")
-        return
+        if not args.include_apk or apk_inputs_complete(receipt):
+            print(f"ACTIVITYTHREAD_INPUTS_ALREADY_COMPLETE path={output}")
+            return
     require(args.dump_erofs.is_file() and args.debugfs.is_file(), "erofs-utils and e2fsprogs debugfs are required")
     readelf = sorted((args.sdk / "ndk/27.1.12297006/toolchains/llvm/prebuilt").glob("*/bin/llvm-readelf"))
     require(bool(readelf), "installed NDK llvm-readelf is required")
-    baseline = output / "activitythread-base-provenance.json"
+    baseline = output / ("apk-base-provenance.json" if args.include_apk else "activitythread-base-provenance.json")
     if not baseline.exists():
         with baseline.open("x") as stream:
             stream.write(json.dumps(receipt, indent=2) + "\n")
@@ -101,14 +104,19 @@ def main():
                     resolved.append(matches[0])
                 dependencies[path] = resolved
             queue.extend(dependencies[path])
+        if args.include_apk:
+            for path in APK_INPUTS:
+                pull(path)
+            receipt["apk"] = dict(inputs=list(APK_INPUTS), source_image_sha256=source_hash)
         require(digest(source) == source_hash, "SDK source changed during extraction")
-        receipt["activitythread"] = dict(entrypoints=list(ACTIVITYTHREAD_JNI_ENTRYPOINTS),
+        receipt.setdefault("activitythread", dict(entrypoints=list(ACTIVITYTHREAD_JNI_ENTRYPOINTS),
             source_image_sha256=source_hash, anchors=anchors,
             apex_payloads={module: digest(path) for module, path in offline.apexes.items()},
-            acquisition="read-only GPT/liblp, EROFS, bounded APEX ZIP, ext4 debugfs; no mounts or source writes")
+            acquisition="read-only GPT/liblp, EROFS, bounded APEX ZIP, ext4 debugfs; no mounts or source writes"))
         receipt["total_bytes"] = total
         receipt["framework"].update(total_files=len(files), total_bytes=total)
         require(activitythread_inputs_complete(receipt), "incomplete ActivityThread JNI dependency graph")
+        require(not args.include_apk or apk_inputs_complete(receipt), "incomplete APK inputs")
         staged = output / "art-provenance.activitythread.tmp"
         staged.write_text(json.dumps(receipt, indent=2) + "\n")
         staged.replace(output / "art-provenance.json")

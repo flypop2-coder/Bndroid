@@ -75,7 +75,7 @@ pub fn write(file: &FileRef, bytes: &[u8]) -> Result<u64, i64> {
         if !state.connected {
             return Err(107);
         }
-        if state.response.is_some() {
+        if file.socket_write_closed() || state.response.is_some() {
             return Err(32);
         }
         if state.request.len() + bytes.len() > 256 {
@@ -105,7 +105,7 @@ pub fn recv(file: &FileRef, address: u64, count: u64, flags: u64) -> Result<u64,
         if !state.connected {
             return Err(107);
         }
-        if count == 0 {
+        if file.socket_read_closed() || count == 0 {
             return Ok(0);
         }
         let bytes = state.response.as_ref().ok_or(11)?;

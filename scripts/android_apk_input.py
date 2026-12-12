@@ -1,0 +1,129 @@
+"""Bounded single-APK admission for the temporary Framework rootfs."""
+import hashlib
+import io
+import os
+from pathlib import Path, PurePosixPath
+import re
+import struct
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+
+def split_permissions(xml):
+    """Parcel typed-list body for IPermissionManager.getSplitPermissions."""
+    def string(value):
+        if not re.fullmatch(r"[A-Za-z0-9_.]{1,255}", value):
+            raise ValueError("Invalid platform permission name")
+        data = value.encode("utf-16-le") + b"\0\0"
+        return struct.pack("<i", len(value)) + data + b"\0" * (-len(data) % 4)
+
+    entries = []
+    for rule in ET.fromstring(xml).findall("split-permission"):
+        # No optional permission feature flags are activated by this product.
+        if "featureFlag" in rule.attrib:
+            continue
+        children = [string(child.attrib["name"]) for child in rule.findall("new-permission")]
+        threshold = int(rule.get("targetSdk", "10001"))
+        if not children or not 0 < threshold <= 10001:
+            raise ValueError("Malformed platform split permission")
+        entries.append(struct.pack("<i", 1) + string(rule.attrib["name"]) +
+                       struct.pack("<i", len(children)) + b"".join(children) + struct.pack("<i", threshold))
+    data = struct.pack("<i", len(entries)) + b"".join(entries)
+    if not entries or len(data) >= 65536:
+        raise ValueError("Missing or oversized platform split permissions")
+    return data
+
+
+def manifest(badging):
+    def match(pattern):
+        found = re.findall(pattern, badging, re.MULTILINE)
+        if len(found) != 1:
+            raise ValueError("Expected one package, numeric SDK and exported launcher in the APK")
+        return found[0]
+
+    name, version = match(r"^package: name='([\w.]+)' versionCode='(\d+)'")
+    launcher = match(r"^launchable-activity: name='([^']+)'")
+    target = int(match(r"^targetSdkVersion:'(\d+)'"))
+    minimum = int(match(r"^(?:minSdkVersion|sdkVersion):'(\d+)'"))
+    if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", name)
+            or len(name) > 64 or not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", launcher)
+            or len(launcher) > 255 or not 0 < minimum <= 36 or not 0 < target <= 36
+            or int(version) >= 2**63 or re.search(r"^package: .* split='", badging, re.MULTILINE)):
+        raise ValueError("APK requires an unsupported package name, component, SDK, version or split")
+    return dict(package=name, launcher=launcher, target=target, minimum=minimum, version=int(version), uid=10000)
+
+
+def inspect_archive(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = archive.namelist()
+        if (len(names) > 16384 or len(set(names)) != len(names)
+                or not {"classes.dex", "AndroidManifest.xml"} <= set(names)
+                or sum(item.file_size for item in archive.infolist()) > 128 * 1024 * 1024):
+            raise ValueError("Missing DEX/manifest, duplicate entries or oversized APK")
+        for name in names:
+            path = PurePosixPath(name)
+            if (not path.parts or path.is_absolute() or ".." in path.parts or "\\" in name
+                    or str(path) != name.removesuffix("/")):
+                raise ValueError("Noncanonical APK entry")
+        if archive.testzip() or not archive.read("classes.dex").startswith(b"dex\n"):
+            raise ValueError("Corrupt APK or missing standard DEX")
+        libs = [name for name in names if name.startswith("lib/") and name.endswith(".so")]
+        native = {}
+        for name in libs:
+            if name.startswith("lib/arm64-v8a/"):
+                if not re.fullmatch(r"lib/arm64-v8a/lib[A-Za-z0-9_.+-]+\.so", name):
+                    raise ValueError("Unsupported native library path")
+                elf = archive.read(name)
+                if elf[:6] != b"\x7fELF\x02\x01" or elf[16:20] != b"\x03\x00\xb7\x00":
+                    raise ValueError("Expected little-endian AArch64 shared library")
+                native[PurePosixPath(name).name] = elf
+        if libs and not native:
+            raise ValueError("APK does not include arm64-v8a libraries")
+        return native
+
+
+def include_apk(inputs, work, contract):
+    sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+               or Path.home() / "Library/Android/sdk")
+    tools = sdk / "build-tools/36.1.0"
+    local = os.environ.get("BNDROID_APK")
+    source = Path(local).expanduser() if local else work / "counter.apk"
+    with source.open("rb") as stream:
+        data = stream.read(24 * 1024 * 1024 + 1)
+    if len(data) > 24 * 1024 * 1024:
+        raise ValueError("APK exceeds the temporary rootfs budget")
+    libraries = inspect_archive(data)
+    # Verify a snapshot of the exact bytes packaged below, even if the user's
+    # input path is replaced during this build.
+    with tempfile.TemporaryDirectory(prefix="bndroid-apk-") as temporary:
+        snapshot = Path(temporary) / "base.apk"
+        snapshot.write_bytes(data)
+        signature = subprocess.run([tools / "apksigner", "verify", "--verbose", "--print-certs", snapshot],
+                                   capture_output=True, text=True, timeout=60)
+        if signature.returncode:
+            raise ValueError("APK signature verification failed: " + signature.stderr[:512])
+        badging = subprocess.run([tools / "aapt2", "dump", "badging", snapshot], check=True,
+                                 capture_output=True, text=True, timeout=30).stdout
+    info = manifest(badging)
+    certificates = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([\da-f]{64})$",
+                              signature.stdout, re.MULTILINE)
+    if not certificates:
+        raise ValueError("Missing verified signing certificate")
+    info.update(sha256=hashlib.sha256(data).hexdigest(), native=str(bool(libraries)).lower(),
+                bind=contract["transactions"]["APPLICATION_BIND"])
+    app = "data/app/" + info["package"]
+    files = {
+        app + "/base.apk": data,
+        "system/p.dex": (work / "stage/dex/classes.dex").read_bytes(),
+        "system/etc/bndroid-package.properties": "".join(f"{k}={v}\n" for k, v in info.items()).encode("ascii"),
+        "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"]),
+    }
+    files.update({app + "/lib/arm64/" + name: elf for name, elf in libraries.items()})
+    if files.keys() & inputs.keys() or not files["system/p.dex"].startswith(b"dex\n"):
+        raise ValueError("Invalid staging DEX or existing rootfs package entry")
+    inputs.update(files)
+    info.update(certificates=certificates, counter_demo=not local,
+                inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
+    return info

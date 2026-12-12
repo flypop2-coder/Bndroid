@@ -1,4 +1,4 @@
-use core::ptr::{read_volatile, write_volatile};
+use crate::driver::mmio;
 
 const GICD_CTLR: usize = 0x000;
 const GICD_TYPER: usize = 0x004;
@@ -115,12 +115,7 @@ impl GicV2 {
             return;
         }
 
-        unsafe {
-            write_volatile(
-                (self.distributor + GICD_IPRIORITYR + id) as *mut u8,
-                priority,
-            );
-        }
+        self.write_distributor_byte(GICD_IPRIORITYR + id, priority);
         self.write_distributor(GICD_ICPENDR + (id / 32) * 4, 1 << (id % 32));
         self.write_distributor(GICD_ISENABLER + (id / 32) * 4, 1 << (id % 32));
         barrier();
@@ -246,28 +241,28 @@ impl GicV2 {
     }
 
     fn read_distributor(&self, offset: usize) -> u32 {
-        unsafe { read_volatile((self.distributor + offset) as *const u32) }
+        unsafe { mmio::read32(self.distributor + offset) }
     }
 
     fn write_distributor(&self, offset: usize, value: u32) {
         unsafe {
-            write_volatile((self.distributor + offset) as *mut u32, value);
+            mmio::write32(self.distributor + offset, value);
         }
     }
 
     fn write_distributor_byte(&self, offset: usize, value: u8) {
         unsafe {
-            write_volatile((self.distributor + offset) as *mut u8, value);
+            mmio::write8(self.distributor + offset, value);
         }
     }
 
     fn read_cpu(&self, offset: usize) -> u32 {
-        unsafe { read_volatile((self.cpu_interface + offset) as *const u32) }
+        unsafe { mmio::read32(self.cpu_interface + offset) }
     }
 
     fn write_cpu(&self, offset: usize, value: u32) {
         unsafe {
-            write_volatile((self.cpu_interface + offset) as *mut u32, value);
+            mmio::write32(self.cpu_interface + offset, value);
         }
     }
 }

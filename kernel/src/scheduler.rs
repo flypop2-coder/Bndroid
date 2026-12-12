@@ -2139,7 +2139,14 @@ fn select_next_context(previous: usize) -> *mut TrapFrame {
             PREFERRED_STALE.fetch_add(1, Ordering::Relaxed);
         }
         next_runnable(previous, CONTEXT_COUNT, |candidate| {
-            CONTEXTS[candidate].state.load(Ordering::Relaxed) == STATE_RUNNABLE
+            if CONTEXTS[candidate].state.load(Ordering::Relaxed) != STATE_RUNNABLE {
+                return false;
+            }
+            #[cfg(feature = "art-runtime")]
+            if !linux_threads::eligible(candidate) {
+                return false;
+            }
+            true
         })
         .unwrap_or_else(|| panic!("scheduler has no runnable context"))
     };

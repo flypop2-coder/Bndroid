@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::arch::aarch64::{self, exceptions::TrapFrame, timer};
 use crate::driver::interrupt::gicv2::{GicV2, IrqId, SpiError, Trigger};
-use crate::platform::qemu_virt::{GICC_BASE, GICD_BASE, PHYSICAL_TIMER_IRQ};
+use crate::platform::qemu_virt::{GICC_BASE, GICD_BASE, TIMER_IRQ};
 use bndroid_kernel::virtio_input::InputDeviceKind;
 
 static GIC: GicV2 = unsafe { GicV2::new(GICD_BASE, GICC_BASE) };
@@ -66,7 +66,7 @@ pub fn init(
         return Err(InterruptError::DuplicatePeripheralIrq);
     }
     let interrupt_count = GIC.init_boot_cpu();
-    GIC.enable(PHYSICAL_TIMER_IRQ, 0x80);
+    GIC.enable(TIMER_IRQ, 0x80);
     let block_irq = IrqId::new(block.id);
     GIC.configure_enable_spi(block_irq, block.trigger, 0, 0x90)
         .map_err(InterruptError::Spi)?;
@@ -262,7 +262,7 @@ extern "C" fn irq_dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
     };
 
     let acknowledged_id = acknowledge.id();
-    let is_timer_tick = acknowledged_id == PHYSICAL_TIMER_IRQ;
+    let is_timer_tick = acknowledged_id == TIMER_IRQ;
     crate::storage::handle_irq(acknowledged_id.raw());
     let input_handled = crate::input::handle_irq(acknowledged_id.raw());
     if is_timer_tick {

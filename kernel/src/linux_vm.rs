@@ -93,6 +93,13 @@ pub fn rounded_length(length: u64) -> Result<u64, i64> {
 }
 
 impl Layout {
+    /// Regions produced by all layout edits are sorted and disjoint. A page
+    /// lookup must not scan the entire layout for every page in a large map.
+    pub fn region_at(&self, address: u64) -> Option<&Region> {
+        let next = self.regions.partition_point(|r| r.end <= address);
+        self.regions.get(next).filter(|r| r.start <= address)
+    }
+
     /// Preflight the complete discard before any resident page is released.
     /// Shared/file-backed objects need their own backing-store semantics.
     pub fn private_anonymous_range(&self, address: u64, length: u64) -> Result<u64, i64> {
@@ -446,6 +453,34 @@ pub fn is_arena_address(address: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn region_lookup_tracks_splits_holes_and_coalescing() {
+        let mapping = Layout::default().map(0, PAGE * 5, 3, 0x22, 0).unwrap();
+        let base = mapping.start;
+        let split = mapping
+            .layout
+            .protect(base + PAGE, PAGE * 2, 1)
+            .unwrap()
+            .layout;
+        let hole = split.unmap(base + 2 * PAGE, PAGE).unwrap().layout;
+        let joined = hole.map(base + 2 * PAGE, PAGE, 1, 0x32, 0).unwrap().layout;
+        assert_eq!(hole.region_at(base + 2 * PAGE), None);
+        assert_eq!(joined.region_at(base + PAGE).unwrap().end, base + 3 * PAGE);
+        for layout in [&mapping.layout, &split, &hole, &joined] {
+            for offset in 0..=5 {
+                let end = base + offset * PAGE;
+                for address in [end - 1, end, end + 1] {
+                    let expected = layout
+                        .regions
+                        .iter()
+                        .find(|r| r.start <= address && address < r.end);
+                    assert_eq!(layout.region_at(address), expected);
+                }
+            }
+            assert_eq!(layout.region_at(u64::MAX), None);
+        }
+    }
+
     #[test]
     fn small_services_do_not_reserve_the_framework_region_quota() {
         let layout = Layout::default()

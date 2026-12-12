@@ -42,6 +42,47 @@ class EvidenceTests(unittest.TestCase):
                                 ("seq=1", "seq=2", "invalid-native-launch-permit-proof")):
             self.assertEqual(completion_status(records.replace(old, new), "framework-activitythread"), error)
 
+    def test_apk_requires_generation_bound_parser_application_and_controller(self):
+        package = dict(package="org.example", launcher="org.example.Main", uid=10000,
+                       sha256="a" * 64, target=36, version=2, counter_demo=True)
+        records = """APPLICATION_MANAGER_READY pid=3 uid=1001 target_uid=10000 profile=2 seq=1
+ANDROID_LOG pid=4294967300 buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry PackageStage
+APK_REGISTERED pid=4 package=org.example launcher=org.example.Main target=36 version=2 uid=10000 sha256=DIGEST
+ANDROID_LOG pid=4294967300 buffer=0 priority=4 tag=bndroid-package message=PACKAGE_STAGE_OK pid=4 uid=1003 package=org.example sha256=DIGEST
+ANDROID_LOG pid=4294967300 buffer=0 priority=3 tag=AndroidRuntime message=Shutting down VM
+LINUX_PROCESS_EXIT pid=4294967300 code=0 native_handles=0
+ANDROID_LOG pid=8589934596 buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry android.app.ActivityThread
+ACTIVITY_THREAD_ATTACHED pid=4 uid=10000 profile=2 seq=1
+ACTIVITY_THREAD_LOOPER_OK pid=4 uid=10000 profile=2 seq=1 callback_pid=0 original_handler=1
+APK_BIND_SENT pid=4 uid=10000 seq=1 package=org.example
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_APPLICATION_OK package=org.example pid=4 uid=10000 resources=1 package_info=1 class_loader=1 main_looper=1
+APK_BOUND pid=4 uid=10000 seq=1 package=org.example on_create_ns=123
+LINUX_PROPERTY_SET name=bndroid.application.ready bytes=4 profile=1
+APK_CONTROL_OK pid=5 app_pid=4 unauthorized_finish=1 phase=6
+ACTIVITY_THREAD_CLIENT_OK pid=5 uid=1002 app_pid=4 seq=1 unauthorized_attach=1 original_looper=1
+LINUX_PROCESS_EXIT pid=4294967301 code=0 native_handles=0
+LINUX_PROPERTY_SET name=bndroid.application.ready bytes=0 profile=1
+ACTIVITY_THREAD_DEAD pid=4 uid=10000 profile=2 seq=1
+LINUX_PROCESS_EXIT pid=4294967299 code=0 native_handles=0
+LINUX_THREADS_OK created=17 reaped=17 live=0 waiting=0
+LINUX_BINDER_OK opened=5 closed=5 submitted=33 replied=30 oneway=3 deaths=1 security_contexts=22 connections=0 transactions=0 buffers=0 nodes=0 references=0 call_frames=0 pending_fds=0 fds_submitted=2 fds_delivered=2 fd_install_failures=0
+LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivered=3 live=0 watches=0
+""".replace("DIGEST", package["sha256"])
+        records += PROOF.replace("native_processes=2 native_exits=2 native_reaped=2",
+                                 "native_processes=5 native_exits=3 native_killed=2 native_reaped=5")
+        success = "framework-apk-passed"
+        self.assertEqual(completion_status(records, "framework-apk", package), success)
+        self.assertNotEqual(completion_status(records, "framework-apk"), success)
+        for old, new in (("on_create_ns=123", "on_create_ns=0"), ("phase=6", "phase=3"),
+                         ("resources=1", "resources=0"), ("fds_delivered=2", "fds_delivered=1"),
+                         ("uid=1003", "uid=10000"), ("8589934596", "4294967300"),
+                         ("APK_REGISTERED", "MISSING"), ("APK_BOUND", "MISSING"),
+                         ("PACKAGE_STAGE_OK", "MISSING"), ("Shutting down VM", "shutting down"),
+                         ("bytes=4", "bytes=0"), ("unauthorized_finish=1", "unauthorized_finish=0"),
+                         ("sha256=a", "sha256=b"), ("version=2", "version=3")):
+            with self.subTest(field=old):
+                self.assertNotEqual(completion_status(records.replace(old, new), "framework-apk", package), success)
+
     def test_service_bridge_requires_restart_authority_and_all_process_owners(self):
         provider = "RUNTIME_SERVICE_READY pid=3 uid=1001 instance=100\nRUNTIME_SERVICE_STOPPED instance=100\nRUNTIME_SERVICE_READY pid=3 uid=1001 instance=200\n"
         controller = "SERVICE_BRIDGE_CONTROLLER_OK pid=5 uid=1002 instance=100 control=authorized\n"

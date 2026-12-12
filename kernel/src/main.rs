@@ -10712,6 +10712,23 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
         start: early_memory_start,
         size: early_memory_end - early_memory_start,
     };
+    // A virtualized EL1 may not perform exclusive updates to the allocator
+    // while RAM still has the MMU-off Device memory type. These static tables
+    // need no frames and preserve the kernel, stack and DTB identity mappings.
+    #[cfg(feature = "virtual-timer")]
+    {
+        if !((mmu::EARLY_RAM_START..=mmu::EARLY_RAM_END).contains(&fdt.range().start)
+            && fdt.range().end <= mmu::EARLY_RAM_END)
+        {
+            fatal_boot_error(
+                "DTB outside early map",
+                "virtualized boot requires mapped boot data",
+            );
+        }
+        unsafe { mmu::init_identity_map() }
+            .unwrap_or_else(|error| fatal_boot_error("MMU init failed", error.as_str()));
+        crate::kprintln!("mmu: EL1 stage-1 identity map enabled before frame allocation");
+    }
     let mut reserved = fdt
         .reserved_regions()
         .unwrap_or_else(|error| fatal_boot_error("invalid memory reservations", error.as_str()));
@@ -10724,7 +10741,7 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
     // SAFETY: the FDT-discovered range was intersected with the exact RAM
     // window that the next boot stage installs as the Normal direct map;
     // linker symbols and every FDT/DTB reservation are excluded before this
-    // unique MMU-off initialization. No returned frame is dereferenced before
+    // unique initialization. No returned frame is dereferenced before
     // `init_identity_map` completes.
     unsafe {
         memory::init_frame_allocator_with_reserved(
@@ -10764,9 +10781,12 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
         frame_stats.unavailable_frames
     );
 
-    unsafe { mmu::init_identity_map() }
-        .unwrap_or_else(|error| fatal_boot_error("MMU init failed", error.as_str()));
-    crate::kprintln!("mmu: EL1 stage-1 identity map enabled");
+    #[cfg(not(feature = "virtual-timer"))]
+    {
+        unsafe { mmu::init_identity_map() }
+            .unwrap_or_else(|error| fatal_boot_error("MMU init failed", error.as_str()));
+        crate::kprintln!("mmu: EL1 stage-1 identity map enabled");
+    }
 
     #[cfg(feature = "mmu-protection-self-test")]
     {
@@ -10929,8 +10949,13 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
         platform::qemu_virt::GICC_BASE
     );
     crate::kprintln!(
-        "timer: physical PPI {}; frequency {} Hz; tick rate {} Hz",
-        platform::qemu_virt::PHYSICAL_TIMER_IRQ.raw(),
+        "timer: {} PPI {}; frequency {} Hz; tick rate {} Hz",
+        if cfg!(feature = "virtual-timer") {
+            "virtual"
+        } else {
+            "physical"
+        },
+        platform::qemu_virt::TIMER_IRQ.raw(),
         interrupt_info.timer_frequency_hz,
         TICKS_PER_SECOND
     );

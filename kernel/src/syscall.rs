@@ -16283,7 +16283,10 @@ fn init_ready(
     if magic == INIT_READY_MAGIC
         && register_sentinel == 0x4c4e5831
         && stack_sentinel
-            == if cfg!(feature = "service-bridge-runtime") {
+            == if cfg!(any(
+                feature = "service-bridge-runtime",
+                feature = "apk-runtime"
+            )) {
                 5
             } else if cfg!(feature = "activity-thread-runtime") {
                 4

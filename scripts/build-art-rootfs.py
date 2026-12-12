@@ -9,17 +9,18 @@ import tarfile
 import zipfile
 
 from android_properties import encode_properties, runtime_properties
-from android_framework_inputs import (activitythread_inputs_complete,
+from android_apk_input import include_apk
+from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS,
                                      framework_inputs_complete, service_inputs_complete)
 
 
-def service_profiles(mode):
+def service_profiles(mode, package=None):
     manager = "u:object_r:service_manager_service:s0"
     runtime = "u:object_r:bndroid_runtime_service:s0"
     profiles = [dict(uid=1000, executable="servicemanager", args=[], binder_managers=1,
                      service_grants=[(3, manager), (4, "u:r:bndroid_profile_0:s0")],
                      property_grants=["servicemanager.ready"], control_grants=[])]
-    if mode == "framework-activitythread":
+    if mode in ("framework-activitythread", "framework-apk"):
         activity = "u:object_r:activity_service:s0"
         control = "u:object_r:bndroid_application_service:s0"
         profiles += [dict(uid=1001, executable="bndroid-app-manager", args=["10000", "2", "1", "--exit-on-death"], binder_managers=0,
@@ -28,6 +29,18 @@ def service_profiles(mode):
                           service_grants=[(2, manager), (2, activity)], property_grants=[], control_grants=[]),
                      dict(uid=1002, executable="activitythread-client", args=[], binder_managers=0,
                           service_grants=[(2, manager), (2, activity), (2, control)], property_grants=[], control_grants=[])]
+        if mode == "framework-apk":
+            if not package:
+                raise ValueError("Missing APK admission receipt")
+            pm = "u:object_r:package_service:s0"
+            permission = "u:object_r:permissionmgr_service:s0"
+            profiles[1]["args"] += [str(package[key]) for key in ("package", "launcher", "sha256", "target", "version")]
+            profiles[1]["service_grants"] += [(3, pm), (3, permission)]
+            profiles[2]["service_grants"] += [(2, pm), (2, permission)]
+            profiles[3]["args"] = ["--bound"]
+            profiles.append(dict(uid=1003, executable="app_process64", args=[], binder_managers=0,
+                                 service_grants=[(2, manager), (2, control), (2, permission)],
+                                 property_grants=[], control_grants=[]))
     elif mode in ("framework-bridge", "framework-client"):
         profiles += [dict(uid=1001, executable="bndroid-runtime-service", args=[], binder_managers=0,
                           service_grants=[(2, manager), (3, runtime)], property_grants=[], control_grants=[]),
@@ -53,7 +66,7 @@ def main():
     parser.add_argument("--runtime", required=True, type=Path)
     parser.add_argument("--dex", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--mode", choices=("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"), default="java")
+    parser.add_argument("--mode", choices=("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "framework-apk", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"), default="java")
     args = parser.parse_args()
     provenance = json.loads((args.runtime / "art-provenance.json").read_text())
     framework = args.mode.startswith("framework")
@@ -62,12 +75,20 @@ def main():
     if framework and not framework_inputs_complete(provenance):
         raise SystemExit("Framework metadata/JNI inputs are incomplete; re-run extraction with --resume-framework --include-framework")
     bridge = args.mode in ("framework-bridge", "framework-client")
-    activity_thread = args.mode == "framework-activitythread"
-    service_mode = args.mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread")
+    bind_apk = args.mode == "framework-apk"
+    activity_thread = args.mode == "framework-activitythread" or bind_apk
+    service_mode = activity_thread or bridge or args.mode in ("framework-identities", "framework-services")
     if service_mode and not service_inputs_complete(provenance):
         raise SystemExit("Service mode requires verified inputs from extract-android-services.py")
     if activity_thread and not activitythread_inputs_complete(provenance):
         raise SystemExit("ActivityThread requires verified JNI inputs from extract-activitythread-inputs.py")
+    if bind_apk and not apk_inputs_complete(provenance):
+        raise SystemExit("Run extract-activitythread-inputs.py --include-apk first")
+    package = None
+    if activity_thread:
+        contract = json.loads((args.dex.parent / "activitythread-contract.json").read_text())
+        if contract["sha256"] != provenance["files"]["/system/framework/framework.jar"]["sha256"]:
+            raise SystemExit("ActivityThread contract differs from frozen Framework")
     inputs = {}
     owned_inputs = {}
     for name, receipt in provenance["files"].items():
@@ -77,7 +98,8 @@ def main():
         data = (args.runtime / "root" / name.lstrip("/")).read_bytes()
         if len(data) != receipt["size"] or hashlib.sha256(data).hexdigest() != receipt["sha256"]:
             raise SystemExit(f"Runtime input changed since extraction: {name}")
-        inputs[name.lstrip("/")] = data
+        if bind_apk or name not in APK_INPUTS:
+            inputs[name.lstrip("/")] = data
     for name, receipt in provenance["source"]["files"].items():
         data = (args.runtime / name).read_bytes()
         if len(data) != receipt["size"] or hashlib.sha256(data).hexdigest() != receipt["sha256"]:
@@ -107,9 +129,11 @@ def main():
         if name in inputs:
             if inputs.pop(name) != inputs[destination.lstrip("/")]:
                 raise SystemExit(f"Bionic alias differs from canonical input: {name}")
-    inputs["system/framework/bndroid-probe.dex"] = args.dex.read_bytes()
-    if framework:
-        inputs["system/framework/bndroid-probe.dex"] = (args.dex.parent / ("framework-service.dex" if args.mode == "framework-client" else "framework.dex")).read_bytes()
+    if not activity_thread:
+        dex = args.dex
+        if framework:
+            dex = args.dex.parent / ("framework-service.dex" if args.mode == "framework-client" else "framework.dex")
+        inputs["system/framework/bndroid-probe.dex"] = dex.read_bytes()
     if framework or args.mode == "properties":
         properties = runtime_properties(provenance["source"])
         if service_mode:
@@ -121,6 +145,10 @@ def main():
         if activity_thread:
             properties["bndroid.application.ready"] = ""
             mutable.append("bndroid.application.ready")
+        if bind_apk:
+            properties["sys.use_memfd"] = "true"
+            mutable.append("sys.use_memfd")  # no process has a write grant
+            properties["ro.sf.lcd_density"] = "320"
         inputs["dev/__properties__"] = encode_properties(properties, mutable=mutable)
     if args.mode == "memfd":
         inputs["system/bin/memfd-probe"] = (args.dex.parent / "memfd-probe").read_bytes()
@@ -152,11 +180,9 @@ def main():
         inputs["system/bin/art-memory-probe"] = (args.dex.parent / "memory-probe").read_bytes()
     if args.mode.startswith("signal"):
         inputs["system/bin/art-signals-probe"] = (args.dex.parent / "signals-probe").read_bytes()
-    if not inputs["system/framework/bndroid-probe.dex"].startswith(b"dex\n"):
+    selected_dex = inputs.get("system/framework/bndroid-probe.dex")
+    if not activity_thread and not selected_dex.startswith(b"dex\n"):
         raise SystemExit("Expected a standard DEX input")
-    selected_dex = inputs["system/framework/bndroid-probe.dex"]
-    if activity_thread:
-        del inputs["system/framework/bndroid-probe.dex"]
     if args.mode == "managed":
         with zipfile.ZipFile(io.BytesIO(inputs["data/app/bndroid.runtime/base.apk"])) as apk:
             if apk.testzip() or len(apk.namelist()) != len(set(apk.namelist())):
@@ -166,9 +192,16 @@ def main():
         # The runtime must actually load DEX from the APK. There is no loose
         # managed DEX or extracted application library on its positive path.
         del inputs["system/framework/bndroid-probe.dex"]
-    if len(inputs) + len(aliases) + 4 + 10 > (512 if framework else 128):
+    directories = ["data", "data/dalvik-cache", "system/etc", "apex/com.android.tzdata"]
+    if bind_apk:
+        package = include_apk(inputs, args.dex.parent, contract)
+        for root in ("data/user/0/", "data/user_de/0/"):
+            directories += [root + package["package"] + suffix for suffix in ("", "/cache", "/code_cache", "/files")]
+        directories += ["data/app/" + package["package"] + "/lib/arm64"]
+    file_count = len(inputs) + len(aliases) + len(directories)
+    if file_count + (24 if framework else 11) > (512 if framework else 128):
         raise SystemExit("Rootfs exceeds catalog capacity")
-    if any(len(name.encode()) > 100 for name in (*inputs, *aliases)):
+    if any(len(name.encode()) > 100 for name in (*inputs, *aliases, *directories)):
         raise SystemExit("Runtime input exceeds the supported USTAR path field")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(args.output, "w", format=tarfile.USTAR_FORMAT) as archive:
@@ -180,7 +213,7 @@ def main():
             entry = tarfile.TarInfo(name)
             entry.type, entry.mode, entry.linkname = tarfile.SYMTYPE, 0o777, destination
             archive.addfile(entry)
-        for name in ("data", "data/dalvik-cache", "system/etc", "apex/com.android.tzdata"):
+        for name in directories:
             entry = tarfile.TarInfo(name)
             entry.type, entry.mode = tarfile.DIRTYPE, 0o555
             archive.addfile(entry)
@@ -231,22 +264,27 @@ def main():
     launch = ["arg=" + s for s in arguments] + ["env=" + s for s in environment]
     if service_mode:
         launch = []
-        profiles = service_profiles(args.mode)
+        profiles = service_profiles(args.mode, package)
         if args.mode == "framework-client" or activity_thread:
             profiles[2]["args"] = arguments[2:]
+        if bind_apk:
+            profiles[4]["args"] = arguments[2:-3] + ["PackageStage"]
+            profiles[4]["classpath"] = "/system/p.dex"
         for profile in profiles:
             launch += [f"profile={profile['index']}", f"uid={profile['uid']}", f"gid={profile['gid']}",
                        f"binder_managers={profile['binder_managers']}",
                        "arg=/apex/com.android.runtime/bin/linker64", "arg=" + profile["executable"]]
             launch += ["arg=" + arg for arg in profile["args"]]
+            if profile.get("classpath"):
+                launch.append("env=CLASSPATH=" + profile["classpath"])
             launch += [f"service_grant={rights} {target}" for rights, target in profile["service_grants"]]
             launch += ["property_grant=" + name for name in profile["property_grants"]]
             launch += ["control_grant=" + target for target in profile["control_grants"]]
             launch += ["env=" + entry for entry in environment if profile["executable"] == "/system/bin/app_process64" or not entry.startswith(("CLASSPATH=", "BOOTCLASSPATH=", "DEX2OATBOOTCLASSPATH="))]
     args.output.with_suffix(".launch").write_text("\n".join(launch) + "\n")
     receipt = {"source": provenance, "rootfs_sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),
-               "dex_sha256": hashlib.sha256(selected_dex).hexdigest(), "mode": args.mode,
-               "files": len(inputs) + len(aliases) + 4, "bytes": args.output.stat().st_size,
+               "mode": args.mode,
+               "files": file_count, "bytes": args.output.stat().st_size,
                "aliases": aliases, "namespace_mode": "verified source global and ART linker configuration"}
     if args.mode == "managed":
         receipt["apk_sha256"] = hashlib.sha256(inputs["data/app/bndroid.runtime/base.apk"]).hexdigest()
@@ -255,16 +293,17 @@ def main():
     if service_mode:
         receipt["entrypoint"] = profiles[0]["executable"]
         receipt["launch_profiles"] = profiles
+    if selected_dex is not None:
+        receipt["dex_sha256"] = hashlib.sha256(selected_dex).hexdigest()
     if owned_inputs:
         receipt["owned_inputs_sha256"] = owned_inputs
     if activity_thread:
-        contract = json.loads((args.dex.parent / "activitythread-contract.json").read_text())
-        if contract["sha256"] != provenance["files"]["/system/framework/framework.jar"]["sha256"]:
-            raise SystemExit("ActivityThread contract differs from frozen Framework")
-        receipt.pop("dex_sha256")
         receipt["activitythread_contract"] = contract
         receipt["application_entry_class"] = "android.app.ActivityThread"
-        receipt["apk_bound"] = False
+        receipt["apk_bound"] = False  # only guest completion can establish binding
+        if bind_apk:
+            receipt["package"] = package
+            receipt["apk_sha256"] = package["sha256"]
     if framework or args.mode == "properties":
         receipt["boot_properties"] = properties
     args.output.with_suffix(".json").write_text(json.dumps(receipt, indent=2) + "\n")

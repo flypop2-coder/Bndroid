@@ -20,6 +20,35 @@ SIGNATURES = {
 }
 
 
+# Keep wire layouts tied to the installed Android build. Fail closed on
+# renamed methods, changed signatures or transaction-code drift in the stubs.
+for interface, methods in {
+    "android/app/IActivityManager": {
+        "finishAttachApplication": ("ACTIVITY_FINISH_ATTACH", "(JJ)V"),
+    },
+    "android/app/IApplicationThread": {
+        "bindApplication": ("APPLICATION_BIND",
+            "(Ljava/lang/String;Landroid/content/pm/ApplicationInfo;Ljava/lang/String;Ljava/lang/String;ZLandroid/content/pm/ProviderInfoList;Landroid/content/ComponentName;Landroid/app/ProfilerInfo;Landroid/os/Bundle;Landroid/app/IInstrumentationWatcher;Landroid/app/IUiAutomationConnection;IZZZZLandroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;Ljava/util/Map;Landroid/os/Bundle;Ljava/lang/String;Landroid/content/AutofillOptions;Landroid/content/ContentCaptureOptions;[J[JZLandroid/os/SharedMemory;Ljava/io/FileDescriptor;JJ)V"),
+    },
+    "android/content/pm/IPackageManager": {
+        "getApplicationInfo": ("PM_APPLICATION_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/ApplicationInfo;"),
+        "getActivityInfo": ("PM_ACTIVITY_INFO", "(Landroid/content/ComponentName;JI)Landroid/content/pm/ActivityInfo;"),
+        "getPackageInfo": ("PM_PACKAGE_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/PackageInfo;"),
+        "getPackageUid": ("PM_PACKAGE_UID", "(Ljava/lang/String;JI)I"),
+        "getPackagesForUid": ("PM_PACKAGES_FOR_UID", "(I)[Ljava/lang/String;"),
+        "hasSystemFeature": ("PM_HAS_FEATURE", "(Ljava/lang/String;I)Z"),
+        "notifyPackageUse": ("PM_NOTIFY_USE", "(Ljava/lang/String;I)V"),
+        "isInstantApp": ("PM_IS_INSTANT", "(Ljava/lang/String;I)Z"),
+    },
+    "android/permission/IPermissionManager": {
+        "getSplitPermissions": ("PERMISSION_SPLITS", "()Ljava/util/List;"),
+    },
+}.items():
+    for method, (constant, signature) in methods.items():
+        WANTED[(f"L{interface}$Stub;", "TRANSACTION_" + method)] = constant
+        SIGNATURES[(f"L{interface};", method)] = signature
+
+
 def extract(lines):
     owner = field = None
     codes = {}

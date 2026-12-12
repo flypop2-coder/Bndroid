@@ -12,7 +12,7 @@ Build a secure, responsive, maintainable mobile operating system capable of runn
 - Least privilege, application isolation, signed installation, verified boot, protected keys, and auditable access.
 - Progressive validation of real APKs, ART, Bionic, Binder, JNI, Framework APIs, and compatibility tests.
 
-The current QEMU prototype validates a bounded APK/DEX/resource/layout subset. It does not yet provide a general Android runtime or a physical-phone product.
+The current QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK’s Application callback. It does not yet provide a general Android runtime or a physical-phone product.
 
 ## 2. Architecture principles
 
@@ -79,8 +79,8 @@ Decide versions, licensing, disk/build resources, updates, and maintenance costs
 ### Acceptance levels
 
 - [x] A0: Repository-owned bounded APK signing, installation, resources, DEX subset, and QEMU UI loop.
-- [ ] A1: ART and a real ActivityThread running an offline Java/Kotlin APK.
-- [ ] A2: Binder transaction/reply/death, ServiceManager, and a minimal Framework service loop.
+- [x] A1: ART and a real ActivityThread running an offline Java APK through [Application.onCreate](docs/milestones/androidbox/APK_BINDING.md). Window and Activity lifecycle coverage is tracked under A4.
+- [x] A2: Binder transaction/reply/death, original ServiceManager, and a minimal Framework service loop with an authenticated application manager. Broader service policy remains under P4.
 - [ ] A3: Bionic, dynamic linking, JNI, and an APK containing an arm64 native library.
 - [ ] A4: General Resources/View, lifecycle, intents, permissions, scoped storage, networking, and media.
 - [ ] A5: A target-API compatibility matrix and a set of real, non-customized applications.
@@ -160,7 +160,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Run packaged APK DEX/JNI through upstream ART/linker with Java threads/monitors/interruption, moving GC/weak references, attached native threads, isolated library namespaces and complete cleanup; implement anonymous discard/demand-zero memory and wall/CPU clocks. This command-line APK entry does not complete A1 or the full JNI-APK gate.
 - [x] Load the original app_process/AndroidRuntime frontend twice with complete cleanup; inventory the source Framework boot/runtime set, support CFI shadow fixed relocation and immutable Bionic boot-property reads. Shared memfd code-cache backing, runtime-loaded TrafficStats JNI and Binder transport now let the Java entry complete Parcel/Bundle/Looper checks and normal VM shutdown; complete service integration remains open.
 - [x] Verify context-manager Binder byte transactions/replies, ordered one-way work, death notifications, read-only receive pools, interrupted reads and descriptor reuse between two concurrent native Bionic processes, with complete cleanup. This does not complete A2.
-- [ ] Inspect and integrate the frozen image's upstream Framework/ActivityThread dependencies; connect real app startup to Binder and native service bridges.
+- [x] Integrate the frozen image’s upstream Framework/ActivityThread dependencies and connect Application startup to Binder and native service bridges.
 - [ ] Complete timezone/properties, writable runtime storage, directory/proc/scheduling interfaces, shared/file paging and broader managed-runtime/API stress before general APK claims.
 - [x] Extend Binder with strong/weak objects, connection-scoped handles, reference acknowledgment/release, per-node one-way ordering, nested callbacks and descendant failure cleanup. This bounded native transport does not complete A2.
 - [x] Transfer flat Binder FDs with receiver consent, source-close lifetime, atomic destination installation/rollback, failed-request resuspension and cross-process memfd resize/seal safety.
@@ -173,7 +173,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Start the original ServiceManager with Init-issued service grants, authenticated Binder security contexts and a live shared readiness property; verify original NDK lookup/ping, denied property spoofing and full teardown.
 - [x] Register an owned native runtime provider with the original ServiceManager; verify real calls/caller identity, distinct maintenance authority, death notifications, stale references and rediscovery after Init reaps/restarts the provider.
 - [x] Run the original Framework Java client stack against a native provider using a reusable Java binding, authentic caller identity, denied maintenance/replacement, Binder-worker-to-main-Looper death delivery, rediscovery and normal VM cleanup; bound per-process mapping metadata for concurrent ART/services.
-- [x] Enter original ActivityThread, admit its IApplicationThread through native UID/profile/sequence policy, dispatch a main-Looper callback, reject foreign attachment and reclaim the supervised process after real Binder death. APK binding and A1 acceptance remain open.
+- [x] Enter original ActivityThread, admit its IApplicationThread through native UID/profile/sequence policy, dispatch a main-Looper callback, reject foreign attachment and reclaim the supervised process after real Binder death.
+- [x] Verify the original Framework parser, installed package queries, application shared memory, main-Looper binding, and the signed Counter application's own DEX and Chinese resource lookup on a temporary disk.
+- [ ] Launch the installed MAIN/LAUNCHER component with a real client transaction, supervise Activity callbacks and render its window with routed input.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
 - [ ] Run a non-customized managed APK through ActivityThread and Framework.

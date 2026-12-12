@@ -68,8 +68,23 @@ retains its terminal state and continues serving queries. Init finally stops
 its daemon. Evidence distinguishes two normal exits from two forced exits.
 
 `Responsive` proves original ActivityThread registration and main-Looper message
-dispatch. It does **not** mean that an APK has been bound, an Application created,
-or an Activity displayed. Package-derived `ApplicationInfo`, bindApplication,
-application data, permissions, resources/windows and broader lifecycle delivery
-remain required; A1–A6 stay open. This bridge is an implementation step toward
-those capabilities, not a replacement ActivityThread or a completed Android OS.
+dispatch. The attach-only profile stops there.
+
+## Package lifecycle
+
+The [APK binding profile](../../docs/milestones/androidbox/APK_BINDING.md)
+adds a privileged parser and two native package interfaces. The manager
+checks the parser identity separately from application authority. It admits
+one publication while awaiting attachment, then retains the app, package,
+launcher and bind parcels. Parcel ownership keeps shared memory alive after
+the parser's VM exits. Unknown transactions fail. The app may read its own
+record and the platform split-permission metadata. Only the controller and
+the parser may discover the private control service.
+
+After the original handler acknowledges the ping, the manager changes
+Responsive (3) to BindingApplication (5), supplies the timestamps and sends
+bindApplication. Only the matching synchronous finishAttachApplication
+transaction can enter Bound (6) and publish readiness. Death can interrupt
+either phase. A new sequence cannot use an earlier completion or death
+callback. See the Rust lifecycle tests for stale, foreign, duplicate and
+out-of-order transitions.

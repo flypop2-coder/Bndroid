@@ -623,6 +623,13 @@ pub fn synchronous(frame: *mut TrapFrame, esr: u64, far: u64) -> Option<*mut Tra
     let (signal, code) = match class {
         0x20 | 0x24 => {
             let address = runtime::user_address(far);
+            #[cfg(feature = "apk-runtime")]
+            if address >= bndroid_kernel::linux_vm::LOW_START {
+                let pc = unsafe { (*frame).elr_el1 };
+                crate::process::with_current_linux_address_space(|s| {
+                    s.linux_fault_details(address, pc)
+                });
+            }
             let (eof, mapped) = crate::process::with_current_linux_address_space(|s| {
                 (s.linux_file_eof(address), s.linux_user_mapped(address))
             });

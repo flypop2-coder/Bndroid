@@ -18,6 +18,10 @@ struct Local {
     clear_tid: u64,
     signal_mask: u64,
     leader_exited: bool,
+    #[cfg(feature = "art-runtime")]
+    private_barrier: bool,
+    #[cfg(feature = "art-runtime")]
+    nice: linux_sync::Niceness,
     timeout_result: u64,
     name: [u8; 16],
     #[cfg(feature = "art-runtime")]
@@ -37,6 +41,10 @@ impl Local {
         clear_tid: 0,
         signal_mask: 0,
         leader_exited: false,
+        #[cfg(feature = "art-runtime")]
+        private_barrier: false,
+        #[cfg(feature = "art-runtime")]
+        nice: linux_sync::Niceness::NORMAL,
         timeout_result: 0,
         name: [0; 16],
         #[cfg(feature = "art-runtime")]
@@ -197,6 +205,7 @@ pub fn proc_stat(process: u64, parent: u32, started: u64) -> bndroid_kernel::lin
         },
         user_ticks: ticks(user),
         kernel_ticks: ticks(kernel),
+        nice: local(main).nice.value(),
         threads,
         start_ticks: ticks(started),
         virtual_bytes: 0,
@@ -237,6 +246,76 @@ fn current_tid() -> u64 {
     }
 }
 
+#[cfg(feature = "art-runtime")]
+fn group_thread(wanted: u32) -> Option<usize> {
+    let current = current_running_context();
+    if wanted == 0 {
+        return Some(current);
+    }
+    let pid = owner(current);
+    (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT).find(|&context| {
+        owner(context) == pid
+            && matches!(
+                CONTEXTS[context].state.load(Ordering::Relaxed),
+                STATE_RUNNING | STATE_RUNNABLE | STATE_WAITING
+            )
+            && !local(context).leader_exited
+            && if local(context).tid == 0 {
+                pid as u32 == wanted
+            } else {
+                local(context).tid == wanted
+            }
+    })
+}
+
+#[cfg(feature = "art-runtime")]
+pub(super) fn eligible(candidate: usize) -> bool {
+    if candidate < DYNAMIC_USER_CONTEXT_START || local(candidate).nice.value() == 0 {
+        return true;
+    }
+    let pid = owner(candidate);
+    // A runnable normal-priority sibling is guaranteed a turn. If every
+    // runnable sibling is below normal, fall back to ordinary round robin.
+    let contended = (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT).any(|other| {
+        other != candidate
+            && owner(other) == pid
+            && CONTEXTS[other].state.load(Ordering::Relaxed) == STATE_RUNNABLE
+            && local(other).nice.value() == 0
+    });
+    local(candidate).nice.eligible(contended)
+}
+
+#[cfg(feature = "art-runtime")]
+fn membarrier(command: u32, flags: u32) -> Result<u64, i64> {
+    const PRIVATE: u32 = 1 << 3;
+    const REGISTER: u32 = 1 << 4;
+    const REGISTRATIONS: u32 = 1 << 9;
+    if flags != 0 {
+        return Err(22);
+    }
+    let group = leader(owner(current_running_context()));
+    match command {
+        0 => Ok((PRIVATE | REGISTER | REGISTRATIONS) as u64),
+        REGISTER => {
+            local(group).private_barrier = true;
+            Ok(0)
+        }
+        REGISTRATIONS => Ok(if local(group).private_barrier {
+            REGISTER as u64
+        } else {
+            0
+        }),
+        PRIVATE if !local(group).private_barrier => Err(1),
+        PRIVATE => {
+            // Only the primary CPU executes EL0, and the syscall path masks
+            // IRQs. Every sibling is already quiescent on this same CPU.
+            core::sync::atomic::fence(Ordering::SeqCst);
+            Ok(0)
+        }
+        _ => Err(22),
+    }
+}
+
 // Keep thread/VM branch temporaries out of the common syscall frame under LTO.
 #[cfg_attr(feature = "art-runtime", inline(never))]
 pub fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> {
@@ -266,30 +345,44 @@ pub fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> 
         }
         135 => signal_mask(r),
         #[cfg(feature = "art-runtime")]
-        141 => {
-            if r[0] != 0 {
+        122 | 123 => {
+            if group_thread(r[0] as u32).is_none() {
+                Err(3)
+            } else if r[8] == 123 {
+                // The raw AArch64 ABI returns bytes copied. Only CPU 0 runs.
+                if r[1] < 8 || !r[1].is_multiple_of(8) {
+                    Err(22)
+                } else {
+                    output(r[2], &1_u64.to_le_bytes()).map(|_| 8)
+                }
+            } else if r[1] == 0 {
                 Err(22)
             } else {
-                let pid = owner(current_running_context());
-                let wanted = r[1] as u32;
-                let found = wanted == 0
-                    || (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT).any(|context| {
-                        owner(context) == pid
-                            && matches!(
-                                CONTEXTS[context].state.load(Ordering::Relaxed),
-                                STATE_RUNNING | STATE_RUNNABLE | STATE_WAITING
-                            )
-                            && if local(context).tid == 0 {
-                                pid as u32 == wanted
-                            } else {
-                                local(context).tid == wanted
-                            }
-                    });
-                // Linux getpriority returns 20 - nice. Every current Linux
-                // thread uses SCHED_OTHER/normal priority; changes unsupported.
-                if found { Ok(20) } else { Err(3) }
+                let mut mask = [0; 8];
+                let size = r[1].min(8) as usize;
+                runtime::copy_in(r[2], &mut mask[..size])
+                    .and_then(|()| if mask[0] & 1 == 0 { Err(22) } else { Ok(0) })
             }
         }
+        #[cfg(feature = "art-runtime")]
+        140 | 141 => {
+            // PRIO_PROCESS is per-thread on Linux. Restrict lookups to
+            // the calling process and preserve the raw 20 - nice encoding.
+            if r[0] as u32 != 0 {
+                Err(22)
+            } else if let Some(context) = group_thread(r[1] as u32) {
+                let nice = &mut local(context).nice;
+                if r[8] == 140 {
+                    nice.set(r[2] as i32).map(|()| 0)
+                } else {
+                    Ok(20 - u64::from(nice.value()))
+                }
+            } else {
+                Err(3)
+            }
+        }
+        #[cfg(feature = "art-runtime")]
+        283 => membarrier(r[0] as u32, r[1] as u32),
         167 if matches!(r[0], 15 | 16) => thread_name(r),
         178 => Ok(current_tid()),
         220 => clone_thread(frame, r),
@@ -364,6 +457,8 @@ fn clone_thread(frame: *mut TrapFrame, r: &[u64; 31]) -> Result<u64, i64> {
         },
         signal_mask: parent.signal_mask,
         name: parent.name,
+        #[cfg(feature = "art-runtime")]
+        nice: parent.nice,
         ..Local::EMPTY
     };
     CONTEXT_PROCESS_IDS[context].store(process, Ordering::Relaxed);

@@ -1,0 +1,248 @@
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.os.Process;
+import android.system.Os;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.lang.reflect.Method;
+import java.security.MessageDigest;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
+
+/**
+ * Short-lived package parser. Only this platform process sees the staging DEX.
+ * The app starts in another VM, with the APK as its only application code.
+ */
+public final class PackageStage {
+    private static final String TAG = "bndroid-package";
+    private static final String CONTROL = "org.bndroid.core.IApplicationControl";
+
+    private static void require(boolean condition, String problem) {
+        if (!condition) throw new IllegalStateException(problem);
+    }
+
+    private static String sha256(File apk) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream input = new FileInputStream(apk)) {
+            byte[] buffer = new byte[32768];
+            int n;
+            while ((n = input.read(buffer)) != -1) digest.update(buffer, 0, n);
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte b : digest.digest()) result.append(Integer.toHexString((b & 255) | 256).substring(1));
+        return result.toString();
+    }
+
+    private static PackageInfo parse(Properties spec, File apk) throws Exception {
+        Class<?> parser = Class.forName("android.content.pm.PackageParser");
+        Object parsed = parser.getMethod("parseMonolithicPackage", File.class, int.class)
+                .invoke(parser.getConstructor().newInstance(), apk, 0);
+        Class<?> type = parsed.getClass();
+        String name = spec.getProperty("package");
+        String launcher = spec.getProperty("launcher");
+        ApplicationInfo app = (ApplicationInfo) type.getField("applicationInfo").get(parsed);
+        require(name.equals(type.getField("packageName").get(parsed)) && name.equals(app.packageName)
+                && app.targetSdkVersion == Integer.parseInt(spec.getProperty("target"))
+                && app.enabled && (app.flags & ApplicationInfo.FLAG_HAS_CODE) != 0, "manifest identity");
+        // The legacy manifest parser leaves defaults unset. Install them
+        // explicitly just as an installed package record would.
+        if (app.processName == null) app.processName = name;
+        require(name.equals(app.processName), "unsupported global process " + app.processName);
+        require(((List<?>) type.getField("providers").get(parsed)).isEmpty(), "unsupported provider graph");
+
+        boolean launchable = false;
+        Class<?> component = Class.forName("android.content.pm.PackageParser$Component");
+        for (Object activity : (List<?>) type.getField("activities").get(parsed)) {
+            ActivityInfo info = (ActivityInfo) activity.getClass().getField("info").get(activity);
+            if (info.processName == null) info.processName = app.processName;
+            if (!launcher.equals(info.name) || !info.enabled || !info.exported
+                    || !name.equals(info.processName)) continue;
+            for (Object item : (List<?>) component.getField("intents").get(activity)) {
+                IntentFilter filter = (IntentFilter) item;
+                if (filter.hasAction(Intent.ACTION_MAIN) && filter.hasCategory(Intent.CATEGORY_LAUNCHER))
+                    launchable = true;
+            }
+        }
+        require(launchable, "missing exported MAIN/LAUNCHER activity");
+
+        app.uid = Integer.parseInt(spec.getProperty("uid"));
+        app.flags |= ApplicationInfo.FLAG_INSTALLED;
+        app.nativeLibraryDir = apk.getParent() + "/lib/arm64";
+        if (Boolean.parseBoolean(spec.getProperty("native")))
+            ApplicationInfo.class.getField("primaryCpuAbi").set(app, "arm64-v8a");
+        for (String method : new String[] {"setCodePath", "setResourcePath"})
+            ApplicationInfo.class.getMethod(method, String.class).invoke(app, apk.getParent());
+        for (String method : new String[] {"setBaseCodePath", "setBaseResourcePath"})
+            ApplicationInfo.class.getMethod(method, String.class).invoke(app, apk.getPath());
+        ApplicationInfo.class.getMethod("initForUser", int.class).invoke(app, 0);
+        // PackageParser expects the direct-boot match flags normally supplied
+        // by the system package service. User 0 starts unlocked here.
+        int flags = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+                | PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA
+                | PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES | PackageManager.GET_RECEIVERS;
+        PackageInfo pkg = (PackageInfo) parser.getMethod("generatePackageInfo", type,
+                Class.forName("android.apex.ApexInfo"), int.class).invoke(null, parsed, null, flags);
+        require(pkg != null && pkg.getLongVersionCode() == Long.parseLong(spec.getProperty("version"))
+                && pkg.applicationInfo.uid == app.uid && apk.getPath().equals(pkg.applicationInfo.sourceDir)
+                && pkg.applicationInfo.dataDir != null, "installed package metadata");
+        require(pkg.activities != null, "no installed launchable activities for user 0");
+        return pkg;
+    }
+
+    private static Configuration configuration() {
+        Configuration c = new Configuration();
+        c.setToDefaults();
+        c.setLocale(Locale.US);
+        c.densityDpi = 320;
+        c.screenWidthDp = 360;
+        c.screenHeightDp = 800;
+        c.smallestScreenWidthDp = 360;
+        c.orientation = Configuration.ORIENTATION_PORTRAIT;
+        c.screenLayout = Configuration.SCREENLAYOUT_SIZE_NORMAL | Configuration.SCREENLAYOUT_LONG_YES
+                | Configuration.SCREENLAYOUT_LAYOUTDIR_LTR;
+        c.uiMode = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_NO;
+        c.touchscreen = Configuration.TOUCHSCREEN_FINGER;
+        c.keyboard = Configuration.KEYBOARD_NOKEYS;
+        c.navigation = Configuration.NAVIGATION_NONAV;
+        return c;
+    }
+
+    private static void writeItem(Parcel target, Parcelable value) {
+        int size = target.dataPosition();
+        target.writeInt(0);
+        target.writeTypedObject(value, 0);
+        int end = target.dataPosition();
+        target.setDataPosition(size);
+        target.writeInt(end - size - 4);
+        target.setDataPosition(end);
+    }
+
+    // Let the frozen AIDL proxy encode the complete platform-specific body.
+    // Carry the real file descriptor through both Binder hops. The native
+    // manager provides the two final start times after the parser is reaped.
+    private static final class BindWriter extends Binder {
+        private final Parcel target;
+        private final int expectedCode;
+        private boolean written;
+
+        BindWriter(Parcel target, int code) {
+            this.target = target;
+            expectedCode = code;
+        }
+
+        @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+            require(!written && code == expectedCode && flags == IBinder.FLAG_ONEWAY, "bind contract");
+            data.enforceInterface("android.app.IApplicationThread");
+            int start = data.dataPosition();
+            int length = data.dataSize() - start - 16;
+            require(length > 0 && data.hasFileDescriptors(), "missing shared memory");
+            target.writeInt(length);
+            target.appendFrom(data, start, length);
+            written = true;
+            return true;
+        }
+
+        void encode(ApplicationInfo app, FileDescriptor fd) throws Exception {
+            Configuration config = configuration();
+            Object compat = Class.forName("android.content.res.CompatibilityInfo")
+                    .getConstructor(ApplicationInfo.class, int.class, int.class, boolean.class)
+                    .newInstance(app, config.screenLayout, config.smallestScreenWidthDp, false);
+            Object providers = Class.forName("android.content.pm.ProviderInfoList")
+                    .getMethod("fromList", List.class).invoke(null, Collections.emptyList());
+            Bundle settings = new Bundle();
+            settings.putBundle("0", new Bundle());
+            Object proxy = Class.forName("android.app.IApplicationThread$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, this);
+            for (Method method : Class.forName("android.app.IApplicationThread").getMethods()) {
+                if (!method.getName().equals("bindApplication")) continue;
+                method.invoke(proxy, app.processName, app, null, null, false, providers,
+                        null, null, null, null, null, 0, false, false, false, false,
+                        config, compat, null, settings, Build.UNKNOWN, null, null,
+                        new long[0], new long[0], false, null, fd, 0L, 0L);
+                break;
+            }
+            require(written && target.hasFileDescriptors(), "bind serialization");
+        }
+    }
+
+    private static void publish(Properties spec, PackageInfo pkg, FileDescriptor fd) throws Exception {
+        IBinder manager = (IBinder) Class.forName("android.os.ServiceManager")
+                .getMethod("checkService", String.class).invoke(null, "bndroid.application");
+        require(manager != null, "application manager unavailable");
+        Parcel data = Parcel.obtain(manager);
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(CONTROL);
+            data.writeInt(1);
+            data.writeString(pkg.packageName);
+            data.writeString(spec.getProperty("launcher"));
+            data.writeString(spec.getProperty("sha256"));
+            data.writeInt(pkg.applicationInfo.uid);
+            data.writeInt(pkg.applicationInfo.targetSdkVersion);
+            data.writeLong(pkg.getLongVersionCode());
+            writeItem(data, pkg.applicationInfo);
+            writeItem(data, pkg);
+            ActivityInfo launcher = null;
+            for (ActivityInfo activity : pkg.activities)
+                if (activity.name.equals(spec.getProperty("launcher"))) launcher = activity;
+            require(launcher != null, "missing installed activity");
+            writeItem(data, launcher);
+            new BindWriter(data, Integer.parseInt(spec.getProperty("bind"))).encode(pkg.applicationInfo, fd);
+            require(manager.transact(2, data, reply, 0), "package handoff");
+            reply.readException();
+            require(reply.dataAvail() == 0, "unexpected handoff reply");
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        try {
+            Properties spec = new Properties();
+            try (FileInputStream input = new FileInputStream("/system/etc/bndroid-package.properties")) {
+                spec.load(input);
+            }
+            File apk = new File("/data/app/" + spec.getProperty("package") + "/base.apk");
+            require(sha256(apk).equals(spec.getProperty("sha256")), "APK digest mismatch");
+            Log.i(TAG, "Parsing " + apk);
+            PackageInfo pkg = parse(spec, apk);
+            Log.i(TAG, "Parsed " + pkg.packageName + " data_dir=" + pkg.applicationInfo.dataDir);
+            Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
+            Object cache = features.getConstructor(Collection.class).newInstance(Collections.emptyList());
+            int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
+            Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
+            try (AutoCloseable shared = (AutoCloseable) memory.getMethod("create").invoke(null)) {
+                memory.getMethod("writeSystemFeaturesCache", int[].class).invoke(shared, versions);
+                FileDescriptor fd = (FileDescriptor) memory.getMethod("getReadOnlyFileDescriptor").invoke(shared);
+                try {
+                    publish(spec, pkg, fd);
+                } finally {
+                    Os.close(fd);
+                }
+            }
+            Log.i(TAG, "PACKAGE_STAGE_OK pid=" + Process.myPid() + " uid=" + Process.myUid()
+                    + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256"));
+        } catch (Exception | Error failure) {
+            Log.e(TAG, "Package preparation failed", failure);
+            throw failure;
+        }
+    }
+}

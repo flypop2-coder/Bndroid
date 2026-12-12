@@ -102,6 +102,13 @@ the partial ABI release string, code publication model and unchanged memory boun
 
 See [ART Managed-0](../../docs/milestones/androidbox/ART_MANAGED_0.md) for current APK/GC/JNI evidence and limits. [ART Signals-0](../../docs/milestones/androidbox/ART_SIGNALS_0.md), [ART Process-0](../../docs/milestones/androidbox/ART_PROCESS_0.md) and [ART Frontend-0](../../docs/milestones/androidbox/ART_FRONTEND_0.md) retain earlier milestones. Missing timezone/proc/tracing data and unsupported optional scheduler/directory calls remain visible in the summary; `full_android_apps` remains false.
 
+## APK Application startup
+
+Run the signed Counter app with [the APK runner](../../scripts/run-android-apk.sh).
+It prepares required local inputs, verifies the application, creates a temporary
+disk, and runs the headless Framework lifecycle. See [the setup and supported
+subset](../../docs/milestones/androidbox/APK_BINDING.md) before trying another APK.
+
 ## Framework entry
 
 `BNDROID_ART_MODE=framework-activitythread scripts/check-art-runtime.sh` enters

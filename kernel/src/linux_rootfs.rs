@@ -114,9 +114,15 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
             .map_err(|_| "reserved Binder device path")?;
     }
     #[cfg(feature = "art-runtime")]
-    for (index, path) in ["proc", "proc/self", "proc/self/stat", "proc/self/maps"]
-        .into_iter()
-        .enumerate()
+    for (index, path) in [
+        "proc",
+        "proc/self",
+        "proc/self/stat",
+        "proc/self/maps",
+        "proc/self/cmdline",
+    ]
+    .into_iter()
+    .enumerate()
     {
         catalog
             .insert(Node {

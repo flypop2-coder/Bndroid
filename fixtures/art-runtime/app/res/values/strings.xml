@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bndroid Counter</string>
+    <string name="label">计数器</string>
+    <string name="increment">加一</string>
+    <string name="reset">清零</string>
+    <string name="value">%1$d</string>
+</resources>

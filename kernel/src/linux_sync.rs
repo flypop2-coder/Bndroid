@@ -3,6 +3,53 @@
 pub const EINVAL: i64 = 22;
 pub const EAGAIN: i64 = 11;
 
+/// The unprivileged profile can always return to nice 0, never boost above it.
+pub const NICE_LIMIT: u64 = 20;
+
+#[derive(Clone, Copy, Default)]
+pub struct Niceness {
+    value: u8,
+    credit: u8,
+}
+
+impl Niceness {
+    pub const NORMAL: Self = Self {
+        value: 0,
+        credit: 0,
+    };
+
+    pub fn value(self) -> u8 {
+        self.value
+    }
+
+    pub fn set(&mut self, requested: i32) -> Result<(), i64> {
+        if requested < 0 {
+            return Err(13); // EACCES, no CAP_SYS_NICE.
+        }
+        let value = requested.min(19) as u8;
+        if self.value != value {
+            self.value = value;
+            self.credit = 0;
+        }
+        Ok(())
+    }
+
+    /// Bound interference between siblings without depriving a background
+    /// thread of progress. An uncontended thread always runs at full speed.
+    pub fn eligible(&mut self, contended: bool) -> bool {
+        if self.value == 0 || !contended {
+            return true;
+        }
+        let period = 20 + 3 * self.value;
+        self.credit += 20;
+        if self.credit < period {
+            return false;
+        }
+        self.credit -= period;
+        true
+    }
+}
+
 pub const CLONE_VM: u64 = 0x100;
 pub const CLONE_FS: u64 = 0x200;
 pub const CLONE_FILES: u64 = 0x400;
@@ -208,6 +255,19 @@ impl<const N: usize> FutexQueue<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unprivileged_niceness_caps_weight_and_allows_restoring_normal() {
+        let mut nice = Niceness::NORMAL;
+        assert_eq!(nice.set(-8), Err(13));
+        assert!(nice.eligible(true));
+        nice.set(40).unwrap();
+        assert_eq!(nice.value(), 19);
+        assert!((0..100).all(|_| nice.eligible(false)));
+        assert_eq!((0..77).filter(|_| nice.eligible(true)).count(), 20);
+        nice.set(0).unwrap();
+        assert!((0..77).all(|_| nice.eligible(true)));
+    }
     #[test]
     fn shared_keys_separate_private_addresses_and_requeue_between_files() {
         let mut q = FutexQueue::<4>::new();

@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/ioctl.h>
+#include <linux/ashmem.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/vfs.h>
@@ -30,7 +32,7 @@ static int new_file(const char *name, unsigned flags) { return (int)syscall(__NR
 int main(void) {
     const size_t page = 4096;
     struct utsname name;
-    CHECK(uname(&name) == 0 && strcmp(name.release, "3.17.0-bndroid-abi") == 0);
+    CHECK(uname(&name) == 0 && strcmp(name.release, "4.14.0-bndroid-abi") == 0);
     CHECK(new_file("invalid", 4) == -1 && errno == EINVAL);
     CHECK(new_file((void *)(uintptr_t)0x40080000, 0) == -1 && errno == EFAULT);
     char too_long[251]; memset(too_long, 'a', 250); too_long[250] = 0;
@@ -40,6 +42,8 @@ int main(void) {
     int duplicate = dup(fd);
     CHECK(duplicate >= 0 && fcntl(duplicate, F_GETFD) == 0);
     CHECK(ftruncate(fd, 2*page) == 0);
+    CHECK(ioctl(duplicate, ASHMEM_GET_SIZE) == (int)(2*page));
+    CHECK(ioctl(STDOUT_FILENO, ASHMEM_GET_SIZE) == -1 && errno == ENOTTY);
     struct stat status;
     CHECK(fstat(duplicate, &status) == 0 && S_ISREG(status.st_mode) && status.st_size == (off_t)(2*page));
     CHECK(status.st_uid == getuid() && status.st_gid == getgid() && status.st_nlink == 0);

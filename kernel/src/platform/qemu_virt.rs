@@ -2,7 +2,11 @@ use crate::driver::interrupt::gicv2::IrqId;
 
 pub const GICD_BASE: usize = 0x0800_0000;
 pub const GICC_BASE: usize = 0x0801_0000;
-pub const PHYSICAL_TIMER_IRQ: IrqId = IrqId::new(30);
+// The HVF guest sees the architected virtual timer, delivered on PPI 27.
+#[cfg(feature = "virtual-timer")]
+pub const TIMER_IRQ: IrqId = IrqId::new(27);
+#[cfg(not(feature = "virtual-timer"))]
+pub const TIMER_IRQ: IrqId = IrqId::new(30);
 #[cfg(any(feature = "mobile-ui-runtime", feature = "art-runtime"))]
 pub const PL031_RTC_BASE: usize = 0x0901_0000;
 #[cfg(any(feature = "mobile-ui-runtime", feature = "art-runtime"))]

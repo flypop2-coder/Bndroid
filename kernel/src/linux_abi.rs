@@ -24,6 +24,33 @@ pub enum StackError {
     InvalidAuxiliary,
 }
 
+fn strings_offset(argc: usize, envc: usize, auxc: usize, random: bool) -> usize {
+    // argv and envp terminators, then auxiliary pairs including AT_EXECFN,
+    // optional AT_RANDOM and AT_NULL.
+    (1 + argc + 1 + envc + 1 + (auxc + 2 + usize::from(random)) * 2) * 8
+}
+
+/// Return the original argv byte range, including its NUL separators, without
+/// consulting user-modifiable pointers or exposing envp or AT_RANDOM.
+pub fn argument_range(
+    arguments: &[&[u8]],
+    environment: &[&[u8]],
+    auxiliary_count: usize,
+    random: bool,
+) -> Option<core::ops::Range<usize>> {
+    if arguments.len() > MAX_ARGUMENTS
+        || environment.len() > MAX_ENVIRONMENT
+        || auxiliary_count > MAX_AUXILIARY
+    {
+        return None;
+    }
+    let start = strings_offset(arguments.len(), environment.len(), auxiliary_count, random);
+    let end = arguments.iter().try_fold(start, |offset, arg| {
+        offset.checked_add(arg.len())?.checked_add(1)
+    })?;
+    (end <= STACK_PAGE_BYTES).then_some(start..end)
+}
+
 /// Writes argc/argv/envp/auxv and strings into one already-mapped stack page.
 /// SP points to the beginning of this page; every pointer is a guest VA.
 /// On failure the caller must discard the unpublished page.
@@ -67,13 +94,12 @@ pub fn initial_stack_with_random(
         }
     }
     output.fill(0);
-    let words = 1
-        + arguments.len()
-        + 1
-        + environment.len()
-        + 1
-        + (auxiliary.len() + 2 + usize::from(random.is_some())) * 2;
-    let mut strings = words * 8;
+    let mut strings = strings_offset(
+        arguments.len(),
+        environment.len(),
+        auxiliary.len(),
+        random.is_some(),
+    );
     let mut cursor = 0;
     put_word(output, &mut cursor, arguments.len() as u64);
     let mut executable_name = 0;
@@ -141,6 +167,22 @@ pub fn monotonic_timespec(counter: u64, frequency: u64) -> Option<[u8; 16]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cmdline_tracks_argument_bytes_only() {
+        let mut page = [0; STACK_PAGE_BYTES];
+        let args: &[&[u8]] = &[b"linker", b"app", b""];
+        let env: &[&[u8]] = &[b"SECRET=1"];
+        initial_stack_with_random(&mut page, 0x1000, args, env, &[(3, 4)], Some(&[0xab; 16]))
+            .unwrap();
+        let range = argument_range(args, env, 1, true).unwrap();
+        assert_eq!(&page[range.clone()], b"linker\0app\0\0");
+        page[8..16].fill(0xff);
+        page[range.start] = b'L';
+        assert_eq!(&page[range], b"Linker\0app\0\0");
+        assert_eq!(argument_range(&[&page], env, 1, true), None);
+        assert_eq!(argument_range(args, env, usize::MAX, true), None);
+    }
 
     #[test]
     fn stack_contains_guest_pointers_terminators_and_auxv() {

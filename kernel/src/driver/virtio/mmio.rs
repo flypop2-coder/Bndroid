@@ -1,4 +1,4 @@
-use core::ptr::{read_volatile, write_volatile};
+use crate::driver::mmio;
 
 use crate::arch::aarch64::dma;
 
@@ -183,7 +183,7 @@ impl MmioTransport {
         if end > self.size {
             return Err(MmioError::ConfigOffsetOutOfBounds);
         }
-        Ok(unsafe { read_volatile(address as *const u8) })
+        Ok(unsafe { mmio::read8(address) })
     }
 
     pub fn write_config_u8(&mut self, offset: usize, value: u8) -> Result<(), MmioError> {
@@ -199,9 +199,7 @@ impl MmioTransport {
         if end > self.size {
             return Err(MmioError::ConfigOffsetOutOfBounds);
         }
-        unsafe {
-            write_volatile(address as *mut u8, value);
-        }
+        unsafe { mmio::write8(address, value) };
         dma::complete_mmio_write();
         Ok(())
     }
@@ -213,13 +211,13 @@ impl MmioTransport {
 
     fn read32(&self, offset: usize) -> u32 {
         debug_assert!(offset + size_of::<u32>() <= self.size);
-        unsafe { read_volatile((self.base + offset) as *const u32) }
+        unsafe { mmio::read32(self.base + offset) }
     }
 
     fn write32(&mut self, offset: usize, value: u32) {
         debug_assert!(offset + size_of::<u32>() <= self.size);
         unsafe {
-            write_volatile((self.base + offset) as *mut u32, value);
+            mmio::write32(self.base + offset, value);
         }
     }
 }

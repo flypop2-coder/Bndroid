@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical" android:gravity="center" android:padding="32dp"
+    android:background="#F2F7F5" android:layout_width="match_parent" android:layout_height="match_parent">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/label" android:textSize="22sp" android:textColor="#194339"/>
+    <TextView android:id="@+id/count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginBottom="32dp" android:textSize="88sp" android:textColor="#112E28"
+        android:accessibilityLiveRegion="polite"/>
+    <Button android:id="@+id/increment" android:layout_width="match_parent" android:layout_height="64dp"
+        android:backgroundTint="#127264" android:textColor="#FFFFFF" android:text="@string/increment"/>
+    <Button android:id="@+id/reset" android:layout_width="match_parent" android:layout_height="60dp"
+        android:backgroundTint="#DCEDE8" android:textColor="#194339" android:text="@string/reset"/>
+</LinearLayout>

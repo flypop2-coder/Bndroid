@@ -27,6 +27,27 @@ SERVICE_METADATA = ("/system/etc/init/servicemanager.rc",
 ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacrypto.so",)
 
 
+APK_INPUTS = (
+    "/system/etc/fonts.xml", "/system/etc/font_fallback.xml",
+    "/system/etc/permissions/platform.xml",
+    *("/system/fonts/" + name for name in (
+        "Roboto-Regular.ttf", "RobotoFlex-Regular.ttf", "DroidSansMono.ttf",
+        "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf",
+        "NotoSerif-BoldItalic.ttf", "NotoSansSymbols-Regular-Subsetted.ttf",
+        "NotoColorEmoji.ttf", "NotoSansCJK-Regular.ttc")),
+)
+
+
+def apk_inputs_complete(receipt):
+    if not activitythread_inputs_complete(receipt):
+        return False
+    source = receipt["services"].get("source_image_sha256")
+    return bool(source and receipt.get("apk", {}).get("source_image_sha256") == source
+                and receipt["apk"].get("inputs") == list(APK_INPUTS)
+                and all(receipt["files"].get(path, {}).get("source_image_sha256") == source
+                        for path in APK_INPUTS))
+
+
 def activitythread_inputs_complete(receipt):
     if not service_inputs_complete(receipt) or "activitythread" not in receipt:
         return False

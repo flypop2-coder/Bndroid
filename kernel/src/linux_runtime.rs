@@ -203,7 +203,7 @@ pub fn reject_svc(frame: *mut TrapFrame) -> *mut TrapFrame {
 }
 
 pub(crate) fn complete(frame: *mut TrapFrame, value: u64) -> *mut TrapFrame {
-    #[cfg(feature = "linux-syscall-trace")]
+    #[cfg(any(feature = "linux-syscall-trace", feature = "apk-runtime"))]
     unsafe {
         if value == errno(12) && matches!((*frame).x[8], 215 | 216 | 222 | 226) {
             let (pages, tables, regions) =
@@ -218,6 +218,7 @@ pub(crate) fn complete(frame: *mut TrapFrame, value: u64) -> *mut TrapFrame {
                 crate::kernel_heap::stats().unwrap().free_bytes
             );
         }
+        #[cfg(feature = "linux-syscall-trace")]
         crate::kprintln!(
             "LINUX_SYSCALL_TRACE nr={} args={:#x},{:#x},{:#x},{:#x},{:#x},{:#x} result={:#x}",
             (*frame).x[8],
@@ -492,6 +493,8 @@ fn getrlimit(resource: u64, address: u64) -> u64 {
         7 => bndroid_kernel::linux_fd::CAPACITY as u64,
         #[cfg(not(feature = "bionic-dynamic-runtime"))]
         7 => 3,
+        #[cfg(feature = "art-runtime")]
+        13 => bndroid_kernel::linux_sync::NICE_LIMIT,
         _ => return errno(EINVAL),
     };
     let mut bytes = [0; 16];
@@ -505,10 +508,10 @@ fn uname(address: u64) -> u64 {
     for (index, value) in [
         "Linux",
         "bndroid",
-        // ART gates memfd_create on a >= 3.17 release before trying the
-        // syscall. This is an ABI dispatch version, not a Linux kernel build.
+        // ART checks the release before probing memfd and private expedited
+        // membarrier. Expose the ABI level of the supported single-CPU calls.
         if cfg!(feature = "art-runtime") {
-            "3.17.0-bndroid-abi"
+            "4.14.0-bndroid-abi"
         } else {
             "0.1.0-bndroid"
         },
@@ -552,7 +555,10 @@ pub fn monitor() -> ! {
             panic!("LINUX_RUNTIME_FAIL init_failure={}", syscalls.failure);
         }
         if syscalls.ready {
-            let children = if cfg!(feature = "service-bridge-runtime") {
+            let children = if cfg!(any(
+                feature = "service-bridge-runtime",
+                feature = "apk-runtime"
+            )) {
                 5
             } else if cfg!(feature = "activity-thread-runtime") {
                 4
@@ -561,7 +567,10 @@ pub fn monitor() -> ! {
             };
             assert_eq!(processes.created, children + 1);
             assert_eq!(processes.reaped, children);
-            let exits = if cfg!(feature = "service-bridge-runtime") {
+            let exits = if cfg!(any(
+                feature = "service-bridge-runtime",
+                feature = "apk-runtime"
+            )) {
                 3
             } else if cfg!(feature = "activity-thread-runtime") {
                 2
@@ -639,7 +648,9 @@ pub fn monitor() -> ! {
         }
         // Two cold interpreter launches of the upstream ART/core jars exceed
         // the native smoke test's 30 seconds. Keep a finite ART-specific bound.
-        let timeout_ticks = if cfg!(feature = "framework-runtime") {
+        let timeout_ticks = if cfg!(feature = "apk-runtime") {
+            60000
+        } else if cfg!(feature = "framework-runtime") {
             30000
         } else if cfg!(feature = "art-runtime") {
             9000

@@ -14,6 +14,8 @@
 int32_t bndroid_app_authorize(uint32_t uid,uint32_t profile,uint64_t sequence);
 int32_t bndroid_app_attach(uint32_t pid,uint32_t uid,uint32_t profile,uint64_t sequence,uint64_t endpoint,uint64_t callback);
 int32_t bndroid_app_ack(uint32_t pid,uint32_t uid,uint32_t profile,uint64_t sequence,uint64_t callback);
+int32_t bndroid_app_begin_bind(uint64_t sequence,uint64_t endpoint);
+int32_t bndroid_app_finish_bind(uint32_t pid,uint32_t uid,uint32_t profile,uint64_t sequence,int64_t on_create_ns);
 int32_t bndroid_app_death(uint64_t sequence,uint64_t endpoint);
 int32_t bndroid_app_snapshot(uint64_t output[5]);
 #endif

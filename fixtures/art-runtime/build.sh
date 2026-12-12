@@ -5,6 +5,36 @@ SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
 OUT="${BNDROID_ART_PROBE_DIR:-$ROOT/target/art-runtime/fixture}"
 D8="$SDK_ROOT/build-tools/36.1.0/d8"
 [[ -x "$D8" ]] || { echo "Existing SDK build-tools 36.1.0 are required" >&2; exit 1; }
+MODE="${BNDROID_ART_MODE:-java}"
+mkdir -p "$OUT"
+NDK_ROOT="${BNDROID_NDK_ROOT:-$SDK_ROOT/ndk/27.1.12297006}"
+case "$(uname -s)" in
+  Darwin) HOST_TAG=darwin-x86_64 ;;
+  Linux) HOST_TAG=linux-x86_64 ;;
+  *) exit 2 ;;
+esac
+if [[ "$MODE" == framework-apk ]]; then
+  bash "$ROOT/fixtures/art-runtime/build-app.sh"
+fi
+if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
+  python3 "$ROOT/scripts/extract-activitythread-contract.py" \
+    --runtime "${BNDROID_ART_RUNTIME_DIR:-$ROOT/.bndroid/runtime-inputs/framework}" \
+    --dexdump "$SDK_ROOT/build-tools/36.1.0/dexdump" --output "$OUT/activitythread-contract.h"
+  rustc --edition=2024 --crate-type=staticlib --target=aarch64-unknown-none \
+    -C opt-level=2 -C panic=abort "$ROOT/user/app-manager/policy.rs" -o "$OUT/libbndroid_application.a"
+  "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
+    -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
+    -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
+    "$ROOT/user/app-manager/main.c" "$ROOT/user/app-manager/package.c" "$ROOT/user/runtime-service/platform.c" \
+    "$OUT/libbndroid_application.a" -ldl -lbinder_ndk -llog -o "$OUT/bndroid-app-manager"
+  "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
+    -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
+    -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
+    "$ROOT/fixtures/art-runtime/activitythread.c" "$ROOT/user/runtime-service/platform.c" \
+    -ldl -lbinder_ndk -llog -o "$OUT/activitythread-client"
+  printf 'ACTIVITY_THREAD_BUILD_OK path=%s\n' "$OUT/bndroid-app-manager"
+  exit 0
+fi
 mkdir -p "$OUT/classes" "$OUT/dex"
 javac --release 8 -d "$OUT/classes" "$ROOT/fixtures/art-runtime/Main.java"
 "$D8" --min-api 35 --output "$OUT/dex" "$OUT/classes/Main.class"
@@ -28,12 +58,6 @@ if [[ "${BNDROID_ART_MODE:-java}" == framework-client ]]; then
     "$OUT/framework-service-classes/org/bndroid/runtime/"*.class
   cp "$OUT/framework-service-dex/classes.dex" "$OUT/framework-service.dex"
 fi
-NDK_ROOT="${BNDROID_NDK_ROOT:-$SDK_ROOT/ndk/27.1.12297006}"
-case "$(uname -s)" in
-  Darwin) HOST_TAG=darwin-x86_64 ;;
-  Linux) HOST_TAG=linux-x86_64 ;;
-  *) exit 2 ;;
-esac
 "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
   -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie \
   -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
@@ -104,20 +128,3 @@ if [[ "${BNDROID_ART_MODE:-java}" == framework-bridge || "${BNDROID_ART_MODE:-ja
   done
 fi
 printf 'ART_DEX_BUILD_OK path=%s\n' "$OUT/probe.dex"
-if [[ "${BNDROID_ART_MODE:-java}" == framework-activitythread ]]; then
-  python3 "$ROOT/scripts/extract-activitythread-contract.py" \
-    --runtime "${BNDROID_ART_RUNTIME_DIR:-$ROOT/.bndroid/runtime-inputs/framework}" \
-    --dexdump "$SDK_ROOT/build-tools/36.1.0/dexdump" --output "$OUT/activitythread-contract.h"
-  rustc --edition=2024 --crate-type=staticlib --target=aarch64-unknown-none \
-    -C opt-level=2 -C panic=abort "$ROOT/user/app-manager/policy.rs" -o "$OUT/libbndroid_application.a"
-  "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
-    -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
-    -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
-    "$ROOT/user/app-manager/main.c" "$ROOT/user/runtime-service/platform.c" \
-    "$OUT/libbndroid_application.a" -ldl -lbinder_ndk -llog -o "$OUT/bndroid-app-manager"
-  "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
-    -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
-    -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
-    "$ROOT/fixtures/art-runtime/activitythread.c" "$ROOT/user/runtime-service/platform.c" \
-    -ldl -lbinder_ndk -llog -o "$OUT/activitythread-client"
-fi

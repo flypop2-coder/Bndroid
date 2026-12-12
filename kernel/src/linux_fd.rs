@@ -49,6 +49,7 @@ struct Description {
     target: Target,
     snapshot: Option<Vec<u8>>,
     log_connected: AtomicBool,
+    socket_shutdown: AtomicU32,
     memory: Option<crate::linux_memfd::MemoryFile>,
     native_backing: Option<FileRef>,
     binder: Option<BinderFile>,
@@ -225,6 +226,7 @@ impl FileRef {
                 target,
                 snapshot,
                 log_connected: AtomicBool::new(false),
+                socket_shutdown: AtomicU32::new(0),
                 memory,
                 native_backing: None,
                 binder,
@@ -284,6 +286,33 @@ impl FileRef {
     }
     pub fn log_connected(&self) -> bool {
         self.inner().log_connected.load(Ordering::Acquire)
+    }
+    pub fn unix_socket_type(&self) -> Result<u32, i64> {
+        match self.target() {
+            Target::UnixDatagram => Ok(2),
+            Target::Control(crate::linux_control::Kind::Property) => Ok(1),
+            _ => Err(88),
+        }
+    }
+    pub fn shutdown(&self, how: u64) -> Result<u64, i64> {
+        let kind = self.unix_socket_type()?;
+        if how > 2 {
+            return Err(EINVAL);
+        }
+        if kind == 1 && !self.control().with(|state| state.connected) {
+            return Err(107);
+        }
+        // The mask belongs to the open description shared by dup and Binder.
+        self.inner()
+            .socket_shutdown
+            .fetch_or(how as u32 + 1, Ordering::AcqRel);
+        Ok(0)
+    }
+    pub fn socket_read_closed(&self) -> bool {
+        self.inner().socket_shutdown.load(Ordering::Acquire) & 1 != 0
+    }
+    pub fn socket_write_closed(&self) -> bool {
+        self.inner().socket_shutdown.load(Ordering::Acquire) & 2 != 0
     }
     pub fn flags(&self) -> u32 {
         self.inner().flags.load(Ordering::Acquire)

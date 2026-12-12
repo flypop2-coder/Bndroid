@@ -83,6 +83,30 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
     Ok(0)
 }
 #[cfg(feature = "art-runtime")]
+fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
+    let kind = file(r[0])?.unix_socket_type()?;
+    let value: u32 = match (r[1], r[2]) {
+        (1, 3) => kind, // SO_TYPE
+        (1, 4) => 0,    // SO_ERROR, no asynchronous transport errors
+        (1, 30) => 0,   // SO_ACCEPTCONN
+        (1, 38) => 0,   // SO_PROTOCOL
+        (1, 39) => 1,   // SO_DOMAIN (AF_UNIX)
+        _ => return Err(92),
+    };
+    let mut size = [0; 4];
+    input(r[4], &mut size)?;
+    let length = i32::from_le_bytes(size).min(4);
+    if length < 0 {
+        return Err(EINVAL);
+    }
+    if length != 0 {
+        out(r[3], &value.to_le_bytes()[..length as usize])?;
+    }
+    out(r[4], &length.to_le_bytes())?;
+    Ok(0)
+}
+
+#[cfg(feature = "art-runtime")]
 fn log_datagram(bytes: &[u8]) -> Result<u64, i64> {
     // android_log_header_t is packed: id/u16 tid/u32 seconds/u32 nanoseconds.
     // Attribute records to the authenticated process, not user-supplied IDs.
@@ -132,6 +156,9 @@ fn log_datagram(bytes: &[u8]) -> Result<u64, i64> {
 #[cfg(feature = "art-runtime")]
 #[inline(never)]
 fn write_log_packet(file: &FileRef, address: u64, count: u64) -> Result<u64, i64> {
+    if file.socket_write_closed() {
+        return Err(32);
+    }
     if !file.log_connected() {
         return Err(107);
     }
@@ -146,7 +173,11 @@ fn write_log_packet(file: &FileRef, address: u64, count: u64) -> Result<u64, i64
 #[cfg(feature = "art-runtime")]
 #[inline(never)]
 fn writev_log_packet(fd: u64, address: u64, count: u64) -> Result<u64, i64> {
-    if !file(fd)?.log_connected() {
+    let socket = file(fd)?;
+    if socket.socket_write_closed() {
+        return Err(32);
+    }
+    if !socket.log_connected() {
         return Err(107);
     }
     if count > 64 {
@@ -190,6 +221,12 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             }
         }
         25 => fcntl(r[0], r[1], r[2]),
+        // Android libcutils probes memfd compatibility using ASHMEM_GET_SIZE.
+        #[cfg(feature = "art-runtime")]
+        29 if r[1] == 0x7704 => file(r[0]).and_then(|f| match f.target() {
+            Target::Memory { length, .. } => Ok(length),
+            _ => Err(25),
+        }),
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
         43 => statfs_path(r[0], r[1]),
         44 => file_statfs(r[0], r[1]),
@@ -227,6 +264,10 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             }
             crate::linux_property_service::recv(&f, r[1], r[2], r[3])
         }),
+        #[cfg(feature = "art-runtime")]
+        209 => socket_option(r),
+        #[cfg(feature = "art-runtime")]
+        210 => file(r[0]).and_then(|socket| socket.shutdown(r[1])),
         222 if r[3] & 0x20 == 0 => mmap_file(r[..6].try_into().unwrap()),
         233 => {
             process::with_current_linux_address_space(|space| space.linux_madvise(r[0], r[1], r[2]))
@@ -572,7 +613,14 @@ fn open(dir: u64, address: u64, raw_flags: u64) -> Result<u64, i64> {
         return process::with_linux_files(|t| t.insert(file, 0, flags & 0x80000 != 0));
     }
     #[cfg(feature = "art-runtime")]
-    let file = if matches!(node.path, "proc/self/stat" | "proc/self/maps") {
+    let file = if node.path == "proc/self/cmdline" {
+        FileRef::try_snapshot(
+            node.path,
+            node.inode,
+            stored,
+            crate::userboot::linux_cmdline()?,
+        )?
+    } else if matches!(node.path, "proc/self/stat" | "proc/self/maps") {
         FileRef::try_snapshot(
             node.path,
             node.inode,

@@ -2,6 +2,29 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Signed APK Application startup — December 13, 2026
+
+The new [APK runner](docs/milestones/androidbox/APK_BINDING.md) starts an
+offline Android 16 app in QEMU using the original ART, Bionic, ServiceManager,
+Framework and ActivityThread. A separate parser VM verifies the manifest and
+publishes the installed record to the native manager. The manager authorizes
+binding, delivers the platform parcel and application shared memory, and waits
+for the app's synchronous completion. The parser has exited by the time the
+app starts. Its DEX is absent from the application classpath.
+
+Both the new signed Counter example and the existing AndroidBox Resources APK
+reach Application creation through this path. The Counter callback runs its
+own DEX, reads Chinese text, and verifies the main Looper, class loader, APK
+path, UID, launcher and package metadata. The Resources APK uses the platform
+default Application. Neither check launches an Activity window.
+
+The two runs verified unchanged temporary disk bases and reclaimed all five
+children, their threads, file descriptions, Binder resources, memory pages and
+tables. The host checks passed 1,186 workspace tests, 451 APK kernel tests,
+51 Python checks and host and AArch64 lint with warnings denied. QEMU checks for memory, memfd, original ActivityThread attachment and
+the native boot profile also passed. This covers the bounded A1 and A2 paths.
+General applications, user data, graphics and wider API coverage remain open.
+
 ## Original ActivityThread startup — November 7, 2026
 
 Original app_process/ART now enters `android.app.ActivityThread`. A native

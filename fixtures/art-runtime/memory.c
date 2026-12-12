@@ -1,15 +1,20 @@
 #include <errno.h>
+#include <linux/membarrier.h>
+#include <sys/syscall.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include <sys/random.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #define CHECK(value) do { if (!(value)) { fprintf(stderr, "ART_MEMORY_FAILED line=%d errno=%d\n", __LINE__, errno); return 1; } } while (0)
 
 static void *worker(void *argument) {
     uint32_t *shared = argument;
+    if (syscall(__NR_membarrier, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0, 0) != 0) return NULL;
+    if (getpriority(PRIO_PROCESS, 0) != 7 || setpriority(PRIO_PROCESS, 0, 0) != 0) return NULL;
     *shared = 0x1234abcd;
     return argument;
 }
@@ -18,6 +23,17 @@ int art_paging_checks(void);
 int art_remap_checks(void);
 
 int main(void) {
+    uint64_t cpus[2] = {0, 42};
+    CHECK(syscall(__NR_sched_getaffinity, 0, sizeof(cpus), cpus) == 8 && cpus[0] == 1 && cpus[1] == 42);
+    CHECK(syscall(__NR_sched_getaffinity, 0, 7, cpus) == -1 && errno == EINVAL);
+    CHECK(syscall(__NR_sched_setaffinity, 0, 8, cpus) == 0);
+    cpus[0] = 2;
+    CHECK(syscall(__NR_sched_setaffinity, 0, 8, cpus) == -1 && errno == EINVAL);
+    CHECK(syscall(__NR_membarrier, MEMBARRIER_CMD_QUERY, 0, 0) & MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED);
+    CHECK(syscall(__NR_membarrier, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 0, 0) == -1 && errno == EPERM);
+    CHECK(syscall(__NR_membarrier, MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED, 0, 0) == 0);
+    CHECK(syscall(__NR_membarrier, MEMBARRIER_CMD_GET_REGISTRATIONS, 0, 0) == MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED);
+    CHECK(syscall(__NR_membarrier, MEMBARRIER_CMD_PRIVATE_EXPEDITED, 1, 0) == -1 && errno == EINVAL);
     CHECK(art_proc_checks() == 0);
     CHECK(art_paging_checks() == 0);
     CHECK(art_remap_checks() == 0);
@@ -51,10 +67,14 @@ int main(void) {
     uint32_t *shared = mmap((void *)0x04000000, page, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     CHECK(shared != MAP_FAILED && (uintptr_t)shared < 0x100000000ULL && *shared == 0);
     CHECK(madvise(shared, page, MADV_WIPEONFORK) == -1 && errno == EINVAL);
+    CHECK(setpriority(PRIO_PROCESS, 0, -8) == -1 && errno == EACCES);
+    CHECK(setpriority(PRIO_PROCESS, getpid(), 7) == 0 && getpriority(PRIO_PROCESS, 0) == 7);
+    CHECK(setpriority(PRIO_PROCESS, 0x7fffffff, 7) == -1 && errno == ESRCH);
     pthread_t thread;
     CHECK(pthread_create(&thread, NULL, worker, shared) == 0);
     void *result = NULL;
     CHECK(pthread_join(thread, &result) == 0 && result == shared && *shared == 0x1234abcd);
+    CHECK(getpriority(PRIO_PROCESS, 0) == 7 && setpriority(PRIO_PROCESS, 0, 0) == 0);
     CHECK(msync(shared, page, MS_SYNC) == 0);
     CHECK(munmap(shared, page) == 0);
     // Leave the 64 MiB owner for process reaping, exercising all low L1 leaves.

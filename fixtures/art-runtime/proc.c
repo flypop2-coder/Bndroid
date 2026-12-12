@@ -69,7 +69,13 @@ int art_proc_checks(void) {
     CHECK(fclose(maps) == 0 && guard);
     CHECK(mprotect(base, 4096, PROT_READ | PROT_WRITE) == 0);
     CHECK(getrandom(base, 1, 0) == 1);
-    int fd = open("/proc/self/stat", O_RDONLY | O_CLOEXEC);
+    int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+    const char argv[] = "/apex/com.android.runtime/bin/linker64\0/system/bin/art-memory-probe";
+    char actual[sizeof(argv)+1];
+    CHECK(fd >= 0 && read(fd, actual, sizeof(actual)) == sizeof(argv));
+    CHECK(!memcmp(actual, argv, sizeof(argv)) && read(fd, actual, 1) == 0);
+    CHECK(close(fd) == 0);
+    fd = open("/proc/self/stat", O_RDONLY | O_CLOEXEC);
     CHECK(fd >= 0);
     int duplicate = dup(fd);
     char bytes[32], again[32];
@@ -89,7 +95,7 @@ int art_proc_checks(void) {
     void *shared = mmap(NULL, 8192, PROT_READ, MAP_SHARED, fd, 4096);
     CHECK(shared != MAP_FAILED);
     unsigned char first = *(unsigned char *)shared;
-    for (int advice = MADV_NORMAL; advice <= MADV_SEQUENTIAL; ++advice)
+    for (int advice = MADV_NORMAL; advice <= MADV_WILLNEED; ++advice)
         CHECK(madvise(shared, 8192, advice) == 0 && *(unsigned char *)shared == first);
     CHECK(madvise((char *)shared + 1, 4096, MADV_RANDOM) == -1 && errno == EINVAL);
     CHECK(mprotect(shared, 4096, PROT_READ | PROT_WRITE) == -1 && errno == EACCES);
@@ -112,6 +118,12 @@ int art_proc_checks(void) {
     CHECK(munmap(moved, 4096) == 0 && munmap(old + 4096, 8192) == 0);
     int sock = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     CHECK(sock >= 0 && (fcntl(sock, F_GETFD) & FD_CLOEXEC));
+    int option = 0;
+    socklen_t optlen = sizeof(option);
+    CHECK(getsockopt(sock, SOL_SOCKET, SO_TYPE, &option, &optlen) == 0 && option == SOCK_DGRAM && optlen == sizeof(option));
+    CHECK(getsockopt(sock, SOL_SOCKET, SO_DOMAIN, &option, &optlen) == 0 && option == AF_UNIX);
+    CHECK(getsockopt(STDOUT_FILENO, SOL_SOCKET, SO_TYPE, &option, &optlen) == -1 && errno == ENOTSOCK);
+    CHECK(shutdown(sock, 3) == -1 && errno == EINVAL);
     struct sockaddr_un address = {.sun_family = AF_UNIX};
     strcpy(address.sun_path, "/dev/socket/absent");
     CHECK(connect(sock, (void *)&address, sizeof(address)) == -1 && errno == ENOENT);
@@ -121,8 +133,10 @@ int art_proc_checks(void) {
     char tag[] = "bndroid-probe", message[] = "PROC_LOG_TRANSPORT_OK";
     struct iovec vector[] = {{header, sizeof(header)}, {&priority, 1}, {tag, sizeof(tag)}, {message, sizeof(message)}};
     duplicate = dup(sock);
-    CHECK(duplicate >= 0 && close(sock) == 0);
+    CHECK(duplicate >= 0 && shutdown(sock, SHUT_RD) == 0);
     CHECK(writev(duplicate, vector, 4) == (ssize_t)(sizeof(header) + 1 + sizeof(tag) + sizeof(message)));
+    CHECK(shutdown(sock, SHUT_WR) == 0 && close(sock) == 0);
+    CHECK(writev(duplicate, vector, 4) == -1 && errno == EPIPE);
     CHECK(close(duplicate) == 0);
     (void)sum;
     puts("ART_PROC_OK stack=1 maps=1 counters=1 snapshots=1 large_read=1 shared_ro=1 mremap=1 log=1");

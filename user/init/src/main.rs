@@ -2391,6 +2391,26 @@ fn linux_abi_init(system_root: u64) -> ! {
 fn linux_abi_init(system_root: u64) -> ! {
     let mut children = [0; 4];
     for index in 0..4 {
+        // Only one full ART process fits the current page budget. The package
+        // parser hands its parcel to the manager before the app is started.
+        #[cfg(feature = "apk-runtime")]
+        if index == 2 {
+            let Some(parser) = spawn_linux_profile(4) else {
+                cleanup_linux_children(&mut children);
+                fail(0x7408);
+            };
+            let waited = syscall(SyscallNumber::ProcessWait, parser, 0, 0);
+            if waited.status != Status::Ok.raw() {
+                children[index] = parser;
+            }
+            if waited.status != Status::Ok.raw()
+                || waited.out1 != 0
+                || waited.out2 != ProcessTerminationReason::Exited.raw()
+            {
+                cleanup_linux_children(&mut children);
+                fail(0x7409);
+            }
+        }
         let Some(pid) = spawn_linux_profile(index as u64) else {
             cleanup_linux_children(&mut children);
             fail(0x7401);
@@ -2467,7 +2487,13 @@ fn linux_abi_init(system_root: u64) -> ! {
         fail(0x7406);
     }
     if syscall(SyscallNumber::HandleClose, system_root, 0, 0).status != Status::Ok.raw()
-        || syscall(SyscallNumber::InitReady, INIT_READY_MAGIC, 0x4c4e5831, 4).status
+        || syscall(
+            SyscallNumber::InitReady,
+            INIT_READY_MAGIC,
+            0x4c4e5831,
+            if cfg!(feature = "apk-runtime") { 5 } else { 4 },
+        )
+        .status
             != Status::Ok.raw()
     {
         fail(0x7407);

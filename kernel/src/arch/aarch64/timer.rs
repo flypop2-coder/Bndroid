@@ -49,6 +49,17 @@ pub fn frequency_hz() -> u64 {
     frequency
 }
 
+// Select the counter, compare and control registers as a unit. Both timers
+// run at CNTFRQ_EL0, so deadlines and the scheduler keep their existing units.
+fn set_enabled(value: u64) {
+    unsafe {
+        #[cfg(feature = "virtual-timer")]
+        asm!("msr CNTV_CTL_EL0, {}", "isb", in(reg) value, options(nostack, preserves_flags));
+        #[cfg(not(feature = "virtual-timer"))]
+        asm!("msr CNTP_CTL_EL0, {}", "isb", in(reg) value, options(nostack, preserves_flags));
+    }
+}
+
 pub fn start_periodic(ticks_per_second: u32) -> Result<u64, TimerError> {
     let frequency = frequency_hz();
     if frequency == 0 {
@@ -66,28 +77,14 @@ pub fn start_periodic(ticks_per_second: u32) -> Result<u64, TimerError> {
     PERIOD.store(period, Ordering::Relaxed);
     NEXT_DEADLINE.store(deadline, Ordering::Relaxed);
     write_compare_value(deadline);
-    unsafe {
-        asm!(
-            "msr CNTP_CTL_EL0, {control}",
-            "isb",
-            control = in(reg) 1_u64,
-            options(nostack, preserves_flags)
-        );
-    }
+    set_enabled(1);
     Ok(frequency)
 }
 
 pub fn handle_interrupt() {
     let period = PERIOD.load(Ordering::Relaxed);
     if period == 0 {
-        unsafe {
-            asm!(
-                "msr CNTP_CTL_EL0, {control}",
-                "isb",
-                control = in(reg) 0_u64,
-                options(nostack, preserves_flags)
-            );
-        }
+        set_enabled(0);
         return;
     }
     let now = counter();
@@ -111,7 +108,7 @@ pub fn handle_interrupt() {
     TICK_COUNT.fetch_add(advance.elapsed_periods, Ordering::Relaxed);
 }
 
-/// Pulls the physical timer forward once without advancing the 100 Hz
+/// Pulls the scheduler timer forward once without advancing the 100 Hz
 /// logical clock.
 ///
 /// The caller must have made a blocked context runnable while local IRQ is
@@ -203,23 +200,19 @@ pub fn period_counter_ticks() -> u64 {
 fn counter() -> u64 {
     let counter: u64;
     unsafe {
-        asm!(
-            "isb",
-            "mrs {counter}, CNTPCT_EL0",
-            counter = out(reg) counter,
-            options(nomem, nostack, preserves_flags)
-        );
+        #[cfg(feature = "virtual-timer")]
+        asm!("isb", "mrs {}, CNTVCT_EL0", out(reg) counter, options(nomem, nostack, preserves_flags));
+        #[cfg(not(feature = "virtual-timer"))]
+        asm!("isb", "mrs {}, CNTPCT_EL0", out(reg) counter, options(nomem, nostack, preserves_flags));
     }
     counter
 }
 
 fn write_compare_value(value: u64) {
     unsafe {
-        asm!(
-            "msr CNTP_CVAL_EL0, {value}",
-            "isb",
-            value = in(reg) value,
-            options(nostack, preserves_flags)
-        );
+        #[cfg(feature = "virtual-timer")]
+        asm!("msr CNTV_CVAL_EL0, {}", "isb", in(reg) value, options(nostack, preserves_flags));
+        #[cfg(not(feature = "virtual-timer"))]
+        asm!("msr CNTP_CVAL_EL0, {}", "isb", in(reg) value, options(nostack, preserves_flags));
     }
 }

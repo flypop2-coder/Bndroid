@@ -439,6 +439,33 @@ pub(crate) fn linux_launch(index: usize) -> Option<bndroid_kernel::linux_launch:
 }
 
 #[cfg(feature = "linux-abi-runtime")]
+const LINUX_AUXILIARY_COUNT: usize = 14;
+
+#[cfg(feature = "art-runtime")]
+pub fn linux_cmdline() -> Result<alloc::vec::Vec<u8>, i64> {
+    #[cfg(feature = "linux-launch-runtime")]
+    let index = crate::process::linux_security_profile(None).ok_or(3)?;
+    #[cfg(not(feature = "linux-launch-runtime"))]
+    let index = 0;
+    let profile = linux_launch(index).ok_or(3)?;
+    let range = bndroid_kernel::linux_abi::argument_range(
+        profile.arguments,
+        profile.environment,
+        LINUX_AUXILIARY_COUNT,
+        true,
+    )
+    .ok_or(22)?;
+    let mut bytes = alloc::vec::Vec::new();
+    bytes.try_reserve_exact(range.len()).map_err(|_| 12)?;
+    bytes.resize(range.len(), 0);
+    crate::linux_runtime::copy_in(
+        (USER_STACK_END - PAGE_SIZE + range.start) as u64,
+        &mut bytes,
+    )?;
+    Ok(bytes)
+}
+
+#[cfg(feature = "linux-abi-runtime")]
 fn populate_linux_stack(
     address_space: &UserAddressSpace,
     image: &EmbeddedImage<'_>,
@@ -467,38 +494,39 @@ fn populate_linux_stack(
     };
     let launch = linux_launch(profile).ok_or(UserBootError::InvalidImage)?;
     let (arguments, environment) = (launch.arguments, launch.environment);
+    let auxiliary: [(u64, u64); LINUX_AUXILIARY_COUNT] = [
+        (
+            3,
+            elf.program_header_address()
+                .ok_or(UserBootError::InvalidImage)?
+                .checked_add(bias)
+                .ok_or(UserBootError::InvalidImage)?,
+        ),
+        (4, 56),
+        (5, elf.program_header_count() as u64),
+        (6, PAGE_SIZE as u64),
+        (7, 0),
+        (
+            9,
+            elf.entry()
+                .checked_add(bias)
+                .ok_or(UserBootError::InvalidImage)?,
+        ),
+        (11, launch.credentials.uid as u64),
+        (12, launch.credentials.uid as u64),
+        (13, launch.credentials.gid as u64),
+        (14, launch.credentials.gid as u64),
+        (16, 0),
+        (17, 100),
+        (23, 0),
+        (26, 0),
+    ];
     bndroid_kernel::linux_abi::initial_stack_with_random(
         output,
         pointer as u64,
         arguments,
         environment,
-        &[
-            (
-                3,
-                elf.program_header_address()
-                    .ok_or(UserBootError::InvalidImage)?
-                    .checked_add(bias)
-                    .ok_or(UserBootError::InvalidImage)?,
-            ),
-            (4, 56),
-            (5, elf.program_header_count() as u64),
-            (6, PAGE_SIZE as u64),
-            (7, 0),
-            (
-                9,
-                elf.entry()
-                    .checked_add(bias)
-                    .ok_or(UserBootError::InvalidImage)?,
-            ),
-            (11, launch.credentials.uid as u64),
-            (12, launch.credentials.uid as u64),
-            (13, launch.credentials.gid as u64),
-            (14, launch.credentials.gid as u64),
-            (16, 0),
-            (17, 100),
-            (23, 0),
-            (26, 0),
-        ],
+        &auxiliary,
         random.as_ref(),
     )
     .map_err(|_| UserBootError::InvalidImage)?;

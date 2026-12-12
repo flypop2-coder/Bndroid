@@ -18,7 +18,69 @@ def complete_lines(text, line):
     return len(re.findall("^" + re.escape(line + "\n"), text, re.MULTILINE))
 
 
-def activity_thread_status(text):
+def apk_status(text, package, attached, client, exits):
+    registered = parse_marker(text, "APK_REGISTERED")
+    sent = parse_marker(text, "APK_BIND_SENT")
+    bound = parse_marker(text, "APK_BOUND")
+    control = parse_marker(text, "APK_CONTROL_OK")
+    if not (package and registered and sent and bound and control):
+        return "missing-apk-proof"
+    if any(registered.get(k) != str(package[k]) for k in ("package", "sha256", "launcher", "target", "version", "uid")):
+        return "invalid-apk-registration"
+    stage = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-package message=(PACKAGE_STAGE_OK .*)\n", text, re.MULTILINE)
+    if len(stage) != 1:
+        return "missing-package-stage"
+    owner, message = stage[0]
+    proof = parse_marker(message + "\n", "PACKAGE_STAGE_OK")
+    if (not proof or owner not in exits or int(owner) & 0xffffffff != int(registered["pid"])
+            or proof.get("uid") != "1003" or any(proof.get(k) != registered[k] for k in ("pid", "package", "sha256"))):
+        return "invalid-package-stage"
+    shutdown = f"ANDROID_LOG pid={owner} buffer=0 priority=3 tag=AndroidRuntime message=Shutting down VM"
+    if (len(re.findall("^" + re.escape(shutdown) + r" *\n", text, re.MULTILINE)) != 1
+            or "Warning: VM did not shut down cleanly" in text or "Warning: unable to detach main thread" in text):
+        return "missing-package-shutdown"
+    exits.remove(owner)
+    if (any(record.get(k) != attached[k] for record in (sent, bound) for k in ("pid", "uid", "seq"))
+            or any(record.get("package") != registered["package"] for record in (sent, bound))
+            or int(bound.get("on_create_ns", "0")) <= 0):
+        return "invalid-apk-bind"
+    if (control.get("pid") != client["pid"] or control.get("app_pid") != attached["pid"]
+            or control.get("phase") != "6" or control.get("unauthorized_finish") != "1"):
+        return "invalid-apk-controller"
+    ready = "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=4 profile=1"
+    if complete_lines(text, ready) != 1:
+        return "invalid-apk-readiness"
+    ordered = ["APPLICATION_MANAGER_READY ", "APK_REGISTERED ", message, shutdown,
+               f"LINUX_PROCESS_EXIT pid={owner} code=0 native_handles=0", "ACTIVITY_THREAD_ATTACHED ",
+               "ACTIVITY_THREAD_LOOPER_OK ", "APK_BIND_SENT "]
+    entries = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry ([^ \n]+) *\n", text, re.MULTILINE)
+    if (len(entries) != 2 or entries[0] != (owner, "PackageStage") or entries[1][1] != "android.app.ActivityThread"
+            or entries[1][0] == owner or int(entries[1][0]) & 0xffffffff != int(attached["pid"])):
+        return "invalid-apk-entrypoints"
+    if package["counter_demo"]:
+        demo = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-counter message=(COUNTER_APPLICATION_OK .*)\n", text, re.MULTILINE)
+        if len(demo) != 1:
+            return "missing-apk-code-proof"
+        app, line = demo[0]
+        result = parse_marker(line + "\n", "COUNTER_APPLICATION_OK")
+        if (not result or app != entries[1][0]
+                or any(result.get(k) != bound[k] for k in ("pid", "uid", "package"))
+                or any(result.get(k) != "1" for k in ("resources", "package_info", "class_loader", "main_looper"))):
+            return "invalid-apk-code-proof"
+        ordered.append(line)
+    ordered.extend(["APK_BOUND ", ready, "APK_CONTROL_OK ", "ACTIVITY_THREAD_CLIENT_OK "])
+    positions = [text.index(marker) for marker in ordered]
+    if positions != sorted(positions):
+        return "invalid-apk-order"
+    binder = parse_marker(text, "LINUX_BINDER_OK")
+    if (not binder or any(int(binder.get(key, 0)) < minimum for key, minimum in
+            (("opened", 5), ("oneway", 3), ("submitted", 20), ("replied", 16),
+             ("fds_submitted", 2), ("fds_delivered", 2))) or binder.get("fd_install_failures") != "0"):
+        return "missing-apk-transport-proof"
+    return None
+
+
+def activity_thread_status(text, package=None):
     try:
         manager = parse_marker(text, "APPLICATION_MANAGER_READY")
         attached = parse_marker(text, "ACTIVITY_THREAD_ATTACHED")
@@ -45,6 +107,10 @@ def activity_thread_status(text):
         if complete_lines(text, cleared) != 1 or not positions[2] < text.index(cleared) < positions[3]:
             return "missing-activity-thread-readiness-revocation"
         exits = re.findall(r"^LINUX_PROCESS_EXIT pid=(\d+) code=0 native_handles=0$", text, re.MULTILINE)
+        if package is not None:
+            error = apk_status(text, package, attached, client, exits)
+            if error:
+                return error
         owners = [int(manager["pid"]), int(client["pid"]), int(attached["pid"])]
         if any(pid <= 0 for pid in owners) or len(set(owners)) != 3 or sorted(int(pid) & 0xffffffff for pid in exits) != sorted(owners[:2]):
             return "invalid-activity-thread-exits"
@@ -102,7 +168,7 @@ def service_bridge_status(text, managed=False):
     return None
 
 
-def completion_status(text, mode):
+def completion_status(text, mode, package=None):
     try:
         proof = parse_marker(text, "BIONIC_DYNAMIC_RUNTIME_OK")
         threads = parse_marker(text, "LINUX_THREADS_OK")
@@ -123,14 +189,17 @@ def completion_status(text, mode):
         "framework-bridge": "",
         "framework-client": "",
         "framework-activitythread": "",
+        "framework-apk": "",
         "framework": "FRAMEWORK_MAIN_OK parcel=1 bundle=1 looper=1 delayed=1 wake=1\n",
         "java": "ART_JAVA_CORE_OK sum=4950 exceptions=1 collections=1\n",
         "managed": "ART_MANAGED_OK java_threads=3 monitors=1 interrupt=1 gc=1 jni=1 native_thread=1 clocks=1\n",
         "signals": "ART_SIGNALS_OK handlers=1 altstack=1 registers=1 masks=1 realtime=1 faults=1 threads=1 restart=1 waits=1\n",
     }[mode]
-    if mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread"):
-        if mode == "framework-activitythread":
-            activity_error = activity_thread_status(text)
+    if mode in ("framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "framework-apk"):
+        if mode in ("framework-activitythread", "framework-apk"):
+            if mode == "framework-apk" and not package:
+                return "missing-package-receipt"
+            activity_error = activity_thread_status(text, package if mode == "framework-apk" else None)
             if activity_error:
                 return activity_error
         elif mode in ("framework-bridge", "framework-client"):
@@ -231,7 +300,7 @@ def completion_status(text, mode):
                 "live_anonymous_tables": "0", "live_file_descriptions": "0", "loader": "upstream-android-linker"}
     if mode == "framework-services":
         required.update(native_exits="1", native_killed="1")
-    elif mode in ("framework-bridge", "framework-client"):
+    elif mode in ("framework-bridge", "framework-client", "framework-apk"):
         required.update(native_processes="5", native_exits="3", native_killed="2", native_reaped="5")
     elif mode == "framework-activitythread":
         required.update(native_processes="4", native_exits="2", native_killed="2", native_reaped="4")
@@ -355,7 +424,9 @@ def signal_failure_status(text, mode):
 def main():
     artifacts = Path(sys.argv[1])
     mode = os.environ.get("BNDROID_ART_MODE", "java")
-    timeout = float(os.environ.get("BNDROID_QEMU_TIMEOUT_SECONDS", "360" if mode.startswith("framework") else "120"))
+    default_timeout = "720" if mode == "framework-apk" else "360" if mode.startswith("framework") else "120"
+    timeout = float(os.environ.get("BNDROID_QEMU_TIMEOUT_SECONDS", default_timeout))
+    package = json.loads((artifacts / "rootfs.json").read_text())["package"] if mode == "framework-apk" else None
     if not math.isfinite(timeout) or timeout <= 0:
         raise SystemExit("Timeout must be finite and positive")
     disk = artifacts / "storage.raw"
@@ -363,7 +434,7 @@ def main():
     process = None
     text = ""
     status = "timeout"
-    if mode not in ("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"):
+    if mode not in ("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "framework-apk", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"):
         raise SystemExit("Unknown ART mode")
     with tempfile.NamedTemporaryFile(prefix="bndroid-art-entropy-") as entropy:
         entropy.write(os.urandom(65536))
@@ -371,9 +442,26 @@ def main():
         try:
             with (artifacts / "qemu.log").open("wb") as output:
                 process = subprocess.Popen(sys.argv[2:] + ["-fw_cfg", f"name=opt/bndroid/entropy,file={entropy.name}"], stdout=output, stderr=subprocess.STDOUT)
-            deadline = time.monotonic() + timeout
+            started = time.monotonic()
+            deadline = started + timeout
+            serial = artifacts / "serial.log"
+            offset = 0
+            pending = b""
+            # Syscall traces can exceed 20 MiB. Scan newly completed UART
+            # lines for terminal markers, then validate the full log once.
             while time.monotonic() < deadline:
-                serial = artifacts / "serial.log"
+                exited = process.poll() is not None
+                if serial.exists():
+                    with serial.open("rb") as stream:
+                        stream.seek(offset)
+                        pending += stream.read()
+                        offset = stream.tell()
+                lines, _, pending = pending.rpartition(b"\n")
+                if not exited and not any(marker in lines for marker in (
+                        b"BIONIC_DYNAMIC_RUNTIME_OK ", b"LINUX_RUNTIME_FAILURE_CLEANUP ",
+                        b"kernel panic:", b"panicked at", b"boot error:", b"fatal exception:")):
+                    time.sleep(0.05)
+                    continue
                 text = serial.read_text(errors="replace").replace("\r", "") if serial.exists() else ""
                 if mode.startswith("signal-"):
                     completed = signal_failure_status(text, mode)
@@ -383,7 +471,7 @@ def main():
                 if any(error in text for error in ("kernel panic:", "panicked at", "boot error:", "fatal exception:")):
                     status = "guest-failure"
                     break
-                completed = completion_status(text, mode) if not mode.startswith("signal-") else None
+                completed = completion_status(text, mode, package) if not mode.startswith("signal-") else None
                 if completed is not None:
                     status = completed
                     break
@@ -399,15 +487,22 @@ def main():
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+    text = serial.read_text(errors="replace").replace("\r", "") if serial.exists() else ""
     unchanged = hashlib.sha256(disk.read_bytes()).hexdigest() == original_hash
-    summary = {"status": status, "mode": mode, "full_android_apps": False, "disk_unchanged": unchanged,
+    if not unchanged and status == mode + "-passed":
+        status = "disk-modified"
+    summary = {"status": status, "elapsed_seconds": round(time.monotonic() - started, 3),
+               "acceleration": os.environ.get("BNDROID_ART_ACCEL", "tcg"), "mode": mode, "full_android_apps": False, "disk_unchanged": unchanged,
                "art_frontend_verified": mode == "help" and status == "help-passed",
                "managed_java_verified": mode in ("java", "managed") and status == mode + "-passed",
                "managed_runtime_verified": mode == "managed" and status == "managed-passed",
                "apk_dex_jni_verified": mode == "managed" and status == "managed-passed",
                "launch_profiles_verified": mode == "framework-identities" and status == "framework-identities-passed",
-               "service_manager_verified": mode in ("framework-services", "framework-bridge", "framework-client", "framework-activitythread") and status == mode + "-passed",
-               "activity_thread_attach_verified": mode == "framework-activitythread" and status == "framework-activitythread-passed",
+               "service_manager_verified": mode in ("framework-services", "framework-bridge", "framework-client", "framework-activitythread", "framework-apk") and status == mode + "-passed",
+               "activity_thread_attach_verified": mode in ("framework-activitythread", "framework-apk") and status == mode + "-passed",
+               "apk_application_bound_verified": mode == "framework-apk" and status == "framework-apk-passed",
+               "counter_application_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),
+               "package": package,
                "service_bridge_verified": mode in ("framework-bridge", "framework-client") and status == mode + "-passed",
                "framework_service_client_verified": mode == "framework-client" and status == "framework-client-passed",
                "framework_frontend_verified": mode == "framework-help" and status == "framework-help-passed",

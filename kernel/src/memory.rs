@@ -435,7 +435,7 @@ impl DeallocateError {
 /// # Safety
 ///
 /// `memory` must be a truthful, uniquely managed Normal-RAM range physically
-/// reachable at this MMU-off boot stage. Before any returned frame address is
+/// reachable at this early boot stage. Before any returned frame address is
 /// dereferenced, that range must enter the kernel's Normal-memory direct map.
 /// `kernel` and `reserved` must cover every byte which cannot be allocated,
 /// including the live kernel image, boot data, firmware reservations, and the
@@ -454,7 +454,7 @@ pub unsafe fn init_frame_allocator(
 /// # Safety
 ///
 /// `memory` must be a truthful, uniquely managed Normal-RAM range physically
-/// reachable at this MMU-off boot stage. Before any returned frame address is
+/// reachable at this early boot stage. Before any returned frame address is
 /// dereferenced, that range must enter the kernel's Normal-memory direct map.
 /// `kernel` and `reserved` together must cover every byte which cannot be
 /// allocated, including the live kernel image, boot data, firmware

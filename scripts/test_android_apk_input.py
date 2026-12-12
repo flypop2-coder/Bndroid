@@ -1,0 +1,93 @@
+import importlib.util
+import io
+from pathlib import Path
+import struct
+import unittest
+import warnings
+import zipfile
+
+from android_apk_input import inspect_archive, manifest, split_permissions
+from android_framework_inputs import APK_INPUTS, apk_inputs_complete
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("build_art_rootfs", Path(__file__).with_name("build-art-rootfs.py"))
+builder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(builder)
+
+
+BADGING = """package: name='org.example.demo' versionCode='7' versionName='7'
+minSdkVersion:'26'
+targetSdkVersion:'36'
+launchable-activity: name='org.example.demo.MainActivity' label='' icon=''
+"""
+
+
+def archive(extra=None):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as out:
+        out.writestr("classes.dex", b"dex\n039\0")
+        out.writestr("AndroidManifest.xml", b"manifest")
+        if extra:
+            out.writestr(*extra)
+    return buf.getvalue()
+
+
+class PackageTests(unittest.TestCase):
+    def test_manifest_is_single_numeric_and_canonical(self):
+        package = manifest(BADGING)
+        self.assertEqual(package["minimum"], 26)
+        self.assertEqual(package["version"], 7)
+        self.assertEqual(manifest(BADGING.replace("minSdkVersion", "sdkVersion")), package)
+        for bad in (BADGING * 2, BADGING.replace("26", "37"), BADGING.replace("36", "preview"),
+                    BADGING.replace("demo", "../demo"), BADGING.replace("demo", "demo\nuid=0"),
+                    BADGING.replace("versionName", "split"), BADGING.replace("launchable-", "")):
+            with self.assertRaises(ValueError):
+                manifest(bad)
+
+    def test_archive_bounds_and_native_abi(self):
+        self.assertEqual(inspect_archive(archive()), {})
+        elf = b"\x7fELF\x02\x01" + bytes(10) + b"\x03\x00\xb7\x00"
+        self.assertEqual(inspect_archive(archive(("lib/arm64-v8a/libfoo.so", elf))), {"libfoo.so": elf})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            for path in ("classes.dex", "/foo", "../foo", "a//b", "a/./b", "a\\b",
+                         "lib/arm64-v8a/libfoo.so", "lib/x86/libfoo.so"):
+                with self.assertRaises(ValueError, msg=path):
+                    inspect_archive(archive((path, b"invalid")))
+
+    def test_profile_authority_is_split_and_uses_expected_package(self):
+        package = dict(manifest(BADGING), sha256="a" * 64)
+        profiles = builder.service_profiles("framework-apk", package)
+        self.assertEqual([p["uid"] for p in profiles], [1000, 1001, 10000, 1002, 1003])
+        self.assertEqual(profiles[1]["args"][-3:], ["a" * 64, "36", "7"])
+        self.assertEqual(profiles[3]["args"], ["--bound"])
+        for p in profiles[2:]:
+            self.assertFalse(p["property_grants"] or p["control_grants"] or p["binder_managers"])
+            self.assertTrue(all(rights == 2 for rights, _ in p["service_grants"]))
+        self.assertNotIn((2, "u:object_r:bndroid_application_service:s0"), profiles[2]["service_grants"])
+        self.assertNotIn((2, "u:object_r:activity_service:s0"), profiles[4]["service_grants"])
+
+    def test_platform_split_permissions_preserve_utf16_padding_and_target(self):
+        xml = """<permissions>
+          <split-permission name="a"><new-permission name="bc"/></split-permission>
+          <split-permission name="d" featureFlag="optional"><new-permission name="e"/></split-permission>
+          <split-permission name="f" targetSdk="29"><new-permission name="g"/></split-permission>
+        </permissions>"""
+        first = struct.pack("<iii", 2, 1, 1) + b"a\0\0\0" + struct.pack("<ii", 1, 2)
+        first += b"b\0c\0\0\0\0\0" + struct.pack("<i", 10001)
+        second = struct.pack("<ii", 1, 1) + b"f\0\0\0" + struct.pack("<ii", 1, 1)
+        self.assertEqual(split_permissions(xml), first + second + b"g\0\0\0" + struct.pack("<i", 29))
+        for bad in ("<permissions/>", xml.replace("29", "-1"), xml.replace('name="bc"', 'name="b c"')):
+            with self.assertRaises(ValueError):
+                split_permissions(bad)
+
+    @patch("android_framework_inputs.activitythread_inputs_complete", return_value=True)
+    def test_apk_inputs_must_share_the_service_source(self, _):
+        receipt = dict(services=dict(source_image_sha256="a"),
+                       apk=dict(inputs=list(APK_INPUTS), source_image_sha256="a"),
+                       files={path: dict(source_image_sha256="a") for path in APK_INPUTS})
+        self.assertTrue(apk_inputs_complete(receipt))
+        receipt["files"][APK_INPUTS[0]]["source_image_sha256"] = "b"
+        self.assertFalse(apk_inputs_complete(receipt))
+        del receipt["files"][APK_INPUTS[0]]
+        self.assertFalse(apk_inputs_complete(receipt))

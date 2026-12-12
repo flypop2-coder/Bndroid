@@ -1,0 +1,127 @@
+# Supervised APK startup
+
+The `framework-apk` profile runs one local APK in an isolated Bndroid VM.
+This is a headless Application lifecycle check. It does not yet open the
+launcher Activity, provide a writable Android data volume, or implement general
+Android compatibility. The mobile UI demo uses a separate AndroidBox path.
+
+## Running the profile
+
+The command uses existing SDK files on the host. It needs the repository's
+Rust toolchain, QEMU AArch64, Python 3.10+, a JDK, Android platform 36,
+build-tools 36.1.0, NDK 27.1.12297006, the arm64 API 36.1 Play Store system
+image, and the extraction tools in [the fixture guide](../../../fixtures/art-runtime/README.md).
+The first preparation also needs the SDK emulator, adb, EROFS utilities
+(`dump.erofs`, `fsck.erofs`) and `debugfs`. Set `ANDROID_SDK_ROOT` if the SDK
+is outside `~/Library/Android/sdk`. Run one build at a time from the repo root.
+
+```sh
+scripts/run-android-apk.sh
+scripts/run-android-apk.sh /absolute/path/to/local-signed.apk
+```
+
+On Apple Silicon, QEMU builds with HVF support can run the same check with
+the host CPU and the virtual timer.
+
+```sh
+BNDROID_ART_ACCEL=hvf scripts/run-android-apk.sh
+```
+
+With no supplied APK, the script compiles the small [Counter app](../../../fixtures/art-runtime/app)
+and signs it with the repository's test-only key. The app uses public SDK
+APIs. Its Application callback checks a Chinese resource, installed package
+and launcher information, UID, APK code path, class loader and main Looper.
+The separate Activity and its controls are for subsequent UI integration.
+
+Each run gets a new directory under `.bndroid/art-runtime/check.*`, including
+`rootfs.json`, `rootfs.launch`, `serial.log`, `qemu.log` and `summary.json`.
+The storage device uses a temporary overlay. The runner compares the base
+image before and after execution. It retains the unsigned build intermediates,
+APK, runtime inputs and logs locally. None are uploaded or tracked by Git.
+Use only trusted local applications on this experimental kernel.
+
+## How admission works
+
+* The host bounds archive size and paths, rejects duplicate entries, checks
+  DEX and arm64 payloads, and invokes SDK signature verification and badging
+  on a snapshot of the bytes included in the guest. Signer and content
+  digests identify the package. The certificate does not authorize services.
+* Original ServiceManager starts under UID 1000. The native application
+  manager runs under UID 1001 and owns one immutable launch permit. Only
+  Init can spawn or terminate the other processes.
+* An independent `app_process64` parser, UID 1003, verifies the APK digest,
+  reads the actual binary manifest with the source Framework PackageParser,
+  and checks a matching exported MAIN/LAUNCHER component. The parser and
+  manager agree on the package, target SDK, version, launcher, UID and digest.
+  Its DEX is absent from the target application's classpath.
+* The manager supplies the original platform split-permission metadata
+  through the permission service. The profile enables no optional split
+  permission feature flags. The parser uses the original AIDL proxy to
+  serialize the bind request, including a read-only application shared
+  memory descriptor with the product's empty optional feature cache.
+  Binder duplicates that descriptor into the manager. The manager retains
+  the original parcel bodies so the parser can shut down normally.
+* After Init reaps the parser, original ActivityThread starts under UID
+  10000. It must attach, service a main-Looper ping, receive the package
+  bind transaction and reply to the manager through the synchronous
+  finish-attach transaction. The manager checks the complete peer identity,
+  launch sequence and a positive Application creation timestamp. A controller
+  under UID 1002 tries foreign attach and finish calls and checks the final
+  state. Its authority does not include publication or readiness writes.
+* Init terminates the supervised app after the observation. The manager
+  revokes readiness on real Binder death and exits. The check requires five
+  reaped children, three normal exits, two supervised kills, and full thread,
+  Binder, descriptor, page, table and event cleanup. Parser and application
+  can reuse a Linux PID slot. Their generation-qualified log IDs must differ.
+
+## Recorded evidence
+
+The Android 16 input set consists of 371 files (310,864,217 bytes) from the
+verified local system image. Its SHA-256 is
+`99a1987edb6714ea7cdd8a43d0c8ed691097788bbfa94294c9693e5fd58fe9ef`.
+The framework.jar digest used to derive the Binder method numbers and parameter
+types is `d034b45d297fd6a113ed320ba39362e92acd93dcab2f9e49f14ce5cb2ebcd1d4`.
+
+The December 13 HVF runs used one CPU, 1 GiB RAM, disabled networking and a
+temporary 8 MiB storage overlay. Both returned `framework-apk-passed`.
+
+| Check | Counter | AndroidBox Resources |
+| --- | ---: | ---: |
+| Local evidence directory | `check.v8h51K` | `check.K7qVLV` |
+| Target SDK / version | 36 / 1 | 36 / 2 |
+| Application class | CounterApplication | android.app.Application |
+| Guest Linux calls | 222,622 | 222,204 |
+| Unsupported syscall numbers encountered | 0 | 0 |
+| Peak resident pages charged to the Linux runtime | 131,641 | 131,588 |
+| Binder requests / replies / one-way | 43 / 38 / 5 | 42 / 37 / 5 |
+| Threads created and reaped | 17 | 17 |
+| Storage base unchanged | yes | yes |
+
+The Counter APK SHA-256 was
+`1afa00651e7093a7fd32db13d24c10c0b93bf543fbd5fecf90f8d4f3e08d885c`.
+The checked-in Resources APK used
+`2cf96bb6a0de3bba9b981539014c29d2c0adcc17cc9738b24f69cf3046ce4ac7`.
+Only the Counter run verifies a custom Application callback. A successful
+bind alone does not show execution of a launcher Activity's DEX.
+
+An earlier run exhausted the 131,072-page Framework budget during font
+initialization. Only the APK profile raises the budget to 155,648 pages and
+uses a larger kernel heap. All profiles use ordered resident-page lookup.
+The ABI supports single-CPU affinity, private expedited memory barriers,
+per-thread nice values 0–19, and shared socket shutdown state. Background
+threads receive a smaller share when a normal-priority sibling is runnable.
+Negative nice requests remain denied. The BoringSSL execute-only protection
+request, optional tracing and platform configuration files, optional services,
+and optimization telemetry still produce diagnostics. Results are specific to
+these workloads. The CPU uses interpreter mode without a compiled boot image.
+
+## Current limits
+
+Admission covers a single signed APK, one user, one default application
+process and one selected launcher. The current parser rejects provider graphs
+and split APKs. Guest archive and catalog limits still apply. Native-library
+extraction is limited to arm64. Package queries expose the installed record
+and selected launcher, with a fixed set of metadata fields. Arbitrary query
+flags, grants, full package visibility, other services and native dependency
+coverage remain incomplete. A pass is specific to the recorded APK and input
+hashes. `full_android_apps` remains false.
