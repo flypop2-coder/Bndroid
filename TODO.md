@@ -188,6 +188,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Resolve the selected icon through its installed MAIN filters and query plain explicit same-package destinations without granting launch authority.
 - [ ] Support deeper task stacks, broader Intent resolution and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
+- [x] Serve a session-only Android plain-text clipboard with change listeners. Verify copy, cut, paste, undo and redo through the real editor.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [x] Compare host and Framework signer sets, expose verified certificates, device features and self-only package identity, and deliver an asynchronous denied permission result for the offline profile.
 - [x] Support Android offline connection-state, default-network callbacks, zero-traffic statistics and AppOps checks. Enforce the declared ACCESS_NETWORK_STATE grant separately from Internet access.

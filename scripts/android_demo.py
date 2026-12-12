@@ -26,7 +26,7 @@ DEMOS = {
 }
 HINTS = {
     "paint": "在画布上按住鼠标拖动绘画。",
-    "notes": "点击编辑区，用英文键盘输入。保存后可以清空、读回、切换版本。",
+    "notes": "英文键盘输入，Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「加一」「查看详情」，再试试「加一并返回」。",
     "apk": "仅限你信任的单文件签名 APK。依赖其他系统服务的应用可能无法启动。",
 }
@@ -127,6 +127,10 @@ def run(name, env, capture=False, apk=None, component=None):
     progress = {
         "Building framework-apk in ": "正在构建临时系统和应用。",
         "Starting framework-apk in QEMU": "虚拟机已开始启动，首次启动需要加载 Android 框架。",
+        "ART_RUNTIME_STAGE APK_REGISTERED": "Android 已校验并注册应用，正在启动应用进程。",
+        "ART_RUNTIME_STAGE ACTIVITY_THREAD_ATTACHED": "应用主线程已连接，正在初始化应用。",
+        "ART_RUNTIME_STAGE APK_BOUND": "应用初始化完成，正在准备首屏。",
+        "ART_RUNTIME_STAGE APK_CAPTURING": "首屏已显示，正在记录本次演示。",
         "Application visible.": "画面已显示，按 Esc 返回，按 F12 退出。",
     }
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
@@ -134,7 +138,8 @@ def run(name, env, capture=False, apk=None, component=None):
             update = next((value for key, value in progress.items() if line.startswith(key)), None)
             if update:
                 print(update, flush=True)
-            print(line, end="", flush=True)
+            if not line.startswith("ART_RUNTIME_STAGE "):
+                print(line, end="", flush=True)
             match = re.fullmatch(r"ART_RUNTIME_RESULT status=([a-z0-9-]+) evidence=(.+)", line.rstrip("\n"))
             if match:
                 results.append((match[1], Path(match[2])))

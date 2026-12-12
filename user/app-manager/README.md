@@ -144,6 +144,20 @@ rejects a result Intent and discards the bounded final stop record.
 Back uses the application's IRequestFinishCallback, allowing the Activity
 to consume Back before Android requests completion.
 
+## Session clipboard
+
+The [clipboard endpoint](clipboard.c) is registered by the manager. Only
+the admitted application can discover it. Each synchronous request checks
+the authenticated process and profile, package, user 0 and device 0. A
+single 64 KiB flat request can carry one plain-text item. The manager
+excludes Binder objects and file descriptors before the [Rust decoder](../../crates/bndr-sm/src/android_clip.rs)
+checks TextUtils strings, null termination, MIME type, description and item
+fields. Text from an Editable can have a span terminator but no serialized
+spans. The manager timestamps accepted writes, marks classification as
+unavailable and keeps only the typed clip. It sends change notifications
+to at most eight distinct Binder listeners. Clear and process teardown
+release the value. No host clipboard or shared device file is involved.
+
 ## Same-package navigation
 
 In preview mode the manager also registers `activity_task`. The parser

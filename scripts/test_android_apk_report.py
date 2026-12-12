@@ -123,6 +123,14 @@ class ReportTests(unittest.TestCase):
         (self.folder / "serial.log").write_text("APK_PRIVATE_IO pid=42 locks=7 shared_maps=2\n"
                                                  "APK_PROCESS_END pid=42 uid=10000 profile=2\n")
         self.assertIn("SQLite", self.read()["checks"])
+        self.package["version"] = 3
+        with self.assertRaisesRegex(ValueError, "clipboard"):
+            self.read()
+        self.summary["notes_clipboard_verified"] = True
+        with self.assertRaisesRegex(ValueError, "clipboard"):
+            self.read()
+        self.package["version"] = 2
+        del self.summary["notes_clipboard_verified"]
         del shots["previous.png"]
         with self.assertRaises(ValueError):
             self.read()

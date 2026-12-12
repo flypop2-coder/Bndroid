@@ -19,6 +19,10 @@ def gallery(captures):
     cards = []
     for name, (title, tech, subtitle, scenes) in SCENES.items():
         row, hashes = captures[name]
+        if name == "notes" and "clipboard" in row["checks"]:
+            subtitle = "复制、剪切、粘贴，撤销和重做，再读回两版笔记"
+            scenes = (scenes[:3] + (("cut", "剪切全文"), ("pasted", "粘贴"), ("undone", "撤销粘贴"),
+                                    ("saved", "重做并保存")) + scenes[4:])
         if set(hashes) != {key + ".png" for key, _ in scenes}:
             raise ValueError(f"{title} 截图集合不完整")
         run = escape(row["run"], quote=True)

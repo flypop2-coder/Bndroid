@@ -27,7 +27,8 @@ if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
     -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
     -Wl,--gc-sections,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
-    "$ROOT/user/app-manager/main.c" "$ROOT/user/app-manager/package.c" "$ROOT/user/app-manager/offline.c" "$ROOT/user/runtime-service/platform.c" \
+    "$ROOT/user/app-manager/main.c" "$ROOT/user/app-manager/package.c" "$ROOT/user/app-manager/offline.c" \
+    "$ROOT/user/app-manager/clipboard.c" "$ROOT/user/runtime-service/platform.c" \
     "$OUT/libbndroid_application.a" -ldl -lbinder_ndk -llog -o "$OUT/bndroid-app-manager"
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
     -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \

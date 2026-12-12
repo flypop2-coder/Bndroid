@@ -123,8 +123,11 @@ def inspect(folder):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) != 2):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3)):
             raise ValueError("invalid notebook database proof")
+        clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
+        if clipboard != (summary.get("notes_clipboard_verified") is True):
+            raise ValueError("inconsistent clipboard receipt")
         if mode == "capture":
             shots = summary["screenshots"]
             required = {"activity.png"}
@@ -160,6 +163,14 @@ def inspect(folder):
                     if "SQLite" not in checks or not end or not database_proof(text, end["pid"]):
                         raise ValueError("missing notebook database proof")
                     required.update(("first.png", "previous.png", "latest.png"))
+                    if clipboard:
+                        from android_notes import editor_proof
+                        closed = parse_marker(text, "APK_SCREEN_CLOSED")
+                        if (not closed or shots.get("cut.png") == shots.get("pasted.png")
+                                or not editor_proof(text, end["pid"], int(closed["frames"]), True)):
+                            raise ValueError("missing notebook clipboard and edit proof")
+                        checks.extend(["clipboard", "undo", "redo"])
+                        required.update(("cut.png", "pasted.png", "undone.png"))
             if package.get("paint_demo"):
                 from android_paint import COMPONENT, EXPECTED
                 if ("stroke" not in checks or digest != EXPECTED or entry != COMPONENT

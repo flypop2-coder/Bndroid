@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "package.h"
 #include "offline.h"
+#include "clipboard.h"
 #include <time.h>
 #include "activitythread-contract.h"
 #include <errno.h>
@@ -16,6 +17,7 @@ struct manager {
     struct platform_api api;
     struct package pkg;
     struct offline_services offline;
+    struct clipboard clipboard;
     int64_t elapsed, uptime;
     AIBinder *application, *callback;
     AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
@@ -368,7 +370,21 @@ static binder_status_t offline_transaction(AIBinder *binder, transaction_code_t 
     return offline_query(&m->offline, &m->pkg, binder, code, in, out);
 }
 
+static binder_status_t clipboard_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                             AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    return clipboard_query(&m->clipboard, m->pkg.name, code, in, out, millis(CLOCK_REALTIME));
+}
+
 static bool start_offline_services(struct manager *m) {
+    m->clipboard.service = endpoint(m, "android.content.IClipboard", clipboard_transaction);
+    m->clipboard.listener_type =
+        AIBinder_Class_define("android.content.IOnPrimaryClipChangedListener", create, destroy, unused);
+    if (!m->clipboard.service || !m->clipboard.listener_type ||
+        m->api.add(m->clipboard.service, "clipboard") != EX_NONE)
+        return false;
     struct offline_services *s = &m->offline;
     s->ops = endpoint(m, "com.android.internal.app.IAppOpsService", offline_transaction);
     s->legacy = endpoint(m, "android.permission.ILegacyPermissionManager", offline_transaction);
@@ -1133,6 +1149,7 @@ int main(int argc, char **argv) {
         AIBinder_decStrong(pm);
     if (permission)
         AIBinder_decStrong(permission);
+    clipboard_close(&m.clipboard);
     offline_close(&m.offline);
     package_close(&m.pkg);
     if (m.application)

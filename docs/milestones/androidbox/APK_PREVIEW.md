@@ -44,7 +44,7 @@ manifest, process, signer and component policy.
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 16
+Framework build for all three. It prints a local `index.html` with 19
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
@@ -126,9 +126,11 @@ away. Each operation closes the database and a fresh connection reads the
 selected revision. F12 ends the session and releases the private files. Do not use
 the demo for sensitive information or notes that need to survive a reboot.
 
-In capture mode QEMU sends 12 key presses, including a line break and a
-correction with Backspace. Six taps save the first line, save the completed
-two-line version, clear, restore and navigate in both directions. The
+In capture mode QEMU sends 22 keys and shortcuts. The first line is
+copied, deleted and pasted. After a line break and a Backspace correction,
+the capture cuts both lines, pastes them, undoes the paste and redoes it.
+Six taps save the first line, save the completed two-line version, clear,
+restore and navigate in both directions. The
 host captures each stage and compares the two text regions without the
 blinking cursor. The capture build checks the full text of both versions
 after separate commits, rolled-back deletes and database reopens. It
@@ -143,12 +145,26 @@ The original PhoneWindow uses the virtual KeyCharacterMap for menu panels.
 The display broker owns the keyboard and sends key presses and repeats to
 the focused app. The adapter reads that same map and calls the
 editor's Android InputConnection for printable US keys, Shift, Caps Lock,
-line breaks, Backspace, Delete and Ctrl+A. Other supported navigation keys
-use Android KeyEvents. The adapter checks focus before each keystroke and
+line breaks, Backspace, Delete and Ctrl+A. Ctrl+C/X/V and Ctrl+Z/Y go to
+the focused View as shortcut events. Android's TextView checks the selection,
+password transformation and editability before copying or cutting. Its own
+undo history handles Ctrl+Z and Ctrl+Y. Navigation uses Android KeyEvents. The adapter checks focus before each keystroke and
 closes its connection on a change of editor, pause or teardown. App output and screenshot files can contain text.
 The broker reports counts and frame sequence numbers without raw key codes.
-There is no system IME, composition, clipboard support or locale-aware
-keyboard mapping.
+There is no system IME, composition or locale-aware keyboard mapping.
+
+### Session clipboard
+
+Use Control on Mac keyboards. The guest has its own clipboard for one
+plain-text item. It is separate from the Mac clipboard. The app can read,
+replace and clear it using Android ClipboardManager. Both Activities in
+a task share this clipboard until the supervised app session ends.
+ClipData, package and attribution fields together must fit in 64 KiB.
+Rich text, URIs, Intents, files and cross-app sharing are unsupported.
+A rejected write leaves the previous value in place. The capture build
+checks a Unicode round trip, rejection of HTML, the clip description,
+three change notifications and the empty state after clearing.
+The gallery retains support for older 16-image runs without these checks.
 
 ## Original Android 16 SDK Paint demo
 

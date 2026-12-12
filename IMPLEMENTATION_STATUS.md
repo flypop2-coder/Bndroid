@@ -2,6 +2,23 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Session clipboard and editor shortcuts — December 13, 2026
+
+The native [clipboard](user/app-manager/clipboard.c) retains one plain-text
+item for the supervised app. The original Android ClipboardManager handles
+get, set, clear and change listeners. TextView handles shortcut dispatch and
+the undo stack. The host clipboard stays separate. A rejected HTML write
+left the previous Chinese text intact.
+
+The signed API 35 notebook received 22 key events and six taps. Its copy,
+cut and clear callbacks arrived in order. The host compared cut, paste,
+undo and redo frames against the empty and saved text regions. The guest
+completed both database revisions in 46 frames with 313 lock operations
+and seven shared mappings. All 21 threads were reaped. The run recorded
+294,876 Linux calls without an unsupported syscall or invalid address.
+The host passed 106 bndr-sm tests, Clippy with warnings denied and 81 script
+tests. Earlier notebook captures retain their original checks.
+
 ## Local APK inspection — December 13, 2026
 
 The launcher can [inspect a local APK](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)

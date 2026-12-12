@@ -1,4 +1,5 @@
 #include "package.h"
+#include "parcel.h"
 #include "activitythread-contract.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -520,19 +521,6 @@ static bool same_binder(const AParcel *in, AIBinder *expected) {
     if (actual)
         AIBinder_decStrong(actual);
     return same;
-}
-
-// Copy a flat subrange, refusing Binder objects or file descriptors. In
-// particular, never reinterpret the bytes of a Binder as a Bundle value.
-static bool flat_bytes(const AParcel *in, int32_t at, int32_t len, uint8_t *bytes) {
-    if (at < 0 || len <= 0 || at > AParcel_getDataSize(in) - len)
-        return false;
-    AParcel *slice = AParcel_create();
-    bool ok =
-        slice && OK(AParcel_appendFrom(in, slice, at, len)) && OK(AParcel_marshal(slice, bytes, 0, len));
-    if (slice)
-        AParcel_delete(slice);
-    return ok;
 }
 
 static bool read_intent(const struct task_filter *filter, const AParcel *in, AParcel **output) {

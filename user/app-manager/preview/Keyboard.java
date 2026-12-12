@@ -12,7 +12,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
-/** US keyboard on the software display. No clipboard, dictionary or key logging. */
+/** US keyboard on the software display. No host clipboard, dictionary or key logging. */
 final class Keyboard {
     private View owner;
     private InputConnection connection;
@@ -108,7 +108,7 @@ final class Keyboard {
                 | (caps ? KeyEvent.META_CAPS_LOCK_ON : 0);
         int value = map.get(code, meta);
         if (connection != null) {
-            if (ctrl && scan == 30) {
+            if (ctrl && !shift && code == KeyEvent.KEYCODE_A) {
                 connection.performContextMenuAction(android.R.id.selectAll);
                 return;
             }
@@ -138,6 +138,9 @@ final class Keyboard {
             KeyEvent event = new KeyEvent(now, now, action, code,
                     repeat && action == KeyEvent.ACTION_DOWN ? 1 : 0, meta,
                     KeyCharacterMap.VIRTUAL_KEYBOARD, scan, 0, InputDevice.SOURCE_KEYBOARD);
+            // Use TextView's own canCopy/canCut rules, including password
+            // fields, plus its Android clipboard, receive-content and undo stack.
+            if (ctrl && action == KeyEvent.ACTION_DOWN && focus.dispatchKeyShortcutEvent(event)) return;
             activity.dispatchKeyEvent(event);
         }
     }

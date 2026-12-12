@@ -1,7 +1,11 @@
 #![no_std]
 // The same allocation-free owner is exercised by bndr-sm's host tests.
+#[path = "../../crates/bndr-sm/src/android_clip.rs"]
+mod android_clip;
 #[path = "../../crates/bndr-sm/src/android_extras.rs"]
 mod android_extras;
+#[path = "../../crates/bndr-sm/src/android_parcel.rs"]
+mod android_parcel;
 #[path = "../../crates/bndr-sm/src/application_lifecycle.rs"]
 mod lifecycle;
 use core::{
@@ -212,6 +216,24 @@ pub unsafe extern "C" fn bndroid_app_extras(data: *const u8, size: usize) -> boo
     }
     // The adapter holds the isolated flat bytes for this call only.
     android_extras::valid(unsafe { core::slice::from_raw_parts(data, size) })
+}
+
+// The adapter passes one isolated, object-free request and writable
+// storage for the two bounded parcel extents and text presence flag.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_app_clip(
+    data: *const u8,
+    size: usize,
+    output: *mut android_clip::Layout,
+) -> bool {
+    if data.is_null() || output.is_null() || size > android_clip::MAX_BYTES {
+        return false;
+    }
+    if let Some(layout) = android_clip::decode(unsafe { core::slice::from_raw_parts(data, size) }) {
+        unsafe { output.write(layout) };
+        return true;
+    }
+    false
 }
 
 unsafe extern "C" {

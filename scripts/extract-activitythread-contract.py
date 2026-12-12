@@ -144,6 +144,19 @@ for interface, methods in {
         "isDemoUser": ("USER_DEMO", "(I)Z"),
         "isQuietModeEnabled": ("USER_QUIET", "(I)Z"),
     },
+    "android/content/IClipboard": {
+        "setPrimaryClip": ("CLIP_SET", "(Landroid/content/ClipData;Ljava/lang/String;Ljava/lang/String;II)V"),
+        "clearPrimaryClip": ("CLIP_CLEAR", "(Ljava/lang/String;Ljava/lang/String;II)V"),
+        "getPrimaryClip": ("CLIP_GET", "(Ljava/lang/String;Ljava/lang/String;II)Landroid/content/ClipData;"),
+        "getPrimaryClipDescription": ("CLIP_DESCRIPTION", "(Ljava/lang/String;Ljava/lang/String;II)Landroid/content/ClipDescription;"),
+        "hasPrimaryClip": ("CLIP_HAS", "(Ljava/lang/String;Ljava/lang/String;II)Z"),
+        "hasClipboardText": ("CLIP_TEXT", "(Ljava/lang/String;Ljava/lang/String;II)Z"),
+        "addPrimaryClipChangedListener": ("CLIP_ADD", "(Landroid/content/IOnPrimaryClipChangedListener;Ljava/lang/String;Ljava/lang/String;II)V"),
+        "removePrimaryClipChangedListener": ("CLIP_REMOVE", "(Landroid/content/IOnPrimaryClipChangedListener;Ljava/lang/String;Ljava/lang/String;II)V"),
+    },
+    "android/content/IOnPrimaryClipChangedListener": {
+        "dispatchPrimaryClipChanged": ("CLIP_CHANGED", "()V"),
+    },
     "com/android/internal/app/IAppOpsService": {
         "checkPackage": ("OPS_PACKAGE", "(ILjava/lang/String;)I"),
         "checkOperation": ("OPS_CHECK", "(IILjava/lang/String;)I"),

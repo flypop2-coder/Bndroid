@@ -80,7 +80,7 @@ The first command opens the [original Android 16 Paint Activity](docs/milestones
 
 The third command captures six guest screens and verifies increment, navigation, cancellation, a returned result and reset. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
 
-To type into an Android EditText, run the [temporary notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard) with the command below. Use 保存 to save, 清空 to clear the editor and 读回 to read back the latest save. 上一版 and 下一版 navigate the last 20 versions in the temporary SQLite database. Files expire when the session ends.
+To type into an Android EditText, run the [temporary notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard) with the command below. Use 保存 to save, 清空 to clear the editor and 读回 to read back the latest save. 上一版 and 下一版 navigate the last 20 versions in the temporary SQLite database. Use Ctrl+A/C/X/V to select all, copy, cut or paste, and Ctrl+Z/Y to undo or redo. The [Android text clipboard](docs/milestones/androidbox/APK_PREVIEW.md#session-clipboard) stays inside the guest. Files and clipboard contents expire when the session ends.
 
     BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --notes
 

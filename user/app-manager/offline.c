@@ -1,5 +1,6 @@
 // Read-only Android service views of a supervised session launched with -nic none.
 #include "offline.h"
+#include "parcel.h"
 #include "activitythread-contract.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,39 +14,6 @@
         if (result != STATUS_OK)                                                                           \
             return result;                                                                                 \
     } while (0)
-
-struct name {
-    char data[512];
-    int32_t length;
-};
-
-static bool allocate_name(void *opaque, int32_t length, char **buffer) {
-    struct name *s = opaque;
-    if (length < -1 || length == 0 || length > (int32_t)sizeof(s->data))
-        return false;
-    s->length = length;
-    // libbinder_ndk passes a null out-buffer pointer for a null string.
-    if (length == -1)
-        return true;
-    if (!buffer)
-        return false;
-    *buffer = s->data;
-    return true;
-}
-
-static bool read_name(const AParcel *in, struct name *s, bool optional) {
-    if (!OK(AParcel_readString(in, s, allocate_name)))
-        return false;
-    if (s->length == -1)
-        return optional;
-    return s->length >= (optional ? 1 : 2) && !s->data[s->length - 1] &&
-           !memchr(s->data, 0, (size_t)s->length - 1);
-}
-
-static bool integer(const AParcel *in, int32_t expected) {
-    int32_t value;
-    return OK(AParcel_readInt32(in, &value)) && value == expected;
-}
 
 static binder_status_t answer(AParcel *out, int32_t value) {
     TRY(platform_status(out, EX_NONE));

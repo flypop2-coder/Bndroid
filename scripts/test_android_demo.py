@@ -85,6 +85,11 @@ class DemoTests(unittest.TestCase):
             records[-1][1]["build"] = "other"
             with patch.object(demo, "validate_capture", side_effect=records), self.assertRaisesRegex(ValueError, "框架"):
                 demo.report(folders)
+            records[1][1]["checks"].append("clipboard")
+            records[1][2].update({name + ".png": "d" * 64 for name in ["cut", "pasted", "undone"]})
+            updated = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(updated.count("<img "), 19)
+            self.assertIn("撤销粘贴", updated)
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

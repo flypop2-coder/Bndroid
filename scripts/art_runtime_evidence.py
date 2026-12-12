@@ -172,11 +172,13 @@ def apk_status(text, package, attached, client, exits):
             ordered.append(devices[-1])
         ordered.extend([connected, "APK_FRAME seq=1 "])
         if package.get("notes_demo") and package["screen"] == "capture":
-            from android_notes import ACTIONS, KEYS, database_proof, editor_proof
+            from android_notes import ACTIONS, CLIP_KEYS, KEYS, database_proof, editor_proof
+            clipboard = int(package["version"]) >= 3
+            events = len(CLIP_KEYS if clipboard else KEYS)
             keyboard = parse_marker(text, "APK_KEYBOARD")
-            if (not keyboard or keyboard.get("display") != "0" or keyboard.get("events") != str(len(KEYS))
+            if (not keyboard or keyboard.get("display") != "0" or keyboard.get("events") != str(events)
                     or closed.get("touches") != str(len(ACTIONS)) or count != 0
-                    or not editor_proof(text, entries[1][0], int(closed["frames"]))):
+                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard)):
                 return "missing-keyboard-proof"
             if not database_proof(text, entries[1][0]):
                 return "missing-sqlite-io"
@@ -621,6 +623,7 @@ def main():
             serial = artifacts / "serial.log"
             offset = 0
             pending = b""
+            progress = [b"APK_REGISTERED", b"ACTIVITY_THREAD_ATTACHED", b"APK_BOUND"] if window or capture else []
             # Syscall traces can exceed 20 MiB. Scan newly completed UART
             # lines for terminal markers, then validate the full log once.
             while time.monotonic() < deadline:
@@ -631,11 +634,14 @@ def main():
                         pending += stream.read()
                         offset = stream.tell()
                 lines, _, pending = pending.rpartition(b"\n")
+                while progress and re.search(rb"^" + progress[0] + rb" pid=\d+ ", lines, re.MULTILINE):
+                    print("ART_RUNTIME_STAGE " + progress.pop(0).decode("ascii"), flush=True)
                 if not exited and re.search(rb"^APK_FRAME seq=1 touches=0\r?$", lines, re.MULTILINE):
                     if window:
                         print("Application visible. Click inside QEMU. Esc goes back. F12 finishes the session.", flush=True)
                     elif capture:
                         import android_preview
+                        print("ART_RUNTIME_STAGE APK_CAPTURING", flush=True)
                         try:
                             screenshots = android_preview.capture(socket, artifacts, package,
                                                                   min(deadline, time.monotonic() + 60))
@@ -712,6 +718,8 @@ def main():
                "screenshots": screenshots, "capture_error": capture_error,
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),
                "notes_keyboard_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
+               "notes_clipboard_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 3
+                                                and status == "framework-apk-passed"),
                "notes_sqlite_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
                "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),

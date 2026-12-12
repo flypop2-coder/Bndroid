@@ -1,21 +1,30 @@
 import unittest
 
-from android_notes import ACTIONS, DATABASE, KEYS, SPLIT, database_proof, editor_proof, text_lines, verify_text
+from android_notes import (ACTIONS, CLIP_CLEARED, CLIP_COPIED, CLIP_CUT, CLIP_KEYS, CLIP_READY,
+                           DATABASE, KEYS, SPLIT, database_proof, editor_proof, text_lines, verify_text)
 
 
 class EditorProofTests(unittest.TestCase):
     def setUp(self):
+        self.trace(False)
+
+    def trace(self, clipboard):
         prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-notes message="
-        self.log = ""
+        self.log = prefix + CLIP_READY + "\n" if clipboard else ""
+        keys = CLIP_KEYS if clipboard else KEYS
         self.frames = 1
         events = 0
         for n, (_, action, details) in enumerate(ACTIONS, 1):
-            while events < (SPLIT if n == 1 else len(KEYS)):
+            while events < (SPLIT if n == 1 else len(keys)):
+                if keys[events] in ("ctrl+c", "ctrl+x"):
+                    self.log += prefix + (CLIP_COPIED if keys[events] == "ctrl+c" else CLIP_CUT) + "\n"
                 events += 1
                 self.frames += 1
                 self.log += f"APK_KEY_FRAME seq={self.frames} events={events}\n"
             self.frames += 1
             self.log += f"{prefix}NOTE_{action.upper()}{details}\n"
+            if clipboard and n == 2:
+                self.log += prefix + CLIP_CLEARED + "\n"
             if n == len(ACTIONS):
                 self.log += prefix + DATABASE + "\n"
             self.log += f"APK_FRAME seq={self.frames} touches={n}\n"
@@ -34,6 +43,16 @@ class EditorProofTests(unittest.TestCase):
             with self.subTest(marker=old):
                 self.assertFalse(editor_proof(self.log.replace(old, new), "42", self.frames))
 
+    def test_clipboard_requires_ordered_same_process_callbacks(self):
+        self.assertFalse(editor_proof(self.log, "42", self.frames, True))
+        self.trace(True)
+        self.assertTrue(editor_proof(self.log, "42", self.frames, True))
+        self.assertFalse(editor_proof(self.log, "42", self.frames))
+        for marker in [CLIP_READY, CLIP_COPIED, CLIP_CUT, CLIP_CLEARED]:
+            row = next(line for line in self.log.splitlines(keepends=True) if marker in line)
+            for replacement in ["", row * 2, row.replace("pid=42", "pid=43")]:
+                self.assertFalse(editor_proof(self.log.replace(row, replacement), "42", self.frames, True))
+
     def test_both_lines_must_change_and_restore_without_the_caret(self):
         screen = bytearray(720 * 1600 * 3)
         blank = text_lines(screen)
@@ -45,7 +64,7 @@ class EditorProofTests(unittest.TestCase):
         full = text_lines(screen)
         screen[402 * 2160 + 124 * 3] = 42
         sample = dict(first=partial, typed=full, saved=full, restored=text_lines(screen),
-                      cleared=blank, previous=partial, latest=full)
+                      cleared=blank, previous=partial, latest=full, cut=blank, pasted=full, undone=blank)
         verify_text(sample)
         for key in sample:
             with self.subTest(key=key), self.assertRaises(RuntimeError):

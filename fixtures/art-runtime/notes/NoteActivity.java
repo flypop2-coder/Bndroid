@@ -23,6 +23,7 @@ public final class NoteActivity extends Activity {
     private int number, total;
     private boolean busy;
     private int edits;
+    private ClipCheck clips;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -70,6 +71,7 @@ public final class NoteActivity extends Activity {
         });
         buttons();
         body.requestFocus();
+        if (BuildConfig.CAPTURE) clips = new ClipCheck(body);
     }
 
     private void buttons() {
@@ -143,13 +145,17 @@ public final class NoteActivity extends Activity {
             String action = wrote ? (total == 1 ? "FIRST" : "SAVED") :
                     direction < 0 ? "PREVIOUS" : direction > 0 ? "LATEST" : "RESTORED";
             Log.i(TAG, "NOTE_" + action + " version=" + number + " total=" + total);
-            if (wrote && total == 2) Log.i(TAG, "NOTE_SAMPLE_MATCH");
+            if (wrote && total == 2) {
+                Log.i(TAG, "NOTE_SAMPLE_MATCH");
+                clips.clear();
+            }
             if (direction > 0 && number == 2 && total == 2)
                 Log.i(TAG, "NOTE_SQLITE_OK wal=1 reopen=1 rollback=1 integrity=1 versions=2");
         }
     }
 
     @Override protected void onDestroy() {
+        if (clips != null) clips.close();
         worker.shutdown();
         super.onDestroy();
     }
