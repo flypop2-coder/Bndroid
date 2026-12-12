@@ -91,8 +91,31 @@ final class SoftwareWindow {
         if (!decor.isAttachedToWindow() || !decor.isShown() || decor.getDisplay() != display
                 || decor.getWindowToken() == null)
             throw new IllegalStateException("Incomplete decor attachment");
-        field(info, "mHasWindowFocus").setBoolean(info, true);
-        decor.dispatchWindowFocusChanged(true);
+        focus(true);
+    }
+
+    void resumeClient(Activity activity) {
+        // performResume checks client visibility before onPostResume. By
+        // this point handleStartActivity has already made the server side
+        // visible, so setVisible(true) would register a second system
+        // window. Restore only the bit suppressed by the previous resume.
+        if (activity.getWindow().getDecorView() != decor || !decor.isAttachedToWindow())
+            throw new IllegalStateException("Lost stopped Activity window");
+        try {
+            Field client = Activity.class.getDeclaredField("mVisibleFromClient");
+            client.setAccessible(true);
+            client.setBoolean(activity, true);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Cannot restore software window visibility", error);
+        }
+    }
+
+    void focus(boolean active) throws ReflectiveOperationException {
+        field(info, "mHasWindowFocus").setBoolean(info, active);
+        field(info, "mWindowVisibility").setInt(info, active ? View.VISIBLE : View.INVISIBLE);
+        if (active) decor.setVisibility(View.VISIBLE);
+        decor.dispatchWindowFocusChanged(active);
+        decor.dispatchWindowVisibilityChanged(active ? View.VISIBLE : View.INVISIBLE);
     }
 
     boolean invalidated() throws IllegalAccessException {
@@ -120,8 +143,7 @@ final class SoftwareWindow {
     }
 
     void close() throws ReflectiveOperationException {
-        field(info, "mHasWindowFocus").setBoolean(info, false);
-        decor.dispatchWindowFocusChanged(false);
+        focus(false);
         dispatch(decor, "dispatchDetachedFromWindow", new Class<?>[0]);
         dispatch(decor, "assignParent", new Class<?>[]{ViewParent.class}, (Object)null);
         field(info, "mRootView").set(info, null);

@@ -39,6 +39,28 @@ pub enum FinishEvent {
     Destroyed,
 }
 
+/// One subordinate Activity may cover the root. The native manager owns
+/// the token and schedules one transition at a time. No Activity is
+/// authorized by an Intent alone.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TaskEvent {
+    Open,
+    ParentPaused,
+    ParentStopped,
+    ChildResumed,
+    Close,
+    ChildPaused,
+    ChildStopped,
+    ChildDestroyed,
+    ParentResumed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Visit {
+    token: u64,
+    expected: TaskEvent,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     InvalidArgument,
@@ -59,6 +81,7 @@ pub struct Application {
     binding: Option<Binding>,
     phase: Phase,
     activity: Option<(u64, u64)>,
+    visit: Option<Visit>,
 }
 
 impl Default for Application {
@@ -74,6 +97,7 @@ impl Application {
             binding: None,
             phase: Phase::Vacant,
             activity: None,
+            visit: None,
         }
     }
 
@@ -94,6 +118,7 @@ impl Application {
         self.permit = Some(permit);
         self.binding = None;
         self.activity = None;
+        self.visit = None;
         self.phase = Phase::AwaitingAttach;
         Ok(())
     }
@@ -240,6 +265,66 @@ impl Application {
         Ok(())
     }
 
+    pub fn task_event(
+        &mut self,
+        peer: Peer,
+        sequence: u64,
+        caller: u64,
+        child: u64,
+        event: TaskEvent,
+    ) -> Result<(), Error> {
+        use TaskEvent::*;
+        let binding = self.binding.ok_or(Error::InvalidState)?;
+        let (root, _) = self.activity.ok_or(Error::InvalidState)?;
+        if self.phase != Phase::Started {
+            return Err(Error::InvalidState);
+        }
+        if self.permit.is_none_or(|permit| permit.sequence != sequence)
+            || self.visit.is_some_and(|v| v.token != child)
+        {
+            return Err(Error::Stale);
+        }
+        let asynchronous = matches!(
+            event,
+            ParentStopped | ChildResumed | ChildStopped | ChildDestroyed | ParentResumed
+        );
+        if peer.uid != binding.peer.uid
+            || peer.profile != binding.peer.profile
+            || (peer.pid != binding.peer.pid && !(asynchronous && peer.pid == 0))
+        {
+            return Err(Error::PermissionDenied);
+        }
+        if child == 0 || child == root {
+            return Err(Error::InvalidArgument);
+        }
+        let parent = matches!(event, Open | ParentPaused | ParentStopped | ParentResumed);
+        if caller != if parent { root } else { child } {
+            return Err(Error::Stale);
+        }
+        if self.visit.map_or(Open, |v| v.expected) != event {
+            return Err(Error::InvalidState);
+        }
+        let expected = match event {
+            Open => ParentPaused,
+            ParentPaused => ParentStopped,
+            ParentStopped => ChildResumed,
+            ChildResumed => Close,
+            Close => ChildPaused,
+            ChildPaused => ChildStopped,
+            ChildStopped => ChildDestroyed,
+            ChildDestroyed => ParentResumed,
+            ParentResumed => {
+                self.visit = None;
+                return Ok(());
+            }
+        };
+        self.visit = Some(Visit {
+            token: child,
+            expected,
+        });
+        Ok(())
+    }
+
     /// One task, one final transition. A finish request and activityPaused
     /// are synchronous. Only the final two reports use one-way Binder.
     pub fn finish_activity(
@@ -261,6 +346,9 @@ impl Application {
             || (peer.pid != binding.peer.pid && !(oneway && peer.pid == 0))
         {
             return Err(Error::PermissionDenied);
+        }
+        if self.visit.is_some() {
+            return Err(Error::InvalidState);
         }
         self.phase = match (self.phase, event) {
             (Phase::Started, FinishEvent::Request) => Phase::Pausing,
@@ -435,6 +523,98 @@ mod tests {
         app.launch(7, 101, 301, 401).unwrap();
         app.started(APP, 7, 301, 401).unwrap();
         app
+    }
+
+    #[test]
+    fn a_subordinate_activity_must_return_to_its_own_parent_before_final_finish() {
+        use TaskEvent::*;
+        let mut app = started_application();
+        let events = [
+            Open,
+            ParentPaused,
+            ParentStopped,
+            ChildResumed,
+            Close,
+            ChildPaused,
+            ChildStopped,
+            ChildDestroyed,
+            ParentResumed,
+        ];
+        for child in [601, 602] {
+            for event in events {
+                let token = if matches!(event, Open | ParentPaused | ParentStopped | ParentResumed)
+                {
+                    301
+                } else {
+                    child
+                };
+                let sender = if matches!(event, Open | Close | ParentPaused | ChildPaused) {
+                    assert_eq!(
+                        app.task_event(Peer { pid: 0, ..APP }, 7, token, child, event),
+                        Err(Error::PermissionDenied)
+                    );
+                    APP
+                } else {
+                    Peer { pid: 0, ..APP }
+                };
+                assert_eq!(
+                    app.task_event(APP, 6, token, child, event),
+                    Err(Error::Stale)
+                );
+                assert_eq!(app.task_event(APP, 7, 901, child, event), Err(Error::Stale));
+                assert_eq!(
+                    app.task_event(
+                        Peer {
+                            profile: 3,
+                            ..sender
+                        },
+                        7,
+                        token,
+                        child,
+                        event
+                    ),
+                    Err(Error::PermissionDenied)
+                );
+                if event != Open {
+                    assert_eq!(
+                        app.finish_activity(APP, 7, 301, FinishEvent::Request),
+                        Err(Error::InvalidState)
+                    );
+                    assert_eq!(
+                        app.task_event(APP, 7, token, child - 1, event),
+                        Err(Error::Stale)
+                    );
+                }
+                app.task_event(sender, 7, token, child, event).unwrap();
+                assert_eq!(
+                    app.task_event(sender, 7, token, child, event),
+                    Err(Error::InvalidState)
+                );
+            }
+        }
+        app.finish_activity(APP, 7, 301, FinishEvent::Request)
+            .unwrap();
+        assert_eq!(
+            app.task_event(APP, 7, 301, 604, Open),
+            Err(Error::InvalidState)
+        );
+    }
+
+    #[test]
+    fn mid_visit_death_rejects_stale_returns() {
+        let mut app = started_application();
+        app.task_event(APP, 7, 301, 601, TaskEvent::Open).unwrap();
+        app.died(7, 101).unwrap();
+        assert_eq!(
+            app.task_event(APP, 7, 301, 601, TaskEvent::ParentPaused),
+            Err(Error::InvalidState)
+        );
+        app.authorize_launch(LaunchPermit {
+            sequence: 8,
+            ..PERMIT
+        })
+        .unwrap();
+        assert!(app.visit.is_none());
     }
 
     const FINISH: [(FinishEvent, Phase); 4] = [

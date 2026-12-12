@@ -11,4 +11,6 @@
         android:backgroundTint="#127264" android:textColor="#FFFFFF" android:text="@string/increment"/>
     <Button android:id="@+id/reset" android:layout_width="match_parent" android:layout_height="60dp"
         android:backgroundTint="#DCEDE8" android:textColor="#194339" android:text="@string/reset"/>
+    <Button android:id="@+id/details" android:layout_width="match_parent" android:layout_height="56dp"
+        style="?android:attr/borderlessButtonStyle" android:textColor="#127264" android:text="@string/details"/>
 </LinearLayout>

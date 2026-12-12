@@ -142,6 +142,33 @@ ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVI
 APK_FRAME seq=1 touches=0
 APK_FRAME seq=3 touches=1
 APK_FRAME seq=5 touches=2
+APK_TASK_REJECTED seq=1
+APK_TASK_REJECTED seq=1
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_TARGETS_CHECKED
+APK_TASK_OPEN seq=1 visit=1
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PARENT_PAUSED
+APK_TASK_STEP seq=1 visit=1 step=2
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PARENT_STOPPED
+APK_TASK_STEP seq=1 visit=1 step=3
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_DETAILS_OPEN count=1
+APK_TASK_STEP seq=1 visit=1 step=4
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_CHILD_ATTACHED
+APK_FRAME seq=6 touches=2
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_CHILD_FRAME seq=6
+APK_TASK_BACK seq=1 visit=1
+APK_TASK_STEP seq=1 visit=1 step=5
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_CHILD_PAUSED
+APK_TASK_STEP seq=1 visit=1 step=6
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_CHILD_STOPPED
+APK_TASK_STEP seq=1 visit=1 step=7
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_CHILD_DESTROYED
+APK_TASK_STEP seq=1 visit=1 step=8
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_PARENT_RESUMED count=1
+APK_TASK_STEP seq=1 visit=1 step=9
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PARENT_RESTORED
+APK_FRAME seq=7 touches=2
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PARENT_FRAME seq=7
+APK_FRAME seq=9 touches=3
 APK_ACTIVITY_BACK seq=1
 APK_ACTIVITY_FINISH uid=10000 seq=1 caller_pid=4
 ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PAUSED
@@ -150,20 +177,29 @@ ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVI
 APK_ACTIVITY_STOPPED uid=10000 seq=1 caller_pid=0
 ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_DESTROYED
 ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_DETACHED display=0
-APK_SCREEN_CLOSED pid=5 app_pid=4 frames=5 touches=2
+APK_SCREEN_CLOSED pid=5 app_pid=4 frames=9 touches=3
 APK_ACTIVITY_DESTROYED uid=10000 seq=1 caller_pid=0
 LINUX_PROPERTY_SET name=bndroid.application.ready bytes=8 profile=1
 APK_LIFECYCLE_COMPLETE pid=5 app_pid=4 seq=1
 LINUX_PROCESS_EXIT pid=4294967301""")
         preview = preview.replace("fds_submitted=2 fds_delivered=2", "fds_submitted=3 fds_delivered=3")
         self.assertEqual(completion_status(preview, "framework-apk", screen), success)
+        ack = "APK_TASK_STEP seq=1 visit=1 step=9\n"
+        delayed = preview.replace(ack, "").replace("APK_FRAME seq=7", ack + "APK_FRAME seq=7")
+        self.assertEqual(completion_status(delayed, "framework-apk", screen), success)
+        late = preview.replace(ack, "") + ack
+        self.assertEqual(completion_status(late, "framework-apk", screen), "missing-task-navigation")
         crash = "ANDROID_LOG pid=8589934596 buffer=4 priority=6 tag=AndroidRuntime message=FATAL EXCEPTION: main\n"
         self.assertEqual(completion_status(preview + crash, "framework-apk", screen), "apk-runtime-crash")
         fault = "ANDROID_LOG pid=8589934596 buffer=0 priority=7 tag=GraphicBufferMapper message=gralloc-mapper is missing\n"
         self.assertEqual(completion_status(preview + fault, "framework-apk", screen), "apk-native-failure")
-        for old, new in (("APK_FRAME seq=1", "APK_FRAME seq=2"), ("frames=5", "frames=0"),
+        for old, new in (("APK_FRAME seq=1", "APK_FRAME seq=2"), ("frames=9", "frames=0"),
                          ("fds_delivered=3", "fds_delivered=2"), ("touches=1", "touches=0"),
-                         ("APK_ACTIVITY_RESUMED", "MISSING"), ("touches=2", "touches=1"),
+                         ("APK_ACTIVITY_RESUMED", "MISSING"), ("touches=3", "touches=1"),
+                         ("APK_TASK_REJECTED", "MISSING"), ("step=8", "step=5"),
+                         ("COUNTER_DETAILS_OPEN count=1", "COUNTER_DETAILS_OPEN count=0"),
+                         ("PREVIEW_PARENT_RESTORED", "MISSING"), ("PREVIEW_CHILD_FRAME seq=6", "PREVIEW_CHILD_FRAME seq=3"),
+                         ("COUNTER_PARENT_RESUMED count=1", "COUNTER_PARENT_RESUMED count=0"),
                          ("APK_INPUT_CLIENT pid=4", "APK_INPUT_CLIENT pid=3"),
                          ("PREVIEW_ATTACHED", "MISSING"), ("PREVIEW_DETACHED", "MISSING"),
                          ("APK_ACTIVITY_BACK seq=1", "APK_ACTIVITY_BACK seq=2"),

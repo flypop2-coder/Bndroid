@@ -243,7 +243,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(3);
+            data.writeInt(4);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -268,7 +268,7 @@ public final class PackageStage {
             new ThreadWriter(data, Integer.parseInt(spec.getProperty("bind")))
                     .encode(pkg.applicationInfo, providers, fd, preview);
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
-                ActivityStage.write(manager, data, launcher,
+                ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
                         Boolean.parseBoolean(spec.getProperty("explicit_main")));
             }

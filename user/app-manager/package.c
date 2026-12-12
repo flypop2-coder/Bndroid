@@ -59,7 +59,27 @@ bool package_load_splits(struct package *pkg) {
     return valid;
 }
 
+static void close_tasks(struct task_catalog *tasks) {
+    for (int32_t i = 0; i < tasks->count; i++) {
+        struct task_target *target = &tasks->targets[i];
+        if (target->info)
+            AParcel_delete(target->info);
+        if (target->intent)
+            AParcel_delete(target->intent);
+        if (target->launch.data)
+            AParcel_delete(target->launch.data);
+    }
+    free(tasks->targets);
+    AParcel *items[] = {tasks->cover,           tasks->stop,
+                        tasks->resume,          tasks->child_pause.data,
+                        tasks->child_stop.data, tasks->child_destroy.data};
+    for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i)
+        if (items[i])
+            AParcel_delete(items[i]);
+}
+
 void package_close(struct package *pkg) {
+    close_tasks(&pkg->tasks);
     for (int32_t i = 0; i < pkg->provider_count; ++i)
         if (pkg->providers[i].info)
             AParcel_delete(pkg->providers[i].info);
@@ -108,6 +128,45 @@ static bool take_item(const AParcel *in, AParcel **item) {
            OK(AParcel_setDataPosition(in, at + length));
 }
 
+static bool take_template(const AParcel *in, struct task_template *step, int32_t count) {
+    step->slots = count;
+    for (int32_t i = 0; i < count; ++i) {
+        int32_t at;
+        if (!OK(AParcel_readInt32(in, &at)) || at < 8 || (at & 3) || (i > 0 && at <= step->token_at[i - 1]))
+            return false;
+        step->token_at[i] = at;
+    }
+    return take_item(in, &step->data) && step->token_at[count - 1] < AParcel_getDataSize(step->data);
+}
+
+static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
+    int32_t count;
+    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > MAX_TASK_TARGETS)
+        return false;
+    if (count == 0)
+        return true;
+    if (!take_item(in, &tasks->cover) || !take_item(in, &tasks->stop) || !take_item(in, &tasks->resume) ||
+        !take_template(in, &tasks->child_pause, 1) || !take_template(in, &tasks->child_stop, 1) ||
+        !take_template(in, &tasks->child_destroy, 1))
+        return false;
+    tasks->targets = calloc((size_t)count, sizeof(*tasks->targets));
+    if (!tasks->targets)
+        return false;
+    tasks->count = count;
+    for (int32_t i = 0; i < count; ++i) {
+        struct task_target *target = &tasks->targets[i];
+        struct string name;
+        if (!read_string(in, &name) || !take_item(in, &target->info) || !take_item(in, &target->intent) ||
+            !take_template(in, &target->launch, 3))
+            return false;
+        for (int32_t j = 0; j < i; ++j)
+            if (!strcmp(tasks->targets[j].name, name.text))
+                return false;
+        memcpy(target->name, name.text, name.length);
+    }
+    return true;
+}
+
 // Only the parser may send this directory. Never use the app's later
 // publishContentProviders arguments as a source of package metadata.
 static bool take_providers(struct package *pkg, const AParcel *in) {
@@ -151,7 +210,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 3 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 4 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -162,8 +221,8 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview))) ||
         (pkg->launch_activity && (!take_item(in, &next.display) || !take_item(in, &next.settings) ||
                                   !take_item(in, &next.scale) || !take_item(in, &next.launch))) ||
-        (pkg->screen &&
-         (!take_item(in, &next.pause) || !take_item(in, &next.stop) || !take_item(in, &next.destroy))) ||
+        (pkg->screen && (!take_item(in, &next.pause) || !take_item(in, &next.stop) ||
+                         !take_item(in, &next.destroy) || !take_tasks(&next.tasks, in))) ||
         !END(in)) {
         package_close(&next);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -180,6 +239,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     pkg->pause = next.pause;
     pkg->stop = next.stop;
     pkg->destroy = next.destroy;
+    pkg->tasks = next.tasks;
     pkg->display = next.display;
     pkg->settings = next.settings;
     pkg->scale = next.scale;
@@ -211,19 +271,24 @@ binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elap
     return result;
 }
 
-binder_status_t package_schedule(AParcel **item, AIBinder *thread) {
-    if (!*item)
+binder_status_t package_replay(const AParcel *item, AIBinder *thread) {
+    if (!item)
         return STATUS_BAD_VALUE;
     AParcel *request = NULL, *reply = NULL;
     binder_status_t result = AIBinder_prepareTransaction(thread, &request);
     if (OK(result))
-        result = append(*item, request);
+        result = append(item, request);
     if (OK(result))
         result = AIBinder_transact(thread, APPLICATION_TRANSACTION, &request, &reply, FLAG_ONEWAY);
     if (request)
         AParcel_delete(request);
     if (reply)
         AParcel_delete(reply);
+    return result;
+}
+
+binder_status_t package_schedule(AParcel **item, AIBinder *thread) {
+    binder_status_t result = package_replay(*item, thread);
     if (OK(result)) {
         AParcel_delete(*item);
         *item = NULL;
@@ -264,7 +329,7 @@ static bool application_thread(AIBinder *app, const AParcel *in) {
 // by a flat ProviderInfo. This is the same encoding as the typed item
 // from the trusted parser. Isolate it before marshalling so a substituted
 // Binder or descriptor cannot be interpreted as plain metadata.
-static bool provider_matches(const AParcel *in, AParcel *installed) {
+static bool flat_item_matches(const AParcel *in, AParcel *installed) {
     int32_t length = AParcel_getDataSize(installed);
     int32_t at = AParcel_getDataPosition(in);
     if (at < 0 || length <= 4 || length > AParcel_getDataSize(in) - at)
@@ -281,8 +346,69 @@ static bool provider_matches(const AParcel *in, AParcel *installed) {
     return valid;
 }
 
+static bool same_binder(const AParcel *in, AIBinder *expected) {
+    AIBinder *actual = NULL;
+    bool same = OK(AParcel_readStrongBinder(in, &actual)) && actual && !AIBinder_lt(expected, actual) &&
+                !AIBinder_lt(actual, expected);
+    if (actual)
+        AIBinder_decStrong(actual);
+    return same;
+}
+
+// Replace the parser's root token only in validated token slots. No
+// transaction body or endpoint comes from the requesting application.
+binder_status_t package_child(const struct task_template *step, AIBinder *thread, AIBinder *root,
+                              AIBinder *token) {
+    if (!step || !step->data || !root || !token || token == root || step->slots < 1 || step->slots > 3)
+        return STATUS_BAD_VALUE;
+    AParcel *body = AParcel_create();
+    if (!body)
+        return STATUS_NO_MEMORY;
+    int32_t at = 0, length = AParcel_getDataSize(step->data);
+    binder_status_t result = STATUS_BAD_VALUE;
+    for (int32_t i = 0; i < step->slots; i++) {
+        int32_t offset = step->token_at[i];
+        if (offset < at || offset >= length || !OK(AParcel_setDataPosition(step->data, offset)) ||
+            !same_binder(step->data, root) || !OK(AParcel_appendFrom(step->data, body, at, offset - at)) ||
+            !OK(AParcel_writeStrongBinder(body, token)))
+            goto done;
+        at = AParcel_getDataPosition(step->data);
+        if (at != AParcel_getDataPosition(body))
+            goto done;
+    }
+    if (at <= length && (at == length || OK(AParcel_appendFrom(step->data, body, at, length - at))))
+        result = package_replay(body, thread);
+done:
+    AParcel_delete(body);
+    return result;
+}
+
+// Match the entire typed Intent, including null extras, against an
+// installed, platform-serialized explicit component. No deserialization
+// of arbitrary Bundles and no request for activity results.
+struct task_target *package_destination(struct package *pkg, AIBinder *app, AIBinder *root,
+                                        const AParcel *in) {
+    int32_t tag, type, who, request, flags, profiler, options;
+    if (!application_thread(app, in) || !matches(in, pkg->name) || !OK(AParcel_readInt32(in, &tag)) ||
+        tag != -1)
+        return NULL;
+    for (int32_t i = 0; i < pkg->tasks.count; ++i) {
+        struct task_target *target = &pkg->tasks.targets[i];
+        if (!flat_item_matches(in, target->intent))
+            continue;
+        if (!OK(AParcel_readInt32(in, &type)) || type != -1 || !same_binder(in, root) ||
+            !OK(AParcel_readInt32(in, &who)) || who != -1 || !OK(AParcel_readInt32(in, &request)) ||
+            request != -1 || !OK(AParcel_readInt32(in, &flags)) || flags != 0 ||
+            !OK(AParcel_readInt32(in, &profiler)) || profiler != 0 ||
+            !OK(AParcel_readInt32(in, &options)) || options != 0 || !END(in))
+            return NULL;
+        return target;
+    }
+    return NULL;
+}
+
 static bool local_holder(const AParcel *in, AParcel *info) {
-    if (!provider_matches(in, info))
+    if (!flat_item_matches(in, info))
         return false;
     AIBinder *endpoint = NULL, *connection = NULL;
     int32_t no_release, local, unstable;
@@ -492,6 +618,11 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
     bool found = value == 0 && strcmp(name.text, pkg->name) == 0 &&
                  (code != PM_ACTIVITY_INFO || strcmp(component.text, pkg->launcher) == 0);
     TRY(platform_status(out, EX_NONE));
+    if (code == PM_ACTIVITY_INFO && !found && !value && !strcmp(name.text, pkg->name)) {
+        for (int32_t i = 0; i < pkg->tasks.count; ++i)
+            if (!strcmp(component.text, pkg->tasks.targets[i].name))
+                return append(pkg->tasks.targets[i].info, out);
+    }
     if (code == PM_PROVIDER_INFO || code == PM_RESOLVE_PROVIDER) {
         for (int32_t i = 0; value == 0 && i < pkg->provider_count; i++) {
             struct local_provider *provider = &pkg->providers[i];

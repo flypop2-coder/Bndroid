@@ -21,7 +21,9 @@ Wait for the Android screen. QEMU on macOS scales the portrait display
 to fit the desktop. Set BNDROID_QEMU_DISPLAY to select another QEMU
 display backend. The first build prepares the runtime, then two
 separate VMs start in the guest. In the Counter, **加一** increments the number
-and **清零** resets it. Give the QEMU window focus and press F12 to finish
+and **清零** resets it. Tap **查看详情** to open the private DetailsActivity,
+then press Esc or tap **返回计数器** to resume counting on the original screen.
+Give the QEMU window focus and press F12 to finish
 the session (Fn-F12 on some keyboards). The preview also expires after about
 ten minutes. Closing QEMU directly interrupts the cleanup checks.
 
@@ -43,8 +45,10 @@ how they compute an increment.
 A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
-The built-in Counter also gets automated taps, `increment.png`
-and `reset.png`. The screenshots are taken from QEMU's RAM framebuffer.
+The Counter adds `increment.png`, `details.png`, `returned.png` and
+`reset.png`. Capture compares the count region before leaving and after
+returning and checks the app's count readback, lifecycle order and two
+rejected destinations. Screenshots come from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
@@ -125,7 +129,8 @@ python3 scripts/android_apk_report.py --json .bndroid/art-runtime/check.{H29EwN,
 
 Replace the example IDs with your own. The table distinguishes binding,
 private provider queries, file checks, JNI, Activity start, frame presentation,
-window attachment, keyboard input, verified taps or strokes and Activity shutdown. The JSON includes full hashes, target SDK, build fingerprint and
+window attachment, keyboard input, verified taps or strokes, navigation and
+Activity shutdown. The JSON includes full hashes, target SDK, build fingerprint and
 Linux call count where available. Diagnostics group observed Binder calls,
 syscalls, missing services, fatal exceptions and signals. Some calls are
 optional. The report omits raw app messages. It still identifies packages
@@ -170,10 +175,15 @@ and builds, so review it before sharing.
   through the Android request-finish callback. The manager schedules
   the original pause, stop and destroy transactions one at a time.
   Their acknowledgements must match the running app, task and launch.
-  This covers the single visible Activity. It has no result recipient
-  and cannot return an Intent or move a task into the background.
+* A foreground Activity can call `startActivity(new Intent(this, Page.class))`
+  for an eligible target in its own package. The manager admits one child
+  at a time from up to 12 enabled, standard, same-process destinations.
+  Private targets are available to their own app. Aliases, required
+  permissions, extras, flags, implicit resolution and result requests are
+  outside this path. The root stops and keeps its View tree. On child
+  destruction the same root restarts and receives focus again.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
-  input channels, multitouch, system IME, multiple Activities,
+  input channels, multitouch, system IME, deeper task stacks,
   background execution, general services and networking remain open.
   Timing, insets and animations can differ from system-composited windows.
   Apps requiring remote providers, split APKs or other missing services

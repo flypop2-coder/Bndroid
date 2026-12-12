@@ -54,6 +54,27 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read()
 
+    def test_counter_capture_requires_navigation(self):
+        self.package.update(package="org.bndroid.counter", launcher="org.bndroid.counter.MainActivity",
+                            activity=True, counter_demo=True, screen="capture",
+                            inputs={"data/app/org.bndroid.counter/base.apk": "b" * 64})
+        shots = {}
+        self.summary.update(activity_started_verified=True, software_preview_verified=True,
+                            counter_input_verified=True, counter_back_verified=True,
+                            activity_finished_verified=True, screenshots=shots)
+        for name in ("activity", "increment", "reset", "details", "returned"):
+            data = name.encode()
+            shots[name + ".png"] = hashlib.sha256(data).hexdigest()
+            (self.folder / (name + ".png")).write_bytes(data)
+            if name == "reset":
+                self.assertIn("back", self.read()["checks"])  # old format
+                self.package.update(version=2)
+                with self.assertRaisesRegex(ValueError, "navigation"):
+                    self.read()
+        self.summary["counter_navigation_verified"] = True
+        with self.assertRaisesRegex(ValueError, "navigation"):
+            self.read()  # screenshots alone cannot prove a child ran
+
     def test_new_notebook_needs_both_revisions_and_private_database_io(self):
         self.package.update(package="org.bndroid.notes", launcher="org.bndroid.notes.NoteActivity",
                             activity=True, notes_demo=True, screen="capture", version=2,

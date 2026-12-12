@@ -36,7 +36,9 @@ public final class Preview extends Instrumentation implements Application.Activi
     private final Handler handler = new Handler(Looper.getMainLooper());
     private IBinder grant;
     private IBinder surface;
-    private Activity current;
+    private Activity current, rootActivity;
+    private SoftwareWindow parked;
+    private boolean switching;
     private Bitmap bitmap;
     private SharedMemory storage;
     private ByteBuffer buffer;
@@ -58,11 +60,20 @@ public final class Preview extends Instrumentation implements Application.Activi
         super.callActivityOnCreate(activity, saved);
     }
 
+    @Override public void onActivityPreResumed(Activity activity) {
+        if (activity == rootActivity && parked != null) parked.resumeClient(activity);
+    }
+
     @Override public void onActivityPostResumed(Activity activity) {
         // ActivityThread is responsible for the real resume transition.
         // The exclusive software display has no SurfaceFlinger window.
         activity.setVisible(false);
+        if (rootActivity == null) rootActivity = activity;
+        if (current != null && current != activity)
+            throw new IllegalStateException("Overlapping foreground activities");
         current = activity;
+        pendingInput = false;
+        switching = true;
         handler.post(frame);
     }
 
@@ -94,11 +105,22 @@ public final class Preview extends Instrumentation implements Application.Activi
             buffer = storage.mapReadWrite();
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.setDensity(current.getResources().getDisplayMetrics().densityDpi);
-            window = new SoftwareWindow(current, width, height);
-            Log.i(TAG, "PREVIEW_ATTACHED display=0 focus=1");
         } finally {
             data.recycle();
             reply.recycle();
+        }
+    }
+
+    private void activate() throws ReflectiveOperationException {
+        if (current == rootActivity && parked != null) {
+            window = parked;
+            parked = null;
+            window.focus(true);
+            Log.i(TAG, "PREVIEW_PARENT_RESTORED");
+        } else {
+            window = new SoftwareWindow(current, width, height);
+            Log.i(TAG, current == rootActivity ? "PREVIEW_ATTACHED display=0 focus=1" :
+                    "PREVIEW_CHILD_ATTACHED");
         }
     }
 
@@ -139,6 +161,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             reply.readException();
             if (reply.readInt() != sequence || reply.dataAvail() != 0)
                 throw new RemoteException("Presentation acknowledgement");
+            if (switching && sequence > 1)
+                Log.i(TAG, (current == rootActivity ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
+                        + sequence);
+            switching = false;
         } finally {
             reply.recycle();
             data.recycle();
@@ -197,8 +223,9 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (current == null || current.isFinishing()) return;
         try {
             if (surface == null) attach();
+            if (window == null) activate();
             View root = current.getWindow().getDecorView();
-            if (sequence > 0 && !pendingInput && input()) {
+            if (!switching && !pendingInput && input()) {
                 // Let View's main-thread click and invalidation callbacks
                 // run before publishing the frame for this input packet.
                 pendingInput = true;
@@ -206,7 +233,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 return;
             }
             if (current == null || current.isFinishing()) return;
-            if (sequence == 0 || pendingInput || window.invalidated()) draw(root);
+            if (switching || pendingInput || window.invalidated()) draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
         } catch (Exception error) {
@@ -249,6 +276,17 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     @Override public void onActivityPostDestroyed(Activity activity) {
         if (current != activity) return;
+        if (activity != rootActivity) {
+            try {
+                if (window != null) window.close();
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Child detach failed", error);
+            }
+            current = null;
+            window = null;
+            Log.i(TAG, "PREVIEW_CHILD_DESTROYED");
+            return;
+        }
         Log.i(TAG, "PREVIEW_DESTROYED");
         try {
             releaseSurface();
@@ -261,10 +299,32 @@ public final class Preview extends Instrumentation implements Application.Activi
         handler.removeCallbacks(frame);
     }
     @Override public void onActivityPostPaused(Activity activity) {
-        if (current == activity) Log.i(TAG, "PREVIEW_PAUSED");
+        if (current != activity) return;
+        if (activity != rootActivity) {
+            Log.i(TAG, "PREVIEW_CHILD_PAUSED");
+        } else if (activity.isFinishing()) {
+            Log.i(TAG, "PREVIEW_PAUSED");
+        } else {
+            try {
+                window.focus(false);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Parent focus loss failed", error);
+            }
+            Log.i(TAG, "PREVIEW_PARENT_PAUSED");
+        }
     }
     @Override public void onActivityPostStopped(Activity activity) {
-        if (current == activity) Log.i(TAG, "PREVIEW_STOPPED");
+        if (current != activity) return;
+        if (activity != rootActivity) {
+            Log.i(TAG, "PREVIEW_CHILD_STOPPED");
+        } else if (activity.isFinishing()) {
+            Log.i(TAG, "PREVIEW_STOPPED");
+        } else {
+            parked = window;
+            window = null;
+            current = null;
+            Log.i(TAG, "PREVIEW_PARENT_STOPPED");
+        }
     }
     @Override public void onActivityDestroyed(Activity activity) {}
     @Override public void onActivityCreated(Activity activity, Bundle state) {}

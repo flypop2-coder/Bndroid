@@ -20,7 +20,7 @@ final class ActivityStage {
     private static final int WIDTH = 720;
     private static final int HEIGHT = 1600;
     private static final int DENSITY = 320;
-    private static final String TRANSACTIONS = "android.app.servertransaction.";
+    static final String TRANSACTIONS = "android.app.servertransaction.";
 
     private static Parcelable display() throws Exception {
         Class<?> type = Class.forName("android.view.DisplayInfo");
@@ -72,17 +72,13 @@ final class ActivityStage {
         return (Parcelable)record;
     }
 
-    private static Object launch(IBinder token, IBinder controller, ActivityInfo info,
-                                 boolean explicitMain) throws Exception {
+    static Object launch(IBinder token, IBinder controller, ActivityInfo info,
+                         Intent intent, int ident) throws Exception {
         // No GPU or SurfaceFlinger is advertised by this software display.
         // Keep the installed manifest intact and select the rendering path
         // only for this launch. Early RenderThread startup needs a compositor.
         info = new ActivityInfo(info);
         info.flags &= ~ActivityInfo.FLAG_HARDWARE_ACCELERATED;
-        ComponentName target = new ComponentName(info.packageName, info.name);
-        Intent intent = explicitMain ? new Intent(Intent.ACTION_MAIN).setComponent(target)
-                                     : Intent.makeMainActivity(target);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         Configuration config = PackageStage.configuration();
         Rect bounds = new Rect(0, 0, WIDTH, HEIGHT);
         Object window = Configuration.class.getField("windowConfiguration").get(config);
@@ -101,8 +97,8 @@ final class ActivityStage {
         for (Constructor<?> ctor : Class.forName(TRANSACTIONS + "LaunchActivityItem").getConstructors()) {
             Class<?>[] types = ctor.getParameterTypes();
             if (types.length == 25 && types[1] == Intent.class && types[3] == ActivityInfo.class)
-                return ctor.newInstance(token, intent, 1, info, config, new Configuration(),
-                        0, null, null, 2, null, null, null, null, null, true, null,
+                return ctor.newInstance(token, intent, ident, info, config, new Configuration(),
+                        0, ident == 1 ? null : info.packageName, null, 2, null, null, null, null, null, true, null,
                         null, client, null, false, null, null, windowInfo, Display.DEFAULT_DISPLAY);
         }
         throw new IllegalStateException("Unknown launch transaction layout");
@@ -148,7 +144,8 @@ final class ActivityStage {
         PackageStage.writeItem(target, preview);
     }
 
-    static void write(IBinder manager, Parcel target, ActivityInfo info, int code, boolean preview,
+    static void write(IBinder manager, Parcel target, ActivityInfo[] installed, ActivityInfo info,
+                      int code, boolean preview,
                       boolean explicitMain) throws Exception {
         Parcel req = Parcel.obtain(manager);
         Parcel reply = Parcel.obtain();
@@ -165,13 +162,18 @@ final class ActivityStage {
             Class<?> type = Class.forName(TRANSACTIONS + "ClientTransaction");
             Object transaction = type.getConstructor().newInstance();
             Method add = type.getMethod("addTransactionItem", Class.forName(TRANSACTIONS + "ClientTransactionItem"));
-            add.invoke(transaction, launch(token, controller, info, explicitMain));
+            ComponentName component = new ComponentName(info.packageName, info.name);
+            Intent intent = explicitMain ? new Intent(Intent.ACTION_MAIN).setComponent(component)
+                                         : Intent.makeMainActivity(component);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            add.invoke(transaction, launch(token, controller, info, intent, 1));
             Object start = Class.forName(TRANSACTIONS + "StartActivityItem")
                     .getConstructor(IBinder.class, Class.forName("android.app.ActivityOptions$SceneTransitionInfo"))
                     .newInstance(token, null);
             add.invoke(transaction, start);
+            Object resume = null;
             if (preview) {
-                Object resume = Class.forName(TRANSACTIONS + "ResumeActivityItem")
+                resume = Class.forName(TRANSACTIONS + "ResumeActivityItem")
                         .getConstructor(IBinder.class, boolean.class, boolean.class)
                         .newInstance(token, true, false);
                 add.invoke(transaction, resume);
@@ -198,6 +200,8 @@ final class ActivityStage {
                     add.invoke(step, item);
                     new PackageStage.ThreadWriter(target, code).schedule(step);
                 }
+                new TaskStage(token, controller, target, code).write(
+                        installed, info, start, resume, pause, stop, destroy);
             }
         } finally {
             reply.recycle();

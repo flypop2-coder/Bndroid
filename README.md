@@ -71,9 +71,9 @@ BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --window
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture --native
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture fixtures/androidbox-resource-demo/androidbox-resource-demo.apk
 ```
-The first command opens the [original Android 16 Paint Activity](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo) from the local SDK image. Draw with the pointer inside its canvas. Use `--capture` with the SDK helper for a headless drawing check. The second command opens the Counter. In QEMU, press Esc for Android Back or F12 to finish the session. Android runs pause, stop and destroy before Init reclaims the process.
+The first command opens the [original Android 16 Paint Activity](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo) from the local SDK image. Draw with the pointer inside its canvas. Use `--capture` with the SDK helper for a headless drawing check. The second command opens the Counter. Tap 加一 and then 查看详情 to visit a second Activity. Press Esc or tap 返回计数器 to resume the original screen with the count intact. In QEMU, Esc delivers Android Back and F12 finishes the session. Android runs pause, stop and destroy before Init reclaims the process.
 
-The third command saves the actual guest screen, taps both Counter buttons and checks the changes. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
+The third command captures five guest screens and verifies increment, navigation, Back and reset. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
 
 To type into an Android EditText, run the [temporary notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard) with the command below. Use 保存 to save, 清空 to clear the editor and 读回 to read back the latest save. 上一版 and 下一版 navigate the last 20 versions in the temporary SQLite database. Files expire when the session ends.
 

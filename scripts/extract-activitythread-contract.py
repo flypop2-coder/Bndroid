@@ -53,6 +53,11 @@ for interface, methods in {
         "notifyPackageUse": ("PM_NOTIFY_USE", "(Ljava/lang/String;I)V"),
         "isInstantApp": ("PM_IS_INSTANT", "(Ljava/lang/String;I)Z"),
     },
+    "android/app/IActivityTaskManager": {
+        "startActivity": ("TASK_START",
+            "(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;Landroid/content/Intent;"
+            "Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/String;IILandroid/app/ProfilerInfo;Landroid/os/Bundle;)I"),
+    },
     "android/app/IRequestFinishCallback": {
         "requestFinish": ("REQUEST_FINISH", "()V"),
     },

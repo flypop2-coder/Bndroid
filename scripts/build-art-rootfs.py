@@ -46,6 +46,9 @@ def service_profiles(mode, package=None):
                 profiles[1]["args"].append("--screen" if screen else "--activity")
                 profiles[3]["args"] = ["--" + screen if screen else "--activity"]
                 if screen:
+                    tasks = "u:object_r:activity_task_service:s0"
+                    profiles[1]["service_grants"].append((3, tasks))
+                    profiles[2]["service_grants"].append((2, tasks))
                     ime = "u:object_r:input_method_service:s0"
                     profiles[1]["service_grants"].append((3, ime))
                     profiles[2]["service_grants"].append((2, ime))

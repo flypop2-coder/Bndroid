@@ -54,13 +54,25 @@ def capture(socket, artifacts, package, deadline):
         owners = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
                             r"message=Calling main entry android\.app\.ActivityThread *$", log, re.MULTILINE)
         targets = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-preview "
-                             r"message=PREVIEW_CONTROL id=(increment|reset) x=(\d+) y=(\d+)$", log, re.MULTILINE)
+                             r"message=PREVIEW_CONTROL id=(increment|reset|details) x=(\d+) y=(\d+)$", log, re.MULTILINE)
         controls = {name: (int(x), int(y)) for _, name, x, y in targets}
-        if (len(owners) != 1 or len(targets) != 2 or set(controls) != {"increment", "reset"}
+        if (len(owners) != 1 or len(targets) != 3 or set(controls) != {"increment", "reset", "details"}
                 or {t[0] for t in targets} != set(owners)
                 or any(not 0 <= x < 720 or not 0 <= y < 1600 for x, y in controls.values())):
-            raise RuntimeError("Expected two controls on the Counter Activity")
-        for touches, (key, value) in enumerate([("increment", 1), ("reset", 0)], 1):
+            raise RuntimeError("Expected three controls on the Counter Activity")
+
+        def presented(prefix):
+            while time.monotonic() < deadline:
+                text = read()[start:]
+                if any(x in text for x in ("FATAL EXCEPTION", "kernel panic:", "APK_SESSION_FAILED", "APK_TASK_SCHEDULE_FAILED")):
+                    raise RuntimeError("Guest failed during task navigation")
+                if re.search(rf"^ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-preview "
+                             rf"message=PREVIEW_{prefix}_FRAME seq=\d+$", text, re.MULTILINE):
+                    return
+                time.sleep(0.05)
+            raise TimeoutError("Timed out waiting for " + prefix + " Activity")
+
+        for touches, key, value in ((1, "increment", 1), (3, "reset", 0)):
             start = len(read())
             tap(qmp, *controls[key])
             while time.monotonic() < deadline:
@@ -78,11 +90,24 @@ def capture(socket, artifacts, package, deadline):
             else:
                 raise TimeoutError("Timed out waiting for Counter and its frame after a tap")
             pixels = grab(key)
-            # Count text is above both controls. Checking this area excludes
+            # Count text is above all controls. Checking this area excludes
             # pressed-state or ripple changes to the tapped button.
             row = min(y for x, y in controls.values()) - 70
             if row <= 0 or (pixels[:row*2160] == first[:row*2160]) != (value == 0):
                 raise RuntimeError("Counter text did not change or reset in the guest screen")
+            if value == 1:
+                start = len(read())
+                tap(qmp, *controls["details"])
+                presented("CHILD")
+                child = grab("details")
+                if child[:row*2160] == pixels[:row*2160]:
+                    raise RuntimeError("Child Activity did not change the display")
+                start = len(read())
+                qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "esc"}]}})
+                presented("PARENT")
+                restored = grab("returned")
+                if restored[:row*2160] != pixels[:row*2160]:
+                    raise RuntimeError("Returning to the parent lost the displayed count")
         # Exercise the Activity's Back path on Counter after the last
         # verified shot. Other apps and failed captures use direct finish.
         close_key = "esc"

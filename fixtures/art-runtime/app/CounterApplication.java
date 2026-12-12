@@ -2,6 +2,7 @@ package org.bndroid.counter;
 
 import android.app.Application;
 import android.content.SharedPreferences;
+import android.content.ComponentName;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -87,10 +88,11 @@ public final class CounterApplication extends Application {
             ApplicationInfo info = pkg.applicationInfo;
             if (!getString(R.string.app_name).equals("Bndroid Counter")
                     || !getString(R.string.label).equals("计数器")
-                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 1
+                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 2
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
-                    || pkg.activities.length != 1 || !MainActivity.class.getName().equals(pkg.activities[0].name)
+                    || pkg.activities == null || pkg.activities.length != 2
+                    || !getPackageManager().getActivityInfo(new ComponentName(this, MainActivity.class), 0).exported
                     || Looper.getMainLooper() != Looper.myLooper()) {
                 throw new IllegalStateException("Unexpected application context");
             }

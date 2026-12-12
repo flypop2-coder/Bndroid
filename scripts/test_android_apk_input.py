@@ -88,6 +88,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(broker["args"], ["--capture"])
         self.assertEqual(set(broker["device_grants"]), {"pointer", "keyboard", "scanout"})
         self.assertFalse(any(profile.get("device_grants") for profile in profiles if profile != broker))
+        tasks = "u:object_r:activity_task_service:s0"
+        self.assertIn((2, tasks), app["service_grants"])
+        self.assertIn((3, tasks), manager["service_grants"])
+        self.assertFalse(any(t == tasks for p in (broker, parser) for _, t in p["service_grants"]))
         ime = "u:object_r:input_method_service:s0"
         self.assertIn((2, ime), app["service_grants"])
         self.assertIn((3, ime), manager["service_grants"])
@@ -100,7 +104,7 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         self.assertEqual(profiles[3]["args"], ["--activity"])
         self.assertFalse(any(p.get("device_grants") for p in profiles))
-        self.assertFalse(any(t == ime for p in profiles for _, t in p["service_grants"]))
+        self.assertFalse(any(t in (ime, tasks) for p in profiles for _, t in p["service_grants"]))
 
     def test_platform_split_permissions_preserve_utf16_padding_and_target(self):
         xml = """<permissions>

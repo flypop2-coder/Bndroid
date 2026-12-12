@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 3 handoff includes a bounded directory of private, same-process
+The version 4 handoff includes a bounded directory of private, same-process
 providers. The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
@@ -111,5 +111,22 @@ that completion before exiting. Death during any step fails the session.
 The supported foreground task has no result recipient. The manager
 rejects a result Intent and discards the bounded final stop record.
 Back uses the application's IRequestFinishCallback, allowing the Activity
-to consume Back before Android requests completion. Task history,
-backgrounding and cross-Activity results remain open.
+to consume Back before Android requests completion.
+
+## Same-package navigation
+
+In preview mode the manager also registers `activity_task`. The parser
+records up to 12 enabled, standard, non-alias Activities in the same
+package, UID and process. Targets requiring a permission are excluded.
+Each record includes a Framework-serialized explicit Intent, ActivityInfo
+and a launch transaction. The manager validates the caller, package, root
+token and entire Intent before accepting a start. It returns Android's
+class-not-found result to an invalid destination.
+
+Each visit gets a fresh child token. Only verified token slots in parser
+transactions are substituted. The manager checks pause and stop of the
+root, resume of the child, its finish, pause, stop and destruction, and
+finally the root's resume. A stopped root retains its software window and
+shares no focus or input with the child. Only completion of the root can
+close the display session. Arbitrary options, extras, result routing,
+additional stack levels and background tasks remain open.

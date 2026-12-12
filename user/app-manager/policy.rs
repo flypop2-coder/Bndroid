@@ -6,7 +6,7 @@ use core::{
     cell::UnsafeCell,
     sync::atomic::{AtomicBool, Ordering},
 };
-use lifecycle::{Application, Error, FinishEvent, LaunchPermit, Peer, Phase};
+use lifecycle::{Application, Error, FinishEvent, LaunchPermit, Peer, Phase, TaskEvent};
 
 struct Store {
     locked: AtomicBool,
@@ -117,6 +117,33 @@ pub extern "C" fn bndroid_app_started(
         app.started(Peer { pid, uid, profile }, sequence, token, callback)
     }))
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_task_event(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+    caller: u64,
+    child: u64,
+    event: u32,
+) -> i32 {
+    let event = match event {
+        1 => TaskEvent::Open,
+        2 => TaskEvent::ParentPaused,
+        3 => TaskEvent::ParentStopped,
+        4 => TaskEvent::ChildResumed,
+        5 => TaskEvent::Close,
+        6 => TaskEvent::ChildPaused,
+        7 => TaskEvent::ChildStopped,
+        8 => TaskEvent::ChildDestroyed,
+        9 => TaskEvent::ParentResumed,
+        _ => return status(Err(Error::InvalidArgument)),
+    };
+    status(with(|app| {
+        app.task_event(Peer { pid, uid, profile }, sequence, caller, child, event)
+    }))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn bndroid_app_finish_activity(
     pid: u32,

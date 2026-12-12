@@ -25,6 +25,12 @@ int32_t bndroid_app_launch(uint64_t sequence, uint64_t endpoint, uint64_t token,
 int32_t bndroid_app_started(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence, uint64_t token,
                             uint64_t callback);
 enum { APP_STARTED = 8, APP_DESTROYING = 11, APP_FINISHED = 12 };
+enum {
+   TASK_OPEN = 1, TASK_PARENT_PAUSED, TASK_PARENT_STOPPED, TASK_CHILD_RESUMED,
+   TASK_CLOSE, TASK_CHILD_PAUSED, TASK_CHILD_STOPPED, TASK_CHILD_DESTROYED, TASK_PARENT_RESUMED
+};
+int32_t bndroid_app_task_event(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
+                              uint64_t caller, uint64_t child, uint32_t event);
 enum { FINISH_REQUEST = 1, FINISH_PAUSED, FINISH_STOPPED, FINISH_DESTROYED };
 int32_t bndroid_app_finish_activity(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
                                      uint64_t token, uint32_t event);

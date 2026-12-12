@@ -2,6 +2,32 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Explicit Android Activity navigation — December 13, 2026
+
+The [software preview](docs/milestones/androidbox/APK_PREVIEW.md) can now
+host a root and a second Activity in the same signed package. The manager
+accepts a plain explicit Intent from the attached application, validates
+the installed target and issues a new child token. The Rust owner checks
+the ordered lifecycle callbacks against the caller, current token and
+launch sequence. A stopped parent keeps its original View tree.
+
+The arm64 Counter capture rejected missing and foreign targets, opened a
+private details Activity, read 1 from the app's own file, went Back,
+verified the original count on screen and reset it to zero. The run
+produced five screenshots and 15 frames. An earlier run exposed a second
+resume failure because the preview had suppressed client visibility.
+The adapter restores that bit before Android's resume check without
+registering another system window. The verifier allows a one-way resume
+acknowledgement to arrive after focus restoration and still requires it
+before Back.
+
+The same group passed the notebook SQLite history exercise and an actual
+tablet stroke in the original SDK Paint Activity. All three HVF guests
+reported zero unsupported calls and invalid addresses, 21 reaped threads
+and an unchanged disk. Clippy, 102 service-manager tests and 68 Python
+tests passed. The result applies to one foreground task with one child.
+General Android application compatibility remains open.
+
 ## SQLite-backed notebook history — December 13, 2026
 
 The [notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard)
