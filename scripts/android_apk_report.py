@@ -61,7 +61,8 @@ def inspect(folder):
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
                             ("window_attachment_verified", "attached"), ("counter_input_verified", "taps"),
-                            ("notes_keyboard_verified", "keyboard"), ("paint_stroke_verified", "stroke")):
+                            ("notes_keyboard_verified", "keyboard"), ("paint_stroke_verified", "stroke"),
+                            ("counter_back_verified", "back"), ("activity_finished_verified", "finish")):
             if summary.get(flag) is True:
                 checks.append(label)
         if package.get("native_demo") and "JNI" not in checks:
@@ -70,11 +71,19 @@ def inspect(folder):
             raise ValueError("a pass lacks launcher proof")
         if mode in ("window", "capture") and "frame" not in checks:
             raise ValueError("a pass lacks a frame")
+        # Archived summaries predate the finish check. Never label those
+        # runs as finished or silently accept a failed check on a new one.
+        if mode in ("window", "capture") and "activity_finished_verified" in summary and "finish" not in checks:
+            raise ValueError("a preview lacks lifecycle completion")
+        if "finish" in checks and mode not in ("window", "capture"):
+            raise ValueError("only a foreground Activity can verify finish")
+        if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
+            raise ValueError("invalid back navigation proof")
         if mode == "capture":
             shots = summary["screenshots"]
             required = {"activity.png"}
             if package["counter_demo"]:
-                if "taps" not in checks:
+                if "taps" not in checks or ("finish" in checks and "back" not in checks):
                     raise ValueError("a Counter capture lacks input proof")
                 required.update(("increment.png", "reset.png"))
             if package.get("notes_demo"):

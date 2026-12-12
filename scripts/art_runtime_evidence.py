@@ -190,7 +190,29 @@ def apk_status(text, package, attached, client, exits):
                 if not frames or int(frames[0]) > int(closed["frames"]):
                     return "missing-preview-input"
                 ordered.append(f"APK_FRAME seq={frames[0]} touches={touches}")
-        ordered.extend([disconnected, "APK_SCREEN_CLOSED "])
+            back = f"APK_ACTIVITY_BACK seq={attached['seq']}"
+            if complete_lines(text, back) != 1:
+                return "missing-back-dispatch"
+            ordered.append(back)
+
+        # Each post-callback is from the app process. Each acknowledgement
+        # is from the manager after validating the task token and peer.
+        def report(name, synchronous):
+            pid = attached["pid"] if synchronous else "0"
+            return f"APK_ACTIVITY_{name} uid={attached['uid']} seq={attached['seq']} caller_pid={pid}"
+
+        finished = "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=8 profile=1"
+        lifecycle = [
+            report("FINISH", True), prefix + "PREVIEW_PAUSED", report("PAUSED", True),
+            prefix + "PREVIEW_STOPPED", report("STOPPED", False), prefix + "PREVIEW_DESTROYED",
+            disconnected, report("DESTROYED", False), finished,
+            f"APK_LIFECYCLE_COMPLETE pid={client['pid']} app_pid={attached['pid']} seq={attached['seq']}",
+            "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=0 profile=1",
+        ]
+        if (any(complete_lines(text, line) != 1 for line in lifecycle) or "APK_FINISH_DENIED" in text
+                or not text.index(disconnected) < text.index("APK_SCREEN_CLOSED ") < text.index(lifecycle[-2])):
+            return "missing-activity-finish"
+        ordered.extend(lifecycle)
     positions = [text.index(marker) for marker in ordered]
     if positions != sorted(positions):
         return "invalid-apk-order"
@@ -593,7 +615,7 @@ def main():
                 lines, _, pending = pending.rpartition(b"\n")
                 if not exited and re.search(rb"^APK_FRAME seq=1 touches=0\r?$", lines, re.MULTILINE):
                     if window:
-                        print("Application visible. Click inside QEMU. Press F12 to finish.", flush=True)
+                        print("Application visible. Click inside QEMU. Esc goes back. F12 finishes the session.", flush=True)
                     elif capture:
                         import android_preview
                         try:
@@ -656,6 +678,8 @@ def main():
                "activity_started_verified": bool(package and package.get("activity") and status == "framework-apk-passed"),
                "window_attachment_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
+               "activity_finished_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
+               "counter_back_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "screenshots": screenshots, "capture_error": capture_error,
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),
                "notes_keyboard_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),

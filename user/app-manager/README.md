@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 2 handoff includes a bounded directory of private, same-process
+The version 3 handoff includes a bounded directory of private, same-process
 providers. The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
@@ -97,3 +97,19 @@ transaction can enter Bound (6) and publish readiness. Death can interrupt
 either phase. A new sequence cannot use an earlier completion or death
 callback. See the Rust lifecycle tests for stale, foreign, duplicate and
 out-of-order transitions.
+
+In a software window, the manager also retains separate pause, stop
+and destroy transactions. After the Activity reaches Started (8), a
+synchronous finish request for the resumed task enters Pausing (9).
+The original ActivityThread reports activityPaused synchronously and
+activityStopped and activityDestroyed through one-way callbacks. Each
+accepted report advances one phase through Stopping (10), Destroying
+(11) and Finished (12). The manager publishes completion on the same
+protected property. The controller waits for both window release and
+that completion before exiting. Death during any step fails the session.
+
+The supported foreground task has no result recipient. The manager
+rejects a result Intent and discards the bounded final stop record.
+Back uses the application's IRequestFinishCallback, allowing the Activity
+to consume Back before Android requests completion. Task history,
+backgrounding and cross-Activity results remain open.

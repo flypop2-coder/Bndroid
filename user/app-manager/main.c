@@ -21,7 +21,7 @@ struct manager {
     AParcel *task_description, *size_configurations;
     bool looked_up_display, resumed;
     AIBinder *grant, *ime, *ime_client, *input_connection;
-    AIBinder_Class *thread_type;
+    AIBinder_Class *thread_type, *finish_type;
     AIBinder_DeathRecipient *death;
     uint64_t sequence; // immutable for this manager/endpoint lifetime
     bool exit_on_death, dead, failed;
@@ -77,7 +77,10 @@ static void died(void *cookie) {
         return;
     }
     m->dead = true;
-    if (state[0] != (m->pkg.launch_activity ? 8 : m->pkg.name ? 6 : 3)) {
+    if (state[0] != (m->pkg.screen            ? APP_FINISHED
+                     : m->pkg.launch_activity ? APP_STARTED
+                     : m->pkg.name            ? 6
+                                              : 3)) {
         fprintf(stderr, "APPLICATION_DIED_EARLY phase=%" PRIu64 "\n", state[0]);
         m->failed = true;
         return;
@@ -163,7 +166,7 @@ static binder_status_t finish(struct manager *m, const AParcel *in, AParcel *out
         // The second callback runs on the main Looper after launch and start.
         if (bndroid_app_launch(m->sequence, (uintptr_t)m->application, (uintptr_t)m->token,
                                (uintptr_t)m->started) != 0 ||
-            package_launch(&m->pkg, m->application) != STATUS_OK ||
+            package_schedule(&m->pkg.launch, m->application) != STATUS_OK ||
             ping(m->application, m->started) != STATUS_OK) {
             m->failed = true;
             return platform_status(out, EX_ILLEGAL_STATE);
@@ -313,7 +316,7 @@ static bool app_caller(struct manager *m, bool oneway) {
     uint32_t pid, uid, profile;
     uint64_t state[5];
     return peer(m, &pid, &uid, &profile) && bndroid_app_snapshot(state) == 0 &&
-           (state[0] >= 5 && state[0] <= 8) && uid == state[2] && profile == state[3] &&
+           (state[0] >= 5 && state[0] <= APP_DESTROYING) && uid == state[2] && profile == state[3] &&
            (pid == state[1] || (oneway && pid == 0));
 }
 static binder_status_t packages(AIBinder *binder, transaction_code_t code, const AParcel *in,
@@ -367,10 +370,71 @@ static binder_status_t retain_record(const AParcel *in, AParcel **slot) {
     return STATUS_OK;
 }
 
+// A back press can be consumed by the Activity or its fragments. If it
+// reaches the controller, let Android post finishAfterTransition on the
+// Activity's own Handler. Never run an app-provided callback synchronously.
+static binder_status_t request_back(struct manager *m, const AParcel *in) {
+    uint64_t state[5];
+    if (!m->pkg.screen || !m->resumed || bndroid_app_snapshot(state) || state[0] != APP_STARTED)
+        return STATUS_INVALID_OPERATION;
+    AIBinder *target = NULL;
+    TRY(AParcel_readStrongBinder(in, &target));
+    if (!target)
+        return STATUS_BAD_VALUE;
+    binder_status_t result = STATUS_BAD_VALUE;
+    AParcel *request = NULL, *reply = NULL;
+    if (END(in) && AIBinder_isRemote(target) && AIBinder_associateClass(target, m->finish_type)) {
+        result = AIBinder_prepareTransaction(target, &request);
+        if (result == STATUS_OK) {
+            printf("APK_ACTIVITY_BACK seq=%" PRIu64 "\n", m->sequence);
+            result = AIBinder_transact(target, REQUEST_FINISH, &request, &reply, FLAG_ONEWAY);
+        }
+    }
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
+    AIBinder_decStrong(target);
+    return result;
+}
+
+// Only the foreground root in this single-task session can finish. Keep
+// Android's original transaction objects in the manager, never in the app.
+static binder_status_t advance_finish(struct manager *m, uint32_t event, AParcel *out) {
+    uint32_t pid, uid, profile;
+    bool sync = event == FINISH_REQUEST || event == FINISH_PAUSED;
+    if (!m->pkg.screen || !peer(m, &pid, &uid, &profile) || (event == FINISH_REQUEST && !m->resumed) ||
+        bndroid_app_finish_activity(pid, uid, profile, m->sequence, (uintptr_t)m->token, event) != 0) {
+        fprintf(stderr, "APK_FINISH_DENIED event=%u\n", event);
+        return sync ? platform_status(out, EX_ILLEGAL_STATE) : STATUS_INVALID_OPERATION;
+    }
+    static const char *names[] = {NULL, "FINISH", "PAUSED", "STOPPED", "DESTROYED"};
+    printf("APK_ACTIVITY_%s uid=%u seq=%" PRIu64 " caller_pid=%u\n", names[event], uid, m->sequence, pid);
+    if (event == FINISH_REQUEST)
+        m->resumed = false;
+    if (event == FINISH_DESTROYED) {
+        if (__system_property_set(APPLICATION_READY, "finished") != 0)
+            m->failed = true;
+    } else {
+        AParcel **next = event == FINISH_REQUEST  ? &m->pkg.pause
+                         : event == FINISH_PAUSED ? &m->pkg.stop
+                                                  : &m->pkg.destroy;
+        if (package_schedule(next, m->application) != STATUS_OK)
+            m->failed = true;
+    }
+    if (m->failed)
+        return STATUS_FAILED_TRANSACTION;
+    if (sync)
+        TRY(platform_status(out, EX_NONE));
+    return event == FINISH_REQUEST ? AParcel_writeBool(out, true) : STATUS_OK;
+}
+
 static binder_status_t client_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                           AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
-    if (!app_caller(m, code == CLIENT_SIZES || code == CLIENT_RESUMED || code == CLIENT_IDLE)) {
+    bool oneway = code == CLIENT_SIZES || code == CLIENT_RESUMED || code == CLIENT_IDLE ||
+                  code == CLIENT_BACK || code == CLIENT_STOPPED || code == CLIENT_DESTROYED;
+    if (!app_caller(m, oneway)) {
         fprintf(stderr, "APK_CLIENT_DENIED code=%u reason=identity uid=%u pid=%u sid=%d\n", code,
                 AIBinder_getCallingUid(), AIBinder_getCallingPid(), m->api.calling_sid() != NULL);
         return platform_status(out, EX_SECURITY);
@@ -386,10 +450,36 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         return platform_status(out, EX_SECURITY);
     bool root;
     switch (code) {
+    case CLIENT_BACK:
+        return request_back(m, in);
+    case CLIENT_FINISH: {
+        int32_t result, present, mode;
+        TRY(AParcel_readInt32(in, &result));
+        TRY(AParcel_readInt32(in, &present));
+        // No parent task, result Intent routing or untrusted deserialization.
+        if (present != 0)
+            return platform_status(out, EX_UNSUPPORTED_OPERATION);
+        TRY(AParcel_readInt32(in, &mode));
+        if (!END(in) || mode < 0 || mode > 2)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        return advance_finish(m, FINISH_REQUEST, out);
+    }
+    case CLIENT_PAUSED:
+        return END(in) ? advance_finish(m, FINISH_PAUSED, out) : STATUS_BAD_VALUE;
+    case CLIENT_STOPPED: {
+        // Final stops do not save state. Discard the bounded, opaque state,
+        // persistent state, handoff data and description. Never replay them.
+        int32_t bytes = AParcel_getDataSize(in) - AParcel_getDataPosition(in);
+        if (bytes < 16 || bytes > 65536 || (bytes & 3))
+            return STATUS_BAD_VALUE;
+        return advance_finish(m, FINISH_STOPPED, out);
+    }
+    case CLIENT_DESTROYED:
+        return END(in) ? advance_finish(m, FINISH_DESTROYED, out) : STATUS_BAD_VALUE;
     case CLIENT_RESUMED: {
         bool splashExit;
         TRY(AParcel_readBool(in, &splashExit));
-        if (!m->pkg.screen || m->resumed || !END(in))
+        if (!m->pkg.screen || !m->pkg.pause || m->resumed || !END(in))
             return STATUS_BAD_VALUE;
         m->resumed = true;
         printf("APK_ACTIVITY_RESUMED launcher=%s seq=%" PRIu64 "\n", m->pkg.launcher, m->sequence);
@@ -625,7 +715,7 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
     struct manager *m = AIBinder_getUserData(binder);
     if (code != 1)
         return STATUS_UNKNOWN_TRANSACTION;
-    if (!END(in) || !app_caller(m, false) || !m->resumed)
+    if (!END(in) || !app_caller(m, false) || !m->resumed || !m->pkg.pause)
         return platform_status(out, EX_SECURITY);
     AIBinder *surface = m->api.check(PREVIEW_SERVICE);
     if (!surface)
@@ -639,9 +729,11 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
 
 static bool start_activity_services(struct manager *m) {
     if (m->pkg.screen) {
+        m->finish_type =
+            AIBinder_Class_define("android.app.IRequestFinishCallback", create, destroy, unused);
         m->grant = endpoint(m, PREVIEW_GRANT, get_surface);
         m->ime = endpoint(m, "com.android.internal.view.IInputMethodManager", input_method_transaction);
-        if (!m->grant || !m->ime || m->api.add(m->ime, "input_method") != EX_NONE)
+        if (!m->finish_type || !m->grant || !m->ime || m->api.add(m->ime, "input_method") != EX_NONE)
             return false;
     }
     m->token = endpoint(m, "org.bndroid.core.IActivityToken", unused);

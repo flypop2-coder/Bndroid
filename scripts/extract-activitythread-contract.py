@@ -53,7 +53,17 @@ for interface, methods in {
         "notifyPackageUse": ("PM_NOTIFY_USE", "(Ljava/lang/String;I)V"),
         "isInstantApp": ("PM_IS_INSTANT", "(Ljava/lang/String;I)Z"),
     },
+    "android/app/IRequestFinishCallback": {
+        "requestFinish": ("REQUEST_FINISH", "()V"),
+    },
     "android/app/IActivityClientController": {
+        "onBackPressed": ("CLIENT_BACK", "(Landroid/os/IBinder;Landroid/app/IRequestFinishCallback;)V"),
+        "finishActivity": ("CLIENT_FINISH", "(Landroid/os/IBinder;ILandroid/content/Intent;I)Z"),
+        "activityPaused": ("CLIENT_PAUSED", "(Landroid/os/IBinder;)V"),
+        "activityStopped": ("CLIENT_STOPPED",
+            "(Landroid/os/IBinder;Landroid/os/Bundle;Landroid/os/PersistableBundle;"
+            "Landroid/app/HandoffActivityData;Ljava/lang/CharSequence;)V"),
+        "activityDestroyed": ("CLIENT_DESTROYED", "(Landroid/os/IBinder;)V"),
         "activityResumed": ("CLIENT_RESUMED", "(Landroid/os/IBinder;Z)V"),
         "activityIdle": ("CLIENT_IDLE", "(Landroid/os/IBinder;Landroid/content/res/Configuration;Z)V"),
         "getDisplayId": ("CLIENT_DISPLAY", "(Landroid/os/IBinder;)I"),

@@ -183,6 +183,22 @@ final class ActivityStage {
             scale.putString("value", "1.0");
             PackageStage.writeItem(target, scale);
             new PackageStage.ThreadWriter(target, code).schedule(transaction);
+            if (preview) {
+                // Each receives a separate acknowledgement from ActivityThread.
+                // A final pause marks the Activity as finishing and reports it.
+                Object pause = Class.forName(TRANSACTIONS + "PauseActivityItem")
+                        .getConstructor(IBinder.class, boolean.class, boolean.class, boolean.class, boolean.class)
+                        .newInstance(token, true, false, false, false);
+                Object stop = Class.forName(TRANSACTIONS + "StopActivityItem")
+                        .getConstructor(IBinder.class).newInstance(token);
+                Object destroy = Class.forName(TRANSACTIONS + "DestroyActivityItem")
+                        .getConstructor(IBinder.class, boolean.class).newInstance(token, true);
+                for (Object item : new Object[] {pause, stop, destroy}) {
+                    Object step = type.getConstructor().newInstance();
+                    add.invoke(step, item);
+                    new PackageStage.ThreadWriter(target, code).schedule(step);
+                }
+            }
         } finally {
             reply.recycle();
             req.recycle();

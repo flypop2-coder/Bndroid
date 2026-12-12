@@ -41,6 +41,15 @@ class ReportTests(unittest.TestCase):
         row = self.read()
         self.assertEqual(row["checks"], ["bind", "start", "frame"])
         self.assertNotIn("private app log", "\n".join(markdown([row])))
+        self.summary.update(activity_finished_verified=False)
+        with self.assertRaises(ValueError):
+            self.read()
+        self.summary.update(activity_finished_verified=True)
+        self.assertEqual(self.read()["checks"], ["bind", "start", "frame", "finish"])
+        self.summary.update(counter_back_verified=True)
+        with self.assertRaises(ValueError):
+            self.read()
+        self.summary.update(counter_back_verified=False)
         image.write_bytes(b"other")
         with self.assertRaises(ValueError):
             self.read()

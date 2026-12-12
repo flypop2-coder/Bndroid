@@ -71,7 +71,7 @@ BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --window
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture --native
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture fixtures/androidbox-resource-demo/androidbox-resource-demo.apk
 ```
-The first command opens the [original Android 16 Paint Activity](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo) from the local SDK image. Draw with the pointer inside its canvas. Use `--capture` with the SDK helper for a headless drawing check. The second command opens the Counter. Press F12 in QEMU to finish either interactive session.
+The first command opens the [original Android 16 Paint Activity](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo) from the local SDK image. Draw with the pointer inside its canvas. Use `--capture` with the SDK helper for a headless drawing check. The second command opens the Counter. In QEMU, press Esc for Android Back or F12 to finish the session. Android runs pause, stop and destroy before Init reclaims the process.
 
 The third command saves the actual guest screen, taps both Counter buttons and checks the changes. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
 

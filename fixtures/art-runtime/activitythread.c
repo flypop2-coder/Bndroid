@@ -119,11 +119,16 @@ int main(int argc, char **argv) {
            " unauthorized_attach=1 original_looper=1\n",
            getpid(), getuid(), state[1], state[4]);
     AParcel_delete(reply);
-    AIBinder_decStrong(control);
     if (preview) {
         surface.pid = (pid_t)state[1];
         serve_surface(&surface);
+        // Surface release precedes ActivityThread's final Binder callback.
+        // Keep the app alive until the manager has admitted that callback.
+        CHECK(platform_wait_property(APPLICATION_READY, "finished", 30000));
+        printf("APK_LIFECYCLE_COMPLETE pid=%d app_pid=%" PRIu64 " seq=%" PRIu64 "\n", getpid(), state[1],
+               state[4]);
     }
+    AIBinder_decStrong(control);
     atomic_store(&done, true);
     CHECK(pthread_join(timeout, NULL) == 0);
     return 0;

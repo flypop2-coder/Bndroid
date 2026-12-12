@@ -84,8 +84,14 @@ void package_close(struct package *pkg) {
         AParcel_delete(pkg->instrumentation);
     if (pkg->display)
         AParcel_delete(pkg->display);
-    if (pkg->transaction)
-        AParcel_delete(pkg->transaction);
+    if (pkg->launch)
+        AParcel_delete(pkg->launch);
+    if (pkg->pause)
+        AParcel_delete(pkg->pause);
+    if (pkg->stop)
+        AParcel_delete(pkg->stop);
+    if (pkg->destroy)
+        AParcel_delete(pkg->destroy);
     *pkg = (struct package){0};
 }
 
@@ -145,7 +151,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 2 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 3 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -155,7 +161,9 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         !take_providers(&next, in) || !take_item(in, &next.bind) ||
         (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview))) ||
         (pkg->launch_activity && (!take_item(in, &next.display) || !take_item(in, &next.settings) ||
-                                  !take_item(in, &next.scale) || !take_item(in, &next.transaction))) ||
+                                  !take_item(in, &next.scale) || !take_item(in, &next.launch))) ||
+        (pkg->screen &&
+         (!take_item(in, &next.pause) || !take_item(in, &next.stop) || !take_item(in, &next.destroy))) ||
         !END(in)) {
         package_close(&next);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -168,7 +176,10 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     pkg->bind = next.bind;
     pkg->instrumentation = next.instrumentation;
     pkg->preview = next.preview;
-    pkg->transaction = next.transaction;
+    pkg->launch = next.launch;
+    pkg->pause = next.pause;
+    pkg->stop = next.stop;
+    pkg->destroy = next.destroy;
     pkg->display = next.display;
     pkg->settings = next.settings;
     pkg->scale = next.scale;
@@ -200,13 +211,13 @@ binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elap
     return result;
 }
 
-binder_status_t package_launch(struct package *pkg, AIBinder *thread) {
-    if (!pkg->transaction)
+binder_status_t package_schedule(AParcel **item, AIBinder *thread) {
+    if (!*item)
         return STATUS_BAD_VALUE;
     AParcel *request = NULL, *reply = NULL;
     binder_status_t result = AIBinder_prepareTransaction(thread, &request);
     if (OK(result))
-        result = append(pkg->transaction, request);
+        result = append(*item, request);
     if (OK(result))
         result = AIBinder_transact(thread, APPLICATION_TRANSACTION, &request, &reply, FLAG_ONEWAY);
     if (request)
@@ -214,8 +225,8 @@ binder_status_t package_launch(struct package *pkg, AIBinder *thread) {
     if (reply)
         AParcel_delete(reply);
     if (OK(result)) {
-        AParcel_delete(pkg->transaction);
-        pkg->transaction = NULL;
+        AParcel_delete(*item);
+        *item = NULL;
     }
     return result;
 }

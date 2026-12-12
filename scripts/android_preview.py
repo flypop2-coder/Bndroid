@@ -22,6 +22,7 @@ def capture(socket, artifacts, package, deadline):
     qmp = Qmp(str(socket), timeout=10)
     serial = artifacts / "serial.log"
     records = {}
+    close_key = "f12"
 
     def grab(name):
         path = artifacts / (name + ".ppm")
@@ -82,9 +83,27 @@ def capture(socket, artifacts, package, deadline):
             row = min(y for x, y in controls.values()) - 70
             if row <= 0 or (pixels[:row*2160] == first[:row*2160]) != (value == 0):
                 raise RuntimeError("Counter text did not change or reset in the guest screen")
+        # Exercise the Activity's Back path on Counter after the last
+        # verified shot. Other apps and failed captures use direct finish.
+        close_key = "esc"
         return records
     finally:
         try:
-            qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "f12"}]}})
+            def send(key):
+                qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": key}]}})
+            send(close_key)
+            if close_key == "esc":
+                # A missing callback should fail the run promptly, without
+                # waiting for the interactive ten-minute session limit.
+                until = min(deadline, time.monotonic() + 15)
+                while time.monotonic() < until:
+                    text = read()
+                    if any(marker in text for marker in ("APK_ACTIVITY_FINISH ", "FATAL EXCEPTION",
+                                                         "APK_SESSION_FAILED", "kernel panic:")):
+                        break
+                    time.sleep(0.1)
+                else:
+                    send("f12")
+                    raise RuntimeError("Counter did not finish in response to Back")
         finally:
             qmp.close()

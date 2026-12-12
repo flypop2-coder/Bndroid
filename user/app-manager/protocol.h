@@ -24,6 +24,10 @@ int32_t bndroid_app_finish_bind(uint32_t pid, uint32_t uid, uint32_t profile, ui
 int32_t bndroid_app_launch(uint64_t sequence, uint64_t endpoint, uint64_t token, uint64_t callback);
 int32_t bndroid_app_started(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence, uint64_t token,
                             uint64_t callback);
+enum { APP_STARTED = 8, APP_DESTROYING = 11, APP_FINISHED = 12 };
+enum { FINISH_REQUEST = 1, FINISH_PAUSED, FINISH_STOPPED, FINISH_DESTROYED };
+int32_t bndroid_app_finish_activity(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
+                                     uint64_t token, uint32_t event);
 int32_t bndroid_app_death(uint64_t sequence, uint64_t endpoint);
 int32_t bndroid_app_snapshot(uint64_t output[5]);
 #endif

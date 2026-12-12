@@ -142,8 +142,18 @@ ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVI
 APK_FRAME seq=1 touches=0
 APK_FRAME seq=3 touches=1
 APK_FRAME seq=5 touches=2
+APK_ACTIVITY_BACK seq=1
+APK_ACTIVITY_FINISH uid=10000 seq=1 caller_pid=4
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PAUSED
+APK_ACTIVITY_PAUSED uid=10000 seq=1 caller_pid=4
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_STOPPED
+APK_ACTIVITY_STOPPED uid=10000 seq=1 caller_pid=0
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_DESTROYED
 ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_DETACHED display=0
 APK_SCREEN_CLOSED pid=5 app_pid=4 frames=5 touches=2
+APK_ACTIVITY_DESTROYED uid=10000 seq=1 caller_pid=0
+LINUX_PROPERTY_SET name=bndroid.application.ready bytes=8 profile=1
+APK_LIFECYCLE_COMPLETE pid=5 app_pid=4 seq=1
 LINUX_PROCESS_EXIT pid=4294967301""")
         preview = preview.replace("fds_submitted=2 fds_delivered=2", "fds_submitted=3 fds_delivered=3")
         self.assertEqual(completion_status(preview, "framework-apk", screen), success)
@@ -156,9 +166,21 @@ LINUX_PROCESS_EXIT pid=4294967301""")
                          ("APK_ACTIVITY_RESUMED", "MISSING"), ("touches=2", "touches=1"),
                          ("APK_INPUT_CLIENT pid=4", "APK_INPUT_CLIENT pid=3"),
                          ("PREVIEW_ATTACHED", "MISSING"), ("PREVIEW_DETACHED", "MISSING"),
+                         ("APK_ACTIVITY_BACK seq=1", "APK_ACTIVITY_BACK seq=2"),
+                         ("APK_ACTIVITY_FINISH", "MISSING"), ("PREVIEW_PAUSED", "MISSING"),
+                         ("APK_ACTIVITY_PAUSED uid=10000 seq=1 caller_pid=4", "APK_ACTIVITY_PAUSED uid=10000 seq=1 caller_pid=0"),
+                         ("PREVIEW_STOPPED", "MISSING"), ("APK_ACTIVITY_STOPPED", "MISSING"),
+                         ("PREVIEW_DESTROYED", "MISSING"), ("APK_ACTIVITY_DESTROYED", "MISSING"),
+                         ("ready bytes=8", "ready bytes=0"), ("APK_LIFECYCLE_COMPLETE pid=5", "APK_LIFECYCLE_COMPLETE pid=3"),
                          ("APK_SCREEN_CLOSED pid=5", "APK_SCREEN_CLOSED pid=6")):
             with self.subTest(field=old):
                 self.assertNotEqual(completion_status(preview.replace(old, new), "framework-apk", screen), success)
+
+        out_of_order = preview.replace("PREVIEW_PAUSED", "SWAP").replace(
+            "PREVIEW_STOPPED", "PREVIEW_PAUSED").replace("SWAP", "PREVIEW_STOPPED")
+        self.assertEqual(completion_status(out_of_order, "framework-apk", screen), "invalid-apk-order")
+        self.assertEqual(completion_status(preview + "APK_ACTIVITY_DESTROYED uid=10000 seq=1 caller_pid=0\n",
+                                           "framework-apk", screen), "missing-activity-finish")
 
     def test_service_bridge_requires_restart_authority_and_all_process_owners(self):
         provider = "RUNTIME_SERVICE_READY pid=3 uid=1001 instance=100\nRUNTIME_SERVICE_STOPPED instance=100\nRUNTIME_SERVICE_READY pid=3 uid=1001 instance=200\n"

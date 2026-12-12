@@ -31,7 +31,7 @@ ten minutes. Closing QEMU directly interrupts the cleanup checks.
 | `--notes` | Build and sign the notebook app. Defaults to window mode |
 | `--activity` | MAIN/LAUNCHER through start and an ordered main-thread callback |
 | `--window` | Resume, software display, pointer and keyboard input |
-| `--capture` | Resume, capture the guest scanout and stop via a virtual F12 |
+| `--capture` | Resume, capture the guest scanout and finish via Esc (Counter) or F12 |
 | `--component CLASS` | Select an exported, permission-free MAIN entry by its fully qualified name. Defaults to --activity if no mode was given |
 | `--native` | Use the Counter build containing `libcounter.so` with any mode |
 
@@ -120,7 +120,7 @@ python3 scripts/android_apk_report.py --json .bndroid/art-runtime/check.{H29EwN,
 
 Replace the example IDs with your own. The table distinguishes binding,
 private provider queries, file checks, JNI, Activity start, frame presentation,
-window attachment, keyboard input and verified taps or strokes. The JSON includes full hashes, target SDK, build fingerprint and
+window attachment, keyboard input, verified taps or strokes and Activity shutdown. The JSON includes full hashes, target SDK, build fingerprint and
 Linux call count where available. Diagnostics group observed Binder calls,
 syscalls, missing services, fatal exceptions and signals. Some calls are
 optional. The report omits raw app messages. It still identifies packages
@@ -158,7 +158,15 @@ and builds, so review it before sharing.
   The main Looper runs click callbacks before the next frame. The input
   service registers one client on display 0. The broker supplies the physical keyboard.
   The adapter disconnects the decor and releases the shared buffer before
-  the broker exits. Init terminates the app under supervision.
+  the broker exits. The broker also waits for a verified Activity destroy
+  callback. Init then terminates the remaining app process under supervision.
+* F12 asks the resumed Activity to finish. Esc sends Android Back to
+  the current Activity, which can consume it. An unhandled Back returns
+  through the Android request-finish callback. The manager schedules
+  the original pause, stop and destroy transactions one at a time.
+  Their acknowledgements must match the running app, task and launch.
+  This covers the single visible Activity. It has no result recipient
+  and cannot return an Intent or move a task into the background.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
   input channels, multitouch, system IME, multiple Activities,
   background execution, general services and networking remain open.

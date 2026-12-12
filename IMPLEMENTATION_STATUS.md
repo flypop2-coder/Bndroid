@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Foreground Activity completion — December 13, 2026
+
+The signed notebook and original SDK Paint completed through F12.
+The arm64 JNI Counter took Android Back through the platform
+IRequestFinishCallback and Activity.finishAfterTransition. In all three
+runs, ActivityThread performed pause, stop and destroy on its main
+Looper. The manager admitted each report against the same task token
+and launch. The controller waited for window release and the protected
+completion property before allowing Init to reap the application.
+Process lifetime remains supervised. This covers the resumed root
+Activity of a single task without a result Intent.
+
+All three temporary HVF guests passed, including input, capture and
+cleanup. The bndr-sm library passed 100 tests and Clippy. The 65 Python
+checks included wrong-owner, missing, repeated and misordered evidence.
+
 ## Focused text editing in a temporary notebook — December 13, 2026
 
 The [signed API 35 notebook](docs/milestones/androidbox/APK_PREVIEW.md)

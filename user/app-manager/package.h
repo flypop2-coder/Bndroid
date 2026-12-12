@@ -20,14 +20,15 @@ struct package {
     int32_t provider_count;
     struct local_provider *providers;
     AParcel *instrumentation, *preview;
-    AParcel *display, *transaction, *settings, *scale;
+    AParcel *display, *settings, *scale;
+    AParcel *launch, *pause, *stop, *destroy;
 };
 binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, const AParcel *in,
                                           AParcel *out);
 binder_status_t package_provider(struct package *pkg, AIBinder *app, const AParcel *in, AParcel *out);
 binder_status_t package_setting(struct package *pkg, transaction_code_t code, const AParcel *in,
                                 AParcel *out);
-binder_status_t package_launch(struct package *pkg, AIBinder *thread);
+binder_status_t package_schedule(AParcel **item, AIBinder *thread);
 binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
 binder_status_t package_check_permission(const AParcel *in, AParcel *out);
 bool package_load_splits(struct package *pkg);

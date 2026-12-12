@@ -41,7 +41,8 @@ def run(*arguments, crash=False):
         raise SystemExit("Missing app-process JNI proof")
     if "--capture" in arguments:
         shots = result["screenshots"]
-        if (not result["counter_input_verified"] or set(shots) != {"activity.png", "increment.png", "reset.png"}
+        if (not result["counter_input_verified"] or not result["activity_finished_verified"]
+                or not result["counter_back_verified"] or set(shots) != {"activity.png", "increment.png", "reset.png"}
                 or any(hashlib.sha256((artifacts / name).read_bytes()).hexdigest() != digest
                        for name, digest in shots.items())):
             raise SystemExit("Missing or mismatched guest capture")

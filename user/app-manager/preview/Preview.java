@@ -153,7 +153,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             reply.readException();
             int action = reply.readInt();
             if (action == STOP) {
-                releaseSurface();
+                // Use Android's normal completion path. The Activity keeps its
+                // window until its final onDestroy has returned.
+                current.finish();
+                if (!current.isFinishing()) throw new RemoteException("Activity finish rejected");
                 return false;
             }
             if (action == -1) return false;
@@ -161,7 +164,13 @@ public final class Preview extends Instrumentation implements Application.Activi
                 int scan = reply.readInt(), meta = reply.readInt(), value = reply.readInt();
                 if (reply.dataAvail() != 0 || scan < 1 || scan > 127 || meta < 0 || meta > 7
                         || (value != 1 && value != 2)) throw new RemoteException("Invalid keyboard event");
-                keyboard.send(current, scan, meta, value == 2);
+                if (scan == 1) {
+                    // No predictive animation on the software display. Esc
+                    // still reaches app overrides and the fragment back stack.
+                    if (value == 1) current.onBackPressed();
+                } else {
+                    keyboard.send(current, scan, meta, value == 2);
+                }
                 return true;
             }
             if (action < 0 || action > MotionEvent.ACTION_MOVE) throw new RemoteException("Input action");
@@ -185,7 +194,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     private void tick() {
-        if (current == null) return;
+        if (current == null || current.isFinishing()) return;
         try {
             if (surface == null) attach();
             View root = current.getWindow().getDecorView();
@@ -196,7 +205,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 handler.post(frame);
                 return;
             }
-            if (current == null) return;
+            if (current == null || current.isFinishing()) return;
             if (sequence == 0 || pendingInput || window.invalidated()) draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
@@ -238,8 +247,9 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
-    @Override public void onActivityDestroyed(Activity activity) {
+    @Override public void onActivityPostDestroyed(Activity activity) {
         if (current != activity) return;
+        Log.i(TAG, "PREVIEW_DESTROYED");
         try {
             releaseSurface();
         } catch (RemoteException error) {
@@ -250,6 +260,13 @@ public final class Preview extends Instrumentation implements Application.Activi
         keyboard.close();
         handler.removeCallbacks(frame);
     }
+    @Override public void onActivityPostPaused(Activity activity) {
+        if (current == activity) Log.i(TAG, "PREVIEW_PAUSED");
+    }
+    @Override public void onActivityPostStopped(Activity activity) {
+        if (current == activity) Log.i(TAG, "PREVIEW_STOPPED");
+    }
+    @Override public void onActivityDestroyed(Activity activity) {}
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
     @Override public void onActivityStarted(Activity activity) {}
     @Override public void onActivityResumed(Activity activity) {}

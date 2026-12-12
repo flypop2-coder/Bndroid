@@ -6,7 +6,7 @@ use core::{
     cell::UnsafeCell,
     sync::atomic::{AtomicBool, Ordering},
 };
-use lifecycle::{Application, Error, LaunchPermit, Peer, Phase};
+use lifecycle::{Application, Error, FinishEvent, LaunchPermit, Peer, Phase};
 
 struct Store {
     locked: AtomicBool,
@@ -118,6 +118,26 @@ pub extern "C" fn bndroid_app_started(
     }))
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_finish_activity(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+    token: u64,
+    event: u32,
+) -> i32 {
+    let event = match event {
+        1 => FinishEvent::Request,
+        2 => FinishEvent::Paused,
+        3 => FinishEvent::Stopped,
+        4 => FinishEvent::Destroyed,
+        _ => return status(Err(Error::InvalidArgument)),
+    };
+    status(with(|app| {
+        app.finish_activity(Peer { pid, uid, profile }, sequence, token, event)
+    }))
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn bndroid_app_death(sequence: u64, endpoint: u64) -> i32 {
     status(with(|app| app.died(sequence, endpoint)))
 }
@@ -139,6 +159,10 @@ pub unsafe extern "C" fn bndroid_app_snapshot(output: *mut u64) -> i32 {
                 Phase::Bound => 6,
                 Phase::StartingActivity => 7,
                 Phase::Started => 8,
+                Phase::Pausing => 9,
+                Phase::Stopping => 10,
+                Phase::Destroying => 11,
+                Phase::Finished => 12,
             },
             peer.map_or(0, |p| p.pid as u64),
             permit.map_or(0, |p| p.uid as u64),

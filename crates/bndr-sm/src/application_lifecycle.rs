@@ -25,6 +25,18 @@ pub enum Phase {
     Bound,
     StartingActivity,
     Started,
+    Pausing,
+    Stopping,
+    Destroying,
+    Finished,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FinishEvent {
+    Request,
+    Paused,
+    Stopped,
+    Destroyed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -228,6 +240,38 @@ impl Application {
         Ok(())
     }
 
+    /// One task, one final transition. A finish request and activityPaused
+    /// are synchronous. Only the final two reports use one-way Binder.
+    pub fn finish_activity(
+        &mut self,
+        peer: Peer,
+        sequence: u64,
+        token: u64,
+        event: FinishEvent,
+    ) -> Result<(), Error> {
+        let binding = self.binding.ok_or(Error::InvalidState)?;
+        if self.permit.is_none_or(|permit| permit.sequence != sequence)
+            || self.activity.is_none_or(|activity| activity.0 != token)
+        {
+            return Err(Error::Stale);
+        }
+        let oneway = matches!(event, FinishEvent::Stopped | FinishEvent::Destroyed);
+        if peer.uid != binding.peer.uid
+            || peer.profile != binding.peer.profile
+            || (peer.pid != binding.peer.pid && !(oneway && peer.pid == 0))
+        {
+            return Err(Error::PermissionDenied);
+        }
+        self.phase = match (self.phase, event) {
+            (Phase::Started, FinishEvent::Request) => Phase::Pausing,
+            (Phase::Pausing, FinishEvent::Paused) => Phase::Stopping,
+            (Phase::Stopping, FinishEvent::Stopped) => Phase::Destroying,
+            (Phase::Destroying, FinishEvent::Destroyed) => Phase::Finished,
+            _ => return Err(Error::InvalidState),
+        };
+        Ok(())
+    }
+
     /// The adapter retains the endpoint and captures its launch sequence in
     /// the death cookie. Reusing a PID or endpoint token cannot revive it.
     pub fn died(&mut self, sequence: u64, endpoint: u64) -> Result<(), Error> {
@@ -246,6 +290,10 @@ impl Application {
                 | Phase::Bound
                 | Phase::StartingActivity
                 | Phase::Started
+                | Phase::Pausing
+                | Phase::Stopping
+                | Phase::Destroying
+                | Phase::Finished
         ) {
             return Err(Error::InvalidState);
         }
@@ -374,6 +422,115 @@ mod tests {
             }
             app.died(7, 101).unwrap();
             assert_eq!(app.started(APP, 7, 301, 401), Err(Error::InvalidState));
+        }
+    }
+
+    fn started_application() -> Application {
+        let mut app = Application::new();
+        app.authorize_launch(PERMIT).unwrap();
+        app.attach(APP, 7, 101, 201).unwrap();
+        app.acknowledge(APP, 7, 201).unwrap();
+        app.begin_bind(7, 101).unwrap();
+        app.finish_bind(APP, 7, 42).unwrap();
+        app.launch(7, 101, 301, 401).unwrap();
+        app.started(APP, 7, 301, 401).unwrap();
+        app
+    }
+
+    const FINISH: [(FinishEvent, Phase); 4] = [
+        (FinishEvent::Request, Phase::Pausing),
+        (FinishEvent::Paused, Phase::Stopping),
+        (FinishEvent::Stopped, Phase::Destroying),
+        (FinishEvent::Destroyed, Phase::Finished),
+    ];
+
+    #[test]
+    fn finish_accepts_each_report_once_for_the_attached_owner_in_order() {
+        let mut app = started_application();
+        for (event, next) in FINISH {
+            let before = app.snapshot();
+            let asynchronous = matches!(event, FinishEvent::Stopped | FinishEvent::Destroyed);
+            let one_way_peer = Peer { pid: 0, ..APP };
+            if !asynchronous {
+                assert_eq!(
+                    app.finish_activity(one_way_peer, 7, 301, event),
+                    Err(Error::PermissionDenied)
+                );
+            }
+            let sender = if asynchronous { one_way_peer } else { APP };
+            for peer in [
+                Peer {
+                    uid: 1001,
+                    ..sender
+                },
+                Peer {
+                    profile: 3,
+                    ..sender
+                },
+                Peer { pid: 5, ..sender },
+            ] {
+                assert_eq!(
+                    app.finish_activity(peer, 7, 301, event),
+                    Err(Error::PermissionDenied)
+                );
+            }
+            assert_eq!(
+                app.finish_activity(sender, 8, 301, event),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                app.finish_activity(sender, 7, 401, event),
+                Err(Error::Stale)
+            );
+            for (other, _) in FINISH {
+                if other != event {
+                    assert_eq!(
+                        app.finish_activity(APP, 7, 301, other),
+                        Err(Error::InvalidState)
+                    );
+                }
+            }
+            assert_eq!(app.snapshot(), before);
+            app.finish_activity(sender, 7, 301, event).unwrap();
+            assert_eq!(app.snapshot().0, next);
+            assert_eq!(
+                app.finish_activity(sender, 7, 301, event),
+                Err(Error::InvalidState)
+            );
+        }
+        assert_eq!(
+            app.authorize_launch(LaunchPermit {
+                sequence: 8,
+                ..PERMIT
+            }),
+            Err(Error::InvalidState)
+        );
+    }
+
+    #[test]
+    fn death_invalidates_an_in_progress_finish_before_pid_reuse() {
+        for n in 0..=FINISH.len() {
+            let mut app = started_application();
+            for &(event, _) in &FINISH[..n] {
+                app.finish_activity(APP, 7, 301, event).unwrap();
+            }
+            app.died(7, 101).unwrap();
+            for (event, _) in FINISH {
+                assert_eq!(
+                    app.finish_activity(APP, 7, 301, event),
+                    Err(Error::InvalidState)
+                );
+            }
+            app.authorize_launch(LaunchPermit {
+                sequence: 8,
+                ..PERMIT
+            })
+            .unwrap();
+            app.attach(APP, 8, 101, 201).unwrap();
+            assert_eq!(
+                app.finish_activity(APP, 7, 301, FinishEvent::Destroyed),
+                Err(Error::Stale)
+            );
         }
     }
 
