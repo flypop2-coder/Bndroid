@@ -170,6 +170,12 @@ class ReportTests(unittest.TestCase):
                   "java.lang.Exception: Failed to collect certificates from /private/path\n")
         self.assertEqual(gaps(text), ["Framework certificate verification failed", "Unavailable service appops"])
 
+    def test_unavailable_optional_play_dependency(self):
+        line = ("ANDROID_LOG pid=4 buffer=0 priority=5 tag=GooglePlayServicesUtil "
+                "message=example.test requires the Google Play Store, but it is missing.\n")
+        self.assertEqual(gaps(line * 2), ["Play Store missing"])
+        self.assertEqual(gaps(line.replace("GooglePlayServicesUtil", "Custom")), [])
+
     def test_deduplicate_diagnostics_without_copying_messages(self):
         text = ("APK_ACTIVITY_MANAGER_UNSUPPORTED code=215\n"
                 "LINUX_SYSCALL_UNSUPPORTED pid=7 number=208\n"

@@ -32,7 +32,7 @@ final class SessionCatalog {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     final List<FeatureInfo> features = new ArrayList<>();
     final String signers;
-    boolean networkState;
+    boolean networkState, wakeLock;
     private final Signature[] history;
     private final List<IntentFilter> mainFilters;
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
@@ -102,16 +102,17 @@ final class SessionCatalog {
                 }
             }
         }
-        // This normal permission can read the offline session's connection
-        // state. No Internet, radio, or host device capability follows.
-        String access = android.Manifest.permission.ACCESS_NETWORK_STATE;
-        PermissionInfo platform = permissions.get(access);
-        if (platform != null && platform.getProtection() == PermissionInfo.PROTECTION_NORMAL) {
+        // Only these two normal permissions have an implementation. Neither
+        // grants host device access, Internet or background execution.
+        if (pkg.requestedPermissions != null) {
             for (int i = 0; i < pkg.requestedPermissions.length; ++i) {
-                if (access.equals(pkg.requestedPermissions[i])) {
-                    pkg.requestedPermissionsFlags[i] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
-                    networkState = true;
-                }
+                String name = pkg.requestedPermissions[i];
+                PermissionInfo platform = permissions.get(name);
+                if (platform == null || platform.getProtection() != PermissionInfo.PROTECTION_NORMAL) continue;
+                if (android.Manifest.permission.ACCESS_NETWORK_STATE.equals(name)) networkState = true;
+                else if (android.Manifest.permission.WAKE_LOCK.equals(name)) wakeLock = true;
+                else continue;
+                pkg.requestedPermissionsFlags[i] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
             }
         }
         if (pkg.permissions != null) {
@@ -220,6 +221,16 @@ final class SessionCatalog {
     }
 
     void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
+        data.writeInt(wakeLock ? 1 : 0);
+        if (pkg.services != null && pkg.services.length > 64)
+            throw new IllegalStateException("Too many declared services");
+        data.writeInt(pkg.services == null ? 0 : pkg.services.length);
+        if (pkg.services != null) {
+            for (android.content.pm.ServiceInfo service : pkg.services) {
+                data.writeString(service.name);
+                PackageStage.writeItem(data, service);
+            }
+        }
         data.writeInt(networkState ? 1 : 0);
         if (networkState) writeDefaultRequest(data);
         writeResolutions(data, pkg, launcher);

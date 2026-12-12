@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 10 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 12 handoff includes an immutable [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -101,8 +101,21 @@ The catalog holds a Framework-encoded default request template when the
 app has that grant. Each listener uses a distinct ID. Release compares
 the full flat request before dropping the retained Binder objects.
 
-The handoff also includes a bounded directory of private, same-process
-providers. The manager validates ordered provider publication against the
+The session exposes its own process identity, a singleton running process
+list, no prior exits and up to 64 manifest ServiceInfo records. No Android
+Service is started by these queries. Notification cancellation for the
+current user observes an empty set of posted notifications. Wake locks
+require the normal WAKE_LOCK permission. The manager holds up to 16 remote
+Binder tokens for partial wake locks, releases them on request and drops
+any remainder at teardown. The VM stays awake for the session regardless
+of these tokens. There is no host wakeup or background execution grant.
+The thermal service required by PowerManager reports no guest throttling,
+delivers the current state to up to eight registered listeners and returns
+NaN for hardware headroom forecasts. No host temperature is read.
+
+The handoff also includes a bounded directory of same-process providers.
+The exported flag is retained as metadata. All live endpoints stay local.
+The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
 provider handles. The preview separately admits one input method client
@@ -153,6 +166,33 @@ The root Activity has no result recipient. The manager
 rejects a result Intent and discards the bounded final stop record.
 Back uses the application's IRequestFinishCallback, allowing the Activity
 to consume Back before Android requests completion.
+
+## Content and time observers
+
+The [content endpoint](content.c) checks caller identity, user 0, target SDK
+and the package's provider authorities. It permits registration on read-only
+settings. A notifyChange call must name only installed provider authorities.
+The [Uri decoder](../../crates/bndr-sm/src/android_content.rs) matches complete
+path segments and rejects ambiguous authorities, escaped separators and
+embedded objects. At most 32 registrations and 16 changed URIs per request
+are supported. All URIs pass validation before the first onChangeEtc.
+The callback carries only the matches for this registration. There is
+no external sync or cross-package dispatch.
+
+[Dynamic receivers](receivers.c) are bounded to 32 application endpoints.
+Only action-only filters for user 0 are supported. The guest has no sticky
+broadcasts. Only minute changes produce broadcasts, using the verified
+Framework's TIME_TICK Intent, the guest wall clock and the application's
+own scheduleRegisteredReceiver endpoint. No other sender is connected.
+A TextClock registers for time and time-zone changes and for the read-only
+format setting. Its own Handler drives normal display updates.
+
+The [alarm endpoint](alarms.c) supports up to 32 live one-shot listener
+alarms on RTC or elapsed time. The manager includes the nearest deadline
+in its Binder wait. It supports replacement and cancellation, delivers
+IAlarmListener.doAlarm and releases each in-flight callback on completion
+or timeout. No process wake, PendingIntent, repeating alarm or wall-clock
+change is available. Session exit drops all alarms.
 
 ## Session clipboard
 

@@ -2,6 +2,8 @@
 // The same allocation-free owner is exercised by bndr-sm's host tests.
 #[path = "../../crates/bndr-sm/src/android_clip.rs"]
 mod android_clip;
+#[path = "../../crates/bndr-sm/src/android_content.rs"]
+mod android_content;
 #[path = "../../crates/bndr-sm/src/android_extras.rs"]
 mod android_extras;
 #[path = "../../crates/bndr-sm/src/android_parcel.rs"]
@@ -242,6 +244,36 @@ pub unsafe extern "C" fn bndroid_app_text(data: *const u8, size: usize) -> bool 
         return false;
     }
     android_clip::plain_text(unsafe { core::slice::from_raw_parts(data, size) })
+}
+
+// The adapter supplies a complete, flat Uri and fixed-size key storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_content_key(
+    data: *const u8,
+    size: usize,
+    output: *mut android_content::Key,
+) -> bool {
+    if data.is_null() || output.is_null() || size > android_content::MAX_URI + 16 {
+        return false;
+    }
+    if let Some(key) = android_content::decode(unsafe { core::slice::from_raw_parts(data, size) }) {
+        unsafe { output.write(key) };
+        return true;
+    }
+    false
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_content_matches(
+    registered: *const android_content::Key,
+    event: *const android_content::Key,
+    descendants: bool,
+    skip: bool,
+) -> bool {
+    match unsafe { (registered.as_ref(), event.as_ref()) } {
+        (Some(key), Some(uri)) => key.receives(uri, descendants, skip),
+        _ => false,
+    }
 }
 
 unsafe extern "C" {

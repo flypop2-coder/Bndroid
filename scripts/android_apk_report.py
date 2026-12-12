@@ -26,6 +26,9 @@ def gaps(text):
     for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime "
                            r"message=FATAL EXCEPTION: .*? PID: \d+ ([a-zA-Z0-9_.$]+)", text, re.MULTILINE):
         result.add(f"Java {name}")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=GooglePlayServicesUtil "
+                 r"message=[A-Za-z0-9_.]+ requires the Google Play Store, but it is missing\.", text, re.MULTILINE):
+        result.add("Play Store missing")
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
                  r"message=Package preparation failed .*?Failed to collect certificates from ", text, re.MULTILINE):
         result.add("Framework certificate verification failed")
@@ -91,6 +94,8 @@ def inspect(folder):
             checks.extend(["AppOps", "offline", "traffic", "callbacks"])
         if denied:
             checks.append("network-denied")
+            if int(package["version"]) >= 5:
+                checks.append("power-denied")
         for flag, label in (("counter_provider_query_verified", "provider"),
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
@@ -137,6 +142,21 @@ def inspect(folder):
         if "finish" in checks and mode not in ("window", "capture"):
             raise ValueError("only a foreground Activity can verify finish")
         nested = mode == "capture" and package["counter_demo"] and int(package["version"]) >= 7
+        observers = nested and int(package["version"]) >= 8
+        alarms = observers and int(package["version"]) >= 9
+        power = alarms and int(package["version"]) >= 10
+        if power != (summary.get("counter_power_verified") is True):
+            raise ValueError("inconsistent power receipt")
+        if power:
+            checks.extend(["power", "thermal", "process"])
+        if alarms != (summary.get("counter_alarm_verified") is True):
+            raise ValueError("inconsistent alarm receipt")
+        if alarms:
+            checks.append("alarm")
+        if observers != (summary.get("counter_observers_verified") is True):
+            raise ValueError("inconsistent ContentObserver receipt")
+        if observers:
+            checks.extend(["observer", "TextClock"])
         if nested != (summary.get("counter_stack_verified") is True):
             raise ValueError("inconsistent task stack receipt")
         if "navigation" in checks and ("back" not in checks or int(package["version"]) < 2):
@@ -145,7 +165,7 @@ def inspect(folder):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):

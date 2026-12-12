@@ -39,6 +39,9 @@ public final class MainActivity extends Activity {
         findViewById(R.id.reset).setOnClickListener(v -> show(0));
         findViewById(R.id.details).setOnClickListener(v -> openDetails());
         show(count);
+        ContentCheck.start(this);
+        PowerCheck.verify(this);
+        AlarmCheck.start(this);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {

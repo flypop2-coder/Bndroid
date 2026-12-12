@@ -10,11 +10,15 @@ struct network_tracker {
     int32_t id;
 };
 struct offline_services {
-    AIBinder *connectivity, *stats, *ops, *legacy;
+    AIBinder *connectivity, *stats, *ops, *legacy, *power;
+    AIBinder *wake_locks[16], *thermal, *thermal_listeners[8];
+    AIBinder_Class *thermal_type;
     struct network_tracker trackers[MAX_DEFAULT_TRACKERS];
     int32_t last_id;
 };
 
+binder_status_t process_query(const struct package *pkg, bool resumed, int64_t started,
+                              transaction_code_t code, const AParcel *in, AParcel *out);
 binder_status_t offline_query(struct offline_services *services, const struct package *pkg,
                               AIBinder *binder, transaction_code_t code, const AParcel *in, AParcel *out);
 void offline_close(struct offline_services *services);

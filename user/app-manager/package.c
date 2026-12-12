@@ -114,6 +114,10 @@ static void close_catalog(struct session_catalog *c) {
         if (c->permissions[i].info)
             AParcel_delete(c->permissions[i].info);
     free(c->permissions);
+    for (int i = 0; i < c->service_count; ++i)
+        if (c->services[i].info)
+            AParcel_delete(c->services[i].info);
+    free(c->services);
 }
 
 void package_close(struct package *pkg) {
@@ -127,6 +131,8 @@ void package_close(struct package *pkg) {
         if (pkg->providers[i].info)
             AParcel_delete(pkg->providers[i].info);
     free(pkg->providers);
+    if (pkg->tick)
+        AParcel_delete(pkg->tick);
     if (pkg->splits)
         AParcel_delete(pkg->splits);
     if (pkg->application)
@@ -187,9 +193,31 @@ static bool allocate_certificate(void *opaque, int32_t length, int8_t **buffer) 
     return cert->data != NULL;
 }
 
+static bool take_named_items(const AParcel *in, int32_t limit, struct named_item **items, int32_t *length) {
+    int32_t count;
+    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > limit)
+        return false;
+    if (!count)
+        return true;
+    *items = calloc((size_t)count, sizeof(**items));
+    if (!*items)
+        return false;
+    *length = count;
+    for (int32_t i = 0; i < count; ++i) {
+        struct string name;
+        if (!read_string(in, &name) || !take_item(in, &(*items)[i].info))
+            return false;
+        memcpy((*items)[i].name, name.text, name.length);
+    }
+    return true;
+}
+
 static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
     struct string name;
     int32_t granted;
+    if (!OK(AParcel_readBool(in, &c->wake_lock)) ||
+        !take_named_items(in, 64, &c->services, &c->service_count))
+        return false;
     if (!OK(AParcel_readInt32(in, &granted)) || (granted != 0 && granted != 1))
         return false;
     c->network_state = granted == 1;
@@ -228,21 +256,7 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
             c->signer[i].digest.size != 32)
             return false;
     }
-    int32_t count;
-    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > MAX_PERMISSION_INFO)
-        return false;
-    if (!count)
-        return true;
-    c->permissions = calloc(count, sizeof(*c->permissions));
-    if (!c->permissions)
-        return false;
-    c->permission_count = count;
-    for (int32_t i = 0; i < count; ++i) {
-        if (!read_string(in, &name) || !take_item(in, &c->permissions[i].info))
-            return false;
-        memcpy(c->permissions[i].name, name.text, name.length);
-    }
-    return true;
+    return take_named_items(in, MAX_PERMISSION_INFO, &c->permissions, &c->permission_count);
 }
 
 static bool has_feature(const struct session_catalog *c, const char *name, int32_t version) {
@@ -373,21 +387,28 @@ static bool has_authority(const struct local_provider *provider, const char *aut
     return false;
 }
 
+bool package_has_authority(const struct package *pkg, const char *authority) {
+    for (int32_t i = 0; i < pkg->provider_count; ++i)
+        if (has_authority(&pkg->providers[i], authority))
+            return true;
+    return false;
+}
+
 binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out) {
     uint64_t state[5];
     if (pkg->bind || bndroid_app_snapshot(state) != 0 || state[0] != 1)
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 10 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 12 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     struct package next = {0};
     if (!take_item(in, &next.application) || !take_item(in, &next.info) || !take_item(in, &next.activity) ||
-        !take_catalog(&next.catalog, in, pkg->screen) || !take_providers(&next, in) ||
-        !take_item(in, &next.bind) ||
+        !take_catalog(&next.catalog, in, pkg->screen) || !take_item(in, &next.tick) ||
+        !take_providers(&next, in) || !take_item(in, &next.bind) ||
         (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview) ||
                          !take_devices(&next.devices, in))) ||
         (pkg->launch_activity &&
@@ -403,6 +424,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     pkg->application = next.application;
     pkg->info = next.info;
     pkg->catalog = next.catalog;
+    pkg->tick = next.tick;
     pkg->activity = next.activity;
     pkg->providers = next.providers;
     pkg->provider_count = next.provider_count;
@@ -494,7 +516,7 @@ binder_status_t package_report_optimization(AIBinder *application, const AParcel
     return STATUS_OK;
 }
 
-static bool application_thread(AIBinder *app, const AParcel *in) {
+bool package_application_thread(AIBinder *app, const AParcel *in) {
     AIBinder *caller = NULL;
     bool valid = app && OK(AParcel_readStrongBinder(in, &caller)) && caller && !AIBinder_lt(app, caller) &&
                  !AIBinder_lt(caller, app);
@@ -641,8 +663,8 @@ done:
 bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, const AParcel *in,
                          struct task_call *call) {
     int32_t tag, type, who, request, flags, profiler, options;
-    if (!application_thread(app, in) || !matches(in, pkg->name) || !OK(AParcel_readInt32(in, &tag)) ||
-        tag != -1)
+    if (!package_application_thread(app, in) || !matches(in, pkg->name) ||
+        !OK(AParcel_readInt32(in, &tag)) || tag != -1)
         return false;
     for (int32_t i = 0; i < pkg->tasks.count; ++i) {
         struct task_target *target = &pkg->tasks.targets[i];
@@ -722,7 +744,7 @@ binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, co
     if (bndroid_app_snapshot(state) != 0 || state[0] != 5 || pkg->providers_published ||
         !pkg->provider_count)
         return platform_status(out, EX_ILLEGAL_STATE);
-    if (!application_thread(app, in))
+    if (!package_application_thread(app, in))
         return platform_status(out, EX_SECURITY);
     int32_t count;
     if (!OK(AParcel_readInt32(in, &count)) || count != pkg->provider_count)
@@ -742,7 +764,7 @@ binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, co
 }
 
 binder_status_t package_provider(struct package *pkg, AIBinder *app, const AParcel *in, AParcel *out) {
-    if (!application_thread(app, in) || !matches(in, pkg->name))
+    if (!package_application_thread(app, in) || !matches(in, pkg->name))
         return platform_status(out, EX_SECURITY);
     struct string authority;
     int32_t user;
@@ -810,7 +832,8 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
 }
 
 static bool granted(const struct package *pkg, const char *permission) {
-    return pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE");
+    return (pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE")) ||
+           (pkg->catalog.wake_lock && !strcmp(permission, "android.permission.WAKE_LOCK"));
 }
 
 binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
@@ -844,7 +867,7 @@ binder_status_t package_permissions(struct package *pkg, transaction_code_t code
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
         TRY(platform_status(out, EX_NONE));
         for (int32_t i = 0; i < pkg->catalog.permission_count; ++i) {
-            const struct permission_entry *entry = &pkg->catalog.permissions[i];
+            const struct named_item *entry = &pkg->catalog.permissions[i];
             if (!strcmp(permission.text, entry->name))
                 return append(entry->info, out);
         }
@@ -1080,6 +1103,7 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         return AParcel_writeBool(out,
                                  code == PM_HAS_FEATURE && has_feature(&pkg->catalog, name.text, value));
     case PM_PROVIDER_INFO:
+    case PM_SERVICE_INFO:
     case PM_ACTIVITY_INFO:
         TRY(AParcel_readInt32(in, &value));
         if (value != 1)
@@ -1095,7 +1119,7 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         fprintf(stderr, "APK_PM_UNSUPPORTED code=%u\n", code);
         return STATUS_UNKNOWN_TRANSACTION;
     }
-    bool named = code == PM_PROVIDER_INFO || code == PM_ACTIVITY_INFO;
+    bool named = code == PM_PROVIDER_INFO || code == PM_ACTIVITY_INFO || code == PM_SERVICE_INFO;
     if (!read_string(in, &name) || (named && !read_string(in, &component)) ||
         !OK(AParcel_readInt64(in, &flags)) || !OK(AParcel_readInt32(in, &value)) || !END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -1106,6 +1130,12 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         for (int32_t i = 0; i < pkg->tasks.count; ++i)
             if (!strcmp(component.text, pkg->tasks.targets[i].name))
                 return append(pkg->tasks.targets[i].info, out);
+    }
+    if (code == PM_SERVICE_INFO) {
+        for (int32_t i = 0; found && i < pkg->catalog.service_count; ++i)
+            if (!strcmp(component.text, pkg->catalog.services[i].name))
+                return append(pkg->catalog.services[i].info, out);
+        return AParcel_writeInt32(out, 0);
     }
     if (code == PM_PROVIDER_INFO || code == PM_RESOLVE_PROVIDER) {
         for (int32_t i = 0; value == 0 && i < pkg->provider_count; i++) {

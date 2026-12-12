@@ -49,7 +49,7 @@ pub struct Stat {
     pub state: char,
     pub user_ticks: u64,
     pub kernel_ticks: u64,
-    pub nice: u8,
+    pub nice: i8,
     pub threads: u64,
     pub start_ticks: u64,
     pub virtual_bytes: u64,
@@ -81,8 +81,7 @@ impl Stat {
             (6, self.pid as u64),
             (14, self.user_ticks),
             (15, self.kernel_ticks),
-            (18, 20 + u64::from(self.nice)),
-            (19, u64::from(self.nice)),
+            (18, (20 + i32::from(self.nice)) as u64),
             (20, self.threads),
             (22, self.start_ticks),
             (23, self.virtual_bytes),
@@ -95,8 +94,12 @@ impl Stat {
         ] {
             fields[field - 4] = value;
         }
-        for value in fields {
-            write!(text, " {value}").map_err(|_| 12)?;
+        for (index, value) in fields.into_iter().enumerate() {
+            if index + 4 == 19 {
+                write!(text, " {}", self.nice).map_err(|_| 12)?;
+            } else {
+                write!(text, " {value}").map_err(|_| 12)?;
+            }
         }
         writeln!(text).map_err(|_| 12)?;
         Ok(text.finish())
@@ -245,6 +248,15 @@ mod tests {
         ] {
             assert_eq!(fields[number - 3], expected);
         }
+        let bytes = Stat { nice: -2, ..stat }.text().unwrap();
+        let fields: alloc::vec::Vec<_> = core::str::from_utf8(&bytes)
+            .unwrap()
+            .rsplit_once(") ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .collect();
+        assert_eq!(&fields[15..18], &["18", "-2", "4"]);
     }
     #[test]
     fn maps_encode_effective_rights_file_offsets_and_snapshot_bound() {

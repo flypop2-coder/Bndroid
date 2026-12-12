@@ -116,6 +116,9 @@ binder_status_t notification_query(struct notification *s, const char *package, 
     case NOTIFY_IMPORTANCE:
     case NOTIFY_CANCEL:
     case NOTIFY_TEXT:
+    case NOTIFY_DISMISS:
+    case NOTIFY_DISMISS_ALL:
+    case NOTIFY_ACTIVE:
     case NOTIFY_CUSTOM:
         break;
     default:
@@ -125,6 +128,23 @@ binder_status_t notification_query(struct notification *s, const char *package, 
     struct name name;
     if (!read_name(in, &name, false) || strcmp(name.data, package))
         return platform_status(out, EX_SECURITY);
+    if (code == NOTIFY_DISMISS || code == NOTIFY_DISMISS_ALL || code == NOTIFY_ACTIVE) {
+        if (code == NOTIFY_DISMISS) {
+            int32_t id;
+            if (!read_name(in, &name, false) || strcmp(name.data, package))
+                return platform_status(out, EX_SECURITY);
+            if (!read_name(in, &name, true) || !OK(AParcel_readInt32(in, &id)))
+                return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        }
+        if (!integer(in, 0) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        // Posting is unavailable, so there are no active notifications to remove.
+        if (code == NOTIFY_ACTIVE) {
+            binder_status_t status = reply(out, 1);
+            return status == STATUS_OK ? AParcel_writeInt32(out, 0) : status;
+        }
+        return platform_status(out, EX_NONE);
+    }
     if (code == NOTIFY_TEXT)
         return enqueue(s, in, out);
     if (code == NOTIFY_CUSTOM)
@@ -173,7 +193,7 @@ binder_status_t notification_update(struct notification *s, transaction_code_t c
         return STATUS_UNKNOWN_TRANSACTION;
     if (head && !shown && head->until && remove) {
         printf("APK_TOAST_HIDE id=%d reason=%s elapsed_ms=%" PRId64 "\n", head->id,
-                head->cancelled ? "cancel" : "timeout", now - head->until + head->duration);
+               head->cancelled ? "cancel" : "timeout", now - head->until + head->duration);
         callback(head->callback, TOAST_HIDDEN);
         erase(s, 0);
     } else if (head && shown == head->id && !head->until) {

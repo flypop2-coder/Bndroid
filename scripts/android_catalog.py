@@ -31,6 +31,44 @@ def split_proof(stage, package):
                              if k.startswith("data/app/") and k.endswith(".apk")})
 
 
+def observer_proof(text, pid):
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+    empty = "APK_CONTENT_NOTIFY uris=1 delivered=0"
+    release = "APK_CONTENT_UNREGISTER removed=1"
+    observe = "APK_CONTENT_REGISTER descendants=1"
+    widget = ["APK_RECEIVER_REGISTER tick=0", observe, prefix + "CLOCK_ATTACHED",
+              "APK_RECEIVER_UNREGISTER removed=1", release, prefix + "CLOCK_DETACHED"]
+    expected = [observe, empty, empty, empty, "APK_CONTENT_NOTIFY uris=2 delivered=1",
+                release, empty, prefix + "OBSERVER_OK uris=2 siblings=0 self=0 isolated=1"] + widget * 2
+    rows = [line for line in text.splitlines() if line.startswith(("APK_CONTENT_", "APK_RECEIVER_"))
+            or "tag=bndroid-counter message=COUNTER_OBSERVER_" in line
+            or "tag=bndroid-counter message=COUNTER_CLOCK_" in line]
+    return rows == expected
+
+
+def power_proof(text, pid):
+    expected = ["APK_POWER_ACQUIRE level=1", "APK_POWER_RELEASE timeout=0",
+                f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+                "message=COUNTER_POWER_OK partial=1 processes=1 notifications=0 thermal=0"]
+    rows = [line for line in text.splitlines() if line.startswith("APK_POWER_")
+            or "tag=bndroid-counter message=COUNTER_POWER_" in line]
+    return (rows == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
+            < text.find(expected[-1]) < text.find("APK_SCREEN_CLOSED "))
+
+
+def alarm_proof(text, pid):
+    expected = ["APK_ALARM_SET elapsed=0 live=1", "APK_ALARM_CANCEL live=0",
+                "APK_ALARM_SET elapsed=1 live=1", "APK_ALARM_SET elapsed=1 live=1",
+                "APK_ALARM_FIRE elapsed=1",
+                f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+                "message=COUNTER_ALARM_OK thread=main elapsed=1",
+                "APK_ALARM_COMPLETE live=0"]
+    rows = [line for line in text.splitlines() if line.startswith("APK_ALARM_")
+            or "tag=bndroid-counter message=COUNTER_ALARM_" in line]
+    return (rows == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
+            < text.find(expected[-1]) < text.find("APK_SCREEN_CLOSED "))
+
+
 def catalog_proof(text, package):
     signers = package.get("certificates")
     if (not isinstance(signers, list) or not 1 <= len(signers) <= 16
@@ -68,11 +106,15 @@ def catalog_proof(text, package):
         if (stage.get("network_state") not in {"0", "1"}
                 or "TrafficStats not initialized" in text
                 or re.search(r"tag=SystemServiceRegistry message=No service published for: "
-                             r"(?:appops|netstats|legacy_permission|connectivity) *$", text, re.MULTILINE)):
+                             r"(?:appops|netstats|legacy_permission|connectivity|power|thermalservice) *$", text, re.MULTILINE)):
             return False
         if package.get("notes_demo") and package.get("screen") == "capture":
             denied = (f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-notes "
                       "message=NOTE_NETWORK_DENIED")
+            if int(package["version"]) >= 5:
+                if (stage.get("wake_lock") != "0" or "APK_POWER_ACQUIRE " in text
+                        or text.splitlines().count(denied.replace("NETWORK", "POWER")) != 1):
+                    return False
             if stage["network_state"] != "0" or text.splitlines().count(denied) != 1:
                 return False
     if package.get("counter_demo") and int(package["version"]) >= 4:
@@ -93,6 +135,15 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 10 and package.get("screen") == "capture"
+                and (stage.get("wake_lock") != "1" or not power_proof(text, entries[1][0]))):
+            return False
+        if (int(package["version"]) >= 9 and package.get("screen") == "capture"
+                and not alarm_proof(text, entries[1][0])):
+            return False
+        if (int(package["version"]) >= 8 and package.get("screen") == "capture"
+                and not observer_proof(text, entries[1][0])):
+            return False
         if package.get("screen"):
             callback = (f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-counter "
                         "message=COUNTER_PERMISSION_RESULT request=19 denied=1 async=1")

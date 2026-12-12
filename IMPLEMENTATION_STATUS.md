@@ -2,6 +2,39 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android content, power and time — December 13, 2026
+
+The application manager now routes [local content changes](user/app-manager/content.c)
+and [one-shot listener alarms](user/app-manager/alarms.c) through the original
+Framework. It admits same-process exported provider declarations without
+publishing their handles to other applications. Only the app's own
+authorities can originate changes. Android's foreground HandlerThread can
+request nice -2. The scheduler compares the boost only within its process.
+
+The new power and thermal endpoints let Android construct a PowerManager.
+A declared WAKE_LOCK allows a partial wake lock inside the foreground guest.
+There is no host power control, scheduled restart or background wakeup.
+Process and manifest service queries only describe the admitted app.
+
+Counter v10 on API 36 verified two changed URIs, rejection of a mixed
+settings batch, TextClock attachment and removal on both visits, process
+identity, lock acquire and release, a main-thread thermal callback and
+cancel, replace, fire and completion of a one-shot alarm. It produced
+42 frames and nine captures. The guest reclaimed 22 threads after
+314,536 Linux calls with no unsupported calls or invalid addresses.
+
+The grouped runtime checks passed 110 bndr-sm tests and 464 kernel tests
+in each of the APK runtime and display profiles. The guest memory probe
+also passed with the updated foreground priority limits. The notebook
+v5 capture denied undeclared wake-lock use and completed 55 frames.
+The unmodified SDK Paint app drew a continuous stroke. All three fresh
+captures passed the offline review of 23 images and 51 links.
+
+The unmodified Google Clock 7.5 APK from the local product image reached
+its CLOCKS tab after attaching its provider and using the power service.
+Its first PopupWindow requested a system window and triggered a fatal
+graphics allocator error. This attempt failed.
+
 ## Nested Android Activities — December 13, 2026
 
 The [task owner](crates/bndr-sm/src/application_lifecycle.rs) accepts up

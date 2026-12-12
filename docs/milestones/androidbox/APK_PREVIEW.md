@@ -42,6 +42,13 @@ icon. If there is no single default, the command line accepts
 digest again and rejects a changed file. The guest still verifies its
 manifest, process, signer and component policy.
 
+When capturing a local APK, the launcher waits five seconds after the first
+frame to allow asynchronous content to load. Use `--apk /path/to/trusted.apk
+--capture --settle 12` to wait twelve seconds instead. Supported delays are
+0 to 60 seconds. Only the session exit key is sent to a supplied APK.
+Review the resulting screen to check for a splash screen or a dialog.
+A successful capture alone cannot establish that an app's features work.
+
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
@@ -83,7 +90,14 @@ then press Esc or tap **返回计数器** to resume counting on the original scr
 For a larger increment, open **选择增量**. The third Activity previews the
 new totals for steps of 1, 5 and 10. Select a step to change the button
 on the details page. Esc dismisses the picker without changing the step.
-Tap the updated button on the details page to apply the change.
+Tap the updated button on the details page to apply the change. The picker
+also shows the Shanghai time using Android's TextClock. Capture checks its
+time-format observer and receiver registration and release on both visits.
+The Counter also checks content notification filters, a cancelled alarm,
+replacement and delivery of an elapsed-time alarm, a partial wake lock,
+a thermal callback and its own process identity. The Notes capture checks
+that a wake lock request without a manifest declaration is denied.
+
 Use Tab and Shift+Tab to move forward and backward through controls, the
 arrow keys to move by direction, and Enter to press a focused button.
 The first navigation key can move focus to the default control. A touch

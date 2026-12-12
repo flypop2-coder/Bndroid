@@ -49,7 +49,7 @@ struct certificate {
     int8_t *data;
     int32_t size;
 };
-struct permission_entry {
+struct named_item {
     char name[512];
     AParcel *info;
 };
@@ -59,7 +59,9 @@ struct intent_resolution {
     AParcel *query, *single, *list;
 };
 struct session_catalog {
-    bool network_state;
+    bool network_state, wake_lock;
+    int32_t service_count;
+    struct named_item *services;
     int32_t track_default, request_id_at;
     AParcel *network_request;
     int32_t resolution_count;
@@ -73,13 +75,13 @@ struct session_catalog {
     struct {
         struct certificate raw, digest;
     } signer[MAX_SIGNING_CERTS];
-    struct permission_entry *permissions;
+    struct named_item *permissions;
 };
 struct package {
     const char *name, *launcher, *digest;
     int32_t target;
     int64_t version;
-    AParcel *splits, *application, *info, *activity, *bind;
+    AParcel *splits, *application, *info, *activity, *bind, *tick;
     bool launch_activity, screen;
     bool providers_published;
     int32_t provider_count;
@@ -107,6 +109,8 @@ binder_status_t package_schedule(AParcel **item, AIBinder *thread);
 binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
 binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
                                          const AParcel *in, AParcel *out);
+bool package_application_thread(AIBinder *app, const AParcel *in);
+bool package_has_authority(const struct package *pkg, const char *authority);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);
 binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out);

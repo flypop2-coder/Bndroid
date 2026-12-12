@@ -2,6 +2,9 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical" android:gravity="center" android:padding="32dp"
     android:background="#E0EFE9" android:layout_width="match_parent" android:layout_height="match_parent">
+    <TextClock android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:timeZone="Asia/Shanghai"
+        android:textSize="18sp" android:textColor="#246D5F" android:layout_marginBottom="16dp"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginBottom="32dp" android:textSize="26sp" android:textStyle="bold"
         android:text="@string/choose" android:textColor="#153E37"/>

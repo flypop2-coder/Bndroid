@@ -18,6 +18,13 @@ def png(pixels):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def settle_seconds(value):
+    seconds = float(value)
+    if not 0 <= seconds <= 60:
+        raise ValueError("截图等待时间应在 0 到 60 秒之间")
+    return seconds
+
+
 def capture(socket, artifacts, package, deadline):
     qmp = Qmp(str(socket), timeout=10)
     serial = artifacts / "serial.log"
@@ -39,6 +46,17 @@ def capture(socket, artifacts, package, deadline):
         return serial.read_text(errors="replace").replace("\r", "")
 
     try:
+        if not any(package.get(name + "_demo") for name in ("paint", "notes", "counter")):
+            # A first draw may only contain a splash screen. Leave the app's
+            # looper running while it inflates fragments and loads local data.
+            ready = time.monotonic() + settle_seconds(package.get("settle_seconds", 5))
+            if ready >= deadline:
+                raise TimeoutError("No time to wait for the APK screen")
+            while (remaining := ready - time.monotonic()) > 0:
+                log = read()
+                if any(marker in log for marker in ("FATAL EXCEPTION", "kernel panic:", "APK_SESSION_FAILED")):
+                    raise RuntimeError("APK failed while waiting for its screen")
+                time.sleep(min(0.2, remaining))
         first = grab("activity")
         if package.get("paint_demo"):
             from android_paint import draw

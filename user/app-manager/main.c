@@ -3,6 +3,9 @@
 #include "offline.h"
 #include "clipboard.h"
 #include "notification.h"
+#include "content.h"
+#include "receivers.h"
+#include "alarms.h"
 #include <time.h>
 #include "activitythread-contract.h"
 #include <errno.h>
@@ -30,6 +33,9 @@ struct manager {
     struct offline_services offline;
     struct clipboard clipboard;
     struct notification notification;
+    struct content content;
+    struct receivers receivers;
+    struct alarms alarms;
     int64_t elapsed, uptime;
     AIBinder *application, *callback;
     AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
@@ -206,6 +212,17 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
     uint32_t pid, uid, profile;
     if (code == ACTIVITY_FINISH_ATTACH && m->pkg.name)
         return finish(m, in, out);
+    if (m->pkg.name &&
+        (code == ACTIVITY_MEMORY || code == ACTIVITY_PROCESSES || code == ACTIVITY_HISTORY)) {
+        if (!app_caller(m, false))
+            return platform_status(out, EX_SECURITY);
+        return process_query(&m->pkg, m->resumed, m->uptime, code, in, out);
+    }
+    if ((code == ACTIVITY_RECEIVER || code == ACTIVITY_UNREGISTER) && m->pkg.name) {
+        if (!app_caller(m, false))
+            return platform_status(out, EX_SECURITY);
+        return receivers_update(&m->receivers, &m->pkg, m->application, code, in, out);
+    }
     if (code == ACTIVITY_PUBLISH_PROVIDERS && m->pkg.name) {
         if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
@@ -397,7 +414,35 @@ static binder_status_t notification_transaction(AIBinder *binder, transaction_co
     return notification_query(&m->notification, m->pkg.name, code, in, out);
 }
 
+static binder_status_t content_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                           AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    return content_query(&m->content, &m->pkg, code, in, out);
+}
+
+static binder_status_t alarm_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                         AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    return alarm_query(&m->alarms, binder, m->pkg.name, code, in, out);
+}
+
 static bool start_offline_services(struct manager *m) {
+    m->alarms.service = endpoint(m, "android.app.IAlarmManager", alarm_transaction);
+    m->alarms.completion = endpoint(m, "android.app.IAlarmCompleteListener", alarm_transaction);
+    m->alarms.listener_type = AIBinder_Class_define("android.app.IAlarmListener", create, destroy, unused);
+    if (!m->alarms.service || !m->alarms.completion || !m->alarms.listener_type ||
+        m->api.add(m->alarms.service, "alarm") != EX_NONE)
+        return false;
+    m->content.service = endpoint(m, "android.content.IContentService", content_transaction);
+    m->content.observer_type =
+        AIBinder_Class_define("android.database.IContentObserver", create, destroy, unused);
+    if (!m->content.service || !m->content.observer_type ||
+        m->api.add(m->content.service, "content") != EX_NONE)
+        return false;
     m->notification.preview = m->pkg.screen;
     m->notification.service = endpoint(m, "android.app.INotificationManager", notification_transaction);
     m->notification.callback_type =
@@ -412,6 +457,14 @@ static bool start_offline_services(struct manager *m) {
         m->api.add(m->clipboard.service, "clipboard") != EX_NONE)
         return false;
     struct offline_services *s = &m->offline;
+    // SystemServiceRegistry constructs PowerManager only after resolving both services.
+    s->thermal = endpoint(m, "android.os.IThermalService", offline_transaction);
+    s->thermal_type = AIBinder_Class_define("android.os.IThermalStatusListener", create, destroy, unused);
+    if (!s->thermal || !s->thermal_type || m->api.add(s->thermal, "thermalservice") != EX_NONE)
+        return false;
+    s->power = endpoint(m, "android.os.IPowerManager", offline_transaction);
+    if (!s->power || m->api.add(s->power, "power") != EX_NONE)
+        return false;
     s->ops = endpoint(m, "com.android.internal.app.IAppOpsService", offline_transaction);
     s->legacy = endpoint(m, "android.permission.ILegacyPermissionManager", offline_transaction);
     s->stats = endpoint(m, "android.net.INetworkStatsService", offline_transaction);
@@ -916,6 +969,7 @@ static binder_status_t user_transaction(AIBinder *binder, transaction_code_t cod
     if (!app_caller(m, false))
         return platform_status(out, EX_SECURITY);
     switch (code) {
+    case USER_PROFILE:
     case USER_RUNNING:
     case USER_VISIBLE:
     case USER_FOREGROUND:
@@ -934,6 +988,8 @@ static binder_status_t user_transaction(AIBinder *binder, transaction_code_t cod
     if (!END(in))
         return STATUS_BAD_VALUE;
     TRY(platform_status(out, EX_NONE));
+    if (code == USER_PROFILE)
+        return user == 0 ? AParcel_writeString(out, "", 0) : AParcel_writeString(out, NULL, -1);
     return AParcel_writeBool(out, user == 0 && code != USER_DEMO && code != USER_QUIET);
 }
 
@@ -1243,8 +1299,16 @@ int main(int argc, char **argv) {
            getpid(), getuid(), uid, profile, seq);
     while (!m.failed && !(m.dead && m.exit_on_death)) {
         struct pollfd event = {.fd = fd, .events = POLLIN};
-        int result = poll(&event, 1, -1);
-        if (result < 0 && errno == EINTR)
+        int timeout = m.receivers.ticking && !m.dead
+                          ? receivers_tick(&m.receivers, &m.pkg, m.application, millis(CLOCK_REALTIME))
+                          : -1;
+        if (!m.dead && m.alarms.live) {
+            int wake = alarms_dispatch(&m.alarms, millis(CLOCK_REALTIME), millis(CLOCK_BOOTTIME));
+            if (wake >= 0 && (timeout < 0 || wake < timeout))
+                timeout = wake;
+        }
+        int result = poll(&event, 1, timeout);
+        if (result == 0 || (result < 0 && errno == EINTR))
             continue;
         if (result != 1 || !(event.revents & POLLIN) || m.api.handle_poll() != STATUS_OK)
             return 75;
@@ -1257,6 +1321,9 @@ int main(int argc, char **argv) {
         AIBinder_decStrong(pm);
     if (permission)
         AIBinder_decStrong(permission);
+    alarms_close(&m.alarms);
+    receivers_close(&m.receivers);
+    content_close(&m.content);
     notification_close(&m.notification);
     clipboard_close(&m.clipboard);
     offline_close(&m.offline);

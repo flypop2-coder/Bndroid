@@ -45,6 +45,16 @@ public final class NoteActivity extends Activity {
             } catch (SecurityException expected) {
                 Log.i(TAG, "NOTE_NETWORK_DENIED");
             }
+            if (checkSelfPermission(android.Manifest.permission.WAKE_LOCK)
+                    != android.content.pm.PackageManager.PERMISSION_DENIED)
+                throw new IllegalStateException("Unexpected wake lock grant");
+            android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+            try {
+                power.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "bndroid:notes").acquire(1000);
+                throw new IllegalStateException("Wake lock accepted without a declaration");
+            } catch (SecurityException expected) {
+                Log.i(TAG, "NOTE_POWER_DENIED");
+            }
         }
         setContentView(R.layout.note);
         body = findViewById(R.id.body);

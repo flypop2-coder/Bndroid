@@ -270,19 +270,24 @@ fn group_thread(wanted: u32) -> Option<usize> {
 
 #[cfg(feature = "art-runtime")]
 pub(super) fn eligible(candidate: usize) -> bool {
-    if candidate < DYNAMIC_USER_CONTEXT_START || local(candidate).nice.value() == 0 {
+    if candidate < DYNAMIC_USER_CONTEXT_START
+        || local(candidate).nice.value() == linux_sync::MIN_NICE
+    {
         return true;
     }
     let pid = owner(candidate);
-    // A runnable normal-priority sibling is guaranteed a turn. If every
-    // runnable sibling is below normal, fall back to ordinary round robin.
-    let contended = (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT).any(|other| {
-        other != candidate
-            && owner(other) == pid
-            && CONTEXTS[other].state.load(Ordering::Relaxed) == STATE_RUNNABLE
-            && local(other).nice.value() == 0
-    });
-    local(candidate).nice.eligible(contended)
+    // Never compare priorities between processes. The best runnable
+    // sibling is always eligible, including after a foreground boost.
+    let best = (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT)
+        .filter(|&other| {
+            other != candidate
+                && owner(other) == pid
+                && CONTEXTS[other].state.load(Ordering::Relaxed) == STATE_RUNNABLE
+        })
+        .map(|other| local(other).nice)
+        .min_by_key(|nice| nice.value())
+        .unwrap_or_else(|| local(candidate).nice);
+    local(candidate).nice.eligible(best)
 }
 
 #[cfg(feature = "art-runtime")]
@@ -375,7 +380,7 @@ pub fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> 
                 if r[8] == 140 {
                     nice.set(r[2] as i32).map(|()| 0)
                 } else {
-                    Ok(20 - u64::from(nice.value()))
+                    Ok((20 - nice.value()) as u64)
                 }
             } else {
                 Err(3)

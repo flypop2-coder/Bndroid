@@ -24,6 +24,11 @@ SIGNATURES = {
 # renamed methods, changed signatures or transaction-code drift in the stubs.
 for interface, methods in {
     "android/app/IActivityManager": {
+        "getMyMemoryState": ("ACTIVITY_MEMORY", "(Landroid/app/ActivityManager$RunningAppProcessInfo;)V"),
+        "getRunningAppProcesses": ("ACTIVITY_PROCESSES", "()Ljava/util/List;"),
+        "getHistoricalProcessExitReasons": ("ACTIVITY_HISTORY", "(Ljava/lang/String;III)Landroid/content/pm/ParceledListSlice;"),
+        "registerReceiverWithFeature": ("ACTIVITY_RECEIVER", "(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/content/IIntentReceiver;Landroid/content/IntentFilter;Ljava/lang/String;II)Landroid/content/Intent;"),
+        "unregisterReceiver": ("ACTIVITY_UNREGISTER", "(Landroid/content/IIntentReceiver;)V"),
         "publishContentProviders": ("ACTIVITY_PUBLISH_PROVIDERS", "(Landroid/app/IApplicationThread;Ljava/util/List;)V"),
         "getContentProvider": ("ACTIVITY_PROVIDER", "(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;IZ)Landroid/app/ContentProviderHolder;"),
         "getCurrentUserId": ("ACTIVITY_CURRENT_USER", "()I"),
@@ -35,6 +40,7 @@ for interface, methods in {
         "finishAttachApplication": ("ACTIVITY_FINISH_ATTACH", "(JJ)V"),
     },
     "android/app/IApplicationThread": {
+        "scheduleRegisteredReceiver": ("APPLICATION_RECEIVER", "(Landroid/content/IIntentReceiver;Landroid/content/Intent;ILjava/lang/String;Landroid/os/Bundle;ZZZIIILjava/lang/String;)V"),
         "scheduleTransaction": ("APPLICATION_TRANSACTION", "(Landroid/app/servertransaction/ClientTransaction;)V"),
         "bindApplication": ("APPLICATION_BIND",
             "(Ljava/lang/String;Landroid/content/pm/ApplicationInfo;Ljava/lang/String;Ljava/lang/String;ZLandroid/content/pm/ProviderInfoList;Landroid/content/ComponentName;Landroid/app/ProfilerInfo;Landroid/os/Bundle;Landroid/app/IInstrumentationWatcher;Landroid/app/IUiAutomationConnection;IZZZZLandroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;Ljava/util/Map;Landroid/os/Bundle;Ljava/lang/String;Landroid/content/AutofillOptions;Landroid/content/ContentCaptureOptions;[J[JZLandroid/os/SharedMemory;Ljava/io/FileDescriptor;JJ)V"),
@@ -48,6 +54,7 @@ for interface, methods in {
         "resolveContentProvider": ("PM_RESOLVE_PROVIDER", "(Ljava/lang/String;JI)Landroid/content/pm/ProviderInfo;"),
         "resolveIntent": ("PM_RESOLVE_INTENT", "(Landroid/content/Intent;Ljava/lang/String;JI)Landroid/content/pm/ResolveInfo;"),
         "queryIntentActivities": ("PM_QUERY_ACTIVITIES", "(Landroid/content/Intent;Ljava/lang/String;JI)Landroid/content/pm/ParceledListSlice;"),
+        "getServiceInfo": ("PM_SERVICE_INFO", "(Landroid/content/ComponentName;JI)Landroid/content/pm/ServiceInfo;"),
         "getActivityInfo": ("PM_ACTIVITY_INFO", "(Landroid/content/ComponentName;JI)Landroid/content/pm/ActivityInfo;"),
         "getPackageInfo": ("PM_PACKAGE_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/PackageInfo;"),
         "getPackageUid": ("PM_PACKAGE_UID", "(Ljava/lang/String;JI)I"),
@@ -142,6 +149,7 @@ for interface, methods in {
         "isInputMethodPickerShownForTest": ("IME_PICKER", "()Z"),
     },
     "android/os/IUserManager": {
+        "getProfileType": ("USER_PROFILE", "(I)Ljava/lang/String;"),
         "isUserRunning": ("USER_RUNNING", "(I)Z"),
         "isUserVisible": ("USER_VISIBLE", "(I)Z"),
         "isUserForeground": ("USER_FOREGROUND", "(I)Z"),
@@ -151,9 +159,62 @@ for interface, methods in {
         "isDemoUser": ("USER_DEMO", "(I)Z"),
         "isQuietModeEnabled": ("USER_QUIET", "(I)Z"),
     },
+    "android/content/IContentService": {
+        "registerContentObserver": ("CONTENT_REGISTER", "(Landroid/net/Uri;ZLandroid/database/IContentObserver;II)V"),
+        "unregisterContentObserver": ("CONTENT_UNREGISTER", "(Landroid/database/IContentObserver;)V"),
+        "notifyChange": ("CONTENT_CHANGED", "([Landroid/net/Uri;Landroid/database/IContentObserver;ZIIILjava/lang/String;)V"),
+    },
+    "android/database/IContentObserver": {
+        "onChangeEtc": ("OBSERVER_CHANGE", "(Z[Landroid/net/Uri;II)V"),
+    },
+    "android/os/IThermalService": {
+        "getCurrentThermalStatus": ("THERMAL_STATUS", "()I"),
+        "getThermalHeadroom": ("THERMAL_HEADROOM", "(I)F"),
+        "getThermalHeadroomThresholds": ("THERMAL_THRESHOLDS", "()[F"),
+        "registerThermalStatusListener": ("THERMAL_REGISTER", "(Landroid/os/IThermalStatusListener;)Z"),
+        "unregisterThermalStatusListener": ("THERMAL_UNREGISTER", "(Landroid/os/IThermalStatusListener;)Z"),
+    },
+    "android/os/IThermalStatusListener": {
+        "onStatusChange": ("THERMAL_CHANGED", "(I)V"),
+    },
+    "android/os/IPowerManager": {
+        "acquireWakeLock": ("POWER_ACQUIRE", "(Landroid/os/IBinder;ILjava/lang/String;Ljava/lang/String;Landroid/os/WorkSource;Ljava/lang/String;ILandroid/os/IWakeLockCallback;)V"),
+        "releaseWakeLock": ("POWER_RELEASE", "(Landroid/os/IBinder;I)V"),
+        "isInteractive": ("POWER_INTERACTIVE", "()Z"),
+        "isDisplayInteractive": ("POWER_DISPLAY", "(I)Z"),
+        "isWakeLockLevelSupported": ("POWER_LEVEL", "(I)Z"),
+        "isWakeLockLevelSupportedWithDisplayId": ("POWER_LEVEL_DISPLAY", "(II)Z"),
+        "isPowerSaveMode": ("POWER_SAVER", "()Z"),
+        "isBatterySaverSupported": ("POWER_BATTERY_SAVER", "()Z"),
+        "isDeviceIdleMode": ("POWER_IDLE", "()Z"),
+        "isLightDeviceIdleMode": ("POWER_LIGHT_IDLE", "()Z"),
+        "getPowerSaveModeTrigger": ("POWER_TRIGGER", "()I"),
+        "isAmbientDisplayAvailable": ("POWER_AMBIENT", "()Z"),
+    },
+    "android/app/IAlarmManager": {
+        "set": ("ALARM_SET", "(Ljava/lang/String;IJJJILandroid/app/PendingIntent;Landroid/app/IAlarmListener;Ljava/lang/String;Landroid/os/WorkSource;Landroid/app/AlarmManager$AlarmClockInfo;)V"),
+        "remove": ("ALARM_REMOVE", "(Landroid/app/PendingIntent;Landroid/app/IAlarmListener;)V"),
+        "removeAll": ("ALARM_REMOVE_ALL", "(Ljava/lang/String;)V"),
+        "getNextAlarmClock": ("ALARM_NEXT", "(I)Landroid/app/AlarmManager$AlarmClockInfo;"),
+        "getNextWakeFromIdleTime": ("ALARM_WAKE", "()J"),
+        "canScheduleExactAlarms": ("ALARM_CAN_EXACT", "(Ljava/lang/String;)Z"),
+        "hasScheduleExactAlarm": ("ALARM_HAS_EXACT", "(Ljava/lang/String;I)Z"),
+        "getConfigVersion": ("ALARM_CONFIG", "()I"),
+        "setTime": ("ALARM_SET_TIME", "(J)Z"),
+        "setTimeZone": ("ALARM_SET_ZONE", "(Ljava/lang/String;)V"),
+    },
+    "android/app/IAlarmListener": {
+        "doAlarm": ("ALARM_FIRE", "(Landroid/app/IAlarmCompleteListener;)V"),
+    },
+    "android/app/IAlarmCompleteListener": {
+        "alarmComplete": ("ALARM_COMPLETE", "(Landroid/os/IBinder;)V"),
+    },
     "android/app/INotificationManager": {
         "enqueueTextToast": ("NOTIFY_TEXT", "(Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/CharSequence;IZILandroid/app/ITransientNotificationCallback;)Z"),
         "enqueueToast": ("NOTIFY_CUSTOM", "(Ljava/lang/String;Landroid/os/IBinder;Landroid/app/ITransientNotification;IZI)Z"),
+        "cancelNotificationWithTag": ("NOTIFY_DISMISS", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)V"),
+        "cancelAllNotifications": ("NOTIFY_DISMISS_ALL", "(Ljava/lang/String;I)V"),
+        "getAppActiveNotifications": ("NOTIFY_ACTIVE", "(Ljava/lang/String;I)Landroid/content/pm/ParceledListSlice;"),
         "cancelToast": ("NOTIFY_CANCEL", "(Ljava/lang/String;Landroid/os/IBinder;)V"),
         "areNotificationsEnabled": ("NOTIFY_ENABLED", "(Ljava/lang/String;)Z"),
         "areNotificationsEnabledForPackage": ("NOTIFY_PACKAGE", "(Ljava/lang/String;I)Z"),

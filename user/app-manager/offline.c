@@ -2,6 +2,7 @@
 #include "offline.h"
 #include "parcel.h"
 #include "activitythread-contract.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,7 @@ static binder_status_t answer(AParcel *out, int32_t value) {
     return AParcel_writeInt32(out, value);
 }
 
-static binder_status_t app_ops(const char *package, transaction_code_t code, const AParcel *in,
+static binder_status_t app_ops(const struct package *pkg, transaction_code_t code, const AParcel *in,
                                AParcel *out) {
     enum { ALLOWED = 0, IGNORED = 1, ERRORED = 2 };
     int32_t uid, operation = -1, device = 0, usage;
@@ -55,12 +56,14 @@ static binder_status_t app_ops(const char *package, transaction_code_t code, con
     if (!END(in))
         return STATUS_BAD_VALUE;
 
-    bool self = uid == (int32_t)AIBinder_getCallingUid() && !strcmp(name.data, package);
+    bool self = uid == (int32_t)AIBinder_getCallingUid() && !strcmp(name.data, pkg->name);
     if (code == OPS_PACKAGE)
         return answer(out, self ? ALLOWED : ERRORED);
-    // Identity is independent of operation authority. No app-op controlled
-    // resource is enabled in this profile. Nothing starts or records access.
+    // Frozen AppOpsManager.OP_WAKE_LOCK = 40. Only the declared, session-local
+    // partial wake lock is available. Other controlled resources stay off.
     int32_t mode = self && device == 0 ? IGNORED : ERRORED;
+    if (mode == IGNORED && operation == 40 && pkg->catalog.wake_lock)
+        mode = ALLOWED;
     if (!note)
         return answer(out, mode);
     // Android 16 SyncNotedAppOp stores tag/package presence in byte bits 2/3.
@@ -261,13 +264,211 @@ static binder_status_t connectivity(struct offline_services *s, const struct pac
     return answer(out, result);
 }
 
+// There is no suspend state or physical device. Keep the application's
+// partial wake tokens for this session only. Never grant a display or
+// network capability, delegate attribution, or outlive the process.
+static binder_status_t wake_lock(struct offline_services *s, const struct package *pkg, const AParcel *in,
+                                 AParcel *out, bool acquire) {
+    if (!pkg->catalog.wake_lock)
+        return platform_status(out, EX_SECURITY);
+    AIBinder *token = NULL, *callback = NULL;
+    int32_t flags, display, error = EX_ILLEGAL_ARGUMENT;
+    struct name value;
+    if (!OK(AParcel_readStrongBinder(in, &token)) || !token || !AIBinder_isRemote(token) ||
+        !OK(AParcel_readInt32(in, &flags)))
+        goto done;
+    if (acquire) {
+        if (flags != 1 || !read_name(in, &value, false) || !read_name(in, &value, false) ||
+            strcmp(value.data, pkg->name) || !integer(in, 0) || !read_name(in, &value, true) ||
+            !OK(AParcel_readInt32(in, &display)) || (display != 0 && display != -1) ||
+            !OK(AParcel_readStrongBinder(in, &callback)) || callback || !END(in)) {
+            error = EX_SECURITY;
+            goto done;
+        }
+    } else if ((flags & ~0x10001) || !END(in)) {
+        goto done;
+    }
+    AIBinder **empty = NULL;
+    for (size_t i = 0; i < sizeof(s->wake_locks) / sizeof(s->wake_locks[0]); ++i) {
+        AIBinder **slot = &s->wake_locks[i];
+        if (!*slot) {
+            if (!empty)
+                empty = slot;
+        } else if (!AIBinder_lt(*slot, token) && !AIBinder_lt(token, *slot)) {
+            if (!acquire) {
+                AIBinder_decStrong(*slot);
+                *slot = NULL;
+                printf("APK_POWER_RELEASE timeout=%d\n", !!(flags & 0x10000));
+            }
+            error = EX_NONE;
+            goto done;
+        }
+    }
+    error = EX_NONE;
+    if (acquire) {
+        if (!empty) {
+            error = EX_ILLEGAL_STATE;
+            goto done;
+        }
+        *empty = token;
+        token = NULL;
+        printf("APK_POWER_ACQUIRE level=1\n");
+    }
+done:
+    if (callback)
+        AIBinder_decStrong(callback);
+    if (token)
+        AIBinder_decStrong(token);
+    return platform_status(out, error);
+}
+
+// The VM has no hardware sensors or thermal throttling. Report the current
+// policy once per listener. An unsupported temperature forecast is NaN.
+static bool send_thermal_status(AIBinder *target) {
+    AParcel *request = NULL, *reply = NULL;
+    binder_status_t status = AIBinder_prepareTransaction(target, &request);
+    if (OK(status))
+        status = AParcel_writeInt32(request, 0); // THERMAL_STATUS_NONE
+    if (OK(status))
+        status = AIBinder_transact(target, THERMAL_CHANGED, &request, &reply, FLAG_ONEWAY);
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
+    return OK(status);
+}
+
+static binder_status_t thermal_query(struct offline_services *s, transaction_code_t code, const AParcel *in,
+                                     AParcel *out) {
+    if (code == THERMAL_STATUS || code == THERMAL_THRESHOLDS)
+        return END(in) ? answer(out, 0) : platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if (code == THERMAL_HEADROOM) {
+        int32_t seconds;
+        if (!OK(AParcel_readInt32(in, &seconds)) || !END(in) || seconds < 0 || seconds > 60)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeFloat(out, NAN);
+    }
+    if (code != THERMAL_REGISTER && code != THERMAL_UNREGISTER)
+        return STATUS_UNKNOWN_TRANSACTION;
+    AIBinder *target = NULL, **empty = NULL;
+    if (!OK(AParcel_readStrongBinder(in, &target)) || !target || !AIBinder_isRemote(target) || !END(in) ||
+        !AIBinder_associateClass(target, s->thermal_type)) {
+        if (target)
+            AIBinder_decStrong(target);
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
+    bool add = code == THERMAL_REGISTER;
+    for (size_t i = 0; i < sizeof(s->thermal_listeners) / sizeof(s->thermal_listeners[0]); ++i) {
+        AIBinder **slot = &s->thermal_listeners[i];
+        if (!*slot) {
+            if (!empty)
+                empty = slot;
+        } else if (!AIBinder_lt(*slot, target) && !AIBinder_lt(target, *slot)) {
+            if (!add) {
+                AIBinder_decStrong(*slot);
+                *slot = NULL;
+            }
+            AIBinder_decStrong(target);
+            return answer(out, !add);
+        }
+    }
+    if (add && empty && send_thermal_status(target)) {
+        *empty = target;
+        return answer(out, 1);
+    }
+    AIBinder_decStrong(target);
+    return answer(out, 0);
+}
+
+static binder_status_t power_query(struct offline_services *s, const struct package *pkg,
+                                   transaction_code_t code, const AParcel *in, AParcel *out) {
+    int32_t display = 0, level;
+    bool result = false;
+    switch (code) {
+    case POWER_ACQUIRE:
+    case POWER_RELEASE:
+        return wake_lock(s, pkg, in, out, code == POWER_ACQUIRE);
+    case POWER_DISPLAY:
+    case POWER_INTERACTIVE:
+        if (code == POWER_DISPLAY)
+            TRY(AParcel_readInt32(in, &display));
+        result = pkg->screen && display == 0;
+        break;
+    case POWER_LEVEL:
+    case POWER_LEVEL_DISPLAY:
+        TRY(AParcel_readInt32(in, &level));
+        if (code == POWER_LEVEL_DISPLAY)
+            TRY(AParcel_readInt32(in, &display));
+        result = (display == 0 || display == -1) && level == 1;
+        break;
+    case POWER_IDLE:
+    case POWER_LIGHT_IDLE:
+    case POWER_SAVER:
+    case POWER_TRIGGER:
+    case POWER_AMBIENT:
+    case POWER_BATTERY_SAVER:
+        break;
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    return END(in) ? answer(out, result) : platform_status(out, EX_ILLEGAL_ARGUMENT);
+}
+
+// Android 16's RunningAppProcessInfo is a size-prefixed AIDL parcelable.
+// The admitted app sees only its own process, never the manager or parser.
+binder_status_t process_query(const struct package *pkg, bool resumed, int64_t started,
+                              transaction_code_t code, const AParcel *in, AParcel *out) {
+    if (code == ACTIVITY_HISTORY) {
+        struct name name;
+        int32_t pid, limit;
+        if (!read_name(in, &name, true) || (name.length != -1 && strcmp(name.data, pkg->name)) ||
+            !OK(AParcel_readInt32(in, &pid)) || pid < 0 || !OK(AParcel_readInt32(in, &limit)) ||
+            limit < 0 || !integer(in, 0) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        TRY(answer(out, 1));
+        return AParcel_writeInt32(out, 0); // No prior exits in this fresh session.
+    }
+    if (!END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    TRY(platform_status(out, EX_NONE));
+    if (code == ACTIVITY_PROCESSES)
+        TRY(AParcel_writeInt32(out, 1)); // singleton typed list
+    TRY(AParcel_writeInt32(out, 1));
+    int32_t at = AParcel_getDataPosition(out);
+    int32_t length = (int32_t)strlen(pkg->name);
+    TRY(AParcel_writeInt32(out, 0));
+    TRY(AParcel_writeString(out, pkg->name, length));
+    TRY(AParcel_writeInt32(out, AIBinder_getCallingPid()));
+    TRY(AParcel_writeInt32(out, AIBinder_getCallingUid()));
+    TRY(AParcel_writeInt32(out, 1));
+    TRY(AParcel_writeString(out, pkg->name, length));
+    // Dependencies, flags, trim, importance, LRU, reason, source PID,
+    // null source component, reason importance, process state and focus.
+    const int32_t fields[] = {
+        -1, 0, 0, pkg->screen ? 100 : 400, 0, 0, 0, -1, 0, pkg->screen ? 2 : 14, resumed ? 1 : 0};
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i)
+        TRY(AParcel_writeInt32(out, fields[i]));
+    TRY(AParcel_writeInt64(out, started));
+    int32_t end = AParcel_getDataPosition(out);
+    TRY(AParcel_setDataPosition(out, at));
+    TRY(AParcel_writeInt32(out, end - at));
+    return AParcel_setDataPosition(out, end);
+}
+
 binder_status_t offline_query(struct offline_services *s, const struct package *pkg, AIBinder *binder,
                               transaction_code_t code, const AParcel *in, AParcel *out) {
     binder_status_t result;
     const char *name;
     if (binder == s->ops) {
         name = "APP_OPS";
-        result = app_ops(pkg->name, code, in, out);
+        result = app_ops(pkg, code, in, out);
+    } else if (binder == s->thermal) {
+        name = "THERMAL";
+        result = thermal_query(s, code, in, out);
+    } else if (binder == s->power) {
+        name = "POWER";
+        result = power_query(s, pkg, code, in, out);
     } else if (binder == s->legacy) {
         name = "LEGACY_PERMISSION";
         result = legacy_access(code, in, out);
@@ -295,5 +496,15 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->ops);
     if (s->legacy)
         AIBinder_decStrong(s->legacy);
+    if (s->power)
+        AIBinder_decStrong(s->power);
+    if (s->thermal)
+        AIBinder_decStrong(s->thermal);
+    for (size_t i = 0; i < sizeof(s->thermal_listeners) / sizeof(s->thermal_listeners[0]); ++i)
+        if (s->thermal_listeners[i])
+            AIBinder_decStrong(s->thermal_listeners[i]);
+    for (size_t i = 0; i < sizeof(s->wake_locks) / sizeof(s->wake_locks[0]); ++i)
+        if (s->wake_locks[i])
+            AIBinder_decStrong(s->wake_locks[i]);
     *s = (struct offline_services){0};
 }

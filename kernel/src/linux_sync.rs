@@ -3,12 +3,14 @@
 pub const EINVAL: i64 = 22;
 pub const EAGAIN: i64 = 11;
 
-/// The unprivileged profile can always return to nice 0, never boost above it.
-pub const NICE_LIMIT: u64 = 20;
+/// Allow Android's foreground HandlerThread priority inside a thread group.
+/// RLIMIT_NICE uses the same 20 - nice representation as raw getpriority.
+pub const MIN_NICE: i8 = -2;
+pub const NICE_LIMIT: u64 = (20 - MIN_NICE) as u64;
 
 #[derive(Clone, Copy, Default)]
 pub struct Niceness {
-    value: u8,
+    value: i8,
     credit: u8,
 }
 
@@ -18,15 +20,15 @@ impl Niceness {
         credit: 0,
     };
 
-    pub fn value(self) -> u8 {
+    pub fn value(self) -> i8 {
         self.value
     }
 
     pub fn set(&mut self, requested: i32) -> Result<(), i64> {
-        if requested < 0 {
-            return Err(13); // EACCES, no CAP_SYS_NICE.
+        if requested < i32::from(MIN_NICE) {
+            return Err(13); // EACCES, outside the guest's RLIMIT_NICE.
         }
-        let value = requested.min(19) as u8;
+        let value = requested.min(19) as i8;
         if self.value != value {
             self.value = value;
             self.credit = 0;
@@ -36,11 +38,11 @@ impl Niceness {
 
     /// Bound interference between siblings without depriving a background
     /// thread of progress. An uncontended thread always runs at full speed.
-    pub fn eligible(&mut self, contended: bool) -> bool {
-        if self.value == 0 || !contended {
+    pub fn eligible(&mut self, best: Self) -> bool {
+        if self.value <= best.value || best.value > 0 {
             return true;
         }
-        let period = 20 + 3 * self.value;
+        let period = 20 + 3 * self.value.abs_diff(best.value);
         self.credit += 20;
         if self.credit < period {
             return false;
@@ -257,16 +259,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unprivileged_niceness_caps_weight_and_allows_restoring_normal() {
+    fn niceness_caps_weight_and_allows_restoring_normal() {
         let mut nice = Niceness::NORMAL;
+        assert_eq!(NICE_LIMIT, 22);
         assert_eq!(nice.set(-8), Err(13));
-        assert!(nice.eligible(true));
+        assert_eq!(nice.set(-3), Err(13));
+        let mut foreground = Niceness::NORMAL;
+        foreground.set(-2).unwrap();
+        assert_eq!(foreground.value(), -2);
+        assert!(foreground.eligible(Niceness::NORMAL));
+        assert_eq!((0..26).filter(|_| nice.eligible(foreground)).count(), 20);
+        assert_eq!(foreground.set(i32::MIN), Err(13));
+        assert_eq!(foreground.value(), -2);
+        assert!(nice.eligible(Niceness::NORMAL));
         nice.set(40).unwrap();
         assert_eq!(nice.value(), 19);
-        assert!((0..100).all(|_| nice.eligible(false)));
-        assert_eq!((0..77).filter(|_| nice.eligible(true)).count(), 20);
+        assert!((0..100).all(|_| nice.eligible(nice)));
+        assert_eq!(
+            (0..77).filter(|_| nice.eligible(Niceness::NORMAL)).count(),
+            20
+        );
         nice.set(0).unwrap();
-        assert!((0..77).all(|_| nice.eligible(true)));
+        assert!((0..77).all(|_| nice.eligible(Niceness::NORMAL)));
     }
     #[test]
     fn shared_keys_separate_private_addresses_and_requeue_between_files() {

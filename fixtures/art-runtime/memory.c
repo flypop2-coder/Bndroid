@@ -68,6 +68,9 @@ int main(void) {
     CHECK(shared != MAP_FAILED && (uintptr_t)shared < 0x100000000ULL && *shared == 0);
     CHECK(madvise(shared, page, MADV_WIPEONFORK) == -1 && errno == EINVAL);
     CHECK(setpriority(PRIO_PROCESS, 0, -8) == -1 && errno == EACCES);
+    CHECK(setpriority(PRIO_PROCESS, 0, -2) == 0 && getpriority(PRIO_PROCESS, 0) == -2);
+    CHECK(setpriority(PRIO_PROCESS, 0, -3) == -1 && errno == EACCES);
+    CHECK(getpriority(PRIO_PROCESS, 0) == -2);
     CHECK(setpriority(PRIO_PROCESS, getpid(), 7) == 0 && getpriority(PRIO_PROCESS, 0) == 7);
     CHECK(setpriority(PRIO_PROCESS, 0x7fffffff, 7) == -1 && errno == ESRCH);
     pthread_t thread;

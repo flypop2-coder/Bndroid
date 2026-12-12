@@ -30,6 +30,23 @@ public final class StepActivity extends Activity {
             throw new IllegalStateException("Invalid step request");
         int count = intent.getIntExtra("count", 0);
         setContentView(R.layout.steps);
+        findViewById(R.id.time).addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(android.view.View view) {
+                view.addOnLayoutChangeListener(new android.view.View.OnLayoutChangeListener() {
+                    @Override public void onLayoutChange(android.view.View clock, int l, int t, int r, int b,
+                            int oldL, int oldT, int oldR, int oldB) {
+                        clock.removeOnLayoutChangeListener(this);
+                        if (r <= l || b <= t || !((TextView)clock).getText().toString()
+                                .matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))
+                            throw new IllegalStateException("Missing TextClock time");
+                        Log.i("bndroid-counter", "COUNTER_CLOCK_ATTACHED");
+                    }
+                });
+            }
+            @Override public void onViewDetachedFromWindow(android.view.View view) {
+                Log.i("bndroid-counter", "COUNTER_CLOCK_DETACHED");
+            }
+        });
         bind(R.id.one, 1, count, session);
         bind(R.id.five, 5, count, session);
         bind(R.id.ten, 10, count, session);

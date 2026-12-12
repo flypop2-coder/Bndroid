@@ -162,14 +162,20 @@ final class SoftwareWindow {
 
     void focus(boolean active) throws ReflectiveOperationException {
         field(info, "mHasWindowFocus").setBoolean(info, active);
-        field(info, "mWindowVisibility").setInt(info, active ? View.VISIBLE : View.INVISIBLE);
+        Field visibility = field(info, "mWindowVisibility");
+        int state = active ? View.VISIBLE : View.INVISIBLE;
+        boolean changed = visibility.getInt(info) != state;
+        visibility.setInt(info, state);
         if (active) {
             decor.setVisibility(View.VISIBLE);
             touchMode(inTouchMode());
             if (!decor.isInTouchMode() && !decor.hasFocus()) decor.restoreDefaultFocus();
         }
         decor.dispatchWindowFocusChanged(active);
-        decor.dispatchWindowVisibilityChanged(active ? View.VISIBLE : View.INVISIBLE);
+        if (changed) {
+            decor.dispatchWindowVisibilityChanged(state);
+            dispatch(decor, "dispatchVisibilityAggregated", new Class<?>[]{boolean.class}, active);
+        }
     }
 
     boolean invalidated() throws IllegalAccessException {

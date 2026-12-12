@@ -654,7 +654,7 @@ def main():
                         print("ART_RUNTIME_STAGE APK_CAPTURING", flush=True)
                         try:
                             screenshots = android_preview.capture(socket, artifacts, package,
-                                                                  min(deadline, time.monotonic() + 60))
+                                                                  min(deadline, time.monotonic() + 120))
                         except (OSError, ValueError, RuntimeError, SystemExit) as error:
                             capture_error = str(error)
                             print(f"Preview capture failed: {error}", file=sys.stderr)
@@ -727,6 +727,12 @@ def main():
                "counter_back_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_results_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 3
                                                 and status == "framework-apk-passed"),
+               "counter_power_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 10
+                                              and status == "framework-apk-passed"),
+               "counter_alarm_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 9
+                                              and status == "framework-apk-passed"),
+               "counter_observers_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 8
+                                                  and status == "framework-apk-passed"),
                "counter_stack_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 7
                                               and status == "framework-apk-passed"),
                "counter_navigation_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),

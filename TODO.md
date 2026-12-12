@@ -182,6 +182,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Extend split support to verified feature modules, code dependencies and device-specific bundle selection.
 - [x] Inspect local APK identity, code, permissions and launcher candidates before boot and check the selected digest again at build time.
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
+- [x] Admit same-process exported provider metadata without cross-app access. Support session ContentObserver callbacks, dynamic action-only receiver registration and TextClock attachment.
+- [x] Deliver a one-shot elapsed alarm to the main Looper after cancellation and replacement. Check partial wake-lock ownership, thermal status callbacks, package-local process queries and foreground HandlerThread priority.
+- [ ] Add process-independent alarm delivery, long-lived background policy and Android Service lifecycle support.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
 - [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.

@@ -322,6 +322,9 @@ def include_apk(inputs, work, contract):
         "system/etc/bndroid-package.properties": props.encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"]),
     }
+    if local and info.get("screen") == "capture" and not info.get("paint_demo"):
+        from android_preview import settle_seconds
+        info["settle_seconds"] = settle_seconds(os.environ.get("BNDROID_APK_SETTLE_SECONDS", 5))
     if members:
         info["configuration_splits"] = members
         for i, (_, content) in enumerate(splits):

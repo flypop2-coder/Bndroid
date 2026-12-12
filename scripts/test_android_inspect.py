@@ -70,9 +70,11 @@ class InspectionTests(unittest.TestCase):
         xml = BASE + ICON + f"""          E: provider (line=15)
             A: {ANDROID}exported(0x01010010)=true
 """
-        _, issues = components(xml, "org.example")
-        self.assertTrue(issues)
-        self.assertFalse(components(xml + f"            A: {ANDROID}enabled(0x0101000e)=false", "org.example")[1])
+        self.assertFalse(components(xml, "org.example")[1])
+        for field in ('process(0x01010011)=":other"', 'multiprocess(0x01010013)=true'):
+            remote = xml + f"            A: {ANDROID}{field}\n"
+            self.assertTrue(components(remote, "org.example")[1])
+            self.assertFalse(components(remote + f"            A: {ANDROID}enabled(0x0101000e)=false", "org.example")[1])
         for wrong in ("", " E: activity", BASE + BASE,
                       BASE + f"        A: {ANDROID}hasCode(0x0101000c)=false"):
             with self.assertRaises(ValueError):
@@ -118,6 +120,13 @@ class InspectionTests(unittest.TestCase):
             with patch.object(demo, "RUNS", self.root):
                 demo.launch("apk", self.path)
             self.assertEqual(run.call_args.args[1]["BNDROID_APK_SHA256"], info["apk_sha256"])
+            with patch.object(demo, "RUNS", self.root):
+                demo.launch("apk", self.path, capture=True, settle=12)
+            self.assertEqual(run.call_args.args[1]["BNDROID_APK_SETTLE_SECONDS"], "12.0")
+            with self.assertRaises(ValueError):
+                demo.launch("apk", self.path, capture=True, settle=float("nan"))
+            with self.assertRaises(ValueError):
+                demo.launch("apk", self.path, settle=1)
 
     def test_build_rejects_replaced_apk_even_after_verification(self):
         with patch.dict(os.environ, {"BNDROID_APK": str(self.path), "BNDROID_APK_SHA256": "0" * 64}, clear=True), \

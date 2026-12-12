@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.counter" android:versionCode="7" android:versionName="7.0">
+    package="org.bndroid.counter" android:versionCode="10" android:versionName="10.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <!-- Verify asynchronous denial in the offline guest. No camera access. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:name=".CounterApplication" android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"

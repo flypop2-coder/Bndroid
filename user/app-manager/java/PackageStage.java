@@ -174,7 +174,9 @@ public final class PackageStage {
             require(pkg.packageName.equals(info.packageName)
                     && pkg.packageName.equals(info.processName)
                     && info.applicationInfo.uid == pkg.applicationInfo.uid
-                    && !info.exported && !info.multiprocess
+                    // Exported metadata stays intact. This one-package manager
+                    // never transfers a provider handle to another process.
+                    && !info.multiprocess
                     && info.name != null && info.name.length() <= 255 && components.add(info.name)
                     && info.authority != null && info.authority.length() <= 511
                     && result.size() < 16, "unsupported provider identity or process");
@@ -290,7 +292,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(10);
+            data.writeInt(12);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -305,6 +307,8 @@ public final class PackageStage {
             require(launcher != null, "missing installed activity");
             writeItem(data, launcher);
             catalog.write(data, pkg, launcher);
+            writeItem(data, new Intent(Intent.ACTION_TIME_TICK)
+                    .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_FOREGROUND));
             List<ProviderInfo> providers = localProviders(pkg);
             data.writeInt(providers.size());
             for (ProviderInfo info : providers) {
@@ -360,6 +364,7 @@ public final class PackageStage {
                     + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
                     + " network_state=" + (catalog.networkState ? 1 : 0)
+                    + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + (spec.containsKey("split_count") ? " splits=" + pkg.splitNames.length
                             + " install=" + spec.getProperty("install_sha256") : ""));
         } catch (Exception | Error failure) {

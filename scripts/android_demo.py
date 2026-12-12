@@ -53,7 +53,7 @@ def environment():
     return env
 
 
-def preflight(env, paint, counter):
+def preflight(env, sdk_demo, counter):
     sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
     ndk = Path(env.get("BNDROID_NDK_ROOT") or sdk / "ndk/27.1.12297006")
     image = Path(env.get("BNDROID_ANDROID_IMAGE") or sdk / "system-images/android-36.1/google_apis_playstore/arm64-v8a")
@@ -70,7 +70,7 @@ def preflight(env, paint, counter):
     cached = apk_inputs_complete(data)
     if not framework_inputs_complete(data):
         sdk_tools.extend([sdk / "emulator/emulator", sdk / "platform-tools/adb"])
-    if paint or not cached:
+    if sdk_demo or not cached:
         required.append(image / "system.img")
         sdk_tools.append(Path(shutil.which("dump.erofs") or "/opt/homebrew/opt/erofs-utils/bin/dump.erofs"))
     if not service_inputs_complete(data):
@@ -164,6 +164,8 @@ def run(name, env, capture=False, apk=None, component=None):
             "capture-failed": "未取得完整的画面。",
         }.get(failure, "会话未通过完整性检查。")
         raise ValueError(f"{explanation}  {failure}\n运行日志  {folder / 'serial.log'}")
+    if capture:
+        print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
 
@@ -209,8 +211,13 @@ def report(folders):
     return preview
 
 
-def launch(name, apk=None, component=None, capture=False, interactive=False):
+def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None):
     env = environment()
+    if settle is not None:
+        from android_preview import settle_seconds
+        if name != "apk" or not capture:
+            raise ValueError("--settle 需要 --apk 和 --capture")
+        env["BNDROID_APK_SETTLE_SECONDS"] = str(settle_seconds(settle))
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
@@ -284,10 +291,13 @@ def main():
     group.add_argument("--suite", action="store_true", help="在三个新会话中统一验收")
     group.add_argument("--review", type=Path, nargs=3, metavar="RUN", help="复核三份现有记录，不启动虚拟机")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
+    parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    if args.settle is not None and not (args.apk and args.capture):
+        parser.error("--settle 需要 --apk 和 --capture")
     try:
         if args.inspect:
             launch("inspect", args.inspect)
@@ -295,7 +305,7 @@ def main():
             report(args.review)
         elif args.check or args.suite or args.demo or args.apk:
             name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
-            launch(name, args.apk, args.component, args.capture)
+            launch(name, args.apk, args.component, args.capture, settle=args.settle)
         else:
             menu()
     except ERRORS as error:

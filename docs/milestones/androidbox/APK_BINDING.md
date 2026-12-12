@@ -151,8 +151,9 @@ Preview exposes single-touch, basic pointing and portrait screens. No
 additional hardware is advertised for application-only launches. Up to
 128 permission descriptions come from requested declarations in the
 frozen framework-res manifest and the app's own namespaced definitions.
-The only available grant is a declared ACCESS_NETWORK_STATE for the
-current app on the default device. Other requests are unrequestable.
+Only ACCESS_NETWORK_STATE and WAKE_LOCK are grantable. Each requires a
+manifest request and a normal permission definition in the platform
+catalog. These grants apply to the admitted app on the default device.
 The profile has no grant UI or camera service. The platform Activity posts
 the normal asynchronous denial callback. Counter v4 and later declare an optional
 camera, checks its protection level and calls requestPermissions on resume.
@@ -196,11 +197,31 @@ The build checks Binder methods, signatures and transaction numbers in
 the frozen framework.jar and both connectivity libraries. Their digests
 are checked again when constructing the guest and reviewing captures.
 
-## Private providers
+## Session power and time
+
+The manager accepts up to 16 partial wake-lock tokens from the current
+app. It denies undeclared access, alternate identities and unsupported
+display or wake modes. A partial lock holds only a guest object. The
+foreground VM already stays awake. No token controls the Mac's power
+policy. Android constructs PowerManager with both the power and thermal
+endpoints. The thermal status reflects the guest's absence of throttling.
+No sensor readings are available. The manager also reports the caller's process and package, an empty exit
+history and no active posted notifications. ServiceInfo lookup uses the
+app's manifest. The guest cannot launch a Service yet.
+
+The AlarmManager adapter accepts up to 32 one-shot OnAlarmListener alarms.
+It tracks wall or elapsed time, updates the next wait when a listener is
+replaced or cancelled, and passes completion to Android's listener wrapper.
+An app can use a listener while its session is alive. No scheduled alarm
+survives exit. There is no PendingIntent scheduling, automatic restart,
+repeating alarm or exact-alarm permission grant.
+
+## Same-process providers
 
 The parser builds the installed provider list with metadata for unlocked
-user 0. It accepts up to 16 enabled, unexported providers in the app's own
-process. Authorities must be unique, including aliases separated by a
+user 0. It accepts up to 16 enabled providers in the app's own process.
+An exported declaration is preserved but does not grant another process
+access in this single-app session. Authorities must be unique, including aliases separated by a
 semicolon. The read-only settings authority is reserved. ActivityThread
 installs the list in descending initOrder before Application creation.
 Equal priorities preserve the original list order. The package service
@@ -214,6 +235,16 @@ Provider handles stay in the app. Its own ContentResolver handles queries
 locally. There is no cross-app endpoint discovery or permission delegation.
 The Counter's provider reads a resource ID from manifest metadata. Its
 Application queries a MatrixCursor for the Chinese label and owner PID.
+
+### Observing content changes
+
+Applications can register a ContentObserver on a local provider or on the
+read-only settings authority. The service supports exact and descendant
+matches, self-notification filtering and batches of up to 16 changes.
+It checks every URI against the installed package before callbacks.
+Calls that try to publish changes to settings or another app are rejected.
+Encoded URIs must fit in 1024 bytes. The decoder accepts canonical content
+authorities and UTF-8 paths with percent escapes. There is no remote sync.
 
 ## Recorded evidence
 
@@ -249,9 +280,10 @@ An earlier run exhausted the 131,072-page Framework budget during font
 initialization. Only the APK profile raises the budget to 155,648 pages and
 uses a larger kernel heap. All profiles use ordered resident-page lookup.
 The ABI supports single-CPU affinity, private expedited memory barriers,
-per-thread nice values 0–19, and shared socket shutdown state. Background
-threads receive a smaller share when a normal-priority sibling is runnable.
-Negative nice requests remain denied. The BoringSSL execute-only protection
+per-thread nice values −2 through 19, and shared socket shutdown state.
+A foreground HandlerThread can request −2. Scheduling weights are compared
+only between runnable threads of the same process. Requests below −2 return
+EACCES, and RLIMIT_NICE is 22. The BoringSSL execute-only protection
 request, optional tracing and platform configuration files, optional services,
 and optimization telemetry still produce diagnostics. Results are specific to
 these workloads. The CPU uses interpreter mode without a compiled boot image.
