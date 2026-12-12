@@ -55,7 +55,7 @@ ANDROID_LOG pid=8589934596 buffer=0 priority=3 tag=AndroidRuntime message=Callin
 ACTIVITY_THREAD_ATTACHED pid=4 uid=10000 profile=2 seq=1
 ACTIVITY_THREAD_LOOPER_OK pid=4 uid=10000 profile=2 seq=1 callback_pid=0 original_handler=1
 APK_BIND_SENT pid=4 uid=10000 seq=1 package=org.example
-ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_APPLICATION_OK package=org.example pid=4 uid=10000 resources=1 package_info=1 class_loader=1 main_looper=1
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_APPLICATION_OK package=org.example pid=4 uid=10000 resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1
 APK_BOUND pid=4 uid=10000 seq=1 package=org.example on_create_ns=123
 LINUX_PROPERTY_SET name=bndroid.application.ready bytes=4 profile=1
 APK_CONTROL_OK pid=5 app_pid=4 unauthorized_finish=1 phase=6
@@ -74,7 +74,8 @@ LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivere
         self.assertEqual(completion_status(records, "framework-apk", package), success)
         self.assertNotEqual(completion_status(records, "framework-apk"), success)
         for old, new in (("on_create_ns=123", "on_create_ns=0"), ("phase=6", "phase=3"),
-                         ("resources=1", "resources=0"), ("fds_delivered=2", "fds_delivered=1"),
+                         ("resources=1", "resources=0"), ("private_files=1", "private_files=0"),
+                         ("preferences=1", "preferences=0"), ("fds_delivered=2", "fds_delivered=1"),
                          ("uid=1003", "uid=10000"), ("8589934596", "4294967300"),
                          ("APK_REGISTERED", "MISSING"), ("APK_BOUND", "MISSING"),
                          ("PACKAGE_STAGE_OK", "MISSING"), ("Shutting down VM", "shutting down"),

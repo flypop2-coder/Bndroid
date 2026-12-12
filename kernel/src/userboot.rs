@@ -446,6 +446,7 @@ pub(crate) fn linux_launch(index: usize) -> Option<bndroid_kernel::linux_launch:
             credentials: Credentials::APPLICATION,
             manager_domains: 7,
             device_grants: 0,
+            data_package: None,
             service_grants: &[],
             property_grants: &[],
             control_grants: &[],

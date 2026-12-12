@@ -1034,7 +1034,17 @@ fn commit_prepared_spawn(
     };
     #[cfg(feature = "bionic-dynamic-runtime")]
     let linux_files = if image_id == UserImageId::LinuxApp {
-        match bndroid_kernel::linux_fd::Table::standard() {
+        let files = bndroid_kernel::linux_fd::Table::standard();
+        #[cfg(feature = "apk-runtime")]
+        let files = files.and_then(|mut files| {
+            if let Some(package) = crate::userboot::linux_launch(prepared.info.linux_profile)
+                .and_then(|profile| profile.data_package)
+            {
+                files.private = bndroid_kernel::linux_private::Volume::new(package)?;
+            }
+            Ok::<_, i64>(files)
+        });
+        match files {
             Ok(files) => files,
             Err(_) => {
                 drop(pending);

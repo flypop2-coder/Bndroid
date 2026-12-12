@@ -35,9 +35,13 @@ The optional preview also runs the launcher Activity and its controls.
 
 Each run gets a new directory under `.bndroid/art-runtime/check.*`, including
 `rootfs.json`, `rootfs.launch`, `serial.log`, `qemu.log` and `summary.json`.
-The storage device uses a temporary overlay. The runner compares the base
-image before and after execution. It retains the unsigned build intermediates,
-APK, runtime inputs and logs locally. None are uploaded or tracked by Git.
+The storage device uses a temporary overlay.
+[App-private files](APK_PREVIEW.md#temporary-application-files) live in
+guest memory and expire with the app. The runner compares the base
+image before and after execution. By default the runner releases the generated
+rootfs archive and temporary disk on exit. Set `BNDROID_KEEP_RUNTIME_IMAGES=1`
+to retain both for debugging. The verified SDK inputs, example APK and logs
+remain local. Generated artifacts are excluded from Git.
 Use only trusted local applications on this experimental kernel.
 
 ## How admission works

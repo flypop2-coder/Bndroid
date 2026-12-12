@@ -176,6 +176,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Enter original ActivityThread, admit its IApplicationThread through native UID/profile/sequence policy, dispatch a main-Looper callback, reject foreign attachment and reclaim the supervised process after real Binder death.
 - [x] Verify the original Framework parser, installed package queries, application shared memory, main-Looper binding, and the signed Counter application's own DEX and Chinese resource lookup on a temporary disk.
 - [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
+- [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
+- [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [ ] Attach the window to ViewRootImpl and implement native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.

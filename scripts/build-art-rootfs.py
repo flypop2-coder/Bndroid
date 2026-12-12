@@ -36,8 +36,10 @@ def service_profiles(mode, package=None):
             pm = "u:object_r:package_service:s0"
             permission = "u:object_r:permissionmgr_service:s0"
             profiles[1]["args"] += [str(package[key]) for key in ("package", "launcher", "sha256", "target", "version")]
-            profiles[1]["service_grants"] += [(3, pm), (3, permission)]
-            profiles[2]["service_grants"] += [(2, pm), (2, permission)]
+            user = "u:object_r:user_service:s0"
+            profiles[1]["service_grants"] += [(3, pm), (3, permission), (3, user)]
+            profiles[2]["service_grants"] += [(2, pm), (2, permission), (2, user)]
+            profiles[2]["data_package"] = package["package"]
             profiles[3]["args"] = ["--bound"]
             if package.get("activity"):
                 screen = package.get("screen")
@@ -47,7 +49,7 @@ def service_profiles(mode, package=None):
                     profiles[3]["device_grants"] = ["scanout", "pointer", "keyboard"]
                     profiles[3]["service_grants"].append((3, "u:object_r:bndroid_preview_service:s0"))
                     profiles[1]["service_grants"].append((2, "u:object_r:bndroid_preview_service:s0"))
-                for service in ("window", "display", "user"):
+                for service in ("window", "display"):
                     context = f"u:object_r:{service}_service:s0"
                     profiles[1]["service_grants"].append((3, context))
                     profiles[2]["service_grants"].append((2, context))
@@ -215,8 +217,9 @@ def main():
     directories = ["data", "data/dalvik-cache", "system/etc", "apex/com.android.tzdata"]
     if bind_apk:
         package = include_apk(inputs, args.dex.parent, contract)
-        for root in ("data/user/0/", "data/user_de/0/"):
-            directories += [root + package["package"] + suffix for suffix in ("", "/cache", "/code_cache", "/files")]
+        # The application gets a process-owned temporary volume. No writable
+        # paths or private package directories are published in the archive.
+        directories += ["data/user/0", "data/user_de/0", "data/data"]
         directories += ["data/app/" + package["package"] + "/lib/arm64"]
     file_count = len(inputs) + len(aliases) + len(directories)
     if file_count + (24 if framework else 11) > (512 if framework else 128):
@@ -305,6 +308,8 @@ def main():
             launch += ["property_grant=" + name for name in profile["property_grants"]]
             launch += ["control_grant=" + target for target in profile["control_grants"]]
             launch += ["device_grant=" + name for name in profile.get("device_grants", [])]
+            if profile.get("data_package"):
+                launch.append("data_package=" + profile["data_package"])
             launch += ["env=" + entry for entry in environment if profile["executable"] == "/system/bin/app_process64" or not entry.startswith(("CLASSPATH=", "BOOTCLASSPATH=", "DEX2OATBOOTCLASSPATH="))]
     args.output.with_suffix(".launch").write_text("\n".join(launch) + "\n")
     receipt = {"source": provenance, "rootfs_sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),

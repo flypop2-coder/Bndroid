@@ -7,6 +7,9 @@ use bndroid_kernel::{
     linux_fs::{Kind, Node, PATH_MAX, Path},
 };
 
+#[cfg(feature = "apk-runtime")]
+mod private;
+
 const EBADF: i64 = 9;
 const EINVAL: i64 = 22;
 const AT_FDCWD: u32 = (-100_i32) as u32;
@@ -258,15 +261,23 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             file(r[0]).and_then(|file| crate::linux_display::ioctl(&file, r[1], r[2]))
         }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
+        #[cfg(feature = "apk-runtime")]
+        34 | 35 | 38 | 45 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
         43 => statfs_path(r[0], r[1]),
         44 => file_statfs(r[0], r[1]),
         #[cfg(feature = "art-runtime")]
         46 => truncate(r[0], r[1]),
         48 => access(r[0], r[1], r[2], 0),
-        56 => open(r[0], r[1], r[2]),
+        56 => open(r[0], r[1], r[2], r[3] as u32),
         57 => process::with_linux_files(|t| t.close(r[0])).map(|_| 0),
         #[cfg(feature = "linux-launch-runtime")]
-        61 => file(r[0]).and_then(|f| crate::linux_security::directory(&f, r[1], r[2])),
+        61 => file(r[0]).and_then(|f| {
+            #[cfg(feature = "apk-runtime")]
+            if let Target::Private { inode, .. } = f.target() {
+                return private::directory(&f, inode, r[1], r[2]);
+            }
+            crate::linux_security::directory(&f, r[1], r[2])
+        }),
         62 => file(r[0]).and_then(|f| f.seek(r[1] as i64, r[2])),
         63 => read(r[0], r[1], r[2], None),
         64 => write(r[0], r[1], r[2]),
@@ -336,6 +347,10 @@ fn truncate(fd: u64, length: u64) -> Result<u64, i64> {
     let opened = file(fd)?;
     if !opened.writable() {
         return Err(EINVAL);
+    }
+    #[cfg(feature = "apk-runtime")]
+    if let Target::Private { inode, .. } = opened.target() {
+        return private::resize(inode, length);
     }
     let memory = opened.memory().ok_or(EINVAL)?;
     process::linux_memfd_resize(memory, length)
@@ -413,6 +428,11 @@ fn write_memory(file: &FileRef, address: u64, count: u64, offset: Option<u64>) -
             .and_then(|p| input(p, &mut bytes[..length]))
             .and_then(|_| {
                 let end = position + total + length as u64;
+                #[cfg(feature = "apk-runtime")]
+                if let Target::Private { inode, .. } = file.target() {
+                    private::resize(inode, end.max(memory.len()))?;
+                    return memory.write(position + total, &bytes[..length]);
+                }
                 if end > memory.len() {
                     process::linux_memfd_resize(memory, end)?;
                 }
@@ -435,7 +455,13 @@ fn write_memory(file: &FileRef, address: u64, count: u64, offset: Option<u64>) -
 }
 fn statfs_path(pathname: u64, output: u64) -> Result<u64, i64> {
     let mut buffer = [0; PATH_MAX + 1];
-    let node = node(AT_FDCWD as u64, name(pathname, &mut buffer)?, true)?;
+    let name = name(pathname, &mut buffer)?;
+    #[cfg(feature = "apk-runtime")]
+    if let Some(path) = private::route(AT_FDCWD as u64, name)? {
+        private::stat_path(&path)?;
+        return private::statfs(output);
+    }
+    let node = node(AT_FDCWD as u64, name, true)?;
     #[cfg(feature = "linux-launch-runtime")]
     if node.path == "sys/fs/selinux" || node.path.starts_with("sys/fs/selinux/") {
         return security_statfs(output);
@@ -445,6 +471,10 @@ fn statfs_path(pathname: u64, output: u64) -> Result<u64, i64> {
 }
 fn file_statfs(fd: u64, output: u64) -> Result<u64, i64> {
     let opened = file(fd)?;
+    #[cfg(feature = "apk-runtime")]
+    if matches!(opened.target(), Target::Private { .. }) {
+        return private::statfs(output);
+    }
     #[cfg(feature = "linux-launch-runtime")]
     if matches!(
         opened.target(),
@@ -535,6 +565,11 @@ fn path(dir: u64, name: &str) -> Result<Path, i64> {
     let opened = file(dir)?;
     match opened.target() {
         Target::Node(node) if node.kind == Kind::Directory => Path::normalize(node.path, name),
+        #[cfg(feature = "apk-runtime")]
+        Target::Private {
+            inode,
+            directory: true,
+        } => process::with_linux_files(|t| t.private.relative(inode, name)),
         _ => Err(20),
     }
 }
@@ -580,8 +615,15 @@ fn target(node: Node<'static>) -> Target {
     }
 }
 
-fn open(dir: u64, address: u64, raw_flags: u64) -> Result<u64, i64> {
+fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> {
     let flags = u32::try_from(raw_flags).map_err(|_| EINVAL)?;
+    let mut buffer = [0; PATH_MAX + 1];
+    let value = name(address, &mut buffer)?;
+    #[cfg(feature = "apk-runtime")]
+    if let Some(path) = private::route(dir, value)? {
+        let now = private::now();
+        return process::with_linux_files(|t| t.open_private(&path, flags, _mode, now));
+    }
     // RDONLY/WRONLY/RDWR, NONBLOCK, LARGEFILE, DIRECTORY, NOFOLLOW, CLOEXEC, PATH.
     if flags & !(3 | 0x800 | O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | 0x80000 | O_PATH) != 0 {
         return Err(if flags & (0x40 | 0x200 | 0x400) != 0 {
@@ -593,8 +635,6 @@ fn open(dir: u64, address: u64, raw_flags: u64) -> Result<u64, i64> {
     if flags & 3 == 3 {
         return Err(EINVAL);
     }
-    let mut buffer = [0; PATH_MAX + 1];
-    let value = name(address, &mut buffer)?;
     let node = node(dir, value, flags & O_NOFOLLOW == 0)?;
     if node.kind == Kind::Symlink && flags & O_PATH == 0 {
         return Err(40);
@@ -666,6 +706,10 @@ fn open(dir: u64, address: u64, raw_flags: u64) -> Result<u64, i64> {
 }
 
 fn fcntl(fd: u64, command: u64, argument: u64) -> Result<u64, i64> {
+    #[cfg(feature = "apk-runtime")]
+    if matches!(command, 1033 | 1034) && matches!(file(fd)?.target(), Target::Private { .. }) {
+        return Err(EINVAL);
+    }
     match command {
         0 | 1030 => process::with_linux_files(|t| t.duplicate(fd, argument, command == 1030)),
         1 => process::with_linux_files(|t| t.fd_flags(fd)),
@@ -731,6 +775,10 @@ fn read(fd: u64, address: u64, count: u64, offset: Option<u64>) -> Result<u64, i
         Target::Node(node) if node.kind == Kind::File => node.data,
         Target::Snapshot { .. } => file.snapshot().ok_or(EBADF)?,
         Target::Node(node) if node.kind == Kind::Directory => return Err(21),
+        #[cfg(feature = "apk-runtime")]
+        Target::Private {
+            directory: true, ..
+        } => return Err(21),
         _ => return Err(29),
     };
     let start = (position as usize).min(bytes.len());
@@ -762,6 +810,10 @@ fn write(fd: u64, address: u64, count: u64) -> Result<u64, i64> {
         }
         #[cfg(feature = "art-runtime")]
         Target::Memory { .. } => write_memory(&file, address, count, None),
+        #[cfg(feature = "apk-runtime")]
+        Target::Private {
+            directory: false, ..
+        } => write_memory(&file, address, count, None),
         #[cfg(feature = "art-runtime")]
         Target::UnixDatagram => write_log_packet(&file, address, count),
         Target::Null => Ok(count.min(0x7ffff000)),
@@ -828,6 +880,11 @@ fn stat(target: Target, address: u64) -> Result<u64, i64> {
         Target::Control(bndroid_kernel::linux_control::Kind::Property) => (0x20201, 0o140666, 0, 0),
         Target::Control(_) => (0x20200, 0o100666, 0, 0),
         Target::Memory { inode, length } => (inode, 0o100777, length, 0),
+        #[cfg(feature = "apk-runtime")]
+        Target::Private { inode, .. } => {
+            let info = process::with_linux_files(|t| t.private.stat_inode(inode))?;
+            return private::stat(info, address);
+        }
         Target::Properties { inode, length } => (inode, 0o100444, length, 0),
         Target::Binder(domain) => (7 + domain as u64, 0o020666, 0, 0),
         Target::EventFd | Target::TimerFd | Target::Epoll => (8, 0o600, 0, 0),
@@ -856,6 +913,10 @@ fn statat(dir: u64, pathname: u64, address: u64, flags: u64) -> Result<u64, i64>
     let target = if value.is_empty() && flags & 0x1000 != 0 {
         file(dir)?.target()
     } else {
+        #[cfg(feature = "apk-runtime")]
+        if let Some(path) = private::route(dir, value)? {
+            return private::stat(private::stat_path(&path)?, address);
+        }
         target(node(dir, value, flags & 0x100 == 0)?)
     };
     stat(target, address)
@@ -865,7 +926,17 @@ fn access(dir: u64, pathname: u64, mode: u64, flags: u64) -> Result<u64, i64> {
         return Err(EINVAL);
     }
     let mut buffer = [0; PATH_MAX + 1];
-    let node = node(dir, name(pathname, &mut buffer)?, flags & 0x100 == 0)?;
+    let value = name(pathname, &mut buffer)?;
+    #[cfg(feature = "apk-runtime")]
+    if let Some(path) = private::route(dir, value)? {
+        let item = private::stat_path(&path)?;
+        return if (item.mode as u64 >> 6) & mode == mode {
+            Ok(0)
+        } else {
+            Err(13)
+        };
+    }
+    let node = node(dir, value, flags & 0x100 == 0)?;
     if mode & 2 != 0
         && !matches!(
             node.path,
@@ -889,6 +960,12 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
     if let Some(number) = path.as_str().strip_prefix("proc/self/fd/") {
         let fd = number.parse::<u64>().map_err(|_| 2)?;
         let opened = file(fd).map_err(|_| 2)?;
+        #[cfg(feature = "apk-runtime")]
+        if let Target::Private { inode, .. } = opened.target() {
+            let bytes = process::with_linux_files(|t| t.private.link(inode))?;
+            let length = bytes.len().min(capacity as usize);
+            return out(output, &bytes[..length]).map(|_| length as u64);
+        }
         if let Some(memory) = opened.memory() {
             let mut bytes = [0; 280];
             let prefix = b"/memfd:";
@@ -923,6 +1000,11 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
         let length = (path.len() + 1).min(capacity as usize);
         return out(output, &absolute[..length]).map(|_| length as u64);
     }
+    #[cfg(feature = "apk-runtime")]
+    if let Some(path) = private::route(dir, value)? {
+        private::stat_path(&path)?;
+        return Err(EINVAL);
+    }
     let node = node(dir, value, false)?;
     if node.kind != Kind::Symlink {
         return Err(EINVAL);
@@ -934,6 +1016,12 @@ fn mmap_file(args: [u64; 6]) -> Result<u64, i64> {
     let opened = file(args[4])?;
     if !opened.readable() {
         return Err(13);
+    }
+    #[cfg(feature = "apk-runtime")]
+    if matches!(opened.target(), Target::Private { .. }) {
+        // No mutable file mappings until COW and cross-process resize
+        // semantics are available for the private volume.
+        return Err(if args[2] & 4 != 0 { 13 } else { 19 });
     }
     #[cfg(feature = "art-runtime")]
     if opened.binder().is_some() {

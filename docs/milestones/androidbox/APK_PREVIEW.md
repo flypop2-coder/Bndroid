@@ -3,7 +3,7 @@
 The [APK runner](../../../scripts/run-android-apk.sh) opens one signed APK on
 Bndroid in QEMU. It uses the [local SDK inputs and package admission checks](APK_BINDING.md).
 Run one guest build at a time. Use trusted APKs on this experimental system.
-The runner retains the APK, screenshots, runtime archive and logs in a local
+The runner saves its receipts, screenshots and logs in a local
 `.bndroid/art-runtime/check.*` directory. Avoid sharing that directory.
 
 ## Quick start
@@ -17,7 +17,9 @@ BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture --native
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture fixtures/androidbox-resource-demo/androidbox-resource-demo.apk
 ```
 
-Wait for the Android screen. The first build prepares the runtime, then two
+Wait for the Android screen. QEMU on macOS scales the portrait display
+to fit the desktop. Set BNDROID_QEMU_DISPLAY to select another QEMU
+display backend. The first build prepares the runtime, then two
 separate VMs start in the guest. In the Counter, **加一** increments the number
 and **清零** resets it. Give the QEMU window focus and press F12 to finish
 the session (Fn-F12 on some keyboards). The preview also expires after about
@@ -44,6 +46,28 @@ and `reset.png`. The screenshots are taken from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
+
+## Compare local runs
+
+Use the directories printed by the runner. The offline report reads only
+the supplied evidence directories and skips other ART profiles. It checks
+the APK and Framework identities against the rootfs receipt and verifies
+stored capture hashes. A failed run retains its status and diagnostics
+without receiving any passing checks. Missing or inconsistent evidence
+produces a nonzero exit. These local receipts assume a trusted host.
+
+```sh
+python3 scripts/android_apk_report.py .bndroid/art-runtime/check.{H29EwN,LIEw3e}
+python3 scripts/android_apk_report.py --json .bndroid/art-runtime/check.{H29EwN,LIEw3e}
+```
+
+Replace the example IDs with your own. The table distinguishes binding,
+private file checks, JNI, Activity start, frame presentation and verified
+taps. The JSON includes full hashes, target SDK, build fingerprint and
+Linux call count where available. Diagnostics group observed Binder calls,
+syscalls, missing services, fatal exceptions and signals. Some calls are
+optional. The report omits raw app messages. It still identifies packages
+and builds, so review it before sharing.
 
 ## Implementation and limits
 
@@ -80,6 +104,30 @@ a successful first frame.
   Detached view invalidation, animations and custom touch behavior can
   differ from an attached window. Apps requiring providers, split APKs or
   other missing services may fail. `full_android_apps` stays false.
+
+## Temporary application files
+
+The target Application runs as UID 10000. Its immutable launch profile names
+the admitted package. Only that process has the two package directories
+under /data/user/0 and /data/user_de/0. The /data/data alias refers to the
+first directory. Both directories belong to one in-memory volume with an
+8 MiB page budget and 256 entries including the default directories. The
+volume uses charged guest pages and disappears when the app exits. The
+separate 8 MiB disk overlay still protects the guest's base image.
+
+Files support independent opens, shared duplicate offsets, append, truncate,
+sync to guest memory, directory queries, rename, deletion and readback
+through already-open descriptors. The package root cannot be removed.
+Paths with parent traversal are rejected. Private file handles cannot be
+sent to another process or mapped as executable code. These limits also
+exclude file mappings for databases, shared storage and persistence across
+guest launches. There is no Android lock screen or data encryption here.
+
+The Counter exercises Android file I/O, append, sync, atomic replacement,
+directory listing, unlink and SharedPreferences XML reload. It reopens the
+count file after every change before updating its label. A new run starts
+at zero. The runtime checks the disk base before releasing the generated
+rootfs and storage images. Set BNDROID_KEEP_RUNTIME_IMAGES=1 to keep them.
 
 ## Native library checks
 
@@ -121,7 +169,9 @@ with a temporary writable overlay and no network device.
 Counter displayed 0, 1, then 0. The initial and final PNGs had identical
 SHA-256 digests. Resources showed its own title and the XML TextView
 “AndroidBox resource-backed view”. That capture exposed three unsupported
-socket-option calls during startup. The native termination check in
+socket-option calls during startup. After adding local socket timeout
+handling, a follow-up run in `check.Tw0q2u` returned the same PNG hash
+with 254,435 Linux calls, zero unknown syscall numbers and zero bad addresses. The native termination check in
 `check.0Ytcsn` returned `apk-application-exit` with one faulted application,
 five reaped processes, 17 reaped threads and zero live pages, tables or file
 descriptions. The application and its parser reused PID slot 4 with different

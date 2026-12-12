@@ -107,12 +107,16 @@ def extract(lines):
     owner = field = None
     codes = {}
     signatures = set()
+    owners = {key[0] for key in (*WANTED, *SIGNATURES)}
     for line in lines:
         if line.startswith("Class #"):
             owner = field = None
-        match = re.search(r"Class descriptor\s+: '([^']+)'", line)
-        if match:
-            owner = match[1]
+        if "Class descriptor" in line:
+            match = re.search(r"Class descriptor\s+: '([^']+)'", line)
+            if match:
+                owner, field = match[1], None
+        if owner not in owners:
+            continue
         match = re.search(r"name\s+: '([^']+)'", line)
         if match:
             field = match[1]

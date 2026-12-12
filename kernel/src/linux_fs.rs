@@ -44,6 +44,9 @@ impl Path {
         }
         Ok(result)
     }
+    pub fn requires_directory(&self) -> bool {
+        self.directory
+    }
     pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.bytes[..self.len])
             .expect("path contains complete UTF-8 components")

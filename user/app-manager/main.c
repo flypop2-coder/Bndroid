@@ -585,10 +585,8 @@ static bool start_activity_services(struct manager *m) {
     m->display = endpoint(m, "android.hardware.display.IDisplayManager", display_transaction);
     m->window = endpoint(m, "android.view.IWindowManager", window_transaction);
     m->settings = endpoint(m, "android.content.IContentProvider", settings_transaction);
-    m->user = endpoint(m, "android.os.IUserManager", user_transaction);
-    return m->settings && m->user && m->api.add(m->user, "user") == EX_NONE && m->token && m->client &&
-           m->started && m->display && m->window && m->api.add(m->display, "display") == EX_NONE &&
-           m->api.add(m->window, "window") == EX_NONE;
+    return m->settings && m->token && m->client && m->started && m->display && m->window &&
+           m->api.add(m->display, "display") == EX_NONE && m->api.add(m->window, "window") == EX_NONE;
 }
 
 static void close_activity_services(struct manager *m) {
@@ -604,7 +602,6 @@ static void close_activity_services(struct manager *m) {
     AIBinder_decStrong(m->client);
     AIBinder_decStrong(m->started);
     AIBinder_decStrong(m->settings);
-    AIBinder_decStrong(m->user);
     AIBinder_decStrong(m->display);
     AIBinder_decStrong(m->window);
 }
@@ -664,8 +661,11 @@ int main(int argc, char **argv) {
     if (m.pkg.name) {
         pm = endpoint(&m, PACKAGE_DESCRIPTOR, packages);
         permission = endpoint(&m, PERMISSION_DESCRIPTOR, permissions);
-        if (!pm || !permission || m.api.add(pm, "package") != EX_NONE ||
-            m.api.add(permission, "permissionmgr") != EX_NONE)
+        // Credential-protected preferences can be opened in Application.onCreate
+        // even if the launch ends before any Activity is created.
+        m.user = endpoint(&m, "android.os.IUserManager", user_transaction);
+        if (!pm || !permission || !m.user || m.api.add(m.user, "user") != EX_NONE ||
+            m.api.add(pm, "package") != EX_NONE || m.api.add(permission, "permissionmgr") != EX_NONE)
             return 74;
     }
     if (m.pkg.launch_activity && !start_activity_services(&m))
@@ -683,6 +683,8 @@ int main(int argc, char **argv) {
     }
     if (m.pkg.launch_activity)
         close_activity_services(&m);
+    if (m.user)
+        AIBinder_decStrong(m.user);
     if (pm)
         AIBinder_decStrong(pm);
     if (permission)

@@ -906,6 +906,7 @@ fn configure_linux_launch() {
             )
             .replace("Grant {", "bndr_sm::service_authority::Grant {"),
         );
+        source.push_str(&format!("data_package: {:?},\n", profile.data_package));
         source.push_str(&format!("credentials: bndroid_kernel::linux_launch::Credentials {{ uid: {}, gid: {} }}, manager_domains: {}, device_grants: {},\n}},\n",
             profile.credentials.uid, profile.credentials.gid, profile.manager_domains, profile.device_grants));
     }

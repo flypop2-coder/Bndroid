@@ -37,6 +37,7 @@ pub struct Profile {
     pub credentials: Credentials,
     pub manager_domains: u8,
     pub device_grants: u8,
+    pub data_package: Option<&'static str>,
     pub service_grants: &'static [bndr_sm::service_authority::Grant<'static>],
     pub property_grants: &'static [&'static str],
     pub control_grants: &'static [&'static str],
@@ -53,6 +54,7 @@ pub struct Parsed<'a> {
     pub credentials: Credentials,
     pub manager_domains: u8,
     pub device_grants: u8,
+    pub data_package: Option<&'a str>,
     pub service_grants: Vec<bndr_sm::service_authority::Grant<'a>>,
     pub property_grants: Vec<&'a str>,
     pub control_grants: Vec<&'a str>,
@@ -65,6 +67,7 @@ impl Default for Parsed<'_> {
             credentials: Credentials::APPLICATION,
             manager_domains: 7,
             device_grants: 0,
+            data_package: None,
             service_grants: Vec::new(),
             property_grants: Vec::new(),
             control_grants: Vec::new(),
@@ -99,6 +102,7 @@ pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
                     || gid_seen
                     || domains_seen
                     || current.device_grants != 0
+                    || current.data_package.is_some()
                     || !current.service_grants.is_empty()
                     || !current.property_grants.is_empty()
                     || !current.control_grants.is_empty()
@@ -116,6 +120,19 @@ pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
                 domains_seen = false;
             }
             "arg" => current.arguments.push(value),
+            "data_package" => {
+                if current.data_package.is_some()
+                    || value.len() > 64
+                    || !value.contains('.')
+                    || !value.split('.').all(|part| {
+                        part.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    })
+                {
+                    return Err("invalid or duplicate private data package");
+                }
+                current.data_package = Some(value);
+            }
             "device_grant" => {
                 let right = match value {
                     "scanout" => SCANOUT,
@@ -241,6 +258,15 @@ fn validate(profile: &Parsed<'_>) -> Result<(), &'static str> {
     {
         return Err("second argument must be a canonical absolute executable path");
     }
+    if profile.data_package.is_some()
+        && (profile.credentials != Credentials::APPLICATION
+            || profile.manager_domains != 0
+            || profile.device_grants != 0
+            || *executable != "/system/bin/app_process64"
+            || !profile.arguments.contains(&"android.app.ActivityThread"))
+    {
+        return Err("private data requires an unprivileged application launch");
+    }
     let bytes = (1 + profile.arguments.len() + 1 + profile.environment.len() + 1 + 18 * 2) * 8
         + profile
             .arguments
@@ -338,6 +364,31 @@ mod tests {
             assert!(parse(&format!("{text}{field}")).is_err());
         }
     }
+    #[test]
+    fn data_grant_requires_a_canonical_application_identity() {
+        let text = "arg=/apex/com.android.runtime/bin/linker64\narg=/system/bin/app_process64\narg=android.app.ActivityThread\nbinder_managers=0\ndata_package=org.example\n";
+        assert_eq!(parse(text).unwrap()[0].data_package, Some("org.example"));
+        for bad in [
+            "org",
+            "org..bad",
+            "../outside",
+            "org.1demo",
+            "org.demo/child",
+            "org.demo-",
+        ] {
+            assert!(parse(&text.replace("org.example", bad)).is_err());
+        }
+        for extra in [
+            "uid=1001",
+            "gid=1000",
+            "device_grant=scanout",
+            "data_package=org.two",
+        ] {
+            assert!(parse(&format!("{text}{extra}")).is_err());
+        }
+        assert!(parse(&text.replace("android.app.ActivityThread", "PackageStage")).is_err());
+    }
+
     #[test]
     fn device_grants_are_explicit_and_profile_local() {
         let text = format!(

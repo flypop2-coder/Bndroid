@@ -11,6 +11,7 @@ usage() {
   echo "--window opens a software preview. Click inside QEMU and finish with F12."
   echo "--capture saves the guest screen and exercises Counter input headlessly."
   echo "BNDROID_ART_ACCEL=hvf selects Apple Silicon acceleration. Default is tcg."
+  echo "Set BNDROID_KEEP_RUNTIME_IMAGES=1 to retain the generated rootfs and disk."
 }
 mode=""
 native=""

@@ -39,6 +39,8 @@ pub mod linux_launch;
 pub mod linux_memfd;
 pub mod linux_pages;
 pub mod linux_poll;
+#[cfg(feature = "apk-runtime")]
+pub mod linux_private;
 pub mod linux_proc;
 pub mod linux_properties;
 pub mod linux_signal;

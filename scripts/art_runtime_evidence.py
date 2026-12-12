@@ -67,7 +67,7 @@ def apk_status(text, package, attached, client, exits):
         result = parse_marker(line + "\n", "COUNTER_APPLICATION_OK")
         if (not result or app != entries[1][0]
                 or any(result.get(k) != bound[k] for k in ("pid", "uid", "package"))
-                or any(result.get(k) != "1" for k in ("resources", "package_info", "class_loader", "main_looper"))):
+                or any(result.get(k) != "1" for k in ("resources", "package_info", "class_loader", "main_looper", "private_files", "preferences"))):
             return "invalid-apk-code-proof"
         if package.get("native_demo"):
             path = f"/data/app/{package['package']}/lib/arm64/libcounter.so"
@@ -585,6 +585,7 @@ def main():
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_application_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),
+               "counter_private_files_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),
                "package": package,
                "service_bridge_verified": mode in ("framework-bridge", "framework-client") and status == mode + "-passed",
                "framework_service_client_verified": mode == "framework-client" and status == "framework-client-passed",

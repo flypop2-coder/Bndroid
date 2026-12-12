@@ -1,0 +1,170 @@
+//! Android session volume syscall adapters. Do not hold a mutable process
+//! table reference while resolving another descriptor or copying user bytes.
+use super::{
+    AT_FDCWD, EBADF, EINVAL, FileRef, O_PATH, PATH_MAX, Path, Target, file, name, out, path,
+    process, runtime,
+};
+use bndroid_kernel::linux_private::{MAX_BYTES, MAX_ENTRIES, Stat};
+
+pub fn now() -> u64 {
+    runtime::event_clock_times().1 as u64
+}
+
+pub fn route(dir: u64, name: &str) -> Result<Option<Path>, i64> {
+    // Keep the ordinary linker/framework lookup path cheap. Only a relative
+    // path or an alias may need a descriptor lookup or normalization.
+    if name.starts_with('/')
+        && !name.starts_with("/data/")
+        && !name.starts_with("//")
+        && !name.starts_with("/./")
+    {
+        return Ok(None);
+    }
+    let path = path(dir, name)?;
+    process::with_linux_files(|t| t.private.route(&path))
+}
+
+fn owned(dir: u64, address: u64) -> Result<Path, i64> {
+    let mut bytes = [0; PATH_MAX + 1];
+    route(dir, name(address, &mut bytes)?)?.ok_or(30)
+}
+
+pub fn stat_path(path: &Path) -> Result<Stat, i64> {
+    process::with_linux_files(|t| t.private.stat(path))
+}
+
+pub fn resize(inode: u64, length: u64) -> Result<u64, i64> {
+    let stamp = now();
+    process::with_linux_files(|t| t.private.resize(inode, length, stamp))
+}
+
+fn inode(fd: u64) -> Result<u64, i64> {
+    let opened = file(fd)?;
+    if opened.flags() & O_PATH != 0 {
+        return Err(EBADF);
+    }
+    match opened.target() {
+        Target::Private { inode, .. } => Ok(inode),
+        Target::Node(_) => Err(30),
+        _ => Err(EINVAL),
+    }
+}
+
+#[inline(never)]
+pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
+    let stamp = now();
+    match r[8] {
+        34 => {
+            let path = owned(r[0], r[1])?;
+            process::with_linux_files(|t| t.private.mkdir(path, r[2] as u32, stamp))
+        }
+        35 => {
+            if r[2] & !0x200 != 0 {
+                return Err(EINVAL);
+            }
+            let path = owned(r[0], r[1])?;
+            process::with_linux_files(|t| t.private.unlink(&path, r[2] != 0, stamp))
+        }
+        38 | 276 => {
+            let flags = if r[8] == 276 { r[4] } else { 0 };
+            if flags & !1 != 0 {
+                return Err(EINVAL);
+            }
+            let source = owned(r[0], r[1])?;
+            let dest = owned(r[2], r[3])?;
+            process::with_linux_files(|t| t.private.rename(&source, &dest, flags != 0, stamp))
+        }
+        45 => {
+            let info = stat_path(&owned(AT_FDCWD as u64, r[0])?)?;
+            if info.mode & 0o200 == 0 {
+                return Err(13);
+            }
+            resize(info.inode, r[1])
+        }
+        52 | 53 => {
+            let (ino, mode) = if r[8] == 52 {
+                (inode(r[0])?, r[1])
+            } else {
+                (stat_path(&owned(r[0], r[1])?)?.inode, r[2])
+            };
+            process::with_linux_files(|t| t.private.chmod(ino, mode as u32))
+        }
+        54 | 55 => {
+            let (uid, gid) = if r[8] == 55 {
+                inode(r[0])?;
+                (r[1], r[2])
+            } else {
+                if r[4] & !0x100 != 0 {
+                    return Err(EINVAL);
+                }
+                stat_path(&owned(r[0], r[1])?)?;
+                (r[2], r[3])
+            };
+            let credentials = process::linux_current_credentials();
+            if ![credentials.uid, u32::MAX].contains(&(uid as u32))
+                || ![credentials.gid, u32::MAX].contains(&(gid as u32))
+            {
+                return Err(1);
+            }
+            Ok(0)
+        }
+        // All file data and namespace changes commit synchronously to the
+        // temporary volume. No durable storage survives the guest.
+        82 | 83 => inode(r[0]).map(|_| 0),
+        _ => Err(38),
+    }
+}
+
+pub fn directory(file: &FileRef, inode: u64, address: u64, count: u64) -> Result<u64, i64> {
+    if !file.readable() {
+        return Err(EBADF);
+    }
+    let (bytes, offset) = process::with_linux_files(|t| {
+        t.private
+            .list(inode, file.position() as usize, count.min(16384) as usize)
+    })?;
+    out(address, &bytes)?;
+    file.set_position(offset as u64);
+    Ok(bytes.len() as u64)
+}
+
+pub fn stat(info: Stat, address: u64) -> Result<u64, i64> {
+    let mut bytes = [0; 128];
+    let credentials = process::linux_current_credentials();
+    let mode = info.mode | if info.directory { 0o040000 } else { 0o100000 };
+    bytes[..8].copy_from_slice(&3u64.to_le_bytes());
+    bytes[8..16].copy_from_slice(&info.inode.to_le_bytes());
+    bytes[16..20].copy_from_slice(&mode.to_le_bytes());
+    bytes[20..24].copy_from_slice(&u32::from(info.linked).to_le_bytes());
+    bytes[24..28].copy_from_slice(&credentials.uid.to_le_bytes());
+    bytes[28..32].copy_from_slice(&credentials.gid.to_le_bytes());
+    bytes[48..56].copy_from_slice(&info.length.to_le_bytes());
+    bytes[56..60].copy_from_slice(&4096u32.to_le_bytes());
+    bytes[64..72].copy_from_slice(&(info.length.div_ceil(4096) * 8).to_le_bytes());
+    for at in [72, 88, 104] {
+        bytes[at..at + 8].copy_from_slice(&(info.modified / 1_000_000_000).to_le_bytes());
+        bytes[at + 8..at + 16].copy_from_slice(&(info.modified % 1_000_000_000).to_le_bytes());
+    }
+    out(address, &bytes).map(|_| 0)
+}
+
+pub fn statfs(output: u64) -> Result<u64, i64> {
+    let mut bytes = [0; 120];
+    let (blocks, slots) = process::with_linux_files(|t| t.private.available());
+    for (offset, value) in [
+        (0, 0x0102_1994_u64),
+        (8, 4096),
+        (16, MAX_BYTES / 4096),
+        (24, blocks),
+        (32, blocks),
+        (40, MAX_ENTRIES as u64),
+        (48, slots as u64),
+        (56, 3),
+        (64, 255),
+        (72, 4096),
+        (80, 2 | 4 | 8),
+    ] {
+        bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    out(output, &bytes).map(|_| 0)
+}

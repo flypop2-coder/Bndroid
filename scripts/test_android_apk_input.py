@@ -61,6 +61,9 @@ class PackageTests(unittest.TestCase):
         self.assertEqual([p["uid"] for p in profiles], [1000, 1001, 10000, 1002, 1003])
         self.assertEqual(profiles[1]["args"][-3:], ["a" * 64, "36", "7"])
         self.assertEqual(profiles[3]["args"], ["--bound"])
+        self.assertIn((2, "u:object_r:user_service:s0"), profiles[2]["service_grants"])
+        self.assertFalse(any("window_service" in name for _, name in profiles[2]["service_grants"]))
+        self.assertEqual([p.get("data_package") for p in profiles], [None, None, "org.example.demo", None, None])
         for p in profiles[2:]:
             self.assertFalse(p["property_grants"] or p["control_grants"] or p["binder_managers"])
             self.assertTrue(all(rights == 2 for rights, _ in p["service_grants"]))

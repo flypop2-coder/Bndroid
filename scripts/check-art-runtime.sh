@@ -13,10 +13,35 @@ mkdir -p "$ROOT/.bndroid/art-runtime"
 ARTIFACTS="$(mktemp -d "$ROOT/.bndroid/art-runtime/check.XXXXXX")"
 export BNDROID_ART_PROBE_DIR="$ARTIFACTS"
 echo "Building $BNDROID_ART_MODE in $ARTIFACTS"
+if [[ "$BNDROID_ART_MODE" == framework-apk && "${BNDROID_KEEP_RUNTIME_IMAGES:-0}" != 1 ]]; then
+  # These two files were created solely for our own QEMU invocation.
+  # Keep receipts, diagnostics, screenshots and signed test APKs.
+  trap 'rm -f -- "$ARTIFACTS/rootfs.tar" "$ARTIFACTS/storage.raw"' EXIT
+fi
 "$ROOT/fixtures/art-runtime/build.sh" >"$ARTIFACTS/dex-build.log" 2>&1 || { tail -60 "$ARTIFACTS/dex-build.log" >&2; exit 1; }
 python3 "$ROOT/scripts/build-art-rootfs.py" --runtime "$RUNTIME" --dex "$ARTIFACTS/probe.dex" --mode "$BNDROID_ART_MODE" --output "$ARTIFACTS/rootfs.tar" >"$ARTIFACTS/rootfs-build.log"
 export BNDROID_LINUX_APP_ELF="$RUNTIME/linker64"
 export BNDROID_LINUX_LAUNCH_CONFIG="$ARTIFACTS/rootfs.launch"
+if [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
+  # A fresh evidence directory must not invalidate the kernel for identical
+  # launch bytes. Cargo still tracks changes to the profile and all sources.
+  BNDROID_LINUX_LAUNCH_CONFIG="$(python3 - "$ARTIFACTS/rootfs.launch" "$ROOT/target/art-build/launch" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+import tempfile
+source, cache = map(Path, sys.argv[1:])
+data = source.read_bytes()
+cache.mkdir(parents=True, exist_ok=True)
+dest = cache / (hashlib.sha256(data).hexdigest() + ".launch")
+if not dest.exists() or dest.read_bytes() != data:
+    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as output:
+        output.write(data)
+    Path(output.name).replace(dest)
+print(dest)
+PY
+)"
+fi
 FEATURES=art-runtime
 USER_FEATURES=art-runtime
 CPU_ARGS=(-accel tcg -cpu cortex-a72)
@@ -45,7 +70,13 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   if [[ -n "${BNDROID_APK_SCREEN:-}" ]]; then
     FEATURES+=,apk-display
     if [[ "$BNDROID_APK_SCREEN" == --window ]]; then
-      DISPLAY_ARGS=(-name "Bndroid APK")
+      if [[ -n "${BNDROID_QEMU_DISPLAY:-}" ]]; then
+        DISPLAY_ARGS=(-name "Bndroid APK" -display "$BNDROID_QEMU_DISPLAY")
+      elif [[ "$(uname -s)" == Darwin ]]; then
+        DISPLAY_ARGS=(-name "Bndroid APK" -display cocoa,show-cursor=on,zoom-to-fit=on)
+      else
+        DISPLAY_ARGS=(-name "Bndroid APK")
+      fi
     fi
   fi
 elif [[ "$BNDROID_ART_MODE" == framework-activitythread ]]; then
@@ -66,6 +97,7 @@ CARGO_TARGET_DIR="$ROOT/target/art-build" BNDROID_PROFILE=release \
   "$ROOT/scripts/build-kernel.sh" >"$ARTIFACTS/kernel-build.log" 2>&1 || { tail -60 "$ARTIFACTS/kernel-build.log" >&2; exit 1; }
 BNDROID_STORAGE_IMAGE="$ARTIFACTS/storage.raw" "$ROOT/scripts/build-storage-image.sh" >"$ARTIFACTS/storage-build.log"
 build_storage_qemu_args "$ARTIFACTS/storage.raw" modern writable-temporary
+echo "Starting $BNDROID_ART_MODE in QEMU (${BNDROID_ART_ACCEL:-tcg}) with temporary storage"
 python3 "$ROOT/scripts/art_runtime_evidence.py" "$ARTIFACTS" \
   qemu-system-aarch64 -machine virt,gic-version=2,secure=off,virtualization=off \
   "${CPU_ARGS[@]}" -smp 1 -m "$MEMORY" "${DISPLAY_ARGS[@]}" -monitor none -nic none \

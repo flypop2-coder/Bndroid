@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Session storage and APK evidence — December 13, 2026
+
+The supervised app has an 8 MiB [private file volume](docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files)
+in guest memory. It holds user 0's package data for the life of the app.
+The Counter exercised file operations, atomic replacement, two Android
+SharedPreferences commits and an XML reload under a different name.
+The runner now removes the generated rootfs and disk after checking the
+base. The [offline report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs)
+compares saved package receipts, capture hashes and observed API gaps.
+
+The Java run made 224,726 Linux calls. The JNI preview made 256,687 calls,
+reaped all 20 threads and displayed 0, 1 and 0. Neither run reported unknown
+syscalls or bad addresses. The same signed JNI app loaded at different
+addresses across two guests. A separate intentional SIGKILL produced a
+failed app result with cleanup. Host checks passed 1,191 workspace tests,
+459 kernel tests in each APK configuration, 57 Python tests, and host and
+AArch64 lint. Persistence, databases and general scoped storage remain open.
+
 ## Activity preview and arm64 JNI — December 13, 2026
 
 The [software preview](docs/milestones/androidbox/APK_PREVIEW.md) uses the

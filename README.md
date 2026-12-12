@@ -63,7 +63,7 @@ The tour exercises Calculator, shared appearance/accessibility settings, and the
 
 ### Run an APK through Android Framework
 
-Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. Each run uses a fresh temporary disk. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
+Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. Each run uses a fresh temporary disk. App-private files last for one session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 
 ```sh
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --window
@@ -72,7 +72,7 @@ BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture fixtures/androidbox
 ```
 Click the Counter buttons in QEMU and press F12 to finish. The headless capture command saves the actual guest screen, taps both Counter buttons and checks the changes. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
 
-Omitting the display option runs only the Application callback. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a single trusted local APK. General compatibility remains in progress.
+Omitting the display option runs only the Application callback. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a single trusted local APK. The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 
 For the underlying kernel boot checks:
 

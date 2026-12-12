@@ -31,15 +31,29 @@ pub enum Target {
     Console,
     Random,
     Node(Node<'static>),
-    Snapshot { path: &'static str, inode: u64 },
+    Snapshot {
+        path: &'static str,
+        inode: u64,
+    },
     UnixDatagram,
-    Memory { inode: u64, length: u64 },
+    Memory {
+        inode: u64,
+        length: u64,
+    },
+    #[cfg(feature = "apk-runtime")]
+    Private {
+        inode: u64,
+        directory: bool,
+    },
     Binder(crate::linux_binder::Domain),
     EventFd,
     TimerFd,
     Epoll,
     Control(crate::linux_control::Kind),
-    Properties { inode: u64, length: u64 },
+    Properties {
+        inode: u64,
+        length: u64,
+    },
 }
 
 struct Description {
@@ -114,6 +128,21 @@ impl FileRef {
             None,
             None,
         )
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub(crate) fn private_view(&self, directory: bool, flags: u32) -> Result<Self, i64> {
+        let inode = self.memory().ok_or(EINVAL)?.inode();
+        let view = Self::try_new(Target::Private { inode, directory }, flags)?;
+        // This description has not been published yet. Each open owns its
+        // offset, while all views retain the same file across rename/unlink.
+        unsafe {
+            (*view.0.as_ptr()).native_backing = Some(self.clone());
+        }
+        Ok(view)
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub(crate) fn only_reference(&self) -> bool {
+        self.inner().strong.load(Ordering::Acquire) == 1
     }
     pub fn try_properties() -> Result<Self, i64> {
         let memory = crate::linux_memfd::MemoryFile::new(b"native-properties", 0)?;
@@ -243,6 +272,10 @@ impl FileRef {
         unsafe { self.0.as_ref() }
     }
     pub fn target(&self) -> Target {
+        #[cfg(feature = "apk-runtime")]
+        if matches!(self.inner().target, Target::Private { .. }) {
+            return self.inner().target;
+        }
         if let Target::Properties { .. } = self.inner().target {
             let memory = self.memory().unwrap();
             return Target::Properties {
@@ -259,6 +292,16 @@ impl FileRef {
         }
     }
     pub fn memory(&self) -> Option<&crate::linux_memfd::MemoryFile> {
+        #[cfg(feature = "apk-runtime")]
+        if matches!(
+            self.inner().target,
+            Target::Private {
+                directory: true,
+                ..
+            }
+        ) {
+            return None;
+        }
         self.inner()
             .memory
             .as_ref()
@@ -373,6 +416,14 @@ impl FileRef {
         let end = match self.target() {
             Target::Node(node) if node.kind == Kind::File => Some(node.data.len() as u64),
             Target::Node(_) => return Err(EBADF),
+            #[cfg(feature = "apk-runtime")]
+            Target::Private {
+                directory: true, ..
+            } => None,
+            #[cfg(feature = "apk-runtime")]
+            Target::Private {
+                directory: false, ..
+            } => Some(self.memory().ok_or(EBADF)?.len()),
             Target::Snapshot { .. } => None, // proc seq-file: SEEK_SET/CUR only.
             Target::Memory { length, .. } | Target::Properties { length, .. } => Some(length),
             _ => return Err(ESPIPE),
@@ -429,6 +480,8 @@ pub struct Table {
     // Process construction runs on a fixed kernel stack. Keep larger linker
     // descriptor tables in fallibly allocated storage, not in copied frames.
     entries: Vec<Option<Descriptor>>,
+    #[cfg(feature = "apk-runtime")]
+    pub private: crate::linux_private::Volume,
 }
 impl Table {
     /// Reserve every destination before installing any descriptor. These are
@@ -482,6 +535,8 @@ impl Table {
     pub const fn empty() -> Self {
         Self {
             entries: Vec::new(),
+            #[cfg(feature = "apk-runtime")]
+            private: crate::linux_private::Volume::empty(),
         }
     }
     pub fn standard() -> Result<Self, i64> {
@@ -528,6 +583,21 @@ impl Table {
         self.get(descriptor)?;
         self.entries[descriptor as usize] = None;
         Ok(())
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn open_private(
+        &mut self,
+        path: &crate::linux_fs::Path,
+        flags: u32,
+        mode: u32,
+        now: u64,
+    ) -> Result<u64, i64> {
+        self.ensure_storage()?;
+        if self.entries.iter().all(Option::is_some) {
+            return Err(EMFILE);
+        }
+        let file = self.private.open(path, flags, mode, now)?;
+        self.insert(file, 0, flags & 0x80000 != 0)
     }
     pub fn insert(&mut self, file: FileRef, minimum: u64, close_on_exec: bool) -> Result<u64, i64> {
         let first = usize::try_from(minimum).map_err(|_| EINVAL)?;
