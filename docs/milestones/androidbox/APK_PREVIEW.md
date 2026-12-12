@@ -58,15 +58,20 @@ The [notebook](../../../fixtures/art-runtime/notes) targets Android 15
 (API 35). It starts with a focused multiline Android EditText on the
 Android 16 runtime. Type with the physical keyboard. 保存 commits the note
 to the current session, 清空 clears the editor, and 读回 restores the last
-saved text. F12 ends the session and releases the private files. Do not use
+saved text. 上一版 and 下一版 move through the most recent 20 saves.
+These actions replace the editor contents. Save a draft before navigating
+away. Each operation closes the database and a fresh connection reads the
+selected revision. F12 ends the session and releases the private files. Do not use
 the demo for sensitive information or notes that need to survive a reboot.
 
 In capture mode QEMU sends 12 key presses, including a line break and a
-correction with Backspace. It then taps the three buttons and saves
-typed.png, saved.png, cleared.png and restored.png alongside the initial
-screen. The capture build verifies the complete two-line sample at save
-time. The host compares both text regions across the four images, omits
-the blinking cursor and checks the order of the app's three callbacks.
+correction with Backspace. Six taps save the first line, save the completed
+two-line version, clear, restore and navigate in both directions. The
+host captures each stage and compares the two text regions without the
+blinking cursor. The capture build checks the full text of both versions
+after separate commits, rolled-back deletes and database reopens. It
+requires WAL mode and a successful SQLite integrity check. The kernel
+reports aggregate lock and mapping counts for the same application PID.
 
 The same keyboard path is available to focused Android text editors in
 other previewed applications. The display broker owns the keyboard and
@@ -188,9 +193,20 @@ Files support independent opens, shared duplicate offsets, append, truncate,
 sync to guest memory, directory queries, rename, deletion and readback
 through already-open descriptors. The package root cannot be removed.
 Paths with parent traversal are rejected. Private file handles cannot be
-sent to another process or mapped as executable code. These limits also
-exclude file mappings for databases, shared storage and persistence across
-guest launches. There is no Android lock screen or data encryption here.
+sent to another process or mapped as executable code. Shared mappings of
+regular private files alias the charged guest pages. A truncate removes
+stale translations before freeing pages. A read-only descriptor cannot
+obtain write permission via mprotect. Copy-on-write mappings of these
+files, shared external storage and persistence across guest launches
+remain unavailable. There is no Android lock screen or data encryption here.
+
+The private volume implements POSIX process-owned byte range locks
+(F_GETLK, F_SETLK and F_SETLKW). One process owns the volume. Threads
+and independent opens share its locks, and closing any ordinary
+descriptor for an inode releases them. There are up to 128 ranges per
+inode. Multi-process SQLite and cross-process lock contention are out of
+scope. The notebook uses the platform SQLiteOpenHelper and WAL with an
+ordinary database file in this in-memory namespace.
 
 The Counter exercises Android file I/O, append, sync, atomic replacement,
 directory listing, unlink and SharedPreferences XML reload. It reopens the

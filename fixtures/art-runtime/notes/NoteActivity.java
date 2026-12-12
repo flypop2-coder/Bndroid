@@ -1,27 +1,41 @@
 package org.bndroid.notes;
 
 import android.app.Activity;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
 
-/** Single-session scratchpad. Captures verify content without logging user text. */
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** A session-local editor. No note contents or raw key events in diagnostics. */
 public final class NoteActivity extends Activity {
+    private static final String TAG = "bndroid-notes";
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private EditText body;
-    private TextView state, count;
-    private SharedPreferences notes;
+    private TextView state, count, version;
+    private View previous, next, save, restore, clear;
+    private long selected;
+    private int number, total;
+    private boolean busy;
+    private int edits;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(R.layout.note);
-        notes = getSharedPreferences("notebook", MODE_PRIVATE);
         body = findViewById(R.id.body);
         count = findViewById(R.id.count);
         state = findViewById(R.id.state);
+        version = findViewById(R.id.version);
+        previous = findViewById(R.id.previous);
+        next = findViewById(R.id.next);
+        clear = findViewById(R.id.clear);
+        restore = findViewById(R.id.restore);
+        save = findViewById(R.id.save);
         body.setShowSoftInputOnFocus(false);
         state.setText(R.string.empty);
         count.setText(getString(R.string.count, 0));
@@ -29,35 +43,103 @@ public final class NoteActivity extends Activity {
             public void beforeTextChanged(CharSequence text, int start, int removed, int added) {}
             public void onTextChanged(CharSequence text, int start, int removed, int added) {}
             public void afterTextChanged(Editable text) {
+                edits++;
                 count.setText(getString(R.string.count, text.length()));
                 state.setText(R.string.edited);
             }
         });
-        findViewById(R.id.save).setOnClickListener(v -> {
-            String text = body.getText().toString();
-            boolean savedNote = notes.edit().putString("body", text).commit();
-            state.setText(savedNote ? R.string.saved : R.string.error);
-            if (BuildConfig.CAPTURE && savedNote && text.equals(notes.getString("body", null))) {
-                Log.i("bndroid-notes", "NOTE_SAVED");
-                if ("Bndroid\n42".equals(text)) Log.i("bndroid-notes", "NOTE_SAMPLE_MATCH");
-            }
-        });
-        findViewById(R.id.clear).setOnClickListener(v -> {
+        save.setOnClickListener(v -> transact(body.getText().toString(), 0));
+        restore.setOnClickListener(v -> transact(null, 0));
+        previous.setOnClickListener(v -> transact(null, -1));
+        next.setOnClickListener(v -> transact(null, 1));
+        clear.setOnClickListener(v -> {
             body.setText("");
-            if (BuildConfig.CAPTURE && body.length() == 0) Log.i("bndroid-notes", "NOTE_CLEARED");
+            state.setText(R.string.cleared);
+            if (BuildConfig.CAPTURE && body.length() == 0) Log.i(TAG, "NOTE_CLEARED");
         });
-        findViewById(R.id.restore).setOnClickListener(v -> {
-            String restored = notes.getString("body", null);
-            if (restored == null) {
-                state.setText(R.string.empty);
-                return;
-            }
-            body.setText(restored);
-            body.setSelection(body.length());
-            state.setText(R.string.restored);
-            if (BuildConfig.CAPTURE && restored.contentEquals(body.getText()))
-                Log.i("bndroid-notes", "NOTE_RESTORED");
-        });
+        buttons();
         body.requestFocus();
+    }
+
+    private void buttons() {
+        previous.setEnabled(!busy && number > 1);
+        next.setEnabled(!busy && number < total);
+        restore.setEnabled(!busy && total != 0);
+        save.setEnabled(!busy);
+        clear.setEnabled(!busy);
+        version.setText(total == 0 ? getString(R.string.history) :
+                getString(R.string.version, number, total));
+    }
+
+    private void transact(String write, int direction) {
+        if (busy) return;
+        busy = true;
+        buttons();
+        int before = edits;
+        long id = selected;
+        state.setText(write == null ? R.string.reading : R.string.saving);
+        worker.execute(() -> {
+            try {
+                if (write != null) {
+                    try (NoteStore store = new NoteStore(getApplicationContext())) {
+                        store.save(write);
+                    }
+                }
+                NoteStore.Revision result;
+                try (NoteStore store = new NoteStore(getApplicationContext())) {
+                    result = store.read(id, direction);
+                }
+                if (result == null || (write != null && !write.equals(result.text)))
+                    throw new IllegalStateException("Missing revision after reopen");
+                runOnUiThread(() -> complete(result, write != null, direction, before));
+            } catch (RuntimeException error) {
+                if (BuildConfig.CAPTURE) {
+                    Log.e(TAG, "NOTE_DATABASE_ERROR", error);
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    busy = false;
+                    state.setText(R.string.error);
+                    buttons();
+                });
+            }
+        });
+    }
+
+    private void complete(NoteStore.Revision row, boolean wrote, int direction, int before) {
+        if (isFinishing() || isDestroyed()) return;
+        busy = false;
+        // Text typed while a query is running must survive its completion.
+        if (wrote || before == edits) {
+            selected = row.id;
+            number = row.number;
+            total = row.total;
+        }
+        buttons();
+        if (before != edits) {
+            state.setText(R.string.edited);
+            return;
+        }
+        if (!wrote) {
+            body.setText(row.text);
+            body.setSelection(body.length());
+        }
+        state.setText(wrote ? R.string.saved : R.string.restored);
+        if (BuildConfig.CAPTURE && row.text.contentEquals(body.getText())) {
+            String expected = number == 1 ? "Bndroid" : "Bndroid\n42";
+            if (total > 2 || !expected.equals(row.text))
+                throw new IllegalStateException("Wrong notebook version");
+            String action = wrote ? (total == 1 ? "FIRST" : "SAVED") :
+                    direction < 0 ? "PREVIOUS" : direction > 0 ? "LATEST" : "RESTORED";
+            Log.i(TAG, "NOTE_" + action + " version=" + number + " total=" + total);
+            if (wrote && total == 2) Log.i(TAG, "NOTE_SAMPLE_MATCH");
+            if (direction > 0 && number == 2 && total == 2)
+                Log.i(TAG, "NOTE_SQLITE_OK wal=1 reopen=1 rollback=1 integrity=1 versions=2");
+        }
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdown();
+        super.onDestroy();
     }
 }

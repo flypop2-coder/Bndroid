@@ -2,6 +2,29 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## SQLite-backed notebook history — December 13, 2026
+
+The [notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard)
+now uses Android SQLiteOpenHelper and keeps 20 revisions in the
+session-private volume. The integrated capture saved a one-line draft
+and its two-line revision. After each commit the capture build deleted
+all rows in an uncommitted transaction, rolled back, closed the helper
+and read the saved record through a fresh connection. It checked WAL
+mode, SQLite integrity and the full text. Six taps exercised save,
+clear, restore and both navigation directions. The guest presented
+36 frames with 12 keyboard events, 313 record lock updates and seven
+shared file mappings. The host checked eight screenshots and verified
+that the two saved revisions remained distinct.
+
+The notebook, original SDK Paint and arm64 JNI Counter passed the grouped
+HVF run. Each reported zero unknown syscalls, zero bad addresses, 21
+reaped threads and an unchanged base disk. The host passed 67 Python
+checks and 463 kernel library tests in each of apk-runtime and apk-display.
+Clippy passed on the host and for the AArch64 display build with both
+tracing settings. Private mappings remain non-executable and live only
+for the owning process. No cross-process database sharing or reboot
+persistence was tested.
+
 ## Foreground Activity completion — December 13, 2026
 
 The signed notebook and original SDK Paint completed through F12.

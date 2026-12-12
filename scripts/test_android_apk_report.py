@@ -54,6 +54,31 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read()
 
+    def test_new_notebook_needs_both_revisions_and_private_database_io(self):
+        self.package.update(package="org.bndroid.notes", launcher="org.bndroid.notes.NoteActivity",
+                            activity=True, notes_demo=True, screen="capture", version=2,
+                            inputs={"data/app/org.bndroid.notes/base.apk": "b" * 64})
+        names = ("activity", "first", "typed", "saved", "cleared", "restored", "previous", "latest")
+        shots = {}
+        for name in names:
+            data = name.encode()
+            shots[name + ".png"] = hashlib.sha256(data).hexdigest()
+            (self.folder / (name + ".png")).write_bytes(data)
+        self.summary.update(activity_started_verified=True, software_preview_verified=True,
+                            notes_keyboard_verified=True, activity_finished_verified=True,
+                            screenshots=shots)
+        with self.assertRaises(ValueError):
+            self.read()
+        self.summary["notes_sqlite_verified"] = True
+        with self.assertRaises(ValueError):
+            self.read()
+        (self.folder / "serial.log").write_text("APK_PRIVATE_IO pid=42 locks=7 shared_maps=2\n"
+                                                 "APK_PROCESS_END pid=42 uid=10000 profile=2\n")
+        self.assertIn("SQLite", self.read()["checks"])
+        del shots["previous.png"]
+        with self.assertRaises(ValueError):
+            self.read()
+
     def test_reject_inconsistent_receipts(self):
         self.summary["package"] = dict(self.package, version=2)
         with self.assertRaises(ValueError):

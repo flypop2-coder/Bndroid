@@ -403,6 +403,14 @@ impl FileRef {
         );
         Ok(())
     }
+    /// Package-private data stays non-executable across mmap and mprotect.
+    pub fn executable_backing(&self) -> bool {
+        #[cfg(feature = "apk-runtime")]
+        if matches!(self.target(), Target::Private { .. }) {
+            return false;
+        }
+        true
+    }
     pub fn readable(&self) -> bool {
         self.flags() & 3 != 1 && self.flags() & 0x200000 == 0
     }
@@ -581,8 +589,22 @@ impl Table {
     }
     pub fn close(&mut self, descriptor: u64) -> Result<(), i64> {
         self.get(descriptor)?;
+        #[cfg(feature = "apk-runtime")]
+        self.release_private_locks(descriptor as usize);
         self.entries[descriptor as usize] = None;
         Ok(())
+    }
+    #[cfg(feature = "apk-runtime")]
+    fn release_private_locks(&mut self, index: usize) {
+        if let Some(d) = &self.entries[index]
+            && let Target::Private {
+                inode,
+                directory: false,
+            } = d.file.target()
+            && d.file.flags() & 0x200000 == 0
+        {
+            self.private.unlock_inode(inode);
+        }
     }
     #[cfg(feature = "apk-runtime")]
     pub fn open_private(
@@ -591,12 +613,13 @@ impl Table {
         flags: u32,
         mode: u32,
         now: u64,
+        resize: impl FnOnce(&crate::linux_memfd::MemoryFile, u64) -> Result<u64, i64>,
     ) -> Result<u64, i64> {
         self.ensure_storage()?;
         if self.entries.iter().all(Option::is_some) {
             return Err(EMFILE);
         }
-        let file = self.private.open(path, flags, mode, now)?;
+        let file = self.private.open(path, flags, mode, now, resize)?;
         self.insert(file, 0, flags & 0x80000 != 0)
     }
     pub fn insert(&mut self, file: FileRef, minimum: u64, close_on_exec: bool) -> Result<u64, i64> {
@@ -636,6 +659,8 @@ impl Table {
             return Err(EBADF);
         }
         let file = self.file(old)?;
+        #[cfg(feature = "apk-runtime")]
+        self.release_private_locks(new as usize);
         self.entries[new as usize] = Some(Descriptor {
             file,
             close_on_exec,

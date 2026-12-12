@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">随手记</string>
     <string name="title">随手记</string>
-    <string name="session">临时笔记 · 退出后清除</string>
+    <string name="session">保留最近 20 版 · 退出后清除</string>
     <string name="hint">用键盘写点什么…</string>
     <string name="save">保存</string>
     <string name="clear">清空</string>
@@ -12,5 +12,12 @@
     <string name="saved">已保存</string>
     <string name="restored">已读回</string>
     <string name="edited">正在编辑</string>
-    <string name="error">保存失败</string>
+    <string name="previous">上一版</string>
+    <string name="next">下一版</string>
+    <string name="history">版本记录</string>
+    <string name="version">第 %1$d / %2$d 版</string>
+    <string name="cleared">已清空编辑区</string>
+    <string name="saving">正在保存…</string>
+    <string name="reading">正在读回…</string>
+    <string name="error">读写失败，请重试</string>
 </resources>

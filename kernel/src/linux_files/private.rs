@@ -1,9 +1,10 @@
 //! Android session volume syscall adapters. Do not hold a mutable process
 //! table reference while resolving another descriptor or copying user bytes.
 use super::{
-    AT_FDCWD, EBADF, EINVAL, FileRef, O_PATH, PATH_MAX, Path, Target, file, name, out, path,
+    AT_FDCWD, EBADF, EINVAL, FileRef, O_PATH, PATH_MAX, Path, Target, file, input, name, out, path,
     process, runtime,
 };
+use crate::arch::aarch64::mmu::UserAddressSpace;
 use bndroid_kernel::linux_private::{MAX_BYTES, MAX_ENTRIES, Stat};
 
 pub fn now() -> u64 {
@@ -35,7 +36,33 @@ pub fn stat_path(path: &Path) -> Result<Stat, i64> {
 
 pub fn resize(inode: u64, length: u64) -> Result<u64, i64> {
     let stamp = now();
-    process::with_linux_files(|t| t.private.resize(inode, length, stamp))
+    process::with_linux_private_files(|table, space| {
+        table
+            .private
+            .resize(inode, length, stamp, |memory, length| {
+                UserAddressSpace::linux_resize_memory_file(memory, length, core::iter::once(space))
+            })
+    })
+}
+
+pub fn open(path: &Path, flags: u32, mode: u32) -> Result<u64, i64> {
+    let stamp = now();
+    process::with_linux_private_files(|table, space| {
+        table.open_private(path, flags, mode, stamp, |memory, length| {
+            UserAddressSpace::linux_resize_memory_file(memory, length, core::iter::once(space))
+        })
+    })
+}
+
+pub fn lock(fd: u64, command: u64, address: u64) -> Result<u64, i64> {
+    let opened = file(fd)?;
+    let mut bytes = [0; 32];
+    input(address, &mut bytes)?;
+    process::with_linux_files(|t| t.private.record_lock(&opened, command, &mut bytes))?;
+    if command == 5 {
+        out(address, &bytes)?;
+    }
+    Ok(0)
 }
 
 fn inode(fd: u64) -> Result<u64, i64> {
@@ -80,6 +107,27 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
                 return Err(13);
             }
             resize(info.inode, r[1])
+        }
+        47 => {
+            // Mode zero extends the fully allocated memory file. Unsupported
+            // allocation policies must not silently change its logical length.
+            let opened = file(r[0])?;
+            if !opened.writable() {
+                return Err(EBADF);
+            }
+            if r[1] != 0 {
+                return Err(95);
+            }
+            if (r[2] as i64) < 0 || (r[3] as i64) <= 0 {
+                return Err(EINVAL);
+            }
+            let end = r[2].checked_add(r[3]).ok_or(27)?;
+            let ino = inode(r[0])?;
+            let size = opened.memory().ok_or(21)?.len();
+            if end <= size {
+                return Ok(0);
+            }
+            resize(ino, end)
         }
         52 | 53 => {
             let (ino, mode) = if r[8] == 52 {

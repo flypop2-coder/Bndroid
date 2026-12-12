@@ -181,6 +181,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
+- [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.

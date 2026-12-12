@@ -61,7 +61,8 @@ def inspect(folder):
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
                             ("window_attachment_verified", "attached"), ("counter_input_verified", "taps"),
-                            ("notes_keyboard_verified", "keyboard"), ("paint_stroke_verified", "stroke"),
+                            ("notes_keyboard_verified", "keyboard"), ("notes_sqlite_verified", "SQLite"),
+                            ("paint_stroke_verified", "stroke"),
                             ("counter_back_verified", "back"), ("activity_finished_verified", "finish")):
             if summary.get(flag) is True:
                 checks.append(label)
@@ -79,6 +80,8 @@ def inspect(folder):
             raise ValueError("only a foreground Activity can verify finish")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) != 2):
+            raise ValueError("invalid notebook database proof")
         if mode == "capture":
             shots = summary["screenshots"]
             required = {"activity.png"}
@@ -90,6 +93,13 @@ def inspect(folder):
                 if "keyboard" not in checks or name != "org.bndroid.notes":
                     raise ValueError("missing notebook input proof")
                 required.update(("typed.png", "saved.png", "cleared.png", "restored.png"))
+                if int(package["version"]) >= 2:
+                    from android_notes import database_proof
+                    from linux_runtime_evidence import parse_marker
+                    end = parse_marker(text, "APK_PROCESS_END")
+                    if "SQLite" not in checks or not end or not database_proof(text, end["pid"]):
+                        raise ValueError("missing notebook database proof")
+                    required.update(("first.png", "previous.png", "latest.png"))
             if package.get("paint_demo"):
                 from android_paint import COMPONENT, EXPECTED
                 if ("stroke" not in checks or digest != EXPECTED or entry != COMPONENT

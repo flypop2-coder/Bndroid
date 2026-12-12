@@ -982,10 +982,10 @@ impl UserAddressSpace {
                 path: device_path.unwrap_or("memfd:anonymous (deleted)"),
                 memory: true,
                 may_write: device_path.is_none() && opened.writable() && memory.may_write(),
-                may_execute: device_path.is_none(),
+                may_execute: device_path.is_none() && opened.executable_backing(),
             }),
         )?;
-        if device_path.is_some() {
+        if device_path.is_some() || !opened.executable_backing() {
             for region in &mut change.layout.regions {
                 if region.file.is_some_and(|f| f.inode == memory.inode()) {
                     region.dont_fork = true;
@@ -1214,9 +1214,9 @@ impl UserAddressSpace {
     }
     #[cfg(feature = "art-runtime")]
     pub fn linux_msync(&self, address: u64, length: u64, flags: u64) -> Result<u64, i64> {
-        // Private files cannot dirty their source; shared files are immutable
-        // and shared anonymous pages have no persistent backing. Reject holes and
-        // privileged identity mappings despite their visibility to the kernel.
+        // Writable shared mappings already alias charged guest pages. This
+        // profile has no persistent writeback. Still reject unmapped holes
+        // and privileged identity mappings visible only to the kernel.
         let result = self.linux.layout.msync(address, length, flags);
         if result != Err(ENOMEM) {
             return result;

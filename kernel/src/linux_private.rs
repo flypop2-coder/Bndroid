@@ -1,11 +1,14 @@
 //! Session-private Android data backed by charged guest pages. The namespace
 //! lives in the process descriptor table. Each inode owns one backing and
 //! open descriptions retain it across unlink, atomic replacement and dup.
+use crate::linux_memfd::MemoryFile;
 use crate::{
     linux_fd::FileRef,
     linux_fs::{PATH_MAX, Path},
 };
 use alloc::vec::Vec;
+
+mod locks;
 
 pub const MAX_ENTRIES: usize = 256;
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -20,6 +23,8 @@ const CLOEXEC: u32 = 0x80000;
 pub struct Volume {
     package: Option<&'static str>,
     entries: Vec<Entry>,
+    lock_updates: u64,
+    shared_maps: u64,
 }
 
 struct Entry {
@@ -29,6 +34,7 @@ struct Entry {
     mode: u32,
     modified: u64,
     backing: FileRef,
+    locks: locks::Ranges,
 }
 impl Entry {
     fn inode(&self) -> u64 {
@@ -45,6 +51,7 @@ impl Entry {
             mode: mode & 0o700,
             modified: now,
             backing: FileRef::try_memory(b"private-data", 0)?,
+            locks: locks::Ranges::default(),
         })
     }
     fn stat(&self) -> Stat {
@@ -85,6 +92,8 @@ impl Volume {
         Self {
             package: None,
             entries: Vec::new(),
+            lock_updates: 0,
+            shared_maps: 0,
         }
     }
 
@@ -228,6 +237,13 @@ impl Volume {
         Ok(self.entries[self.by_inode(inode)?].stat())
     }
 
+    pub fn record_mapping(&mut self) {
+        self.shared_maps = self.shared_maps.saturating_add(1);
+    }
+    pub fn io_counts(&self) -> (u64, u64) {
+        (self.lock_updates, self.shared_maps)
+    }
+
     pub fn available(&mut self) -> (u64, usize) {
         self.collect();
         let blocks = self
@@ -250,7 +266,14 @@ impl Volume {
         Ok(0)
     }
 
-    pub fn open(&mut self, path: &Path, flags: u32, mode: u32, now: u64) -> Result<FileRef, i64> {
+    pub(crate) fn open(
+        &mut self,
+        path: &Path,
+        flags: u32,
+        mode: u32,
+        now: u64,
+        resize: impl FnOnce(&MemoryFile, u64) -> Result<u64, i64>,
+    ) -> Result<FileRef, i64> {
         // AArch64 O_APPEND, NONBLOCK, DSYNC, DIRECTORY, NOFOLLOW,
         // LARGEFILE, CLOEXEC, SYNC and O_PATH.
         if flags
@@ -298,7 +321,7 @@ impl Volume {
             }
             let file = item.backing.private_view(item.directory, stored)?;
             if flags & TRUNC != 0 {
-                self.resize(item.inode(), 0, now)?;
+                self.resize(item.inode(), 0, now, resize)?;
             }
             return Ok(file);
         }
@@ -317,7 +340,15 @@ impl Volume {
         Ok(file)
     }
 
-    pub fn resize(&mut self, inode: u64, length: u64, now: u64) -> Result<u64, i64> {
+    /// Check quota before asking the owning address space to resize.
+    /// This also covers O_TRUNC, writes, ftruncate and fallocate.
+    pub fn resize(
+        &mut self,
+        inode: u64,
+        length: u64,
+        now: u64,
+        resize: impl FnOnce(&MemoryFile, u64) -> Result<u64, i64>,
+    ) -> Result<u64, i64> {
         if length > MAX_BYTES {
             return Err(27);
         }
@@ -332,12 +363,7 @@ impl Volume {
         }
         let memory = entry.backing.memory().unwrap();
         if length != memory.len() {
-            let plan = memory.prepare_resize(length)?;
-            // SAFETY: private descriptors cannot be mapped or transferred via
-            // Binder. File operations run with user execution suspended.
-            unsafe {
-                memory.commit_resize(plan);
-            }
+            resize(memory, length)?;
         }
         entry.modified = now;
         Ok(0)
@@ -496,6 +522,9 @@ impl Volume {
 mod tests {
     use super::*;
     use crate::linux_fd::{Table, Target};
+    fn no_resize(_: &MemoryFile, _: u64) -> Result<u64, i64> {
+        panic!("test must not allocate guest pages")
+    }
     fn path(value: &str) -> Path {
         Path::normalize("data/user/0/org.example", value).unwrap()
     }
@@ -533,12 +562,15 @@ mod tests {
         table.private = Volume::new("org.example").unwrap();
         let p = path("files/data");
         let first = table
-            .open_private(&p, CREATE | EXCL | 2 | CLOEXEC, 0o666, 1)
+            .open_private(&p, CREATE | EXCL | 2 | CLOEXEC, 0o666, 1, no_resize)
             .unwrap();
         assert_eq!(table.fd_flags(first), Ok(1));
         assert_eq!(table.private.stat(&p).unwrap().mode, 0o600);
-        assert_eq!(table.open_private(&p, CREATE | EXCL, 0o600, 2), Err(17));
-        let second = table.open_private(&p, 0, 0, 2).unwrap();
+        assert_eq!(
+            table.open_private(&p, CREATE | EXCL, 0o600, 2, no_resize),
+            Err(17)
+        );
+        let second = table.open_private(&p, 0, 0, 2, no_resize).unwrap();
         let alias = table.duplicate(first, 0, false).unwrap();
         table.file(first).unwrap().set_position(7);
         assert_eq!(table.file(second).unwrap().position(), 0);
@@ -549,13 +581,15 @@ mod tests {
         );
         assert!(crate::linux_binder::FileTransfer::new(0, table.file(first).unwrap()).is_err());
         assert_eq!(
-            table.private.resize(before.inode, MAX_BYTES + 1, 3),
+            table
+                .private
+                .resize(before.inode, MAX_BYTES + 1, 3, no_resize),
             Err(27)
         );
         table.private.unlink(&p, false, 3).unwrap();
         assert_eq!(table.private.stat(&p), Err(2));
         assert!(!table.private.stat_inode(before.inode).unwrap().linked);
-        table.open_private(&p, CREATE, 0o600, 4).unwrap();
+        table.open_private(&p, CREATE, 0o600, 4, no_resize).unwrap();
         assert_ne!(table.private.stat(&p).unwrap().inode, before.inode);
         for fd in [first, second, alias] {
             table.close(fd).unwrap();
@@ -570,9 +604,9 @@ mod tests {
         let root = path("files");
         let source = path("files/fresh");
         let dest = path("files/old");
-        let old = volume.open(&dest, CREATE, 0o600, 1).unwrap();
+        let old = volume.open(&dest, CREATE, 0o600, 1, no_resize).unwrap();
         let old_ino = volume.stat(&dest).unwrap().inode;
-        volume.open(&source, CREATE, 0o600, 2).unwrap();
+        volume.open(&source, CREATE, 0o600, 2, no_resize).unwrap();
         let new_ino = volume.stat(&source).unwrap().inode;
         let dir = volume.stat(&root).unwrap().inode;
         assert_eq!(volume.rename(&source, &dest, true, 3), Err(17));
@@ -612,7 +646,7 @@ mod tests {
         let mut volume = Volume::new("org.example").unwrap();
         volume.mkdir(path("files/d"), 0o700, 1).unwrap();
         let file = path("files/d/test");
-        volume.open(&file, CREATE, 0o600, 1).unwrap();
+        volume.open(&file, CREATE, 0o600, 1, no_resize).unwrap();
         let before = volume.stat(&file).unwrap();
         let too_long = path(&"x".repeat(PATH_MAX - "data/user/0/org.example/".len()));
         assert_eq!(
@@ -622,7 +656,13 @@ mod tests {
         assert_eq!(volume.stat(&file).unwrap(), before);
         for n in 0..MAX_ENTRIES - 10 {
             volume
-                .open(&path(&alloc::format!("files/{n}")), CREATE, 0o600, 1)
+                .open(
+                    &path(&alloc::format!("files/{n}")),
+                    CREATE,
+                    0o600,
+                    1,
+                    no_resize,
+                )
                 .unwrap();
         }
         assert_eq!(volume.available().1, 0);

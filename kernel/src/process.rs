@@ -1381,6 +1381,13 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
     let image_id = process.image_id;
     #[cfg(feature = "apk-runtime")]
     if image_id == UserImageId::LinuxApp && process.linux_profile == 2 {
+        let (locks, maps) = process.linux_files.private.io_counts();
+        crate::kprintln!(
+            "APK_PRIVATE_IO pid={} locks={} shared_maps={}",
+            id.raw(),
+            locks,
+            maps
+        );
         crate::kprintln!(
             "APK_PROCESS_END pid={} uid={} profile={} reason={} code={}",
             id.raw(),
@@ -8254,6 +8261,26 @@ pub fn with_linux_files<R>(operation: impl FnOnce(&mut bndroid_kernel::linux_fd:
     let process = lookup_mut(ProcessId(id)).expect("live Linux file owner");
     assert_eq!(process.image_id, UserImageId::LinuxApp);
     operation(&mut process.linux_files)
+}
+
+/// Private file descriptions cannot cross Binder. Split the current process
+/// borrow so edits to its volume can invalidate aliases in the same address
+/// space without re-entering the global process table.
+#[cfg(feature = "apk-runtime")]
+pub fn with_linux_private_files<R>(
+    operation: impl FnOnce(&mut bndroid_kernel::linux_fd::Table, &mut mmu::UserAddressSpace) -> R,
+) -> R {
+    assert!(crate::arch::aarch64::irq_is_masked());
+    let id = scheduler::current_process_id().expect("private file operation has a process");
+    let process = lookup_mut(ProcessId(id)).expect("live Linux file owner");
+    assert_eq!(process.image_id, UserImageId::LinuxApp);
+    operation(
+        &mut process.linux_files,
+        process
+            .address_space
+            .as_mut()
+            .expect("live Linux address space"),
+    )
 }
 
 #[cfg(feature = "art-runtime")]

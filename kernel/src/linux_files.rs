@@ -262,7 +262,7 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
         #[cfg(feature = "apk-runtime")]
-        34 | 35 | 38 | 45 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
+        34 | 35 | 38 | 45 | 47 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
         43 => statfs_path(r[0], r[1]),
         44 => file_statfs(r[0], r[1]),
         #[cfg(feature = "art-runtime")]
@@ -621,8 +621,7 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
     let value = name(address, &mut buffer)?;
     #[cfg(feature = "apk-runtime")]
     if let Some(path) = private::route(dir, value)? {
-        let now = private::now();
-        return process::with_linux_files(|t| t.open_private(&path, flags, _mode, now));
+        return private::open(&path, flags, _mode);
     }
     // RDONLY/WRONLY/RDWR, NONBLOCK, LARGEFILE, DIRECTORY, NOFOLLOW, CLOEXEC, PATH.
     if flags & !(3 | 0x800 | O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | 0x80000 | O_PATH) != 0 {
@@ -707,8 +706,13 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
 
 fn fcntl(fd: u64, command: u64, argument: u64) -> Result<u64, i64> {
     #[cfg(feature = "apk-runtime")]
-    if matches!(command, 1033 | 1034) && matches!(file(fd)?.target(), Target::Private { .. }) {
-        return Err(EINVAL);
+    if matches!(command, 5..=7 | 1033 | 1034)
+        && matches!(file(fd)?.target(), Target::Private { .. })
+    {
+        if command >= 1033 {
+            return Err(EINVAL);
+        }
+        return private::lock(fd, command, argument);
     }
     match command {
         0 | 1030 => process::with_linux_files(|t| t.duplicate(fd, argument, command == 1030)),
@@ -1018,10 +1022,20 @@ fn mmap_file(args: [u64; 6]) -> Result<u64, i64> {
         return Err(13);
     }
     #[cfg(feature = "apk-runtime")]
-    if matches!(opened.target(), Target::Private { .. }) {
-        // No mutable file mappings until COW and cross-process resize
-        // semantics are available for the private volume.
-        return Err(if args[2] & 4 != 0 { 13 } else { 19 });
+    if let Target::Private { directory, .. } = opened.target() {
+        // Only shared mappings can alias the charged pages. No COW or
+        // executable mappings of package-owned mutable data.
+        if args[2] & 4 != 0 {
+            return Err(13);
+        }
+        if directory || args[3] & 3 != 1 {
+            return Err(19);
+        }
+        let address = process::with_current_linux_address_space(|space| {
+            space.linux_mmap_memory(args, &opened)
+        })?;
+        process::with_linux_files(|table| table.private.record_mapping());
+        return Ok(address);
     }
     #[cfg(feature = "art-runtime")]
     if opened.binder().is_some() {

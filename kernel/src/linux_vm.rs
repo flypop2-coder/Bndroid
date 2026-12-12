@@ -570,6 +570,31 @@ mod tests {
         assert!(split.protect(start + PAGE, PAGE, 1).is_ok());
     }
     #[test]
+    #[cfg(feature = "apk-runtime")]
+    fn mutable_app_data_can_be_shared_but_cannot_be_made_executable() {
+        let data = FileBacking {
+            memory: true,
+            may_write: true,
+            may_execute: false,
+            ..file(PAGE * 3)
+        };
+        let initial = Layout::default();
+        assert_eq!(
+            initial
+                .map_with_backing(0, PAGE, 5, 0x21, 0, Some(data))
+                .err(),
+            Some(EACCES)
+        );
+        let mapped = initial
+            .map_with_backing(0, PAGE * 3, 3, 0x21, 0, Some(data))
+            .unwrap();
+        let start = mapped.start;
+        let split = mapped.layout.protect(start + PAGE, PAGE, 1).unwrap().layout;
+        assert_eq!(split.protect(start + PAGE, PAGE, 5).err(), Some(EACCES));
+        assert_eq!(split.protect(start, PAGE * 3, 5).err(), Some(EACCES));
+        assert!(split.protect(start, PAGE * 3, 3).is_ok());
+    }
+    #[test]
     #[cfg(feature = "art-runtime")]
     fn memfd_mapping_rights_and_inheritance_survive_splits() {
         let backing = FileBacking {
