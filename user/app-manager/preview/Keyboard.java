@@ -81,7 +81,32 @@ final class Keyboard {
         }
     }
 
-    void send(Activity activity, int scan, int modifiers, boolean repeat) {
+    private static int focusDirection(int code, boolean shift, boolean ctrl) {
+        if (ctrl) return 0;
+        if (code == KeyEvent.KEYCODE_TAB) return shift ? View.FOCUS_BACKWARD : View.FOCUS_FORWARD;
+        if (shift) return 0;
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP: return View.FOCUS_UP;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return View.FOCUS_DOWN;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return View.FOCUS_LEFT;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return View.FOCUS_RIGHT;
+            default: return 0;
+        }
+    }
+
+    void send(Activity activity, SoftwareWindow window, int scan, int modifiers, boolean repeat)
+            throws ReflectiveOperationException {
+        boolean shift = (modifiers & 1) != 0, ctrl = (modifiers & 2) != 0;
+        boolean caps = (modifiers & 4) != 0;
+        int code = keyCode(scan);
+        if (code == KeyEvent.KEYCODE_UNKNOWN) return;
+        int direction = focusDirection(code, shift, ctrl);
+        // The first navigation key out of touch mode can itself restore
+        // default focus. Do not skip over that first focusable control.
+        if (direction != 0 && window.touchMode(false)) {
+            close();
+            return;
+        }
         View focus = activity.getCurrentFocus();
         if (owner != focus) close();
         if (focus == null || !focus.isAttachedToWindow() || !focus.hasWindowFocus()
@@ -100,10 +125,6 @@ final class Keyboard {
                 reported = true;
             }
         }
-        boolean shift = (modifiers & 1) != 0, ctrl = (modifiers & 2) != 0;
-        boolean caps = (modifiers & 4) != 0;
-        int code = keyCode(scan);
-        if (code == KeyEvent.KEYCODE_UNKNOWN) return;
         int meta = (shift ? KeyEvent.META_SHIFT_ON : 0) | (ctrl ? KeyEvent.META_CTRL_ON : 0)
                 | (caps ? KeyEvent.META_CAPS_LOCK_ON : 0);
         int value = map.get(code, meta);
@@ -134,6 +155,7 @@ final class Keyboard {
             }
         }
         long now = SystemClock.uptimeMillis();
+        boolean handled = false;
         for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
             KeyEvent event = new KeyEvent(now, now, action, code,
                     repeat && action == KeyEvent.ACTION_DOWN ? 1 : 0, meta,
@@ -141,7 +163,12 @@ final class Keyboard {
             // Use TextView's own canCopy/canCut rules, including password
             // fields, plus its Android clipboard, receive-content and undo stack.
             if (ctrl && action == KeyEvent.ACTION_DOWN && focus.dispatchKeyShortcutEvent(event)) return;
-            activity.dispatchKeyEvent(event);
+            boolean consumed = activity.dispatchKeyEvent(event);
+            if (action == KeyEvent.ACTION_DOWN) handled = consumed;
+        }
+        if (!handled && direction != 0 && activity.getCurrentFocus() == focus) {
+            View next = focus.focusSearch(direction);
+            if (next != null && next != focus && next.requestFocus(direction)) close();
         }
     }
 }

@@ -2,13 +2,17 @@ package org.bndroid.preview;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Insets;
 import android.graphics.Rect;
+import android.os.IBinder;
 import android.os.SystemClock;
 import android.view.Display;
 import android.view.View;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.WindowMetrics;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -27,6 +31,10 @@ final class SoftwareWindow {
     private final Rect dirty;
     private final Field drawingTime;
     private final Field needsLayout;
+    private final Field needsInsets;
+    private final Method dispatchInsets, changeTouchMode;
+    private final Object manager;
+    private final Method readTouchMode;
 
     private static Field field(Object owner, String name) throws ReflectiveOperationException {
         Field value = owner.getClass().getDeclaredField(name);
@@ -69,17 +77,35 @@ final class SoftwareWindow {
         info = field(root, "mAttachInfo").get(root);
         dirty = (Rect)field(root, "mDirty").get(root);
         needsLayout = field(root, "mLayoutRequested");
+        needsInsets = field(root, "mApplyInsetsRequested");
+        dispatchInsets = type.getMethod("dispatchApplyInsets", View.class);
+        changeTouchMode = type.getDeclaredMethod("ensureTouchMode", boolean.class);
+        changeTouchMode.setAccessible(true);
+        Class<?> wm = Class.forName("android.view.IWindowManager");
+        manager = Class.forName("android.view.WindowManagerGlobal")
+                .getMethod("getWindowManagerService").invoke(null);
+        readTouchMode = wm.getMethod("isInTouchMode", int.class);
         drawingTime = field(info, "mDrawingTime");
         field(root, "mView").set(root, decor);
         field(root, "mWidth").setInt(root, width);
         field(root, "mHeight").setInt(root, height);
-        ((Rect)field(root, "mWinFrame").get(root)).set(0, 0, width, height);
+        Rect frame = new Rect(0, 0, width, height);
+        // Use the same display state for WindowMetrics and the attached
+        // View tree. There is no compositor relayout in this software root.
+        Object controller = type.getMethod("getInsetsController").invoke(root);
+        Object state = controller.getClass().getMethod("getState").invoke(controller);
+        IBinder token = (IBinder)Activity.class.getMethod("getActivityToken").invoke(activity);
+        wm.getMethod("getWindowInsets", int.class, IBinder.class, state.getClass())
+                .invoke(manager, display.getDisplayId(), token, state);
+        Method setFrame = type.getDeclaredMethod("setFrame", Rect.class, boolean.class);
+        setFrame.setAccessible(true);
+        setFrame.invoke(root, frame, true);
         WindowManager.LayoutParams params = (WindowManager.LayoutParams)field(root, "mWindowAttributes").get(root);
         params.copyFrom(activity.getWindow().getAttributes());
         params.flags &= ~WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
         field(info, "mRootView").set(info, decor);
         field(info, "mDisplayState").setInt(info, display.getState());
-        field(info, "mInTouchMode").setBoolean(info, true);
+        field(info, "mInTouchMode").setBoolean(info, inTouchMode());
         field(info, "mWindowVisibility").setInt(info, View.VISIBLE);
         // ActivityThread initially hides the decor pending a system window.
         // Make the hierarchy visible on our own display, leaving the Activity
@@ -92,6 +118,30 @@ final class SoftwareWindow {
                 || decor.getWindowToken() == null)
             throw new IllegalStateException("Incomplete decor attachment");
         focus(true);
+        dispatchInsets.invoke(root, decor);
+        WindowManager windows = activity.getWindowManager();
+        verifyMetrics(windows.getCurrentWindowMetrics(), frame, decor.getRootWindowInsets());
+        verifyMetrics(windows.getMaximumWindowMetrics(), frame, decor.getRootWindowInsets());
+    }
+
+    private static void verifyMetrics(WindowMetrics metrics, Rect frame, WindowInsets attached) {
+        int controls = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                | WindowInsets.Type.ime();
+        WindowInsets reported = metrics.getWindowInsets();
+        if (!metrics.getBounds().equals(frame) || metrics.getDensity() != 2f || attached == null
+                || reported.getFrame().getWidth() != frame.width() || reported.getFrame().getHeight() != frame.height()
+                || !reported.getFrame().equals(attached.getFrame())
+                || !reported.getInsets(controls).equals(Insets.NONE)
+                || !attached.getInsets(controls).equals(Insets.NONE))
+            throw new IllegalStateException("Inconsistent Android software window metrics");
+    }
+
+    private boolean inTouchMode() throws ReflectiveOperationException {
+        return (boolean)readTouchMode.invoke(manager, Display.DEFAULT_DISPLAY);
+    }
+
+    boolean touchMode(boolean enabled) throws ReflectiveOperationException {
+        return (boolean)changeTouchMode.invoke(root, enabled);
     }
 
     void resumeClient(Activity activity) {
@@ -113,17 +163,23 @@ final class SoftwareWindow {
     void focus(boolean active) throws ReflectiveOperationException {
         field(info, "mHasWindowFocus").setBoolean(info, active);
         field(info, "mWindowVisibility").setInt(info, active ? View.VISIBLE : View.INVISIBLE);
-        if (active) decor.setVisibility(View.VISIBLE);
+        if (active) {
+            decor.setVisibility(View.VISIBLE);
+            touchMode(inTouchMode());
+            if (!decor.isInTouchMode() && !decor.hasFocus()) decor.restoreDefaultFocus();
+        }
         decor.dispatchWindowFocusChanged(active);
         decor.dispatchWindowVisibilityChanged(active ? View.VISIBLE : View.INVISIBLE);
     }
 
     boolean invalidated() throws IllegalAccessException {
-        return !dirty.isEmpty() || needsLayout.getBoolean(root) || decor.isLayoutRequested() || decor.isDirty();
+        return !dirty.isEmpty() || needsLayout.getBoolean(root) || needsInsets.getBoolean(root)
+                || decor.isLayoutRequested() || decor.isDirty();
     }
 
-    boolean prepare(int width, int height) throws IllegalAccessException {
+    boolean prepare(int width, int height) throws ReflectiveOperationException {
         drawingTime.setLong(info, SystemClock.uptimeMillis());
+        if (needsInsets.getBoolean(root)) dispatchInsets.invoke(root, decor);
         boolean layout = needsLayout.getBoolean(root) || decor.isLayoutRequested() || !decor.isLaidOut();
         needsLayout.setBoolean(root, false);
         dirty.setEmpty();

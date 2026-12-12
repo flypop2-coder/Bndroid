@@ -23,7 +23,7 @@ struct manager {
     AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
     int64_t display_events;
     AParcel *task_description, *size_configurations;
-    bool looked_up_display, resumed;
+    bool looked_up_display, resumed, touch_mode;
     AIBinder *grant, *ime, *ime_client, *input_connection;
     AIBinder *input, *input_listener;
     bool input_seen[2];
@@ -416,6 +416,10 @@ static binder_status_t retain_record(const AParcel *in, AParcel **slot) {
     return STATUS_OK;
 }
 
+static bool same_token(AIBinder *token, AIBinder *expected) {
+    return token && expected && !AIBinder_lt(token, expected) && !AIBinder_lt(expected, token);
+}
+
 static AIBinder *top_token(struct manager *m) { return m->child_on_top ? m->child : m->token; }
 
 static bool task_admit(struct manager *m, uint32_t event) {
@@ -595,8 +599,7 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     }
     AIBinder *token = NULL;
     TRY(AParcel_readStrongBinder(in, &token));
-    AIBinder *expected = top_token(m);
-    bool valid = token && expected && !AIBinder_lt(token, expected) && !AIBinder_lt(expected, token);
+    bool valid = same_token(token, top_token(m));
     if (!valid)
         fprintf(stderr, "APK_CLIENT_DENIED code=%u reason=token\n", code);
     if (token)
@@ -779,9 +782,42 @@ static binder_status_t window_transaction(AIBinder *binder, transaction_code_t c
     if (!app_caller(m, false))
         return platform_status(out, EX_SECURITY);
     int32_t id;
+    const AParcel *record = NULL;
     switch (code) {
     case WINDOW_ANIMATOR_SCALE:
+    case WINDOW_ROTATION:
         break;
+    case WINDOW_SET_TOUCH_MODE: {
+        int32_t enabled;
+        TRY(AParcel_readInt32(in, &enabled));
+        TRY(AParcel_readInt32(in, &id));
+        if (!END(in) || id != 0 || (enabled != 0 && enabled != 1) || !m->pkg.screen)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        if (m->touch_mode != (enabled != 0))
+            printf("APK_TOUCH_MODE display=0 enabled=%d\n", enabled);
+        m->touch_mode = enabled != 0;
+        return platform_status(out, EX_NONE);
+    }
+    case WINDOW_INSETS: {
+        AIBinder *token = NULL;
+        TRY(AParcel_readInt32(in, &id));
+        TRY(AParcel_readStrongBinder(in, &token));
+        // Non-Activity contexts have no token. The record is immutable,
+        // display-wide and conveys no authority to attach another window.
+        bool valid = !token || same_token(token, m->token) || same_token(token, m->child);
+        if (token)
+            AIBinder_decStrong(token);
+        if (!valid)
+            return platform_status(out, EX_SECURITY);
+        if (id != 0)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        record = m->pkg.insets;
+        break;
+    }
+    case WINDOW_INITIAL_SIZE:
+    case WINDOW_BASE_SIZE:
+    case WINDOW_STABLE:
+    case WINDOW_POSSIBLE:
     case WINDOW_SCALE:
     case WINDOW_BASE_DENSITY:
     case WINDOW_INITIAL_DENSITY:
@@ -790,6 +826,12 @@ static binder_status_t window_transaction(AIBinder *binder, transaction_code_t c
         TRY(AParcel_readInt32(in, &id));
         if (id < 0 || id > (code == WINDOW_SCALE ? 2 : 0))
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        if (code == WINDOW_INITIAL_SIZE || code == WINDOW_BASE_SIZE)
+            record = m->pkg.size;
+        else if (code == WINDOW_STABLE)
+            record = m->pkg.stable;
+        else if (code == WINDOW_POSSIBLE)
+            record = m->pkg.display;
         break;
     default:
         fprintf(stderr, "APK_WINDOW_UNSUPPORTED code=%u\n", code);
@@ -798,8 +840,15 @@ static binder_status_t window_transaction(AIBinder *binder, transaction_code_t c
     if (!END(in))
         return STATUS_BAD_VALUE;
     TRY(platform_status(out, EX_NONE));
+    if (record) {
+        if (code == WINDOW_POSSIBLE)
+            TRY(AParcel_writeInt32(out, 1)); // singleton typed list
+        return AParcel_appendFrom(record, out, 0, AParcel_getDataSize(record));
+    }
+    if (code == WINDOW_ROTATION)
+        return AParcel_writeInt32(out, 0);
     if (code == WINDOW_TOUCH_MODE)
-        return AParcel_writeBool(out, true);
+        return AParcel_writeBool(out, m->touch_mode);
     if (code == WINDOW_NAVIGATION)
         return AParcel_writeBool(out, false);
     if (code == WINDOW_ANIMATOR_SCALE || code == WINDOW_SCALE)
@@ -1005,6 +1054,7 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
 }
 
 static bool start_activity_services(struct manager *m) {
+    m->touch_mode = true;
     if (m->pkg.screen) {
         m->finish_type =
             AIBinder_Class_define("android.app.IRequestFinishCallback", create, destroy, unused);

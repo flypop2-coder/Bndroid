@@ -170,6 +170,10 @@ def apk_status(text, package, attached, client, exits):
                     or any(text.index(marker) > text.index(devices[-1]) for marker in devices[:2])):
                 return "missing-input-devices"
             ordered.append(devices[-1])
+        if package.get("window_metrics"):
+            from android_window import window_proof
+            if not window_proof(text, entries[1][0]):
+                return "missing-window-metrics"
         ordered.extend([connected, "APK_FRAME seq=1 "])
         if package.get("notes_demo") and package["screen"] == "capture":
             from android_notes import ACTIONS, CLIP_KEYS, KEYS, database_proof, editor_proof
@@ -199,6 +203,10 @@ def apk_status(text, package, attached, client, exits):
                 return "missing-paint-frame"
             ordered.append(f"APK_FRAME seq={strokes[0]} touches=1")
         if package["counter_demo"] and package["screen"] == "capture":
+            if int(package["version"]) >= 6:
+                from android_window import focus_proof
+                if not focus_proof(text, entries[1][0]):
+                    return "missing-keyboard-navigation"
             taps = 5 if int(package["version"]) >= 3 else 3
             if closed.get("touches") != str(taps) or int(closed["frames"]) < 7:
                 return "missing-preview-input"
@@ -707,6 +715,9 @@ def main():
                                                 and status == "framework-apk-passed"),
                "notes_network_denied_verified": bool(capture and package.get("notes_demo") and package.get("offline_services")
                                                      and status == "framework-apk-passed"),
+               "window_metrics_verified": bool(package and package.get("window_metrics") and status == "framework-apk-passed"),
+               "counter_focus_verified": bool(capture and package.get("counter_demo") and int(package["version"]) >= 6
+                                              and status == "framework-apk-passed"),
                "input_devices_verified": bool(package and package.get("input_devices") and status == "framework-apk-passed"),
                "window_attachment_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),

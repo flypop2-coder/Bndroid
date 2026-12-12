@@ -236,7 +236,7 @@ public final class CounterApplication extends Application {
             ApplicationInfo info = pkg.applicationInfo;
             if (!getString(R.string.app_name).equals("Bndroid Counter")
                     || !getString(R.string.label).equals("计数器")
-                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 5
+                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != BuildConfig.VERSION_CODE
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
                     || pkg.activities == null || pkg.activities.length != 2

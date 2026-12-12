@@ -227,6 +227,18 @@ LINUX_PROCESS_EXIT pid=4294967301""")
                          ("PREVIEW_INPUT_READY", "MISSING")):
             self.assertEqual(completion_status(devices.replace(old, new), "framework-apk", hardware),
                              "missing-input-devices")
+        viewport = dict(hardware, window_metrics=True)
+        self.assertEqual(completion_status(devices, "framework-apk", viewport), "missing-window-metrics")
+        from android_window import prefix, METRICS
+        app_log = prefix("8589934596", "preview")
+        measured = devices.replace(anchor, app_log + METRICS + "0\n" + anchor)
+        child = app_log + "PREVIEW_CHILD_ATTACHED"
+        measured = measured.replace(child, app_log + METRICS + "1\n" + child)
+        self.assertEqual(completion_status(measured, "framework-apk", viewport), success)
+        for old, new in (("insets=0", "insets=1"), ("child=1", "child=0"),
+                         (app_log + METRICS, prefix("42", "preview") + METRICS)):
+            self.assertEqual(completion_status(measured.replace(old, new), "framework-apk", viewport),
+                             "missing-window-metrics")
         ack = "APK_TASK_STEP seq=1 visit=1 step=9\n"
         delayed = preview.replace(ack, "").replace("APK_FRAME seq=7", ack + "APK_FRAME seq=7")
         self.assertEqual(completion_status(delayed, "framework-apk", screen), success)

@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Window metrics and keyboard focus — December 13, 2026
+
+The [software window](user/app-manager/preview/SoftwareWindow.java) now
+shares the guest's full-screen geometry with Android WindowMetrics and
+the attached view hierarchy. The window service reports the display frame
+and its empty insets. Focus navigation uses the real ViewRootImpl touch
+mode and Android focus search. Tab, Shift+Tab, arrows and Enter work with
+standard buttons. A pointer down switches back to touch mode.
+
+The first Counter v6 run exposed an old v5 requirement in the test app.
+The build now derives that assertion from the manifest. The next run
+verified the root and two child windows, keyboard increment and reset,
+five pointer taps, both Activity results and final Back. Its 26 frames
+and 293,832 Linux calls completed with all 22 threads reaped and no
+unsupported syscall or bad address. The SDK Paint check recorded its
+14 frames with the same 720 × 1600 inset frame. All 83 host script tests
+passed. This remains a single software display without a compositor.
+
 ## Session clipboard and editor shortcuts — December 13, 2026
 
 The native [clipboard](user/app-manager/clipboard.c) retains one plain-text

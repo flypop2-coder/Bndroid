@@ -91,6 +91,14 @@ class Qmp:
         )
 
 
+def key_press(qmp: Qmp, key: str) -> None:
+    """Press one key or chord, releasing modifiers after the main key."""
+    combo = (["shift"] if key.isupper() else []) + key.lower().split("+")
+    for down in (True, False):
+        qmp.input_events([{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": code}}}
+                          for code in (combo if down else reversed(combo))])
+
+
 def raw_axis(pixel: int, extent: int) -> int:
     if pixel < 0 or pixel >= extent:
         raise SystemExit(f"pixel {pixel} is outside extent {extent}")

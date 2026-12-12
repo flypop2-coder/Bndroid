@@ -72,6 +72,9 @@ def capture(socket, artifacts, package, deadline):
                 time.sleep(0.05)
             raise TimeoutError("Timed out waiting for " + prefix + " Activity")
 
+        if int(package["version"]) >= 6:
+            from android_window import navigate
+            navigate(qmp, read, deadline, owners[0])
         for touches, key, value in ((1, "increment", 1), (5, "reset", 0)):
             start = len(read())
             tap(qmp, *controls[key])

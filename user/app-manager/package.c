@@ -149,6 +149,12 @@ void package_close(struct package *pkg) {
         AParcel_delete(pkg->instrumentation);
     if (pkg->display)
         AParcel_delete(pkg->display);
+    if (pkg->insets)
+        AParcel_delete(pkg->insets);
+    if (pkg->size)
+        AParcel_delete(pkg->size);
+    if (pkg->stable)
+        AParcel_delete(pkg->stable);
     if (pkg->launch)
         AParcel_delete(pkg->launch);
     if (pkg->pause)
@@ -374,7 +380,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 8 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 9 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -385,8 +391,10 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         !take_item(in, &next.bind) ||
         (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview) ||
                          !take_devices(&next.devices, in))) ||
-        (pkg->launch_activity && (!take_item(in, &next.display) || !take_item(in, &next.settings) ||
-                                  !take_item(in, &next.scale) || !take_item(in, &next.launch))) ||
+        (pkg->launch_activity &&
+         (!take_item(in, &next.display) || !take_item(in, &next.insets) || !take_item(in, &next.size) ||
+          !take_item(in, &next.stable) || !take_item(in, &next.settings) || !take_item(in, &next.scale) ||
+          !take_item(in, &next.launch))) ||
         (pkg->screen && (!take_item(in, &next.pause) || !take_item(in, &next.stop) ||
                          !take_item(in, &next.destroy) || !take_tasks(&next.tasks, in))) ||
         !END(in)) {
@@ -409,6 +417,9 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     pkg->destroy = next.destroy;
     pkg->tasks = next.tasks;
     pkg->display = next.display;
+    pkg->insets = next.insets;
+    pkg->size = next.size;
+    pkg->stable = next.stable;
     pkg->settings = next.settings;
     pkg->scale = next.scale;
     printf("APK_REGISTERED pid=%u package=%s launcher=%s target=%d version=%" PRId64

@@ -120,6 +120,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, "PREVIEW_PARENT_RESTORED");
         } else {
             window = new SoftwareWindow(current, width, height);
+            Log.i(TAG, "PREVIEW_METRICS width=" + width + " height=" + height
+                    + " density=320 insets=0 child=" + (current == rootActivity ? 0 : 1));
             Log.i(TAG, current == rootActivity ? "PREVIEW_ATTACHED display=0 focus=1" :
                     "PREVIEW_CHILD_ATTACHED");
         }
@@ -145,7 +147,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
-    private void draw(View root) throws RemoteException, IllegalAccessException {
+    private void draw(View root) throws RemoteException, ReflectiveOperationException {
         if (!window.prepare(width, height)) return;
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
@@ -172,7 +174,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
-    private boolean input() throws RemoteException {
+    private boolean input() throws RemoteException, ReflectiveOperationException {
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(SURFACE);
@@ -196,7 +198,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                     // still reaches app overrides and the fragment back stack.
                     if (value == 1) current.onBackPressed();
                 } else {
-                    keyboard.send(current, scan, meta, value == 2);
+                    keyboard.send(current, window, scan, meta, value == 2);
                 }
                 return true;
             }
@@ -205,7 +207,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
             long now = SystemClock.uptimeMillis();
-            if (action == MotionEvent.ACTION_DOWN) downTime = now;
+            if (action == MotionEvent.ACTION_DOWN) {
+                window.touchMode(true);
+                downTime = now;
+            }
             MotionEvent e = MotionEvent.obtain(downTime, now, action, x, y, 0);
             e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             try {

@@ -115,6 +115,23 @@ def inspect(folder):
             raise ValueError("missing input device proof")
         if "devices" in checks and (mode not in ("window", "capture") or not package.get("input_devices")):
             raise ValueError("invalid input devices")
+        metrics = bool(package.get("window_metrics"))
+        focus = policy and int(package["version"]) >= 6 and mode == "capture"
+        if (metrics != (summary.get("window_metrics_verified") is True)
+                or focus != (summary.get("counter_focus_verified") is True)):
+            raise ValueError("inconsistent window receipt")
+        if metrics or focus:
+            from android_window import focus_proof, window_proof
+            from linux_runtime_evidence import parse_marker
+            process = parse_marker(text, "APK_PROCESS_END")
+            if (not metrics or "attached" not in checks or "devices" not in checks or not process
+                    or not window_proof(text, process["pid"])):
+                raise ValueError("missing window metrics")
+            checks.append("insets")
+            if focus:
+                if not focus_proof(text, process["pid"]):
+                    raise ValueError("missing keyboard navigation")
+                checks.append("focus")
         if "finish" in checks and mode not in ("window", "capture"):
             raise ValueError("only a foreground Activity can verify finish")
         if "navigation" in checks and ("back" not in checks or int(package["version"]) < 2):

@@ -2,7 +2,7 @@
 import re
 import time
 
-from mobile_ui_qmp import tap
+from mobile_ui_qmp import key_press, tap
 
 # Type "Bndroid", newline, "43", backspace, "2".
 KEYS = ("B", "n", "d", "r", "o", "i", "d", "ret", "4", "3", "backspace", "2")
@@ -131,11 +131,7 @@ def edit(qmp, read, grab, deadline):
         if count == SPLIT + 1:
             click(1)
         offset = len(read())
-        combo = (["shift"] if key.isupper() else []) + key.lower().split("+")
-        for down in (True, False):
-            qmp.input_events([{"type": "key", "data": {"down": down,
-                               "key": {"type": "qcode", "data": code}}}
-                              for code in (combo if down else reversed(combo))])
+        key_press(qmp, key)
         wait(rf"^APK_KEY_FRAME seq=\d+ events={count}$", offset)
         if count == 1 and not re.search(prefix + "bndroid-preview message=PREVIEW_EDITOR_CONNECTED display=0$",
                                         read(), re.MULTILINE):

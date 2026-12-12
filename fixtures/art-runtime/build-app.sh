@@ -59,6 +59,14 @@ elif [[ -z "${BNDROID_APK:-}" ]]; then
   "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/app/res.zip"
   "$TOOLS/aapt2" link -o "$OUT/app/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
     --java "$OUT/app/generated" -I "$ANDROID" "$OUT/app/res.zip"
+  # Keep the application's independent PackageManager check synchronized
+  # with the input manifest when a capture protocol changes.
+  python3 - "$SOURCE/AndroidManifest.xml" > "$OUT/app/generated/BuildConfig.java" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+version = int(ET.parse(sys.argv[1]).getroot().attrib["{http://schemas.android.com/apk/res/android}versionCode"])
+print("package org.bndroid.counter; final class BuildConfig { static final long VERSION_CODE = %dL; }" % version)
+PY
   math="$SOURCE/java/CounterMath.java"
   if [[ "${BNDROID_APK_NATIVE:-}" == 1 ]]; then
     math="$SOURCE/native/CounterMath.java"
@@ -76,7 +84,7 @@ elif [[ -z "${BNDROID_APK:-}" ]]; then
       "$SOURCE/native/counter.c" -ldl -o "$OUT/app/libcounter.so"
   fi
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/app/classes" \
-    "$SOURCE/"*.java "$math" "$OUT/app/generated/org/bndroid/counter/R.java"
+    "$SOURCE/"*.java "$math" "$OUT/app/generated/BuildConfig.java" "$OUT/app/generated/org/bndroid/counter/R.java"
   "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/app/dex" "$OUT/app/classes/org/bndroid/counter/"*.class
   sign_app "$OUT/app" "$OUT/counter.apk"
 fi

@@ -108,6 +108,13 @@ for interface, methods in {
         "getBaseDisplayDensity": ("WINDOW_BASE_DENSITY", "(I)I"),
         "hasNavigationBar": ("WINDOW_NAVIGATION", "(I)Z"),
         "isInTouchMode": ("WINDOW_TOUCH_MODE", "(I)Z"),
+        "setInTouchMode": ("WINDOW_SET_TOUCH_MODE", "(ZI)V"),
+        "getWindowInsets": ("WINDOW_INSETS", "(ILandroid/os/IBinder;Landroid/view/InsetsState;)V"),
+        "getStableInsets": ("WINDOW_STABLE", "(ILandroid/graphics/Rect;)V"),
+        "getBaseDisplaySize": ("WINDOW_BASE_SIZE", "(ILandroid/graphics/Point;)V"),
+        "getInitialDisplaySize": ("WINDOW_INITIAL_SIZE", "(ILandroid/graphics/Point;)V"),
+        "getDefaultDisplayRotation": ("WINDOW_ROTATION", "()I"),
+        "getPossibleDisplayInfo": ("WINDOW_POSSIBLE", "(I)Ljava/util/List;"),
     },
     "android/hardware/display/IDisplayManager": {
         "getOverlaySupport": ("DISPLAY_OVERLAY", "()Landroid/hardware/OverlayProperties;"),

@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 8 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 9 handoff includes an immutable [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -120,6 +120,16 @@ modifier behavior. The app verifies those devices through the platform
 InputManager before the first frame. Android menu panels and the focused
 editor use the same key map. There is no global injection or hotplug
 support.
+
+The [Activity stage](java/ActivityStage.java) also supplies the window
+service with a Framework-serialized display size, stable insets and
+InsetsState. Only display 0 exists. A window query with a token must
+refer to this launch's root or current child. Tokenless display contexts
+may read the same static geometry. No record grants access to a window
+session or display surface. The preview applies this geometry to Android's
+InsetsController and checks both current and maximum WindowMetrics before
+showing each new decor. Keyboard and pointer navigation use the display's
+session-local touch mode.
 
 After the original handler acknowledges the ping, the manager changes
 Responsive (3) to BindingApplication (5), supplies the timestamps and sends

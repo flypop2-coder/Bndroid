@@ -52,6 +52,15 @@ final class ActivityStage {
         return (Parcelable) value;
     }
 
+    private static Parcelable insets() throws Exception {
+        // No status bar, navigation bar, cutout or IME surface on this
+        // display. Let the installed Framework serialize the empty state.
+        Class<?> type = Class.forName("android.view.InsetsState");
+        Object state = type.getConstructor().newInstance();
+        type.getMethod("setDisplayFrame", Rect.class).invoke(state, new Rect(0, 0, WIDTH, HEIGHT));
+        return (Parcelable) state;
+    }
+
     private static Parcelable settings(IBinder endpoint) throws Exception {
         ProviderInfo info = new ProviderInfo();
         info.authority = "settings";
@@ -186,6 +195,9 @@ final class ActivityStage {
                 InputStage.write(target, WIDTH, HEIGHT);
             }
             PackageStage.writeItem(target, display());
+            PackageStage.writeItem(target, insets());
+            PackageStage.writeItem(target, new android.graphics.Point(WIDTH, HEIGHT));
+            PackageStage.writeItem(target, new Rect());
             PackageStage.writeItem(target, settings(provider));
             Bundle scale = new Bundle();
             scale.putString("value", "1.0");

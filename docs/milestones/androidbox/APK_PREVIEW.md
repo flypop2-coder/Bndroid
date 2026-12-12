@@ -79,6 +79,10 @@ separate VMs start in the guest. In the Counter, **加一** increments the numbe
 and **清零** resets it. Tap **查看详情** to open the private DetailsActivity,
 then press Esc or tap **返回计数器** to resume counting on the original screen.
 **加一并返回** sends an updated value back to the root Activity.
+Use Tab and Shift+Tab to move forward and backward through controls, the
+arrow keys to move by direction, and Enter to press a focused button.
+The first navigation key can move focus to the default control. A touch
+switches the display back to touch mode.
 Give the QEMU window focus and press F12 to finish
 the session (Fn-F12 on some keyboards). The preview also expires after about
 ten minutes. Closing QEMU directly interrupts the cleanup checks.
@@ -102,7 +106,10 @@ A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
 The Counter adds `increment.png`, `details.png`, `returned.png`,
-`updated.png` and `reset.png`. Capture opens Details twice. Back cancels
+`updated.png` and `reset.png`. Before sending any taps, the Counter
+capture uses Tab, Tab, Shift+Tab, Enter, Down and Enter. It checks focus,
+increments and resets through the actual buttons, and then switches to
+touch input. Capture opens Details twice. Back cancels
 the first visit and keeps 1 on screen. The second visit sends 2 back
 through onActivityResult. Capture checks the count region, private file
 readback, both request codes, lifecycle order and four rejected requests.
@@ -233,7 +240,11 @@ and builds, so review it before sharing.
   from the verified package snapshot. The app's ActivityThread runs the
   Activity on its main Looper. The [software window](../../../user/app-manager/preview/SoftwareWindow.java)
   constructs an Android 16 ViewRootImpl and dispatches decor attachment,
-  focus, global layout, pre-draw and detachment. The root has a local
+  focus, window insets, global layout, pre-draw and detachment. Current
+  and maximum WindowMetrics use the full portrait display. With no system
+  bars, cutout or software IME, the available region covers the whole frame.
+  Requests to apply insets again are delivered before layout.
+  The root has a local
   default window session. It never joins the system WindowManager.
   The adapter suppresses the optional hardware allocator prewarm during
   root construction. Its manual traversal draws the original Android

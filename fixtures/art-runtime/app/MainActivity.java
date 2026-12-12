@@ -29,6 +29,12 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.main);
         label = findViewById(R.id.count);
         count = state == null ? readCount() : state.getInt("count");
+        for (int id : new int[] {R.id.increment, R.id.reset, R.id.details}) {
+            findViewById(id).setOnFocusChangeListener((view, active) -> {
+                if (active && !view.isInTouchMode())
+                    Log.i("bndroid-counter", "COUNTER_FOCUS " + getResources().getResourceEntryName(id));
+            });
+        }
         findViewById(R.id.increment).setOnClickListener(v -> show(CounterMath.next(count)));
         findViewById(R.id.reset).setOnClickListener(v -> show(0));
         findViewById(R.id.details).setOnClickListener(v -> openDetails());

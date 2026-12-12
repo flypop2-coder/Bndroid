@@ -88,7 +88,7 @@ struct package {
     int32_t provider_count;
     struct local_provider *providers;
     AParcel *instrumentation, *preview;
-    AParcel *display, *settings, *scale;
+    AParcel *display, *insets, *size, *stable, *settings, *scale;
     AParcel *launch, *pause, *stop, *destroy;
     struct task_catalog tasks;
     struct input_devices devices;
