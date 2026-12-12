@@ -179,6 +179,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
+- [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.

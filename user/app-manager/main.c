@@ -594,6 +594,11 @@ static binder_status_t input_method_transaction(AIBinder *binder, transaction_co
             TRY(AParcel_readBool(in, &connectionless));
         break;
     }
+    case IME_TRACKER:
+        if (!END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeStrongBinder(out, NULL);
     case IME_TRACE:
     case IME_PICKER:
         break;

@@ -75,6 +75,10 @@ The first command opens the [original Android 16 Paint Activity](docs/milestones
 
 The third command saves the actual guest screen, taps both Counter buttons and checks the changes. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
 
+To type into an Android EditText, run the [temporary notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard) with the command below. Use 保存 to save, 清空 to clear the editor and 读回 to read back the saved text. Files expire when the session ends.
+
+    BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --notes
+
 With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a single trusted local APK. The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 
 For the underlying kernel boot checks:

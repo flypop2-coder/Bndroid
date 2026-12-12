@@ -155,7 +155,9 @@ public final class PackageStage {
                 | Configuration.SCREENLAYOUT_LAYOUTDIR_LTR;
         c.uiMode = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_NO;
         c.touchscreen = Configuration.TOUCHSCREEN_FINGER;
-        c.keyboard = Configuration.KEYBOARD_NOKEYS;
+        c.keyboard = Configuration.KEYBOARD_QWERTY;
+        c.keyboardHidden = Configuration.KEYBOARDHIDDEN_NO;
+        c.hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_NO;
         c.navigation = Configuration.NAVIGATION_NONAV;
         return c;
     }

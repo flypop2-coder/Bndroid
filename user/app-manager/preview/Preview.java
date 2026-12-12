@@ -44,6 +44,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private long downTime;
     private SoftwareWindow window;
     private boolean pendingInput;
+    private final Keyboard keyboard = new Keyboard();
     private final Runnable frame = this::tick;
 
     @Override public void onCreate(Bundle options) {
@@ -104,7 +105,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private void controls(View view, int x, int y) {
         x += view.getLeft();
         y += view.getTop();
-        if (view.isClickable() && view.getId() != View.NO_ID) {
+        if ((view.isClickable() || view.onCheckIsTextEditor()) && view.getId() != View.NO_ID) {
             try {
                 String name = view.getResources().getResourceEntryName(view.getId());
                 Log.i(TAG, "PREVIEW_CONTROL id=" + name + " x=" + (x + view.getWidth()/2)
@@ -156,6 +157,13 @@ public final class Preview extends Instrumentation implements Application.Activi
                 return false;
             }
             if (action == -1) return false;
+            if (action == 3) {
+                int scan = reply.readInt(), meta = reply.readInt(), value = reply.readInt();
+                if (reply.dataAvail() != 0 || scan < 1 || scan > 127 || meta < 0 || meta > 7
+                        || (value != 1 && value != 2)) throw new RemoteException("Invalid keyboard event");
+                keyboard.send(current, scan, meta, value == 2);
+                return true;
+            }
             if (action < 0 || action > MotionEvent.ACTION_MOVE) throw new RemoteException("Input action");
             int x = reply.readInt(), y = reply.readInt();
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
@@ -200,6 +208,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private void releaseSurface() throws RemoteException {
         handler.removeCallbacks(frame);
         current = null;
+        keyboard.close();
         if (window != null) {
             try {
                 window.close();
@@ -237,7 +246,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             throw new IllegalStateException("Software preview close failed", error);
         }
     }
-    @Override public void onActivityPaused(Activity activity) { handler.removeCallbacks(frame); }
+    @Override public void onActivityPaused(Activity activity) {
+        keyboard.close();
+        handler.removeCallbacks(frame);
+    }
     @Override public void onActivityCreated(Activity activity, Bundle state) {}
     @Override public void onActivityStarted(Activity activity) {}
     @Override public void onActivityResumed(Activity activity) {}

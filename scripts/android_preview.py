@@ -43,6 +43,10 @@ def capture(socket, artifacts, package, deadline):
             from android_paint import draw
             draw(qmp, read, grab, first, deadline)
             return records
+        if package.get("notes_demo"):
+            from android_notes import edit
+            edit(qmp, read, grab, deadline)
+            return records
         if not package["counter_demo"]:
             return records
         log = read()

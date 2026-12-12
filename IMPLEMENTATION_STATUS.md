@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Focused text editing in a temporary notebook — December 13, 2026
+
+The [signed API 35 notebook](docs/milestones/androidbox/APK_PREVIEW.md)
+received 12 physical keyboard events and three taps. The Android editor
+handled correction and a line break. The app saved both lines to
+SharedPreferences, cleared the editor and restored the saved text.
+The capture build checked the full string and the host compared both
+text regions in the guest scanout. Interactive sessions accept free text
+without the sample check. The keyboard uses a US layout and a focused
+InputConnection. System IME composition remains open.
+
+The grouped HVF run passed the notebook (22 frames), original Android
+16 SDK Paint (14 frames), and arm64 JNI Counter (7 frames). Each reaped
+21 threads with an unchanged base disk, zero unknown syscalls and zero
+bad addresses. All 65 Python checks passed.
+
 ## Original SDK Paint, private providers and software windows — December 13, 2026
 
 The [Android 16 SDK demo](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo)

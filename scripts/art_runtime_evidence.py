@@ -160,6 +160,21 @@ def apk_status(text, package, attached, client, exits):
                 or input_client.get("display") != "0"):
             return "invalid-input-client"
         ordered.extend([connected, "APK_FRAME seq=1 "])
+        if package.get("notes_demo") and package["screen"] == "capture":
+            from android_notes import KEYS, editor_proof
+            keyboard = parse_marker(text, "APK_KEYBOARD")
+            if (not keyboard or keyboard.get("display") != "0" or keyboard.get("events") != str(len(KEYS))
+                    or closed.get("touches") != "3" or count != 0
+                    or not editor_proof(text, entries[1][0], int(closed["frames"]))):
+                return "missing-keyboard-proof"
+            editor = prefix + "PREVIEW_EDITOR_CONNECTED display=0"
+            sample = f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-notes message=NOTE_SAMPLE_MATCH"
+            if complete_lines(text, sample) != 1:
+                return "invalid-notebook-text"
+            if complete_lines(text, editor) != 1:
+                return "missing-editor-connection"
+            ordered.extend([editor, "APK_KEY_FRAME ", "message=NOTE_SAVED", sample, "message=NOTE_CLEARED",
+                            "message=NOTE_RESTORED"])
         if package.get("paint_demo"):
             if package["screen"] != "capture" or closed.get("touches") != "1" or count != 2:
                 return "missing-paint-input"
@@ -643,6 +658,7 @@ def main():
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "screenshots": screenshots, "capture_error": capture_error,
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),
+               "notes_keyboard_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
                "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_application_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),

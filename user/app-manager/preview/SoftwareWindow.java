@@ -81,10 +81,15 @@ final class SoftwareWindow {
         field(info, "mDisplayState").setInt(info, display.getState());
         field(info, "mInTouchMode").setBoolean(info, true);
         field(info, "mWindowVisibility").setInt(info, View.VISIBLE);
+        // ActivityThread initially hides the decor pending a system window.
+        // Make the hierarchy visible on our own display, leaving the Activity
+        // itself out of WindowManager. Editors rely on View.isShown().
+        decor.setVisibility(View.VISIBLE);
         dispatch(decor, "assignParent", new Class<?>[]{ViewParent.class}, root);
         dispatch(decor, "dispatchAttachedToWindow", new Class<?>[]{info.getClass(), int.class},
                 info, View.VISIBLE);
-        if (!decor.isAttachedToWindow() || decor.getDisplay() != display || decor.getWindowToken() == null)
+        if (!decor.isAttachedToWindow() || !decor.isShown() || decor.getDisplay() != display
+                || decor.getWindowToken() == null)
             throw new IllegalStateException("Incomplete decor attachment");
         field(info, "mHasWindowFocus").setBoolean(info, true);
         decor.dispatchWindowFocusChanged(true);

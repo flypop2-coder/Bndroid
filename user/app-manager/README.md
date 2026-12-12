@@ -87,7 +87,8 @@ trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
 provider handles. The preview separately admits one input method client
 on display 0. The client and fallback connection are released at teardown.
-There is no IME session or hardware keyboard service yet.
+The broker forwards physical keyboard input to the preview's focused
+editor. This local InputConnection is independent of a system IME.
 
 After the original handler acknowledges the ping, the manager changes
 Responsive (3) to BindingApplication (5), supplies the timestamps and sends

@@ -3,19 +3,21 @@
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
-  echo "Usage: scripts/run-android-apk.sh [--activity|--window|--capture] [--native|[--component CLASS] local-signed.apk]"
+  echo "Usage: scripts/run-android-apk.sh [--activity|--window|--capture] [--native|--notes|[--component CLASS] local-signed.apk]"
   echo "Omit the path for the signed Counter. All modes use temporary storage."
   echo "By default, run the Application callback headlessly."
   echo "--native builds Counter with its arm64-v8a JNI library."
+  echo "--notes opens a temporary notebook with physical keyboard input. Defaults to --window."
   echo "--activity launches the declared MAIN/LAUNCHER through onStart."
   echo "--component CLASS selects a fully qualified, public MAIN activity in a supplied APK."
   echo "--window opens a software preview. Click inside QEMU and finish with F12."
-  echo "--capture saves the guest screen and exercises Counter input headlessly."
+  echo "--capture saves guest screens and exercises Counter or Notes input headlessly."
   echo "BNDROID_ART_ACCEL=hvf selects Apple Silicon acceleration. Default is tcg."
   echo "Set BNDROID_KEEP_RUNTIME_IMAGES=1 to retain the generated rootfs and disk."
 }
 mode=""
 native=""
+notes=""
 component=""
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
@@ -28,6 +30,7 @@ while [[ "$#" -gt 0 ]]; do
       component="$2"
       shift ;;
     --native) native=1 ;;
+    --notes) notes=1 ;;
     --) shift; break ;;
     -*) usage >&2; exit 2 ;;
     *) break ;;
@@ -35,6 +38,11 @@ while [[ "$#" -gt 0 ]]; do
   shift
 done
 if [[ "$#" -gt 1 || ( "$#" -gt 0 && -n "$native" ) ]]; then usage >&2; exit 2; fi
+if [[ -n "$notes" ]]; then
+  if [[ "$#" -gt 0 || -n "$native" || -n "$component" ]]; then usage >&2; exit 2; fi
+  export BNDROID_APK_NOTES=1
+  if [[ -z "$mode" ]]; then mode=--window; fi
+fi
 if [[ -n "$component" ]]; then
   if [[ "$#" -ne 1 ]]; then usage >&2; exit 2; fi
   export BNDROID_APK_COMPONENT="$component"

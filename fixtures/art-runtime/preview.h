@@ -13,7 +13,9 @@ struct surface {
     AIBinder *service;
     int x, y;
     bool attached, stopping, closed, have_x, have_y, pressed, reported, dirty;
-    unsigned touches;
+    unsigned touches, key_events, drawn_keys;
+    bool left_shift, right_shift, left_ctrl, right_ctrl, caps_lock;
+    int key_code, key_value, key_meta;
 };
 
 static int next_pointer(struct surface *s) {
@@ -52,6 +54,56 @@ static int next_pointer(struct surface *s) {
     return -1;
 }
 
+// One event per poll keeps pending keys inside the virtio queue. Only
+// deliver key press and repeat transitions to the focused app. F12 is
+// reserved for closing the session. Never print keys or editor contents.
+static int next_key(struct surface *s) {
+    for (int n = 0; n < 32; n++) {
+        struct event e;
+        if (ioctl(s->fd, KEYBOARD, &e) < 0) {
+            CHECK(errno == EAGAIN);
+            break;
+        }
+        if (e.type != 1 || e.value < 0 || e.value > 2)
+            continue;
+        switch (e.code) {
+        case 88:
+            if (e.value == 1) {
+                s->stopping = true;
+                return -2;
+            }
+            continue;
+        case 42:
+            s->left_shift = e.value != 0;
+            continue;
+        case 54:
+            s->right_shift = e.value != 0;
+            continue;
+        case 29:
+            s->left_ctrl = e.value != 0;
+            continue;
+        case 97:
+            s->right_ctrl = e.value != 0;
+            continue;
+        case 58:
+            if (e.value == 1)
+                s->caps_lock = !s->caps_lock;
+            continue;
+        default:
+            break;
+        }
+        if (e.value == 0 || e.code == 0 || e.code > 127)
+            continue;
+        s->key_code = e.code;
+        s->key_value = e.value;
+        s->key_meta = (s->left_shift || s->right_shift) | ((s->left_ctrl || s->right_ctrl) << 1) |
+                      (s->caps_lock << 2);
+        s->key_events++;
+        return 3;
+    }
+    return -1;
+}
+
 static binder_status_t surface_request(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                        AParcel *out) {
     struct surface *s = AIBinder_getUserData(binder);
@@ -82,14 +134,24 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
         s->sequence = sequence;
         if (sequence <= 3 || s->touches)
             printf("APK_FRAME seq=%d touches=%u\n", sequence, s->touches);
+        if (s->key_events != s->drawn_keys) {
+            s->drawn_keys = s->key_events;
+            printf("APK_KEY_FRAME seq=%d events=%u\n", sequence, s->drawn_keys);
+        }
         CHECK(platform_status(out, EX_NONE) == STATUS_OK);
         return AParcel_writeInt32(out, sequence);
     }
     if (code == 3) {
         int action = s->stopping ? -2 : next_pointer(s);
+        if (action == -1)
+            action = next_key(s);
         CHECK(platform_status(out, EX_NONE) == STATUS_OK);
         CHECK(AParcel_writeInt32(out, action) == STATUS_OK);
-        if (action >= 0) {
+        if (action == 3) {
+            CHECK(AParcel_writeInt32(out, s->key_code) == STATUS_OK);
+            CHECK(AParcel_writeInt32(out, s->key_meta) == STATUS_OK);
+            CHECK(AParcel_writeInt32(out, s->key_value) == STATUS_OK);
+        } else if (action >= 0) {
             CHECK(AParcel_writeInt32(out, s->x) == STATUS_OK);
             CHECK(AParcel_writeInt32(out, s->y) == STATUS_OK);
         }
@@ -126,17 +188,6 @@ static void serve_surface(struct surface *s) {
         if (n < 0 && errno == EINTR)
             continue;
         CHECK(n >= 0 && (n == 0 || ((p.revents & POLLIN) && s->api->handle_poll() == STATUS_OK)));
-        struct event e;
-        for (int i = 0; !s->stopping && i < 32; i++) {
-            if (ioctl(s->fd, KEYBOARD, &e) < 0) {
-                CHECK(errno == EAGAIN);
-                break;
-            }
-            if (e.type == 1 && e.code == 88 && e.value == 1) {
-                s->stopping = true;
-                break;
-            }
-        }
         CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
         if (now.tv_sec - start.tv_sec >= (s->sequence ? 600 : 90))
             s->stopping = true;
@@ -147,6 +198,8 @@ static void serve_surface(struct surface *s) {
         CHECK(!closing || now.tv_sec < closing);
     }
     CHECK(s->attached && s->sequence > 0);
+    if (s->key_events)
+        printf("APK_KEYBOARD events=%u display=0\n", s->key_events);
     printf("APK_SCREEN_CLOSED pid=%d app_pid=%d frames=%d touches=%u\n", getpid(), s->pid, s->sequence,
            s->touches);
     AIBinder_decStrong(s->service);

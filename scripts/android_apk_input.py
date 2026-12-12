@@ -94,7 +94,10 @@ def include_apk(inputs, work, contract):
                or Path.home() / "Library/Android/sdk")
     tools = sdk / "build-tools/36.1.0"
     local = os.environ.get("BNDROID_APK")
-    source = Path(local).expanduser() if local else work / "counter.apk"
+    notes = os.environ.get("BNDROID_APK_NOTES") == "1"
+    if notes and (local or os.environ.get("BNDROID_APK_NATIVE") == "1"):
+        raise ValueError("Select one local APK, Notes or Counter")
+    source = Path(local).expanduser() if local else work / ("notes.apk" if notes else "counter.apk")
     with source.open("rb") as stream:
         data = stream.read(24 * 1024 * 1024 + 1)
     if len(data) > 24 * 1024 * 1024:
@@ -149,6 +152,9 @@ def include_apk(inputs, work, contract):
     if files.keys() & inputs.keys() or not files["system/p.dex"].startswith(b"dex\n"):
         raise ValueError("Invalid staging DEX or existing rootfs package entry")
     inputs.update(files)
-    info.update(certificates=certificates, counter_demo=not local, native_demo=not local and bool(libraries),
+    if notes and (info["package"] != "org.bndroid.notes" or info["launcher"] != "org.bndroid.notes.NoteActivity"):
+        raise ValueError("Unexpected notebook entry point")
+    info.update(certificates=certificates, counter_demo=not local and not notes, notes_demo=notes,
+                native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

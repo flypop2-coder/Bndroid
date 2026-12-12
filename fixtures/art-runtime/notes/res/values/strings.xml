@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">随手记</string>
+    <string name="title">随手记</string>
+    <string name="session">临时笔记 · 退出后清除</string>
+    <string name="hint">用键盘写点什么…</string>
+    <string name="save">保存</string>
+    <string name="clear">清空</string>
+    <string name="restore">读回</string>
+    <string name="count">%1$d / 2000</string>
+    <string name="empty">尚未保存</string>
+    <string name="saved">已保存</string>
+    <string name="restored">已读回</string>
+    <string name="edited">正在编辑</string>
+    <string name="error">保存失败</string>
+</resources>

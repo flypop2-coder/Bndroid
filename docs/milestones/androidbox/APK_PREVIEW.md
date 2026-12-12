@@ -28,8 +28,9 @@ ten minutes. Closing QEMU directly interrupts the cleanup checks.
 | Option | Last observed operation |
 | --- | --- |
 | No mode | Application creation and synchronous finish-attach reply |
+| `--notes` | Build and sign the notebook app. Defaults to window mode |
 | `--activity` | MAIN/LAUNCHER through start and an ordered main-thread callback |
-| `--window` | Resume, software display and interactive pointer input |
+| `--window` | Resume, software display, pointer and keyboard input |
 | `--capture` | Resume, capture the guest scanout and stop via a virtual F12 |
 | `--component CLASS` | Select an exported, permission-free MAIN entry by its fully qualified name. Defaults to --activity if no mode was given |
 | `--native` | Use the Counter build containing `libcounter.so` with any mode |
@@ -42,11 +43,41 @@ how they compute an increment.
 A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
-Only the built-in Counter example also gets automated taps, `increment.png`
+The built-in Counter also gets automated taps, `increment.png`
 and `reset.png`. The screenshots are taken from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
+
+## Temporary notebook and keyboard
+
+    BNDROID_ART_ACCEL=hvf scripts/run-android-apk.sh --notes
+    BNDROID_ART_ACCEL=hvf scripts/run-android-apk.sh --notes --capture
+
+The [notebook](../../../fixtures/art-runtime/notes) targets Android 15
+(API 35). It starts with a focused multiline Android EditText on the
+Android 16 runtime. Type with the physical keyboard. 保存 commits the note
+to the current session, 清空 clears the editor, and 读回 restores the last
+saved text. F12 ends the session and releases the private files. Do not use
+the demo for sensitive information or notes that need to survive a reboot.
+
+In capture mode QEMU sends 12 key presses, including a line break and a
+correction with Backspace. It then taps the three buttons and saves
+typed.png, saved.png, cleared.png and restored.png alongside the initial
+screen. The capture build verifies the complete two-line sample at save
+time. The host compares both text regions across the four images, omits
+the blinking cursor and checks the order of the app's three callbacks.
+
+The same keyboard path is available to focused Android text editors in
+other previewed applications. The display broker owns the keyboard and
+sends key presses and repeats to the focused app. The adapter calls the
+editor's Android InputConnection for printable US keys, Shift, Caps Lock,
+line breaks, Backspace, Delete and Ctrl+A. Other supported navigation keys
+use Android KeyEvents. The adapter checks focus before each keystroke and
+closes its connection on a change of editor, pause or teardown. App output and screenshot files can contain text.
+The broker reports counts and frame sequence numbers without raw key codes.
+There is no system IME, composition, clipboard support or locale-aware
+keyboard mapping.
 
 ## Original Android 16 SDK Paint demo
 
@@ -89,7 +120,7 @@ python3 scripts/android_apk_report.py --json .bndroid/art-runtime/check.{H29EwN,
 
 Replace the example IDs with your own. The table distinguishes binding,
 private provider queries, file checks, JNI, Activity start, frame presentation,
-window attachment and verified taps or strokes. The JSON includes full hashes, target SDK, build fingerprint and
+window attachment, keyboard input and verified taps or strokes. The JSON includes full hashes, target SDK, build fingerprint and
 Linux call count where available. Diagnostics group observed Binder calls,
 syscalls, missing services, fatal exceptions and signals. Some calls are
 optional. The report omits raw app messages. It still identifies packages
@@ -125,11 +156,11 @@ and builds, so review it before sharing.
   It consumes virtio pointer packets. The adapter dispatches MotionEvents
   through Activity.dispatchTouchEvent, including down, move and release.
   The main Looper runs click callbacks before the next frame. The input
-  service registers one client on display 0. It has no installed keyboard.
+  service registers one client on display 0. The broker supplies the physical keyboard.
   The adapter disconnects the decor and releases the shared buffer before
   the broker exits. Init terminates the app under supervision.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
-  input channels, multitouch, keyboard text entry, IME, multiple Activities,
+  input channels, multitouch, system IME, multiple Activities,
   background execution, general services and networking remain open.
   Timing, insets and animations can differ from system-composited windows.
   Apps requiring remote providers, split APKs or other missing services

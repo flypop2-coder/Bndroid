@@ -85,6 +85,7 @@ for interface, methods in {
         "addClient": ("IME_ADD", "(Lcom/android/internal/inputmethod/IInputMethodClient;Lcom/android/internal/inputmethod/IRemoteInputConnection;I)V"),
         "getCurrentInputMethodInfoAsUser": ("IME_CURRENT", "(I)Landroid/view/inputmethod/InputMethodInfo;"),
         "isStylusHandwritingAvailableAsUser": ("IME_HANDWRITING", "(IZ)Z"),
+        "getImeTrackerService": ("IME_TRACKER", "()Lcom/android/internal/inputmethod/IImeTracker;"),
         "isImeTraceEnabled": ("IME_TRACE", "()Z"),
         "isInputMethodPickerShownForTest": ("IME_PICKER", "()Z"),
     },

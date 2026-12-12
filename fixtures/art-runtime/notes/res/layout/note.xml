@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#F5F1E8"
+    android:paddingHorizontal="22dp" android:paddingTop="44dp" android:paddingBottom="26dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="@string/title" android:textSize="34sp" android:textStyle="bold" android:textColor="#223F3C"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:textSize="14sp" android:textColor="#6D695E"
+        android:text="@string/session"/>
+    <EditText android:id="@+id/body" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="24dp"
+        android:gravity="top|start" android:textSize="20sp" android:lineSpacingExtra="4dp"
+        android:textColor="#253A37" android:textColorHint="#797568"
+        android:background="@drawable/paper" android:padding="18dp"
+        android:inputType="textMultiLine|textNoSuggestions" android:maxLength="2000"
+        android:hint="@string/hint"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="12dp" android:orientation="horizontal">
+        <TextView android:id="@+id/state" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:textColor="#256755" android:textSize="14sp"/>
+        <TextView android:id="@+id/count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#6D695E" android:textSize="14sp"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="20dp" android:orientation="horizontal">
+        <Button android:id="@+id/clear" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="58dp" android:backgroundTint="#E9DFCE"
+            android:textColor="#5D4630" android:text="@string/clear"/>
+        <Button android:id="@+id/restore" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="58dp" android:backgroundTint="#DCE7DC"
+            android:textColor="#1A4B40" android:text="@string/restore"/>
+        <Button android:id="@+id/save" android:layout_width="0dp" android:layout_weight="1.3"
+            android:layout_height="58dp" android:backgroundTint="#175C50"
+            android:textColor="#FFFFFF" android:text="@string/save"/>
+    </LinearLayout>
+</LinearLayout>

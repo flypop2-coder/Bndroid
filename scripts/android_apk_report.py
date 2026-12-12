@@ -61,7 +61,7 @@ def inspect(folder):
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
                             ("window_attachment_verified", "attached"), ("counter_input_verified", "taps"),
-                            ("paint_stroke_verified", "stroke")):
+                            ("notes_keyboard_verified", "keyboard"), ("paint_stroke_verified", "stroke")):
             if summary.get(flag) is True:
                 checks.append(label)
         if package.get("native_demo") and "JNI" not in checks:
@@ -77,6 +77,10 @@ def inspect(folder):
                 if "taps" not in checks:
                     raise ValueError("a Counter capture lacks input proof")
                 required.update(("increment.png", "reset.png"))
+            if package.get("notes_demo"):
+                if "keyboard" not in checks or name != "org.bndroid.notes":
+                    raise ValueError("missing notebook input proof")
+                required.update(("typed.png", "saved.png", "cleared.png", "restored.png"))
             if package.get("paint_demo"):
                 from android_paint import COMPONENT, EXPECTED
                 if ("stroke" not in checks or digest != EXPECTED or entry != COMPONENT

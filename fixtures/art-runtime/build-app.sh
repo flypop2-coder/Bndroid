@@ -40,7 +40,21 @@ fi
 mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
 javac --release 8 -classpath "$ANDROID" -d "$OUT/stage/classes" "$ROOT/user/app-manager/java/"*.java
 "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/"*.class
-if [[ -z "${BNDROID_APK:-}" ]]; then
+if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
+  SOURCE="$ROOT/fixtures/art-runtime/notes"
+  mkdir -p "$OUT/notes/generated" "$OUT/notes/classes" "$OUT/notes/dex"
+  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/notes/res.zip"
+  "$TOOLS/aapt2" link -o "$OUT/notes/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
+    --java "$OUT/notes/generated" -I "$ANDROID" "$OUT/notes/res.zip"
+  verify=false
+  if [[ "${BNDROID_APK_SCREEN:-}" == --capture ]]; then verify=true; fi
+  printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s; }\n' \
+    "$verify" > "$OUT/notes/generated/BuildConfig.java"
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/notes/classes" \
+    "$SOURCE/NoteActivity.java" "$OUT/notes/generated/BuildConfig.java" "$OUT/notes/generated/org/bndroid/notes/R.java"
+  "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/notes/dex" "$OUT/notes/classes/org/bndroid/notes/"*.class
+  sign_app "$OUT/notes" "$OUT/notes.apk"
+elif [[ -z "${BNDROID_APK:-}" ]]; then
   mkdir -p "$OUT/app/generated" "$OUT/app/classes" "$OUT/app/dex"
   "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/app/res.zip"
   "$TOOLS/aapt2" link -o "$OUT/app/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
