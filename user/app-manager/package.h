@@ -62,6 +62,9 @@ struct intent_resolution {
     AParcel *query, *single, *list;
 };
 struct session_catalog {
+    bool network_state;
+    int32_t track_default, request_id_at;
+    AParcel *network_request;
     int32_t resolution_count;
     struct intent_resolution resolution[MAX_RESOLUTIONS];
     AParcel *packages, *applications, *source, *features;
@@ -106,7 +109,8 @@ bool package_result(const struct task_catalog *catalog, struct task_call *call, 
 void package_release_call(struct task_call *call);
 binder_status_t package_schedule(AParcel **item, AIBinder *thread);
 binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
-binder_status_t package_check_permission(transaction_code_t code, const AParcel *in, AParcel *out);
+binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
+                                         const AParcel *in, AParcel *out);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);
 binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out);

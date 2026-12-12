@@ -697,6 +697,10 @@ def main():
                "apk_signers_verified": bool(package and package.get("signer_sha256") and status == "framework-apk-passed"),
                "counter_policy_verified": bool(package and package.get("counter_demo") and int(package["version"]) >= 4
                                                and status == "framework-apk-passed"),
+               "counter_offline_verified": bool(package and package.get("counter_demo") and int(package["version"]) >= 5
+                                                and status == "framework-apk-passed"),
+               "notes_network_denied_verified": bool(capture and package.get("notes_demo") and package.get("offline_services")
+                                                     and status == "framework-apk-passed"),
                "input_devices_verified": bool(package and package.get("input_devices") and status == "framework-apk-passed"),
                "window_attachment_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),

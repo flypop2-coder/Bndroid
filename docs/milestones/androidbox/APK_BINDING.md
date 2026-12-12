@@ -105,10 +105,10 @@ Preview exposes single-touch, basic pointing and portrait screens. No
 additional hardware is advertised for application-only launches. Up to
 128 permission descriptions come from requested declarations in the
 frozen framework-res manifest and the app's own namespaced definitions.
-Queries return no grants, policy revocations or previous user decisions.
-The profile has no grant UI or camera service. The Android 16 request-state
-endpoint reports permissions as unrequestable. The platform Activity posts
-the normal asynchronous denial callback. Counter v4 declares an optional
+The only available grant is a declared ACCESS_NETWORK_STATE for the
+current app on the default device. Other requests are unrequestable.
+The profile has no grant UI or camera service. The platform Activity posts
+the normal asynchronous denial callback. Counter v4 and later declare an optional
 camera, checks its protection level and calls requestPermissions on resume.
 The guest must deliver one denial and leave checkSelfPermission unchanged.
 The demo also checks both matching and incorrect certificate inputs.
@@ -125,6 +125,30 @@ Archived runs without signer evidence retain their original labels. Current
 runs require an exact signer set from the parser's log generation. The new
 Counter also requires the app's own identity, feature, resolution and
 permission checks. The offline report rechecks those records.
+
+## Offline system services
+
+The launcher uses QEMU with no network adapter. A granted application
+can query ConnectivityManager and see the actual disconnected state.
+There are no active networks, interfaces, routes or proxies. TrafficStats
+reports zero bytes and packets for the current UID and the session.
+The app may register up to 16 simultaneous default network callbacks.
+Each listener retains its Binder identities and an Android NetworkRequest
+with a fresh request ID. An exact release drops only the corresponding
+entry. All entries expire on process teardown. There is no transition
+to connected, no active network request or socket access.
+
+The Counter checks a declared normal permission, queries current and
+legacy network APIs and registers and releases two callbacks. The Notes
+capture checks that the same network read throws SecurityException
+without a declaration. AppOpsManager checks ownership of the installed
+package. Operations controlling unavailable resources are ignored, and
+phone number and device ID access are denied. This service subset has
+no mutation, monitoring or operation-history APIs.
+
+The build checks Binder methods, signatures and transaction numbers in
+the frozen framework.jar and both connectivity libraries. Their digests
+are checked again when constructing the guest and reviewing captures.
 
 ## Private providers
 

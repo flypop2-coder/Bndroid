@@ -88,6 +88,8 @@ static void close_tasks(struct task_catalog *tasks) {
 }
 
 static void close_catalog(struct session_catalog *c) {
+    if (c->network_request)
+        AParcel_delete(c->network_request);
     for (int32_t i = 0; i < MAX_RESOLUTIONS; ++i) {
         struct intent_resolution *entry = &c->resolution[i];
         if (entry->query)
@@ -182,6 +184,16 @@ static bool allocate_certificate(void *opaque, int32_t length, int8_t **buffer) 
 
 static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
     struct string name;
+    int32_t granted;
+    if (!OK(AParcel_readInt32(in, &granted)) || (granted != 0 && granted != 1))
+        return false;
+    c->network_state = granted == 1;
+    if (granted &&
+        (!OK(AParcel_readInt32(in, &c->track_default)) || c->track_default <= 0 ||
+         !OK(AParcel_readInt32(in, &c->request_id_at)) || !take_item(in, &c->network_request) ||
+         c->request_id_at < 4 || (c->request_id_at & 3) || AParcel_getDataSize(c->network_request) > 4096 ||
+         c->request_id_at > AParcel_getDataSize(c->network_request) - 4))
+        return false;
     if (!OK(AParcel_readInt32(in, &c->resolution_count)) || c->resolution_count < 1 ||
         c->resolution_count > MAX_RESOLUTIONS)
         return false;
@@ -361,7 +373,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 7 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 8 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -797,23 +809,29 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
     return AParcel_writeInt32(out, 0); // Empty Bundle for an unset key
 }
 
-binder_status_t package_check_permission(transaction_code_t code, const AParcel *in, AParcel *out) {
+static bool granted(const struct package *pkg, const char *permission) {
+    return pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE");
+}
+
+binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
+                                         const AParcel *in, AParcel *out) {
     struct string permission;
-    int32_t pid, uid, device;
+    int32_t pid, uid, device = 0;
     if (!read_string(in, &permission) || !OK(AParcel_readInt32(in, &pid)) ||
         !OK(AParcel_readInt32(in, &uid)) ||
         (code == ACTIVITY_CHECK_DEVICE && !OK(AParcel_readInt32(in, &device))) || !END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
-    // No permission grants exist for this offline package profile, including
-    // permissions requested in its manifest or checks on virtual devices.
+    bool self = uid == (int32_t)AIBinder_getCallingUid() &&
+                (pid == -1 || pid == (int32_t)AIBinder_getCallingPid()) && !device;
     TRY(platform_status(out, EX_NONE));
-    return AParcel_writeInt32(out, -1); // PackageManager.PERMISSION_DENIED
+    return AParcel_writeInt32(out, self && granted(pkg, permission.text) ? 0 : -1);
 }
 
 binder_status_t package_permissions(struct package *pkg, transaction_code_t code, const AParcel *in,
                                     AParcel *out) {
     struct string name, permission, device;
     int32_t user, value;
+    bool self = false;
     switch (code) {
     case PERMISSION_SPLITS:
         if (!END(in))
@@ -836,19 +854,22 @@ binder_status_t package_permissions(struct package *pkg, transaction_code_t code
             !OK(AParcel_readInt32(in, &value)) || !END(in))
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
         TRY(platform_status(out, EX_NONE));
-        // No permission controller exists in this profile. The Framework
-        // posts onRequestPermissionsResult() with PERMISSION_DENIED.
+        if (!value && !strcmp(name.text, pkg->name) && granted(pkg, permission.text))
+            return AParcel_writeInt32(out, 0); // GRANTED
+        // Other permissions are unavailable in this offline session.
         return AParcel_writeInt32(out, 2); // Context.PERMISSION_REQUEST_STATE_UNREQUESTABLE
     case PERMISSION_CHECK_UID:
         if (!OK(AParcel_readInt32(in, &value)) || !read_string(in, &permission) ||
             !OK(AParcel_readInt32(in, &user)) || !END(in))
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        self = value == (int32_t)AIBinder_getCallingUid() && user == 0;
         break;
     case PERMISSION_CHECK:
     case PERMISSION_FLAGS:
         if (!read_string(in, &name) || !read_string(in, &permission) || !read_string(in, &device) ||
             !OK(AParcel_readInt32(in, &user)) || !END(in))
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        self = user == 0 && !strcmp(name.text, pkg->name) && !strcmp(device.text, "default:0");
         break;
     case PERMISSION_RATIONALE:
     case PERMISSION_REVOKED:
@@ -862,7 +883,8 @@ binder_status_t package_permissions(struct package *pkg, transaction_code_t code
         return STATUS_UNKNOWN_TRANSACTION;
     }
     TRY(platform_status(out, EX_NONE));
-    return AParcel_writeInt32(out, code == PERMISSION_FLAGS ? 0 : -1);
+    return AParcel_writeInt32(
+        out, (code == PERMISSION_FLAGS || (self && granted(pkg, permission.text))) ? 0 : -1);
 }
 
 // Queries confer no authority to launch. Accept only platform-generated
@@ -969,12 +991,15 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         return AParcel_writeInt32(out, 0);
     }
     case PM_CHECK_PERMISSION:
-    case PM_CHECK_UID_PERMISSION:
+    case PM_CHECK_UID_PERMISSION: {
         if (!read_string(in, &name) || (code == PM_CHECK_PERMISSION && !read_string(in, &component)) ||
             !OK(AParcel_readInt32(in, &value)) || !END(in))
             return STATUS_BAD_VALUE;
         TRY(platform_status(out, EX_NONE));
-        return AParcel_writeInt32(out, -1);
+        bool self =
+            code == PM_CHECK_UID_PERMISSION ? value == uid : !value && !strcmp(component.text, pkg->name);
+        return AParcel_writeInt32(out, self && granted(pkg, name.text) ? 0 : -1);
+    }
     case PM_SIGNATURES:
     case PM_UID_SIGNATURES: {
         bool visible;

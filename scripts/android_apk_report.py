@@ -80,6 +80,15 @@ def inspect(folder):
                 checks.append("denial")
         elif summary.get("counter_policy_verified"):
             raise ValueError("unexpected Counter package queries")
+        offline = policy and int(package["version"]) >= 5
+        denied = bool(package.get("offline_services") and package.get("notes_demo") and mode == "capture")
+        if (offline != (summary.get("counter_offline_verified") is True)
+                or denied != (summary.get("notes_network_denied_verified") is True)):
+            raise ValueError("inconsistent offline service evidence")
+        if offline:
+            checks.extend(["AppOps", "offline", "traffic", "callbacks"])
+        if denied:
+            checks.append("network-denied")
         for flag, label in (("counter_provider_query_verified", "provider"),
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
@@ -164,6 +173,13 @@ def inspect(folder):
     if (not re.fullmatch("[0-9a-f]{64}", contract)
             or contract != root["source"]["files"]["/system/framework/framework.jar"]["sha256"]):
         raise ValueError("different Framework receipts")
+    if package.get("offline_services"):
+        sources = root["activitythread_contract"].get("sources", {})
+        for source in ("/system/framework/framework.jar", "/apex/com.android.tethering/javalib/framework-connectivity.jar",
+                       "/apex/com.android.tethering/javalib/framework-connectivity-t.jar"):
+            if (not re.fullmatch("[0-9a-f]{64}", sources.get(source, ""))
+                    or sources[source] != root["source"]["files"][source]["sha256"]):
+                raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest,

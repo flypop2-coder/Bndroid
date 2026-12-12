@@ -29,7 +29,12 @@ ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacryp
 
 # View.PerformClick lazily records gesture classifications via StatsLog.
 # Its JNI entry point is loaded by name from the statsd boot jar.
-APK_JNI_ENTRYPOINTS = ("/apex/com.android.os.statsd/lib64/libstats_jni.so",)
+# ActivityThread also reads the default proxy at bind time once connectivity
+# is published. NetworkUtils loads this separate JNI library by name.
+APK_JNI_ENTRYPOINTS = (
+    "/apex/com.android.os.statsd/lib64/libstats_jni.so",
+    "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
+)
 APK_INPUTS = (
     *APK_JNI_ENTRYPOINTS,
     "/system/etc/fonts.xml", "/system/etc/font_fallback.xml",

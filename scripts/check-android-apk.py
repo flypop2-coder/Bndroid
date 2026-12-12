@@ -37,7 +37,7 @@ def run(*arguments, crash=False):
         if not isolated(text):
             raise SystemExit("Missing JNI failure or cleanup evidence")
         return
-    if not result["apk_signers_verified"] or not result["counter_policy_verified"]:
+    if not result["apk_signers_verified"] or not result["counter_policy_verified"] or not result["counter_offline_verified"]:
         raise SystemExit("Missing certificate or package policy proof")
     if not result["counter_jni_verified"]:
         raise SystemExit("Missing app-process JNI proof")

@@ -144,6 +144,46 @@ for interface, methods in {
         "isDemoUser": ("USER_DEMO", "(I)Z"),
         "isQuietModeEnabled": ("USER_QUIET", "(I)Z"),
     },
+    "com/android/internal/app/IAppOpsService": {
+        "checkPackage": ("OPS_PACKAGE", "(ILjava/lang/String;)I"),
+        "checkOperation": ("OPS_CHECK", "(IILjava/lang/String;)I"),
+        "checkOperationRaw": ("OPS_RAW", "(IILjava/lang/String;Ljava/lang/String;)I"),
+        "checkOperationForDevice": ("OPS_DEVICE", "(IILjava/lang/String;Ljava/lang/String;I)I"),
+        "checkOperationRawForDevice": ("OPS_RAW_DEVICE", "(IILjava/lang/String;Ljava/lang/String;I)I"),
+        "checkAudioOperation": ("OPS_AUDIO", "(IIILjava/lang/String;)I"),
+        "shouldCollectNotes": ("OPS_COLLECT", "(I)Z"),
+        "noteOperation": ("OPS_NOTE", "(IILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Z)Landroid/app/SyncNotedAppOp;"),
+        "noteOperationForDevice": ("OPS_NOTE_DEVICE", "(IILjava/lang/String;Ljava/lang/String;IZLjava/lang/String;Z)Landroid/app/SyncNotedAppOp;"),
+    },
+    "android/permission/ILegacyPermissionManager": {
+        "checkDeviceIdentifierAccess": ("LEGACY_IDENTIFIER", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)I"),
+        "checkPhoneNumberAccess": ("LEGACY_PHONE", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)I"),
+    },
+    "android/net/IConnectivityManager": {
+        "getEnabledConnectivityManagerFeatures": ("NET_FEATURES", "()J"),
+        "getActiveNetwork": ("NET_ACTIVE", "()Landroid/net/Network;"),
+        "getActiveNetworkInfo": ("NET_INFO", "()Landroid/net/NetworkInfo;"),
+        "getNetworkInfo": ("NET_TYPE_INFO", "(I)Landroid/net/NetworkInfo;"),
+        "getNetworkForType": ("NET_TYPE", "(I)Landroid/net/Network;"),
+        "getAllNetworkInfo": ("NET_ALL_INFO", "()[Landroid/net/NetworkInfo;"),
+        "getAllNetworks": ("NET_ALL", "()[Landroid/net/Network;"),
+        "getLinkProperties": ("NET_LINK", "(Landroid/net/Network;)Landroid/net/LinkProperties;"),
+        "getNetworkCapabilities": ("NET_CAPABILITIES", "(Landroid/net/Network;Ljava/lang/String;Ljava/lang/String;)Landroid/net/NetworkCapabilities;"),
+        "getProxyForNetwork": ("NET_PROXY", "(Landroid/net/Network;)Landroid/net/ProxyInfo;"),
+        "getGlobalProxy": ("NET_GLOBAL_PROXY", "()Landroid/net/ProxyInfo;"),
+        "isActiveNetworkMetered": ("NET_METERED", "()Z"),
+        "isNetworkSupported": ("NET_SUPPORTED", "(I)Z"),
+        "getRestrictBackgroundStatusByCaller": ("NET_RESTRICTION", "()I"),
+        "requestNetwork": ("NET_REQUEST", "(ILandroid/net/NetworkCapabilities;ILandroid/os/Messenger;ILandroid/os/IBinder;IILjava/lang/String;Ljava/lang/String;I)Landroid/net/NetworkRequest;"),
+        "releaseNetworkRequest": ("NET_RELEASE", "(Landroid/net/NetworkRequest;)V"),
+    },
+    "android/net/INetworkStatsService": {
+        "getRateLimitCacheConfig": ("STATS_CONFIG", "()Landroid/net/connectivity/android/net/netstats/TrafficStatsRateLimitCacheConfig;"),
+        "getTotalStats": ("STATS_TOTAL", "()Landroid/net/connectivity/android/net/netstats/StatsResult;"),
+        "getMobileIfaces": ("STATS_MOBILE", "()[Ljava/lang/String;"),
+        "getUidStats": ("STATS_UID", "(I)Landroid/net/connectivity/android/net/netstats/StatsResult;"),
+        "getIfaceStats": ("STATS_IFACE", "(Ljava/lang/String;)Landroid/net/connectivity/android/net/netstats/StatsResult;"),
+    },
     "android/permission/IPermissionManager": {
         "getPermissionRequestState": ("PERMISSION_REQUEST_STATE", "(Ljava/lang/String;Ljava/lang/String;I)I"),
         "getPermissionInfo": ("PERMISSION_INFO", "(Ljava/lang/String;Ljava/lang/String;I)Landroid/content/pm/PermissionInfo;"),
@@ -201,25 +241,19 @@ def extract(lines):
     return codes
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runtime", type=Path, required=True)
-    parser.add_argument("--dexdump", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    provenance = json.loads((args.runtime / "art-provenance.json").read_text())
-    name = "/system/framework/framework.jar"
+def verified_dex(args, provenance, name, digests):
     source = args.runtime / "root" / name.lstrip("/")
     data = source.read_bytes()
     receipt = provenance["files"][name]
     digest = hashlib.sha256(data).hexdigest()
     if len(data) != receipt["size"] or digest != receipt["sha256"]:
         raise SystemExit("Framework changed since verification")
+    digests[name] = digest
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen([str(args.dexdump), str(source)], stdout=subprocess.PIPE,
                                    stderr=errors, text=True, errors="replace")
         try:
-            codes = extract(process.stdout)
+            yield from process.stdout
             if process.wait() != 0:
                 raise SystemExit("SDK DEX inspection failed")
         finally:
@@ -231,10 +265,24 @@ def main():
                     process.kill()
                     process.wait()
             process.stdout.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", type=Path, required=True)
+    parser.add_argument("--dexdump", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    provenance = json.loads((args.runtime / "art-provenance.json").read_text())
+    name = "/system/framework/framework.jar"
+    sources = (name, "/apex/com.android.tethering/javalib/framework-connectivity.jar",
+               "/apex/com.android.tethering/javalib/framework-connectivity-t.jar")
+    digests = {}
+    codes = extract(line for path in sources for line in verified_dex(args, provenance, path, digests))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("// Derived from verified Framework DEX; do not hand-edit.\n" +
                            "\n".join(f"#define {key} {value}" for key, value in sorted(codes.items())) + "\n")
-    args.output.with_suffix(".json").write_text(json.dumps({"source": name, "sha256": digest,
+    args.output.with_suffix(".json").write_text(json.dumps({"source": name, "sha256": digests[name], "sources": digests,
                                                           "transactions": codes}, indent=2) + "\n")
 
 

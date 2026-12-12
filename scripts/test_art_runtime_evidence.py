@@ -102,6 +102,22 @@ LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivere
                                                            "4294967300 buffer=0 priority=4")):
             with self.subTest(field=old):
                 self.assertNotEqual(completion_status(signed.replace(old, new), "framework-apk", catalog), success)
+        network_app = dict(catalog, version=5, offline_services=True)
+        network_events = "".join(f"APK_NETWORK_{event} id={i} uid=10000\n"
+                                 for i in (1, 2) for event in ("TRACK", "RELEASE"))
+        connected = signed.replace("version=4", "version=5").replace(
+            "features=0", "features=0 network_state=1"
+        ).replace("identity=1", "identity=1 ops=1 traffic=1 offline=1 callbacks=2").replace(
+            "APK_PROVIDERS_READY ", network_events + "APK_PROVIDERS_READY ")
+        self.assertEqual(completion_status(connected, "framework-apk", network_app), success)
+        for old, new in (("ops=1", "ops=0"), ("callbacks=2", "callbacks=1"),
+                         ("network_state=1", "network_state=0"), ("traffic=1", "traffic=0"),
+                         ("TRACK id=2", "TRACK id=1"), ("RELEASE id=2", "RELEASE id=1"),
+                         ("RELEASE id=1 uid=10000", "RELEASE id=1 uid=10003"),
+                         (network_events, "APK_CONNECTIVITY_UNSUPPORTED code=92\n" + network_events),
+                         (network_events, network_events * 2)):
+            with self.subTest(field=old):
+                self.assertNotEqual(completion_status(connected.replace(old, new), "framework-apk", network_app), success)
         for invalid in ([], [signer, signer], ["0" * 64]):
             self.assertNotEqual(completion_status(signed, "framework-apk", dict(catalog, certificates=invalid)), success)
         for old, new in (("on_create_ns=123", "on_create_ns=0"), ("phase=6", "phase=3"),

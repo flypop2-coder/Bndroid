@@ -155,7 +155,7 @@ def include_apk(inputs, work, contract):
     inputs.update(files)
     if notes and (info["package"] != "org.bndroid.notes" or info["launcher"] != "org.bndroid.notes.NoteActivity"):
         raise ValueError("Unexpected notebook entry point")
-    info.update(certificates=certificates, counter_demo=not local and not notes, notes_demo=notes,
+    info.update(certificates=certificates, offline_services=True, counter_demo=not local and not notes, notes_demo=notes,
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

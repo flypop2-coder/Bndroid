@@ -73,6 +73,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(profiles[3]["args"], ["--bound"])
         self.assertIn((2, "u:object_r:user_service:s0"), profiles[2]["service_grants"])
         self.assertFalse(any("window_service" in name for _, name in profiles[2]["service_grants"]))
+        for name in ("connectivity", "netstats", "appops", "legacy_permission"):
+            service = f"u:object_r:{name}_service:s0"
+            self.assertEqual([(p["uid"], mask) for p in profiles for mask, context in p["service_grants"]
+                              if context == service], [(1001, 3), (10000, 2)])
         self.assertEqual([p.get("data_package") for p in profiles], [None, None, "org.example.demo", None, None])
         for p in profiles[2:]:
             self.assertFalse(p["property_grants"] or p["control_grants"] or p["binder_managers"])
@@ -132,6 +136,10 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(apk_inputs_complete(receipt))
         receipt["dependencies"] = {path: [] for path in APK_JNI_ENTRYPOINTS}
         self.assertTrue(apk_inputs_complete(receipt))
+        network = "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so"
+        receipt["dependencies"].pop(network)
+        self.assertFalse(apk_inputs_complete(receipt))
+        receipt["dependencies"][network] = []
         receipt["dependencies"][APK_JNI_ENTRYPOINTS[0]].append("/missing.so")
         self.assertFalse(apk_inputs_complete(receipt))
         receipt["dependencies"][APK_JNI_ENTRYPOINTS[0]].clear()

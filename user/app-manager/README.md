@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 7 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 8 handoff includes an immutable [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -92,6 +92,14 @@ The catalog also holds plain same-package Activity resolutions and the
 selected launcher’s matching MAIN queries. The same portrait and single-touch
 features populate both the application shared memory and Binder service.
 See [package queries](../../docs/milestones/androidbox/APK_BINDING.md#session-package-queries).
+
+[Offline services](offline.c) serve AppOps, legacy identifier denial,
+TrafficStats and ConnectivityManager in a guest with no network adapter.
+Only the manager may publish those endpoints. The attached application
+may discover them, subject to its manifest grant for network state.
+The catalog holds a Framework-encoded default request template when the
+app has that grant. Each listener uses a distinct ID. Release compares
+the full flat request before dropping the retained Binder objects.
 
 The handoff also includes a bounded directory of private, same-process
 providers. The manager validates ordered provider publication against the

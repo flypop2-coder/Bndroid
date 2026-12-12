@@ -26,6 +26,17 @@ public final class NoteActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (BuildConfig.CAPTURE) {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
+                    != android.content.pm.PackageManager.PERMISSION_DENIED)
+                throw new IllegalStateException("Unexpected network state permission");
+            try {
+                getSystemService(android.net.ConnectivityManager.class).getActiveNetwork();
+                throw new IllegalStateException("Network state exposed without a declaration");
+            } catch (SecurityException expected) {
+                Log.i(TAG, "NOTE_NETWORK_DENIED");
+            }
+        }
         setContentView(R.layout.note);
         body = findViewById(R.id.body);
         count = findViewById(R.id.count);

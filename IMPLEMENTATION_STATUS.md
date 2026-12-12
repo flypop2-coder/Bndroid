@@ -2,6 +2,30 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Offline connectivity and AppOps — December 13, 2026
+
+The [offline service adapter](user/app-manager/offline.c) resolves the
+missing services observed during the previous APK runs. Android's proxy
+initialization needed the original NetworkUtils JNI library from the same
+tethering APEX. The package builder now imports and verifies it as part
+of the local dependency set. All four new endpoints are published by the
+native manager. The app receives discovery rights only. The offline
+session still has no network interface or Internet grant.
+
+Counter v5 checks the declared network state permission and its absence
+for another package. It sees no connectivity and zero traffic, verifies
+AppOps identity and camera denial, then registers and releases two default
+network callbacks in order. It completed 22 frames and reaped 22 threads.
+The notebook has no declaration and observed SecurityException, then
+finished all 35 frames of its SQLite and keyboard sequence. SDK Paint
+completed its original 14-frame stroke. The prebuilt Resources APK also
+started and completed normally. All four fresh sessions had matching
+signers and base disk hashes, 84 threads reaped, no unsupported syscalls
+or invalid addresses, and no missing services in the offline report.
+The host suite passed 74 tests. These checks cover the recorded paths.
+Network transport, live connectivity transitions and usage history remain
+open.
+
 ## Package identity, permission results and discovery — December 13, 2026
 
 Host apksigner and the guest Framework verify the same captured APK.

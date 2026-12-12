@@ -1,6 +1,7 @@
 package org.bndroid.counter;
 
 import android.app.Application;
+import android.app.AppOpsManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.ComponentName;
@@ -13,6 +14,10 @@ import android.content.pm.Signature;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.TrafficStats;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
@@ -114,6 +119,53 @@ public final class CounterApplication extends Application {
         return known.size();
     }
 
+    private void verifyOfflineServices(PackageInfo pkg) {
+        int uid = Process.myUid();
+        String name = pkg.packageName;
+        AppOpsManager ops = getSystemService(AppOpsManager.class);
+        ops.checkPackage(uid, name);
+        try {
+            ops.checkPackage(uid, name + ".other");
+            throw new IllegalStateException("AppOps accepted another package");
+        } catch (SecurityException expected) {
+            // The identity check and operation check are separate.
+        }
+        if (ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_CAMERA, uid, name) != AppOpsManager.MODE_IGNORED
+                || ops.noteOpNoThrow(AppOpsManager.OPSTR_CAMERA, uid, name, null, null)
+                   != AppOpsManager.MODE_IGNORED)
+            throw new IllegalStateException("Unexpected operation access");
+        String access = android.Manifest.permission.ACCESS_NETWORK_STATE;
+        int at = Arrays.asList(pkg.requestedPermissions).indexOf(access);
+        if (at < 0 || (pkg.requestedPermissionsFlags[at] & PackageInfo.REQUESTED_PERMISSION_GRANTED) == 0
+                || checkSelfPermission(access) != PackageManager.PERMISSION_GRANTED
+                || getPackageManager().checkPermission(access, name) != PackageManager.PERMISSION_GRANTED
+                || getPackageManager().checkPermission(access, name + ".other") != PackageManager.PERMISSION_DENIED
+                || checkSelfPermission(android.Manifest.permission.INTERNET) != PackageManager.PERMISSION_DENIED)
+            throw new IllegalStateException("Unexpected network permission boundary");
+
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm.getActiveNetwork() != null || cm.getActiveNetworkInfo() != null
+                || cm.getAllNetworks().length != 0 || cm.getAllNetworkInfo().length != 0
+                || cm.getNetworkCapabilities(null) != null || cm.getLinkProperties(null) != null
+                || cm.getDefaultProxy() != null || !cm.isActiveNetworkMetered()
+                || cm.getRestrictBackgroundStatus() != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED)
+            throw new IllegalStateException("Expected an offline network");
+        if (TrafficStats.getTotalRxBytes() != 0 || TrafficStats.getTotalTxBytes() != 0
+                || TrafficStats.getUidRxBytes(uid) != 0 || TrafficStats.getUidTxPackets(uid) != 0)
+            throw new IllegalStateException("Unexpected network traffic");
+        Handler main = new Handler(getMainLooper());
+        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                throw new IllegalStateException("Unexpected active network");
+            }
+        };
+        // A released slot must be usable again with a fresh request identity.
+        for (int i = 0; i < 2; ++i) {
+            cm.registerDefaultNetworkCallback(callback, main);
+            cm.unregisterNetworkCallback(callback);
+        }
+    }
+
     private void verifyProvider() {
         ProviderInfo info = getPackageManager().resolveContentProvider(StartupProvider.AUTHORITY, 0);
         if (info == null || !StartupProvider.class.getName().equals(info.name)
@@ -184,7 +236,7 @@ public final class CounterApplication extends Application {
             ApplicationInfo info = pkg.applicationInfo;
             if (!getString(R.string.app_name).equals("Bndroid Counter")
                     || !getString(R.string.label).equals("计数器")
-                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 4
+                    || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != 5
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
                     || pkg.activities == null || pkg.activities.length != 2
@@ -194,6 +246,7 @@ public final class CounterApplication extends Application {
             }
             verifyIdentity(pkg);
             verifyResolver();
+            verifyOfflineServices(pkg);
             int features = verifyPolicy(pkg);
             verifyProvider();
             verifyFiles();
@@ -202,7 +255,8 @@ public final class CounterApplication extends Application {
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name
                     + " pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1"
-                    + " identity=1 signatures=1 resolver=1 camera_denied=1 features=" + features);
+                    + " identity=1 signatures=1 resolver=1 camera_denied=1 features=" + features
+                    + " ops=1 network_state=1 offline=1 traffic=1 callbacks=2");
         } catch (PackageManager.NameNotFoundException | IOException error) {
             throw new IllegalStateException(error);
         }

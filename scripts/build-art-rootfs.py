@@ -39,6 +39,10 @@ def service_profiles(mode, package=None):
             user = "u:object_r:user_service:s0"
             profiles[1]["service_grants"] += [(3, pm), (3, permission), (3, user)]
             profiles[2]["service_grants"] += [(2, pm), (2, permission), (2, user)]
+            for service in ("connectivity", "netstats", "appops", "legacy_permission"):
+                context = f"u:object_r:{service}_service:s0"
+                profiles[1]["service_grants"].append((3, context))
+                profiles[2]["service_grants"].append((2, context))
             profiles[2]["data_package"] = package["package"]
             profiles[3]["args"] = ["--bound"]
             if package.get("activity"):
@@ -111,7 +115,10 @@ def main():
     package = None
     if activity_thread:
         contract = json.loads((args.dex.parent / "activitythread-contract.json").read_text())
-        if contract["sha256"] != provenance["files"]["/system/framework/framework.jar"]["sha256"]:
+        required = ("/system/framework/framework.jar", "/apex/com.android.tethering/javalib/framework-connectivity.jar",
+                    "/apex/com.android.tethering/javalib/framework-connectivity-t.jar")
+        if (contract["sha256"] != provenance["files"][required[0]]["sha256"]
+                or contract.get("sources") != {path: provenance["files"][path]["sha256"] for path in required}):
             raise SystemExit("ActivityThread contract differs from frozen Framework")
     inputs = {}
     owned_inputs = {}

@@ -246,7 +246,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(7);
+            data.writeInt(8);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -314,7 +314,8 @@ public final class PackageStage {
             }
             Log.i(TAG, "PACKAGE_STAGE_OK pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
-                    + " signers=" + catalog.signers + " features=" + catalog.features.size());
+                    + " signers=" + catalog.signers + " features=" + catalog.features.size()
+                    + " network_state=" + (catalog.networkState ? 1 : 0));
         } catch (Exception | Error failure) {
             Log.e(TAG, "Package preparation failed", failure);
             throw failure;

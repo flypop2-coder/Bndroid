@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "package.h"
+#include "offline.h"
 #include <time.h>
 #include "activitythread-contract.h"
 #include <errno.h>
@@ -14,6 +15,7 @@
 struct manager {
     struct platform_api api;
     struct package pkg;
+    struct offline_services offline;
     int64_t elapsed, uptime;
     AIBinder *application, *callback;
     AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
@@ -217,7 +219,7 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
     if ((code == ACTIVITY_CHECK_DEVICE || code == ACTIVITY_CHECK_PERMISSION) && m->pkg.name) {
         if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
-        return package_check_permission(code, in, out);
+        return package_check_permission(&m->pkg, code, in, out);
     }
     if (code == ACTIVITY_FROZEN && m->pkg.name) {
         if (!app_caller(m, true))
@@ -357,6 +359,26 @@ static AIBinder *endpoint(struct manager *m, const char *name, AIBinder_Class_on
             return result_;                                                                                \
     } while (0)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
+
+static binder_status_t offline_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                           AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    return offline_query(&m->offline, &m->pkg, binder, code, in, out);
+}
+
+static bool start_offline_services(struct manager *m) {
+    struct offline_services *s = &m->offline;
+    s->ops = endpoint(m, "com.android.internal.app.IAppOpsService", offline_transaction);
+    s->legacy = endpoint(m, "android.permission.ILegacyPermissionManager", offline_transaction);
+    s->stats = endpoint(m, "android.net.INetworkStatsService", offline_transaction);
+    s->connectivity = endpoint(m, "android.net.IConnectivityManager", offline_transaction);
+    return s->ops && s->legacy && s->stats && s->connectivity && m->api.add(s->ops, "appops") == EX_NONE &&
+           m->api.add(s->legacy, "legacy_permission") == EX_NONE &&
+           m->api.add(s->stats, "netstats") == EX_NONE &&
+           m->api.add(s->connectivity, "connectivity") == EX_NONE;
+}
 
 // Task descriptions and resource size buckets are read-only opaque platform
 // parcelables. They cannot grant authority or select a task.
@@ -1086,7 +1108,8 @@ int main(int argc, char **argv) {
         // even if the launch ends before any Activity is created.
         m.user = endpoint(&m, "android.os.IUserManager", user_transaction);
         if (!pm || !permission || !m.user || m.api.add(m.user, "user") != EX_NONE ||
-            m.api.add(pm, "package") != EX_NONE || m.api.add(permission, "permissionmgr") != EX_NONE)
+            m.api.add(pm, "package") != EX_NONE || m.api.add(permission, "permissionmgr") != EX_NONE ||
+            !start_offline_services(&m))
             return 74;
     }
     if (m.pkg.launch_activity && !start_activity_services(&m))
@@ -1110,6 +1133,7 @@ int main(int argc, char **argv) {
         AIBinder_decStrong(pm);
     if (permission)
         AIBinder_decStrong(permission);
+    offline_close(&m.offline);
     package_close(&m.pkg);
     if (m.application)
         AIBinder_decStrong(m.application);

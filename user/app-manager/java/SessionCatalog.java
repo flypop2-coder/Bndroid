@@ -12,6 +12,8 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Parcel;
 import android.os.Parcelable;
 
@@ -30,6 +32,7 @@ final class SessionCatalog {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     final List<FeatureInfo> features = new ArrayList<>();
     final String signers;
+    boolean networkState;
     private final Signature[] history;
     private final List<IntentFilter> mainFilters;
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
@@ -96,6 +99,18 @@ final class SessionCatalog {
                     info.descriptionRes = xml.getAttributeResourceValue(ANDROID, "description", 0);
                     info.icon = xml.getAttributeResourceValue(ANDROID, "icon", 0);
                     permissions.put(name, info);
+                }
+            }
+        }
+        // This normal permission can read the offline session's connection
+        // state. No Internet, radio, or host device capability follows.
+        String access = android.Manifest.permission.ACCESS_NETWORK_STATE;
+        PermissionInfo platform = permissions.get(access);
+        if (platform != null && platform.getProtection() == PermissionInfo.PROTECTION_NORMAL) {
+            for (int i = 0; i < pkg.requestedPermissions.length; ++i) {
+                if (access.equals(pkg.requestedPermissions[i])) {
+                    pkg.requestedPermissionsFlags[i] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
+                    networkState = true;
                 }
             }
         }
@@ -170,7 +185,43 @@ final class SessionCatalog {
         data.setDataPosition(end);
     }
 
+    // Ask Android to encode a TRACK_DEFAULT request. Locate the requestId by
+    // varying only that field, so the manager need not decode NetworkCapabilities.
+    private static void writeDefaultRequest(Parcel data) throws Exception {
+        Class<?> type = Class.forName("android.net.NetworkRequest$Type");
+        Object track = type.getField("TRACK_DEFAULT").get(null);
+        java.lang.reflect.Constructor<NetworkRequest> create = NetworkRequest.class.getConstructor(
+                NetworkCapabilities.class, int.class, int.class, type);
+        NetworkCapabilities caps = NetworkCapabilities.class.getConstructor().newInstance();
+        Parcel first = Parcel.obtain(), second = Parcel.obtain();
+        try {
+            first.writeTypedObject(create.newInstance(caps, -1, 1, track), 0);
+            second.writeTypedObject(create.newInstance(caps, -1, 2, track), 0);
+            if (first.dataSize() != second.dataSize()) throw new IllegalStateException("NetworkRequest size");
+            first.setDataPosition(0);
+            second.setDataPosition(0);
+            int slot = -1;
+            while (first.dataAvail() != 0) {
+                int a = first.readInt(), b = second.readInt();
+                if (a == b) continue;
+                if (slot >= 0 || a != 1 || b != 2)
+                    throw new IllegalStateException("Ambiguous network request ID");
+                slot = first.dataPosition() - 4;
+            }
+            if (slot < 4) throw new IllegalStateException("Missing network request ID");
+            data.writeInt(((Enum<?>) track).ordinal());
+            data.writeInt(slot);
+            data.writeInt(first.dataSize());
+            data.appendFrom(first, 0, first.dataSize());
+        } finally {
+            first.recycle();
+            second.recycle();
+        }
+    }
+
     void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
+        data.writeInt(networkState ? 1 : 0);
+        if (networkState) writeDefaultRequest(data);
         writeResolutions(data, pkg, launcher);
         writeList(data, Collections.singletonList(pkg));
         writeList(data, Collections.singletonList(pkg.applicationInfo));
