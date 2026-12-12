@@ -129,6 +129,9 @@ class ReportTests(unittest.TestCase):
         self.summary["notes_clipboard_verified"] = True
         with self.assertRaisesRegex(ValueError, "clipboard"):
             self.read()
+        self.package["version"] = 4
+        with self.assertRaisesRegex(ValueError, "toast"):
+            self.read()
         self.package["version"] = 2
         del self.summary["notes_clipboard_verified"]
         del shots["previous.png"]

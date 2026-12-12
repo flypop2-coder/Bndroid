@@ -236,6 +236,14 @@ pub unsafe extern "C" fn bndroid_app_clip(
     false
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_app_text(data: *const u8, size: usize) -> bool {
+    if data.is_null() || size > 4096 {
+        return false;
+    }
+    android_clip::plain_text(unsafe { core::slice::from_raw_parts(data, size) })
+}
+
 unsafe extern "C" {
     fn abort() -> !;
 }

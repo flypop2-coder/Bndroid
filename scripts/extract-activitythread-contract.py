@@ -151,6 +151,21 @@ for interface, methods in {
         "isDemoUser": ("USER_DEMO", "(I)Z"),
         "isQuietModeEnabled": ("USER_QUIET", "(I)Z"),
     },
+    "android/app/INotificationManager": {
+        "enqueueTextToast": ("NOTIFY_TEXT", "(Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/CharSequence;IZILandroid/app/ITransientNotificationCallback;)Z"),
+        "enqueueToast": ("NOTIFY_CUSTOM", "(Ljava/lang/String;Landroid/os/IBinder;Landroid/app/ITransientNotification;IZI)Z"),
+        "cancelToast": ("NOTIFY_CANCEL", "(Ljava/lang/String;Landroid/os/IBinder;)V"),
+        "areNotificationsEnabled": ("NOTIFY_ENABLED", "(Ljava/lang/String;)Z"),
+        "areNotificationsEnabledForPackage": ("NOTIFY_PACKAGE", "(Ljava/lang/String;I)Z"),
+        "getPackageImportance": ("NOTIFY_IMPORTANCE", "(Ljava/lang/String;)I"),
+        "isPackagePaused": ("NOTIFY_PAUSED", "(Ljava/lang/String;)Z"),
+        "areBubblesAllowed": ("NOTIFY_BUBBLES", "(Ljava/lang/String;)Z"),
+        "isNotificationPolicyAccessGranted": ("NOTIFY_POLICY", "(Ljava/lang/String;)Z"),
+    },
+    "android/app/ITransientNotificationCallback": {
+        "onToastShown": ("TOAST_SHOWN", "()V"),
+        "onToastHidden": ("TOAST_HIDDEN", "()V"),
+    },
     "android/content/IClipboard": {
         "setPrimaryClip": ("CLIP_SET", "(Landroid/content/ClipData;Ljava/lang/String;Ljava/lang/String;II)V"),
         "clearPrimaryClip": ("CLIP_CLEAR", "(Ljava/lang/String;Ljava/lang/String;II)V"),

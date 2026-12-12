@@ -1,6 +1,7 @@
 package org.bndroid.notes;
 
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -8,6 +9,7 @@ import android.util.Log;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +30,12 @@ public final class NoteActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (BuildConfig.CAPTURE) {
+            NotificationManager notifications = getSystemService(NotificationManager.class);
+            if (notifications.areNotificationsEnabled()
+                    || notifications.getImportance() != NotificationManager.IMPORTANCE_NONE
+                    || notifications.isNotificationPolicyAccessGranted())
+                throw new IllegalStateException("Unexpected notification grant");
+            Log.i(TAG, "NOTE_NOTIFICATIONS_DISABLED");
             if (checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE)
                     != android.content.pm.PackageManager.PERMISSION_DENIED)
                 throw new IllegalStateException("Unexpected network state permission");
@@ -152,6 +160,25 @@ public final class NoteActivity extends Activity {
             if (direction > 0 && number == 2 && total == 2)
                 Log.i(TAG, "NOTE_SQLITE_OK wal=1 reopen=1 rollback=1 integrity=1 versions=2");
         }
+        if (wrote) savedNotice(number);
+    }
+
+    private void savedNotice(int revision) {
+        boolean cancel = BuildConfig.CAPTURE && revision == 1;
+        Toast notice = Toast.makeText(this, getString(R.string.saved_notice, revision),
+                cancel ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT);
+        if (BuildConfig.CAPTURE) {
+            notice.addCallback(new Toast.Callback() {
+                @Override public void onToastShown() {
+                    Log.i(TAG, "NOTE_TOAST_SHOWN version=" + revision);
+                    if (cancel) body.postDelayed(notice::cancel, 900);
+                }
+                @Override public void onToastHidden() {
+                    Log.i(TAG, "NOTE_TOAST_HIDDEN version=" + revision);
+                }
+            });
+        }
+        notice.show();
     }
 
     @Override protected void onDestroy() {

@@ -168,6 +168,20 @@ unavailable and keeps only the typed clip. It sends change notifications
 to at most eight distinct Binder listeners. Clear and process teardown
 release the value. No host clipboard or shared device file is involved.
 
+## Foreground text toasts
+
+The [notification endpoint](notification.c) supports the Android 16
+INotificationManager text toast protocol for the admitted package on
+display 0. It validates a flat TextUtils payload independently of the
+token and callback objects. A FIFO holds up to five tokens. The display
+adapter [draws the head](preview/ToastOverlay.java) on the software Canvas
+after the app decor and never creates another input target. The preview
+grant reports only changed text. Acknowledging presentation starts a
+monotonic two or three-and-a-half second timer. Cancellation or expiry
+requires a clean frame before onToastHidden and queue advancement. The
+manager drops pending tokens on cancellation or teardown. No notification
+posting, policy access or custom Toast window is provided.
+
 ## Same-package navigation
 
 In preview mode the manager also registers `activity_task`. The parser

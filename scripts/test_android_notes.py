@@ -1,7 +1,8 @@
 import unittest
 
 from android_notes import (ACTIONS, CLIP_CLEARED, CLIP_COPIED, CLIP_CUT, CLIP_KEYS, CLIP_READY,
-                           DATABASE, KEYS, SPLIT, database_proof, editor_proof, text_lines, verify_text)
+                           DATABASE, KEYS, SPLIT, database_proof, editor_proof, text_lines, toast_proof,
+                           verify_text, verify_toast)
 
 
 class EditorProofTests(unittest.TestCase):
@@ -69,6 +70,39 @@ class EditorProofTests(unittest.TestCase):
         for key in sample:
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 verify_text(dict(sample, **{key: partial if sample[key] != partial else full}))
+
+    def test_toast_callbacks_follow_their_own_screen_frames(self):
+        prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag="
+        note = prefix + "bndroid-notes message=NOTE_"
+        preview = prefix + "bndroid-preview message=PREVIEW_TOAST_FRAME seq="
+        lines = [note + "NOTIFICATIONS_DISABLED"]
+        for i, cause in enumerate(("cancel", "timeout"), 1):
+            _, action, details = ACTIONS[i - 1]
+            lines.extend([note + action.upper() + details, f"APK_FRAME seq={i*2} touches={i}",
+                          preview + f"{i*2} visible=1", note + f"TOAST_SHOWN version={i}",
+                          f"APK_FRAME seq={i*2+1} touches={i}", preview + f"{i*2+1} visible=0",
+                          f"APK_TOAST_HIDE id={i} reason={cause} elapsed_ms={i*1100}",
+                          note + f"TOAST_HIDDEN version={i}"])
+        lines.append(note + "CLEARED")
+        log = "\n".join(lines)
+        self.assertTrue(toast_proof(log, "42", 6))
+        for line in lines:
+            for change in ("", line + "\n" + line):
+                self.assertFalse(toast_proof(log.replace(line, change), "42", 6))
+        for old, new in (("pid=42", "pid=43"), ("seq=3", "seq=1"), ("timeout", "cancel"),
+                         ("2200", "1999"), ("touches=2", "touches=3"), ("visible=1", "visible=0")):
+            self.assertFalse(toast_proof(log.replace(old, new), "42", 6))
+
+    def test_toast_needs_dark_background_and_light_lettering(self):
+        after = bytes([248]) * (720 * 1600 * 3)
+        visible = bytearray(after)
+        with self.assertRaises(RuntimeError):
+            verify_toast(visible, after)
+        visible[1172*2160:1234*2160] = bytes(62 * 2160)
+        with self.assertRaises(RuntimeError):
+            verify_toast(visible, after)
+        visible[1190*2160:1193*2160] = bytes([252]) * (3 * 2160)
+        verify_toast(visible, after)
 
     def test_duplicate_and_missing_records_fail(self):
         self.assertFalse(editor_proof(self.log.split("\n", 1)[1], "42", self.frames))

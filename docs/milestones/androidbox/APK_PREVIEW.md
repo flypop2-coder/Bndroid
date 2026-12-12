@@ -45,7 +45,7 @@ manifest, process, signer and component policy.
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 19
+Framework build for all three. It prints a local `index.html` with 20
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
@@ -173,6 +173,20 @@ A rejected write leaves the previous value in place. The capture build
 checks a Unicode round trip, rejection of HTML, the clip description,
 three change notifications and the empty state after clearing.
 The gallery retains support for older 16-image runs without these checks.
+
+### Text toasts
+
+After saving a revision, look for a short confirmation above the controls.
+Apps can show and cancel plain-text Android toasts on display 0. Up to
+five fit in the session queue. Each message is limited to 4096 encoded bytes
+including its TextUtils fields. The overlay shows up to two lines without
+changing focus. Custom toast windows, notification posting, channels and
+notification actions are unavailable. The app has no notification grant.
+
+The notebook capture cancels a long toast and lets a short one expire.
+It checks both callback pairs against the displayed frames, compares the
+second toast with the clean editor and saves `toast.png`. The gallery
+also accepts older 19-image runs that predate the overlay.
 
 ## Original Android 16 SDK Paint demo
 

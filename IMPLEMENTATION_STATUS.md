@@ -2,6 +2,23 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android text toasts — December 13, 2026
+
+The [notification endpoint](user/app-manager/notification.c) accepts
+plain-text Android Toast requests from the admitted app. The software
+preview acknowledges showing and clearing the message before callbacks
+reach the app. Notification posting, channels and custom windows remain
+unavailable. The API 35 notebook displayed a Chinese revision notice
+after each successful SQLite reopen. The first was cancelled after
+1,448 ms. The second expired and cleared after 2,240 ms. Both callback
+pairs followed the recorded frames. The capture contains 54 frames,
+22 keyboard actions and six taps.
+
+The grouped checks passed 107 bndr-sm tests, Clippy and 90 Python tests.
+The original SDK Paint Activity, notebook and ARM64 JNI Counter ran on
+separate temporary HVF disks. The local report verified 20 captures and
+45 links. All 64 guest threads across the three runs were reclaimed.
+
 ## Android configuration APKs — December 13, 2026
 
 The [APK launcher](docs/milestones/androidbox/APK_BINDING.md#configuration-apks)

@@ -191,6 +191,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Support deeper task stacks, broader Intent resolution and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
 - [x] Serve a session-only Android plain-text clipboard with change listeners. Verify copy, cut, paste, undo and redo through the real editor.
+- [x] Render Android text toasts in the software preview, deliver callbacks after presentation and check cancellation and expiry.
 - [x] Report a full-screen window frame, dispatch Android insets and verify keyboard focus, button activation and touch handoff on the software display.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [x] Compare host and Framework signer sets, expose verified certificates, device features and self-only package identity, and deliver an asynchronous denied permission result for the offline profile.

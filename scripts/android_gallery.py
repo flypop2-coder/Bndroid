@@ -23,6 +23,8 @@ def gallery(captures):
             subtitle = "复制、剪切、粘贴，撤销和重做，再读回两版笔记"
             scenes = (scenes[:3] + (("cut", "剪切全文"), ("pasted", "粘贴"), ("undone", "撤销粘贴"),
                                     ("saved", "重做并保存")) + scenes[4:])
+            if "toast" in row["checks"]:
+                scenes = scenes[:6] + (("toast", "保存提示"),) + scenes[6:]
         if set(hashes) != {key + ".png" for key, _ in scenes}:
             raise ValueError(f"{title} 截图集合不完整")
         run = escape(row["run"], quote=True)

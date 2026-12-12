@@ -62,6 +62,51 @@ def editor_proof(text, pid, frames, clipboard=False):
                for (start, a), (end, b) in zip([(-1, 1)] + sequence, sequence))
 
 
+def toast_proof(text, pid, frames):
+    """Correlate both Toast.Callback pairs with their accepted scanout frames."""
+    if any(error in text for error in ("APK_TOAST_CALLBACK_FAILED", "APK_NOTIFICATION_UNSUPPORTED")):
+        return False
+    owner = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag="
+    note = owner + "bndroid-notes message="
+    preview = owner + "bndroid-preview message="
+    events = [line for line in text.splitlines() if any(label in line for label in
+              ("NOTE_NOTIFICATIONS_", "PREVIEW_TOAST_", "NOTE_TOAST_", "APK_TOAST_HIDE "))]
+    if len(events) != 11 or events[0] != note + "NOTE_NOTIFICATIONS_DISABLED":
+        return False
+    ordered = [events[0]]
+    last = 0
+    for i, cause in enumerate(("cancel", "timeout"), 1):
+        _, action, details = ACTIONS[i - 1]
+        ordered.append(note + "NOTE_" + action.upper() + details)
+        start = 1 + (i - 1) * 5
+        presented, shown, removed, reason, hidden = events[start:start + 5]
+        if (shown != note + f"NOTE_TOAST_SHOWN version={i}"
+                or hidden != note + f"NOTE_TOAST_HIDDEN version={i}"):
+            return False
+        elapsed = re.fullmatch(rf"APK_TOAST_HIDE id={i} reason={cause} elapsed_ms=(\d+)", reason)
+        if not elapsed or int(elapsed[1]) < (900 if i == 1 else 2000):
+            return False
+        for event, visible in ((presented, 1), (removed, 0)):
+            match = re.fullmatch(re.escape(preview) + rf"PREVIEW_TOAST_FRAME seq=(\d+) visible={visible}", event)
+            if not match or not last < int(match[1]) <= frames:
+                return False
+            last = int(match[1])
+            ordered.extend([f"APK_FRAME seq={last} touches={i}", event])
+            ordered.extend([shown] if visible else [reason, hidden])
+    ordered.append(note + "NOTE_CLEARED")
+    return [line for line in text.splitlines() if line in ordered] == ordered
+
+
+def verify_toast(visible, hidden):
+    # Only the pill and its lettering intersect this part of the empty editor.
+    if len(visible) != 720 * 1600 * 3 or len(hidden) != len(visible):
+        raise ValueError("Unexpected toast framebuffer extent")
+    offsets = [2160 * y + 3 * x for y in range(1172, 1234) for x in range(270, 450)]
+    if (sum(hidden[p] - visible[p] > 100 for p in offsets) < 7000
+            or sum(visible[p] > 220 for p in offsets) < 100):
+        raise RuntimeError("Missing notebook toast background or lettering")
+
+
 def database_proof(text, pid):
     rows = re.findall(r"^APK_PRIVATE_IO pid=(\d+) locks=(\d+) shared_maps=(\d+)$", text, re.MULTILINE)
     return len(rows) == 1 and rows[0][0] == pid and int(rows[0][1]) > 0 and int(rows[0][2]) > 0
@@ -125,7 +170,15 @@ def edit(qmp, read, grab, deadline):
              offset)
         if touch == 2:
             wait(prefix + "bndroid-notes message=" + CLIP_CLEARED + "$", offset)
-        regions[action] = text_lines(grab(action))
+        if control == "save":
+            wait(prefix + rf"bndroid-notes message=NOTE_TOAST_SHOWN version={touch}$", offset)
+            if touch == 2:
+                visible = grab("toast")
+            wait(prefix + rf"bndroid-notes message=NOTE_TOAST_HIDDEN version={touch}$", offset)
+        pixels = grab(action)
+        if touch == 2:
+            verify_toast(visible, pixels)
+        regions[action] = text_lines(pixels)
 
     for count, key in enumerate(CLIP_KEYS, 1):
         if count == SPLIT + 1:

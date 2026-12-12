@@ -142,11 +142,14 @@ def inspect(folder):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
             raise ValueError("inconsistent clipboard receipt")
+        toast = clipboard and int(package["version"]) >= 4
+        if toast != (summary.get("notes_toast_verified") is True):
+            raise ValueError("inconsistent toast receipt")
         if mode == "capture":
             shots = summary["screenshots"]
             required = {"activity.png"}
@@ -190,6 +193,13 @@ def inspect(folder):
                             raise ValueError("missing notebook clipboard and edit proof")
                         checks.extend(["clipboard", "undo", "redo"])
                         required.update(("cut.png", "pasted.png", "undone.png"))
+                        if toast:
+                            from android_notes import toast_proof
+                            if (shots.get("toast.png") == shots.get("saved.png")
+                                    or not toast_proof(text, end["pid"], int(closed["frames"]))):
+                                raise ValueError("missing toast visibility or callbacks")
+                            checks.append("toast")
+                            required.add("toast.png")
             if package.get("paint_demo"):
                 from android_paint import COMPONENT, EXPECTED
                 if ("stroke" not in checks or digest != EXPECTED or entry != COMPONENT

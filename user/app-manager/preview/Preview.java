@@ -47,6 +47,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private SoftwareWindow window;
     private boolean pendingInput;
     private final Keyboard keyboard = new Keyboard();
+    private final ToastOverlay toasts = new ToastOverlay();
     private final Runnable frame = this::tick;
 
     @Override public void onCreate(Bundle options) {
@@ -80,7 +81,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private void attach() throws Exception {
         Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
         try {
-            data.writeInterfaceToken("org.bndroid.preview.IGrant");
+            data.writeInterfaceToken(ToastOverlay.GRANT);
             if (!grant.transact(1, data, reply, 0)) throw new RemoteException("Preview lookup");
             reply.readException();
             surface = reply.readStrongBinder();
@@ -152,6 +153,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         root.draw(canvas);
+        toasts.draw(canvas, width, height);
         canvas.setBitmap(null);
         if (switching) controls(root, 0, 0);
         buffer.clear();
@@ -167,6 +169,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (switching && sequence > 1)
                 Log.i(TAG, (current == rootActivity ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
                         + sequence);
+            toasts.presented(grant, sequence);
             switching = false;
         } finally {
             reply.recycle();
@@ -239,7 +242,8 @@ public final class Preview extends Instrumentation implements Application.Activi
                 return;
             }
             if (current == null || current.isFinishing()) return;
-            if (switching || pendingInput || window.invalidated()) draw(root);
+            boolean overlayChanged = toasts.poll(grant);
+            if (switching || pendingInput || overlayChanged || window.invalidated()) draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
         } catch (Exception error) {
@@ -250,6 +254,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private void releaseSurface() throws RemoteException {
         handler.removeCallbacks(frame);
         current = null;
+        toasts.clear();
         keyboard.close();
         if (window != null) {
             try {

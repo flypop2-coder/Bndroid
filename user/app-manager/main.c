@@ -2,6 +2,7 @@
 #include "package.h"
 #include "offline.h"
 #include "clipboard.h"
+#include "notification.h"
 #include <time.h>
 #include "activitythread-contract.h"
 #include <errno.h>
@@ -18,6 +19,7 @@ struct manager {
     struct package pkg;
     struct offline_services offline;
     struct clipboard clipboard;
+    struct notification notification;
     int64_t elapsed, uptime;
     AIBinder *application, *callback;
     AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
@@ -378,7 +380,22 @@ static binder_status_t clipboard_transaction(AIBinder *binder, transaction_code_
     return clipboard_query(&m->clipboard, m->pkg.name, code, in, out, millis(CLOCK_REALTIME));
 }
 
+static binder_status_t notification_transaction(AIBinder *binder, transaction_code_t code,
+                                                const AParcel *in, AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    return notification_query(&m->notification, m->pkg.name, code, in, out);
+}
+
 static bool start_offline_services(struct manager *m) {
+    m->notification.preview = m->pkg.screen;
+    m->notification.service = endpoint(m, "android.app.INotificationManager", notification_transaction);
+    m->notification.callback_type =
+        AIBinder_Class_define("android.app.ITransientNotificationCallback", create, destroy, unused);
+    if (!m->notification.service || !m->notification.callback_type ||
+        m->api.add(m->notification.service, "notification") != EX_NONE)
+        return false;
     m->clipboard.service = endpoint(m, "android.content.IClipboard", clipboard_transaction);
     m->clipboard.listener_type =
         AIBinder_Class_define("android.content.IOnPrimaryClipChangedListener", create, destroy, unused);
@@ -1039,6 +1056,11 @@ static binder_status_t settings_transaction(AIBinder *binder, transaction_code_t
 static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                    AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
+    if (code == 2 || code == 3) {
+        if (!app_caller(m, false) || !m->pkg.pause)
+            return platform_status(out, EX_SECURITY);
+        return notification_update(&m->notification, code, in, out, millis(CLOCK_MONOTONIC));
+    }
     if (code != 1)
         return STATUS_UNKNOWN_TRANSACTION;
     if (!END(in) || !app_caller(m, false) || !m->resumed || !m->pkg.pause)
@@ -1199,6 +1221,7 @@ int main(int argc, char **argv) {
         AIBinder_decStrong(pm);
     if (permission)
         AIBinder_decStrong(permission);
+    notification_close(&m.notification);
     clipboard_close(&m.clipboard);
     offline_close(&m.offline);
     package_close(&m.pkg);

@@ -90,6 +90,11 @@ class DemoTests(unittest.TestCase):
             updated = gallery({key: (row, shots) for key, row, shots in records})
             self.assertEqual(updated.count("<img "), 19)
             self.assertIn("撤销粘贴", updated)
+            records[1][1]["checks"].append("toast")
+            records[1][2]["toast.png"] = "e" * 64
+            updated = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(updated.count("<img "), 20)
+            self.assertIn("保存提示", updated)
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

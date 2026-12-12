@@ -65,6 +65,14 @@ fn text(input: &mut Cursor<'_>, nullable: bool) -> Option<bool> {
     Some(size != 0)
 }
 
+/// Validate one complete, nonempty TextUtils CharSequence after the AIDL
+/// presence word has been consumed. The notification service supplies no
+/// spans, callbacks or other objects to a text overlay.
+pub fn plain_text(bytes: &[u8]) -> bool {
+    let mut input = Cursor(bytes);
+    bytes.len() <= 4096 && text(&mut input, false) == Some(true) && input.0.is_empty()
+}
+
 /// Parse only the typed ClipData prefix. A valid suffix must be checked by
 /// the service for this operation and may never contain Binder objects.
 pub fn decode(bytes: &[u8]) -> Option<Layout> {
@@ -137,6 +145,26 @@ mod tests {
         }
         words(&mut data, &[-1, 0, 0, 0, 0, 0]);
         data
+    }
+
+    #[test]
+    fn overlay_text_rejects_null_empty_styled_and_trailing_data() {
+        for value in [[1, 2, 0x4241], [0, 2, 0x4241]] {
+            let mut data = Vec::new();
+            words(&mut data, &value);
+            if value[0] == 0 {
+                words(&mut data, &[0]);
+            }
+            assert!(plain_text(&data));
+            assert!(!plain_text(&data[..data.len() - 1]));
+            words(&mut data, &[0]);
+            assert!(!plain_text(&data));
+        }
+        for invalid in [[1, -1, 0, 0], [1, 0, 0, 0], [0, 1, 65, 11], [0, 1, 255, 0]] {
+            let mut data = Vec::new();
+            words(&mut data, &invalid);
+            assert!(!plain_text(&data));
+        }
     }
 
     #[test]
