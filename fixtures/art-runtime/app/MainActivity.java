@@ -16,7 +16,9 @@ import java.io.IOException;
 
 public final class MainActivity extends Activity {
     private int count;
-    private boolean visiting;
+    private boolean visiting, received;
+    private int request = 41;
+    private long session;
     private TextView label;
 
     @Override protected void onCreate(Bundle state) {
@@ -37,23 +39,52 @@ public final class MainActivity extends Activity {
         } catch (PackageManager.NameNotFoundException error) {
             throw new IllegalStateException("Missing task metadata", error);
         }
-        for (String pkg : new String[] {getPackageName(), "org.example.absent"}) {
-            try {
-                startActivity(new Intent().setClassName(pkg, pkg + ".AbsentActivity"));
-                throw new IllegalStateException("Invalid navigation unexpectedly succeeded");
-            } catch (ActivityNotFoundException expected) {
-                // Missing local and foreign destinations must not suspend the task.
+        if (request == 41) {
+            for (Intent bad : new Intent[] {
+                    new Intent().setClassName(this, getPackageName() + ".AbsentActivity"),
+                    new Intent().setClassName("org.example.absent", "org.example.absent.AbsentActivity"),
+                    new Intent(this, DetailsActivity.class).putExtra("nested", new Bundle()),
+                    new Intent(this, DetailsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)}) {
+                try {
+                    startActivity(bad);
+                    throw new IllegalStateException("Invalid navigation unexpectedly succeeded");
+                } catch (ActivityNotFoundException expected) {
+                    // Invalid destinations and data must leave the root interactive.
+                }
             }
+            Log.i("bndroid-counter", "COUNTER_TARGETS_CHECKED");
         }
-        Log.i("bndroid-counter", "COUNTER_TARGETS_CHECKED");
         visiting = true;
-        startActivity(new Intent(this, DetailsActivity.class));
+        received = false;
+        session = android.os.SystemClock.elapsedRealtimeNanos();
+        Intent details = new Intent(this, DetailsActivity.class)
+                .putExtra("count", count).putExtra("session", session)
+                .putExtra("title", getString(R.string.heading)).putExtra("canEdit", true);
+        startActivityForResult(details, ++request);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (!visiting || received || request != requestCode)
+            throw new IllegalStateException("Stale Activity result");
+        if (resultCode == RESULT_OK) {
+            if (data == null || data.getLongExtra("session", -1) != session
+                    || data.getIntExtra("updated", count) != CounterMath.next(count)
+                    || !getString(R.string.heading).equals(data.getStringExtra("title")))
+                throw new IllegalStateException("Invalid Activity result");
+            show(data.getIntExtra("updated", count));
+        } else if (resultCode != RESULT_CANCELED || data != null) {
+            throw new IllegalStateException("Invalid cancellation");
+        }
+        received = true;
+        Log.i("bndroid-counter", "COUNTER_RESULT request=" + requestCode
+                + " result=" + resultCode + " count=" + count);
     }
 
     @Override protected void onResume() {
         super.onResume();
         if (visiting) {
-            if (count != readCount()) throw new IllegalStateException("Parent state lost");
+            if (!received || count != readCount()) throw new IllegalStateException("Parent state lost");
             visiting = false;
             Log.i("bndroid-counter", "COUNTER_PARENT_RESUMED count=" + count);
         }

@@ -186,12 +186,13 @@ def apk_status(text, package, attached, client, exits):
                 return "missing-paint-frame"
             ordered.append(f"APK_FRAME seq={strokes[0]} touches=1")
         if package["counter_demo"] and package["screen"] == "capture":
-            if closed.get("touches") != "3" or int(closed["frames"]) < 7:
+            taps = 5 if int(package["version"]) >= 3 else 3
+            if closed.get("touches") != str(taps) or int(closed["frames"]) < 7:
                 return "missing-preview-input"
             from android_task import navigation_proof
-            if not navigation_proof(text, entries[1][0], attached["seq"], int(closed["frames"])):
+            if not navigation_proof(text, entries[1][0], attached["seq"], int(closed["frames"]), int(package["version"])):
                 return "missing-task-navigation"
-            for touches in (1, 3):
+            for touches in (1, taps):
                 frames = re.findall(rf"^APK_FRAME seq=(\d+) touches={touches}$", text, re.MULTILINE)
                 if not frames or int(frames[0]) > int(closed["frames"]):
                     return "missing-preview-input"
@@ -686,6 +687,8 @@ def main():
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "activity_finished_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "counter_back_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
+               "counter_results_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 3
+                                                and status == "framework-apk-passed"),
                "counter_navigation_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "screenshots": screenshots, "capture_error": capture_error,
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),

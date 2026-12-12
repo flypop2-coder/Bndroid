@@ -183,7 +183,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
 - [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.
 - [x] Admit explicit same-package Activity launches, retain the stopped root, close a child with Android Back and restore the original window and count.
-- [ ] Support deeper task stacks, Intent extras, Activity results and lifecycle recovery after process death.
+- [x] Pass bounded scalar Intent extras to the child, verify caller identity and deliver both cancellation and a successful Activity result to the originating root.
+- [ ] Support deeper task stacks, broader Intent resolution and lifecycle recovery after process death.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.

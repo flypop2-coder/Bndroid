@@ -23,6 +23,7 @@ display backend. The first build prepares the runtime, then two
 separate VMs start in the guest. In the Counter, **加一** increments the number
 and **清零** resets it. Tap **查看详情** to open the private DetailsActivity,
 then press Esc or tap **返回计数器** to resume counting on the original screen.
+**加一并返回** sends an updated value back to the root Activity.
 Give the QEMU window focus and press F12 to finish
 the session (Fn-F12 on some keyboards). The preview also expires after about
 ten minutes. Closing QEMU directly interrupts the cleanup checks.
@@ -45,10 +46,12 @@ how they compute an increment.
 A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
-The Counter adds `increment.png`, `details.png`, `returned.png` and
-`reset.png`. Capture compares the count region before leaving and after
-returning and checks the app's count readback, lifecycle order and two
-rejected destinations. Screenshots come from QEMU's RAM framebuffer.
+The Counter adds `increment.png`, `details.png`, `returned.png`,
+`updated.png` and `reset.png`. Capture opens Details twice. Back cancels
+the first visit and keeps 1 on screen. The second visit sends 2 back
+through onActivityResult. Capture checks the count region, private file
+readback, both request codes, lifecycle order and four rejected requests.
+Screenshots come from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
@@ -129,7 +132,7 @@ python3 scripts/android_apk_report.py --json .bndroid/art-runtime/check.{H29EwN,
 
 Replace the example IDs with your own. The table distinguishes binding,
 private provider queries, file checks, JNI, Activity start, frame presentation,
-window attachment, keyboard input, verified taps or strokes, navigation and
+window attachment, keyboard input, verified taps or strokes, navigation, results and
 Activity shutdown. The JSON includes full hashes, target SDK, build fingerprint and
 Linux call count where available. Diagnostics group observed Binder calls,
 syscalls, missing services, fatal exceptions and signals. Some calls are
@@ -179,9 +182,17 @@ and builds, so review it before sharing.
   for an eligible target in its own package. The manager admits one child
   at a time from up to 12 enabled, standard, same-process destinations.
   Private targets are available to their own app. Aliases, required
-  permissions, extras, flags, implicit resolution and result requests are
-  outside this path. The root stops and keeps its View tree. On child
-  destruction the same root restarts and receives focus again.
+  permissions, flags and implicit resolution are outside this path.
+  The root stops and keeps its View tree. On child destruction the
+  same root restarts and receives focus again.
+* `startActivityForResult` supports a nonnegative request code and a
+  component-only launch. A child can use `setResult` with a code and
+  an optional data Intent containing only extras. The original root
+  receives `onActivityResult` before resume. Launch and result extras
+  accept up to 32 scalar values in 16 KiB, including strings, booleans,
+  int, long, float and double. Keys have at most 128 UTF-16 code units,
+  strings 4096. Nested Bundles, parcelables, descriptors, URI grants,
+  and cross-package dispatch are excluded.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
   input channels, multitouch, system IME, deeper task stacks,
   background execution, general services and networking remain open.

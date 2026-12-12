@@ -20,11 +20,13 @@ if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
   python3 "$ROOT/scripts/extract-activitythread-contract.py" \
     --runtime "${BNDROID_ART_RUNTIME_DIR:-$ROOT/.bndroid/runtime-inputs/framework}" \
     --dexdump "$SDK_ROOT/build-tools/36.1.0/dexdump" --output "$OUT/activitythread-contract.h"
+  # Link the no_std policy into a Bionic PIE. LTO rebuilds the used core
+  # routines with the same PIC relocation model as the parcel decoder.
   rustc --edition=2024 --crate-type=staticlib --target=aarch64-unknown-none \
-    -C opt-level=2 -C panic=abort "$ROOT/user/app-manager/policy.rs" -o "$OUT/libbndroid_application.a"
+    -C opt-level=2 -C lto=fat -C codegen-units=1 -C relocation-model=pic -C panic=abort "$ROOT/user/app-manager/policy.rs" -o "$OUT/libbndroid_application.a"
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
     -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
-    -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
+    -Wl,--gc-sections,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
     "$ROOT/user/app-manager/main.c" "$ROOT/user/app-manager/package.c" "$ROOT/user/runtime-service/platform.c" \
     "$OUT/libbndroid_application.a" -ldl -lbinder_ndk -llog -o "$OUT/bndroid-app-manager"
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \

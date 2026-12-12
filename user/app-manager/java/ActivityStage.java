@@ -72,13 +72,18 @@ final class ActivityStage {
         return (Parcelable)record;
     }
 
-    static Object launch(IBinder token, IBinder controller, ActivityInfo info,
-                         Intent intent, int ident) throws Exception {
+    static ActivityInfo softwareInfo(ActivityInfo info) {
         // No GPU or SurfaceFlinger is advertised by this software display.
         // Keep the installed manifest intact and select the rendering path
         // only for this launch. Early RenderThread startup needs a compositor.
         info = new ActivityInfo(info);
         info.flags &= ~ActivityInfo.FLAG_HARDWARE_ACCELERATED;
+        return info;
+    }
+
+    static Object launch(IBinder token, IBinder controller, ActivityInfo info,
+                         Intent intent, int ident) throws Exception {
+        info = softwareInfo(info);
         Configuration config = PackageStage.configuration();
         Rect bounds = new Rect(0, 0, WIDTH, HEIGHT);
         Object window = Configuration.class.getField("windowConfiguration").get(config);

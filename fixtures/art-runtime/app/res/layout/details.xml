@@ -2,13 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical" android:gravity="center" android:padding="32dp"
     android:background="#153E37" android:layout_width="match_parent" android:layout_height="match_parent">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+    <TextView android:id="@+id/heading" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="@string/heading" android:textSize="22sp" android:textColor="#C9EDE3"/>
     <TextView android:id="@+id/current" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:textSize="88sp" android:textColor="#FFFFFF"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginBottom="32dp" android:textSize="16sp" android:text="@string/tip"
         android:textColor="#C9EDE3"/>
+    <Button android:id="@+id/apply" android:layout_width="match_parent" android:layout_height="64dp"
+        android:backgroundTint="#DCEDE8" android:textColor="#194339" android:text="@string/apply"/>
     <Button android:id="@+id/back" android:layout_width="match_parent" android:layout_height="60dp"
-        android:backgroundTint="#DCEDE8" android:textColor="#194339" android:text="@string/back"/>
+        style="?android:attr/borderlessButtonStyle" android:textColor="#DCEDE8" android:text="@string/back"/>
 </LinearLayout>

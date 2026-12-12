@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 4 handoff includes a bounded directory of private, same-process
+The version 5 handoff includes a bounded directory of private, same-process
 providers. The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
@@ -108,7 +108,7 @@ accepted report advances one phase through Stopping (10), Destroying
 protected property. The controller waits for both window release and
 that completion before exiting. Death during any step fails the session.
 
-The supported foreground task has no result recipient. The manager
+The root Activity has no result recipient. The manager
 rejects a result Intent and discards the bounded final stop record.
 Back uses the application's IRequestFinishCallback, allowing the Activity
 to consume Back before Android requests completion.
@@ -128,5 +128,21 @@ transactions are substituted. The manager checks pause and stop of the
 root, resume of the child, its finish, pause, stop and destruction, and
 finally the root's resume. A stopped root retains its software window and
 shares no focus or input with the child. Only completion of the root can
-close the display session. Arbitrary options, extras, result routing,
-additional stack levels and background tasks remain open.
+close the display session.
+
+A nonnegative request code selects delivery of an Activity result.
+The child can query the calling component and package. A result goes
+to the original root token and request code. Android processes
+ActivityResultItem and ResumeActivityItem in the same client transaction.
+A normal start without a request code has no result recipient.
+
+For launch and result data, the parser writes two Intent templates,
+one without extras and one with a sample Bundle. The adapter compares
+all fields on either side of the sample slot and isolates flat bytes
+through the Binder marshaller. The [Rust decoder](../../crates/bndr-sm/src/android_extras.rs)
+checks the map length, magic, ordered unique keys, scalar types, UTF-16
+strings, padding and trailing nested-Intent flag before the manager
+copies data. It consumes at most 16 KiB and 32 entries. Untrusted code
+cannot supply transaction types or choose a result recipient.
+Options, nested objects, additional stack levels and background tasks
+remain open.

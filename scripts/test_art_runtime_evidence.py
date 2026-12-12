@@ -189,6 +189,28 @@ LINUX_PROCESS_EXIT pid=4294967301""")
         self.assertEqual(completion_status(delayed, "framework-apk", screen), success)
         late = preview.replace(ack, "") + ack
         self.assertEqual(completion_status(late, "framework-apk", screen), "missing-task-navigation")
+        prefix = "ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+        begin, end = preview.index("APK_TASK_OPEN "), preview.index("APK_FRAME seq=9")
+        first = preview[begin:end].replace(
+            prefix + "PARENT_RESUMED",
+            "APK_TASK_RESULT seq=1 visit=1\n" + prefix + "RESULT request=42 result=0 count=1\n"
+            + prefix + "PARENT_RESUMED")
+        second = first.replace("APK_TASK_BACK seq=1 visit=1\n", "").replace("visit=1", "visit=2")
+        second = second.replace("request=42 result=0 count=1", "request=43 result=-1 count=2")
+        second = second.replace("PARENT_RESUMED count=1", "PARENT_RESUMED count=2")
+        second = second.replace("seq=6 touches=2", "seq=10 touches=3").replace("seq=7 touches=2", "seq=12 touches=4")
+        second = second.replace("_FRAME seq=6", "_FRAME seq=10").replace("_FRAME seq=7", "_FRAME seq=12")
+        both = preview[:begin].replace("APK_TASK_REJECTED seq=1\n", "APK_TASK_REJECTED seq=1\n" * 2)
+        both += first + second + preview[end:].replace("seq=9 touches=3", "seq=14 touches=5")
+        both = both.replace("frames=9 touches=3", "frames=14 touches=5").replace("version=2", "version=3")
+        updated = dict(screen, version=3)
+        self.assertEqual(completion_status(both, "framework-apk", updated), success)
+        for old, new in (("request=43", "request=42"), ("result=-1", "result=0"),
+                         ("RESULT seq=1 visit=2", "RESULT seq=1 visit=1"),
+                         ("PARENT_RESUMED count=2", "PARENT_RESUMED count=1"),
+                         ("step=8", "step=9"), ("touches=4", "touches=3")):
+            with self.subTest(field=old):
+                self.assertNotEqual(completion_status(both.replace(old, new), "framework-apk", updated), success)
         crash = "ANDROID_LOG pid=8589934596 buffer=4 priority=6 tag=AndroidRuntime message=FATAL EXCEPTION: main\n"
         self.assertEqual(completion_status(preview + crash, "framework-apk", screen), "apk-runtime-crash")
         fault = "ANDROID_LOG pid=8589934596 buffer=0 priority=7 tag=GraphicBufferMapper message=gralloc-mapper is missing\n"

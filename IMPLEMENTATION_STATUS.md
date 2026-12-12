@@ -2,6 +2,32 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android Activity results and Intent extras — December 13, 2026
+
+The task service binds each result to its original request code, app
+identity and root token. The native service uses the frozen Framework's
+Intent templates and validates a bounded scalar Bundle with an
+allocation-free [decoder](crates/bndr-sm/src/android_extras.rs).
+An ActivityResultItem now precedes the root's resume in one transaction.
+The Bionic service uses link-time optimization to compile the required
+Rust core routines as position-independent code.
+
+The signed arm64 Counter made two visits to its private details page.
+It checked a Chinese title, count, boolean and 64-bit session value and
+queried its actual calling Activity and package. Back returned a canceled
+result for request 42 and left 1 on screen. A second visit updated the
+value through request 43, verified 2 on the original page and reset to
+zero. Four rejected requests covered a missing component, a different
+package, a nested Bundle and a new-task flag. The run presented 22 frames
+and saved six guest screenshots. The guest made 273,716 Linux calls.
+
+The follow-up group passed the API 35 SQLite notebook, the unmodified
+API 36 SDK Paint Activity, Clippy, 104 service-manager library tests
+and 68 Python tests. All three fresh guests retained the original disk
+hash, reaped 21 threads and recorded zero unknown calls and invalid
+addresses. Only same-package, single-child requests with the supported
+scalar types have been exercised.
+
 ## Explicit Android Activity navigation — December 13, 2026
 
 The [software preview](docs/milestones/androidbox/APK_PREVIEW.md) can now

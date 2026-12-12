@@ -63,7 +63,8 @@ def inspect(folder):
                             ("window_attachment_verified", "attached"), ("counter_input_verified", "taps"),
                             ("notes_keyboard_verified", "keyboard"), ("notes_sqlite_verified", "SQLite"),
                             ("paint_stroke_verified", "stroke"),
-                            ("counter_navigation_verified", "navigation"), ("counter_back_verified", "back"),
+                            ("counter_navigation_verified", "navigation"), ("counter_results_verified", "results"),
+                            ("counter_back_verified", "back"),
                             ("activity_finished_verified", "finish")):
             if summary.get(flag) is True:
                 checks.append(label)
@@ -81,6 +82,8 @@ def inspect(folder):
             raise ValueError("only a foreground Activity can verify finish")
         if "navigation" in checks and ("back" not in checks or int(package["version"]) < 2):
             raise ValueError("invalid task navigation receipt")
+        if "results" in checks and ("navigation" not in checks or int(package["version"]) < 3):
+            raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
         if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) != 2):
@@ -98,12 +101,17 @@ def inspect(folder):
                     end = parse_marker(text, "APK_PROCESS_END")
                     closed = parse_marker(text, "APK_SCREEN_CLOSED")
                     attached = parse_marker(text, "ACTIVITY_THREAD_ATTACHED")
+                    version = int(package["version"])
                     if ("navigation" not in checks or name != "org.bndroid.counter"
-                            or not end or not closed or not attached or closed["touches"] != "3"
+                            or not end or not closed or not attached or closed["touches"] != ("5" if version >= 3 else "3")
                             or shots.get("details.png") == shots.get("returned.png")
-                            or not navigation_proof(text, end["pid"], attached["seq"], int(closed["frames"]))):
+                            or not navigation_proof(text, end["pid"], attached["seq"], int(closed["frames"]), version)):
                         raise ValueError("missing Counter task navigation")
                     required.update(("details.png", "returned.png"))
+                    if version >= 3:
+                        if "results" not in checks or shots.get("updated.png") in {shots.get(s) for s in required}:
+                            raise ValueError("missing Activity result capture")
+                        required.add("updated.png")
             if package.get("notes_demo"):
                 if "keyboard" not in checks or name != "org.bndroid.notes":
                     raise ValueError("missing notebook input proof")

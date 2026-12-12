@@ -1,5 +1,7 @@
 #![no_std]
 // The same allocation-free owner is exercised by bndr-sm's host tests.
+#[path = "../../crates/bndr-sm/src/android_extras.rs"]
+mod android_extras;
 #[path = "../../crates/bndr-sm/src/application_lifecycle.rs"]
 mod lifecycle;
 use core::{
@@ -203,6 +205,15 @@ pub unsafe extern "C" fn bndroid_app_snapshot(output: *mut u64) -> i32 {
     }
     0
 }
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_app_extras(data: *const u8, size: usize) -> bool {
+    if data.is_null() || size > android_extras::MAX_BYTES {
+        return false;
+    }
+    // The adapter holds the isolated flat bytes for this call only.
+    android_extras::valid(unsafe { core::slice::from_raw_parts(data, size) })
+}
+
 unsafe extern "C" {
     fn abort() -> !;
 }

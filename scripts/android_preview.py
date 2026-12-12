@@ -68,11 +68,11 @@ def capture(socket, artifacts, package, deadline):
                     raise RuntimeError("Guest failed during task navigation")
                 if re.search(rf"^ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-preview "
                              rf"message=PREVIEW_{prefix}_FRAME seq=\d+$", text, re.MULTILINE):
-                    return
+                    return text
                 time.sleep(0.05)
             raise TimeoutError("Timed out waiting for " + prefix + " Activity")
 
-        for touches, key, value in ((1, "increment", 1), (3, "reset", 0)):
+        for touches, key, value in ((1, "increment", 1), (5, "reset", 0)):
             start = len(read())
             tap(qmp, *controls[key])
             while time.monotonic() < deadline:
@@ -108,6 +108,21 @@ def capture(socket, artifacts, package, deadline):
                 restored = grab("returned")
                 if restored[:row*2160] != pixels[:row*2160]:
                     raise RuntimeError("Returning to the parent lost the displayed count")
+
+                # A second visit gets a different request code and child token.
+                start = len(read())
+                tap(qmp, *controls["details"])
+                child_log = presented("CHILD")
+                apply = re.findall(rf"^ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-preview "
+                                   r"message=PREVIEW_CONTROL id=apply x=(\d+) y=(\d+)$", child_log, re.MULTILINE)
+                if len(apply) != 1 or int(apply[0][0]) >= 720 or int(apply[0][1]) >= 1600:
+                    raise RuntimeError("Missing child result control")
+                start = len(read())
+                tap(qmp, *map(int, apply[0]))
+                presented("PARENT")
+                updated = grab("updated")
+                if updated[:row*2160] in (restored[:row*2160], first[:row*2160], child[:row*2160]):
+                    raise RuntimeError("Activity result did not update the parent count")
         # Exercise the Activity's Back path on Counter after the last
         # verified shot. Other apps and failed captures use direct finish.
         close_key = "esc"

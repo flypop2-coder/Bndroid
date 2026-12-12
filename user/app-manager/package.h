@@ -16,9 +16,15 @@ struct task_template {
     int32_t token_at[3];
     int32_t slots;
 };
+struct task_filter {
+    AParcel *plain, *sample;
+    int32_t extra_at, extra_length;
+};
 struct task_target {
     char name[512];
-    AParcel *info, *intent;
+    AParcel *info;
+    struct task_filter filter;
+    int32_t intent_at;
     struct task_template launch;
 };
 struct task_catalog {
@@ -26,6 +32,14 @@ struct task_catalog {
     AParcel *cover, *stop, *resume;
     struct task_template child_pause, child_stop, child_destroy;
     struct task_target *targets;
+    struct task_filter reply;
+    AParcel *delivery;
+    int32_t result_at;
+};
+struct task_call {
+    struct task_target *target;
+    AParcel *intent, *delivery;
+    int32_t request;
 };
 struct package {
     const char *name, *launcher, *digest;
@@ -48,9 +62,12 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
                                 AParcel *out);
 binder_status_t package_replay(const AParcel *item, AIBinder *thread);
 binder_status_t package_child(const struct task_template *step, AIBinder *thread, AIBinder *root,
-                              AIBinder *token);
-struct task_target *package_destination(struct package *pkg, AIBinder *app, AIBinder *root,
-                                        const AParcel *in);
+                              AIBinder *token, const struct task_call *call);
+bool package_destination(struct package *pkg, AIBinder *app, AIBinder *root, const AParcel *in,
+                         struct task_call *call);
+bool package_result(const struct task_catalog *catalog, struct task_call *call, const AParcel *in,
+                    int32_t result, int32_t present);
+void package_release_call(struct task_call *call);
 binder_status_t package_schedule(AParcel **item, AIBinder *thread);
 binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
 binder_status_t package_check_permission(const AParcel *in, AParcel *out);

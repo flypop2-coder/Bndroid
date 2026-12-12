@@ -8,5 +8,6 @@
     <string name="details">查看详情</string>
     <string name="heading">本次计数</string>
     <string name="tip">返回后可继续计数</string>
+    <string name="apply">加一并返回</string>
     <string name="back">返回计数器</string>
 </resources>

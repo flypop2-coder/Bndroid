@@ -150,7 +150,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         canvas.drawColor(Color.WHITE);
         root.draw(canvas);
         canvas.setBitmap(null);
-        if (sequence == 0) controls(root, 0, 0);
+        if (switching) controls(root, 0, 0);
         buffer.clear();
         bitmap.copyPixelsToBuffer(buffer);
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();

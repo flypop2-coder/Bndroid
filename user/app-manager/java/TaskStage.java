@@ -4,13 +4,14 @@ import android.content.pm.ActivityInfo;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Parcelable;
+
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-/** Pre-encode permitted explicit transitions using the installed Framework.
- * The manager replaces only the checked Activity token slots for each visit.
- * No part of an app-provided parcel is ever used as a transaction body. */
+/** Build Android's own task transactions, including typed payload slots.
+ * Only the native manager can choose the tokens, recipient and template. */
 final class TaskStage {
     private final IBinder token, controller;
     private final Parcel target;
@@ -23,35 +24,92 @@ final class TaskStage {
         this.code = code;
     }
 
-    private void transaction(boolean substitute, Object... items) throws Exception {
+    private static int size(Parcelable... values) {
+        Parcel data = Parcel.obtain();
+        try {
+            for (Parcelable value : values) data.writeTypedObject(value, 0);
+            return data.dataSize();
+        } finally {
+            data.recycle();
+        }
+    }
+
+    // The extra-bearing variant can also set platform extended flags. Learn
+    // its exact prefix and suffix from this build, including redirect policy.
+    private void filter(Intent plain, boolean external) throws Exception {
+        Method prepare = Intent.class.getMethod("prepareToLeaveProcess", boolean.class);
+        Intent sample = new Intent(plain).putExtra("bndroid.template", 0x519ac47b);
+        prepare.invoke(plain, external);
+        prepare.invoke(sample, external);
+        Parcel intent = Parcel.obtain(), extras = Parcel.obtain();
+        try {
+            intent.writeTypedObject(sample, 0);
+            extras.writeBundle(sample.getExtras());
+            byte[] all = intent.marshall(), field = extras.marshall();
+            int at = -1;
+            for (int i = 4; i + field.length <= all.length; i += 4) {
+                int j = 0;
+                while (j < field.length && all[i + j] == field[j]) ++j;
+                if (j != field.length) continue;
+                if (at != -1) throw new IllegalStateException("Ambiguous extras slot");
+                at = i;
+            }
+            if (at < 0) throw new IllegalStateException("Missing extras slot");
+            PackageStage.writeItem(target, plain);
+            PackageStage.writeItem(target, sample);
+            target.writeInt(at);
+            target.writeInt(field.length);
+        } finally {
+            extras.recycle();
+            intent.recycle();
+        }
+    }
+
+    // The first item's final fields identify a patchable section. Android 16
+    // ends LaunchActivityItem with Intent + ActivityInfo and ActivityResultItem
+    // with a typed list of ResultInfo. Verify the actual fields again in C.
+    private void transaction(boolean substitute, int tail, Object... items) throws Exception {
         String base = ActivityStage.TRANSACTIONS;
         Class<?> type = Class.forName(base + "ClientTransaction");
         Object transaction = type.getConstructor().newInstance();
         Method add = type.getMethod("addTransactionItem", Class.forName(base + "ClientTransactionItem"));
         for (Object item : items) add.invoke(transaction, item);
-        if (substitute) {
-            // On this build the typed ClientTransaction contains a Parcelable
-            // list, each item starting with the task token. The native side
-            // checks the actual Binder objects at these positions.
-            Parcel layout = Parcel.obtain();
-            try {
-                layout.writeInt(1);
-                layout.writeInt(items.length);
-                for (Object item : items) {
-                    layout.writeString(item.getClass().getName());
-                    target.writeInt(layout.dataPosition());
-                    ((Parcelable)item).writeToParcel(layout, 0);
-                }
-                int before = target.dataPosition();
-                new PackageStage.ThreadWriter(target, code).schedule(transaction);
-                if (target.dataPosition() - before != layout.dataSize() + 4)
-                    throw new IllegalStateException("Unexpected task parcel layout");
-            } finally {
-                layout.recycle();
-            }
-        } else {
+        if (!substitute && tail == 0) {
             new PackageStage.ThreadWriter(target, code).schedule(transaction);
+            return;
         }
+        Parcel layout = Parcel.obtain();
+        try {
+            layout.writeInt(1);
+            layout.writeInt(items.length);
+            int patch = -1;
+            for (int i = 0; i < items.length; ++i) {
+                Object item = items[i];
+                layout.writeString(item.getClass().getName());
+                if (substitute) target.writeInt(layout.dataPosition());
+                ((Parcelable)item).writeToParcel(layout, 0);
+                if (i == 0) patch = layout.dataPosition() - tail;
+            }
+            if (tail > 0) target.writeInt(patch);
+            int before = target.dataPosition();
+            new PackageStage.ThreadWriter(target, code).schedule(transaction);
+            if (target.dataPosition() - before != layout.dataSize() + 4)
+                throw new IllegalStateException("Unexpected task parcel layout");
+        } finally {
+            layout.recycle();
+        }
+    }
+
+    private void result(Object resume) throws Exception {
+        Parcelable record = (Parcelable)Class.forName("android.app.ResultInfo")
+                .getConstructor(String.class, int.class, int.class, Intent.class)
+                .newInstance(null, 0x12567a34, 0x234589ab, null);
+        Object delivery = Class.forName(ActivityStage.TRANSACTIONS + "ActivityResultItem")
+                .getConstructor(IBinder.class, List.class)
+                .newInstance(token, Collections.singletonList(record));
+        // Skip the typed object's presence and null mResultWho words.
+        transaction(false, size(record) - 8, delivery, resume);
+        filter(new Intent(), true);
     }
 
     void write(ActivityInfo[] installed, ActivityInfo root, Object start, Object resume,
@@ -71,21 +129,20 @@ final class TaskStage {
         Object cover = Class.forName(ActivityStage.TRANSACTIONS + "PauseActivityItem")
                 .getConstructor(IBinder.class, boolean.class, boolean.class, boolean.class, boolean.class)
                 .newInstance(token, false, false, false, false);
-        transaction(false, cover);
-        transaction(false, stop);
-        transaction(false, resume);
-        transaction(true, pause);
-        transaction(true, stop);
-        transaction(true, destroy);
-        Method prepare = Intent.class.getMethod("prepareToLeaveProcess", boolean.class);
+        transaction(false, 0, cover);
+        transaction(false, 0, stop);
+        transaction(false, 0, resume);
+        transaction(true, 0, pause);
+        transaction(true, 0, stop);
+        transaction(true, 0, destroy);
+        result(resume);
         for (ActivityInfo info : targets) {
             Intent intent = new Intent().setComponent(new ComponentName(info.packageName, info.name));
-            prepare.invoke(intent, false);
             target.writeString(info.name);
             PackageStage.writeItem(target, info);
-            PackageStage.writeItem(target, intent);
+            filter(intent, false);
             Object launch = ActivityStage.launch(token, controller, info, intent, 2);
-            transaction(true, launch, start, resume);
+            transaction(true, size(intent, ActivityStage.softwareInfo(info)), launch, start, resume);
         }
     }
 }

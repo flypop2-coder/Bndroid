@@ -23,7 +23,7 @@ struct manager {
     AIBinder *grant, *ime, *ime_client, *input_connection;
     AIBinder *tasks, *child;
     AIBinder_Class *activity_token_type;
-    struct task_target *destination;
+    struct task_call call;
     bool child_on_top;
     uint32_t visits;
     AIBinder_Class *thread_type, *finish_type;
@@ -393,21 +393,23 @@ static binder_status_t task_transaction(AIBinder *binder, transaction_code_t cod
         fprintf(stderr, "APK_TASK_UNSUPPORTED code=%u\n", code);
         return STATUS_UNKNOWN_TRANSACTION;
     }
-    struct task_target *target = package_destination(&m->pkg, m->application, m->token, in);
-    if (!target || m->child || !m->resumed || m->visits == UINT32_MAX) {
+    if (m->child || !m->resumed || m->visits == UINT32_MAX ||
+        !package_destination(&m->pkg, m->application, m->token, in, &m->call)) {
         printf("APK_TASK_REJECTED seq=%" PRIu64 "\n", m->sequence);
         TRY(platform_status(out, EX_NONE));
         return AParcel_writeInt32(out, -92); // START_CLASS_NOT_FOUND
     }
     m->child = AIBinder_new(m->activity_token_type, m);
-    if (!m->child)
+    if (!m->child) {
+        package_release_call(&m->call);
         return STATUS_NO_MEMORY;
+    }
     if (!task_admit(m, TASK_OPEN)) {
+        package_release_call(&m->call);
         AIBinder_decStrong(m->child);
         m->child = NULL;
         return platform_status(out, EX_ILLEGAL_STATE);
     }
-    m->destination = target;
     m->resumed = false;
     m->visits++;
     printf("APK_TASK_OPEN seq=%" PRIu64 " visit=%u\n", m->sequence, m->visits);
@@ -433,7 +435,7 @@ static binder_status_t task_report(struct manager *m, uint32_t event, AParcel *o
         break;
     case TASK_PARENT_STOPPED:
         m->child_on_top = true;
-        step = &m->destination->launch;
+        step = &m->call.target->launch;
         break;
     case TASK_CHILD_RESUMED:
         m->resumed = true;
@@ -450,19 +452,24 @@ static binder_status_t task_report(struct manager *m, uint32_t event, AParcel *o
         break;
     case TASK_CHILD_DESTROYED:
         m->child_on_top = false;
-        result = package_replay(catalog->resume, m->application);
+        if (m->call.request >= 0) {
+            printf("APK_TASK_RESULT seq=%" PRIu64 " visit=%u\n", m->sequence, m->visits);
+            result = package_replay(m->call.delivery, m->application);
+        } else {
+            result = package_replay(catalog->resume, m->application);
+        }
         break;
     case TASK_PARENT_RESUMED:
         m->resumed = true;
         AIBinder_decStrong(m->child);
         m->child = NULL;
-        m->destination = NULL;
+        package_release_call(&m->call);
         break;
     default:
         return STATUS_BAD_VALUE;
     }
     if (step)
-        result = package_child(step, m->application, m->token, m->child);
+        result = package_child(step, m->application, m->token, m->child, &m->call);
     if (result != STATUS_OK) {
         m->failed = true;
         fprintf(stderr, "APK_TASK_SCHEDULE_FAILED step=%u status=%d\n", event, result);
@@ -563,15 +570,19 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         int32_t result, present, mode;
         TRY(AParcel_readInt32(in, &result));
         TRY(AParcel_readInt32(in, &present));
-        // Neither Activity accepts a result Intent. Do not deserialize it.
+        if (m->child) {
+            if (!m->child_on_top || !m->resumed)
+                return platform_status(out, EX_ILLEGAL_STATE);
+            if (!package_result(&m->pkg.tasks, &m->call, in, result, present))
+                return platform_status(out, EX_UNSUPPORTED_OPERATION);
+            return task_report(m, TASK_CLOSE, out);
+        }
+        // The root has no result recipient.
         if (present != 0)
             return platform_status(out, EX_UNSUPPORTED_OPERATION);
         TRY(AParcel_readInt32(in, &mode));
         if (!END(in) || mode < 0 || mode > 2)
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
-        if (m->child)
-            return m->child_on_top && mode == 0 ? task_report(m, TASK_CLOSE, out)
-                                                : platform_status(out, EX_ILLEGAL_STATE);
         return advance_finish(m, FINISH_REQUEST, out);
     }
     case CLIENT_PAUSED:
@@ -623,6 +634,8 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     case CLIENT_TOP:
     case CLIENT_UID:
     case CLIENT_SOURCE:
+    case CLIENT_CALLER_PACKAGE:
+    case CLIENT_CALLER_ACTIVITY:
         break;
     default:
         fprintf(stderr, "APK_CLIENT_UNSUPPORTED code=%u\n", code);
@@ -631,6 +644,17 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     if (!END(in))
         return STATUS_BAD_VALUE;
     TRY(platform_status(out, EX_NONE));
+    bool has_caller = m->child_on_top && m->call.request >= 0;
+    if (code == CLIENT_CALLER_PACKAGE)
+        return has_caller ? AParcel_writeString(out, m->pkg.name, (int32_t)strlen(m->pkg.name))
+                          : AParcel_writeString(out, NULL, -1);
+    if (code == CLIENT_CALLER_ACTIVITY) {
+        TRY(AParcel_writeInt32(out, has_caller ? 1 : 0));
+        if (!has_caller)
+            return STATUS_OK;
+        TRY(AParcel_writeString(out, m->pkg.name, (int32_t)strlen(m->pkg.name)));
+        return AParcel_writeString(out, m->pkg.launcher, (int32_t)strlen(m->pkg.launcher));
+    }
     // The root was launched by the native owner. Only its child has an Android referrer.
     if (code == CLIENT_SOURCE)
         return m->child_on_top ? AParcel_writeString(out, m->pkg.name, (int32_t)strlen(m->pkg.name))
@@ -878,6 +902,7 @@ static bool start_activity_services(struct manager *m) {
 }
 
 static void close_activity_services(struct manager *m) {
+    package_release_call(&m->call);
     if (m->grant)
         AIBinder_decStrong(m->grant);
     if (m->ime_client)

@@ -74,6 +74,8 @@ for interface, methods in {
         "getDisplayId": ("CLIENT_DISPLAY", "(Landroid/os/IBinder;)I"),
         "getTaskForActivity": ("CLIENT_TASK", "(Landroid/os/IBinder;Z)I"),
         "isTopOfTask": ("CLIENT_TOP", "(Landroid/os/IBinder;)Z"),
+        "getCallingPackage": ("CLIENT_CALLER_PACKAGE", "(Landroid/os/IBinder;)Ljava/lang/String;"),
+        "getCallingActivity": ("CLIENT_CALLER_ACTIVITY", "(Landroid/os/IBinder;)Landroid/content/ComponentName;"),
         "getLaunchedFromUid": ("CLIENT_UID", "(Landroid/os/IBinder;)I"),
         "getLaunchedFromPackage": ("CLIENT_SOURCE", "(Landroid/os/IBinder;)Ljava/lang/String;"),
         "setTaskDescription": ("CLIENT_DESCRIPTION", "(Landroid/os/IBinder;Landroid/app/ActivityManager$TaskDescription;)V"),
