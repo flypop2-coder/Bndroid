@@ -2463,11 +2463,25 @@ fn linux_abi_init(system_root: u64) -> ! {
             }
             if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
                 cleanup_linux_children(&mut children);
+                #[cfg(feature = "apk-runtime")]
+                match index {
+                    1 => fail(0x740b),
+                    3 => fail(0x740c),
+                    _ => {}
+                }
                 fail(0x7404);
             }
             match index {
                 3 => controller_done = true,
                 1 if application_stopped => manager_done = true,
+                // Binder death can precede the end of the main ART thread.
+                // The manager exits after revoking readiness. Never publish
+                // success or wait indefinitely for a frame from a dead app.
+                #[cfg(feature = "apk-runtime")]
+                1 => {
+                    cleanup_linux_children(&mut children);
+                    fail(0x740b);
+                }
                 _ => {
                     cleanup_linux_children(&mut children);
                     fail(0x7405);

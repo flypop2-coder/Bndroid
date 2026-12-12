@@ -27,6 +27,13 @@ the host CPU and the virtual timer.
 BNDROID_ART_ACCEL=hvf scripts/run-android-apk.sh
 ```
 
+If the Framework and services are already available, the runner only
+extends missing APK inputs. In particular standard View clicks use
+StatsLog to classify gestures. The local extraction includes the source
+statsd APEX's libstats_jni.so and checks the ELF dependency graph even
+though Android loads the entry point by name. No telemetry service or
+network endpoint is added.
+
 With no supplied APK, the script compiles the small [Counter app](../../../fixtures/art-runtime/app)
 and signs it with the repository's test-only key. The app uses public SDK
 APIs. Its Application callback checks a Chinese resource, installed package
@@ -55,7 +62,9 @@ Use only trusted local applications on this experimental kernel.
   Init can spawn or terminate the other processes.
 * An independent `app_process64` parser, UID 1003, verifies the APK digest,
   reads the actual binary manifest with the source Framework PackageParser,
-  and checks a matching exported MAIN/LAUNCHER component. The parser and
+  and checks a matching enabled, exported, permission-free MAIN/LAUNCHER
+  component. An explicit component can select an eligible MAIN Activity
+  without a LAUNCHER category. The parser and
   manager agree on the package, target SDK, version, launcher, UID and digest.
   Its DEX is absent from the target application's classpath.
 * The manager supplies the original platform split-permission metadata
@@ -78,6 +87,25 @@ Use only trusted local applications on this experimental kernel.
   reaped children, three normal exits, two supervised kills, and full thread,
   Binder, descriptor, page, table and event cleanup. Parser and application
   can reuse a Linux PID slot. Their generation-qualified log IDs must differ.
+
+## Private providers
+
+The parser builds the installed provider list with metadata for unlocked
+user 0. It accepts up to 16 enabled, unexported providers in the app's own
+process. Authorities must be unique, including aliases separated by a
+semicolon. The read-only settings authority is reserved. ActivityThread
+installs the list in descending initOrder before Application creation.
+Equal priorities preserve the original list order. The package service
+supports queries by exact component and by individual authority for user 0.
+
+Only the retained application thread can publish providers while binding.
+The manager compares every ProviderInfo against the parser's immutable
+parcel, requires a remote endpoint and the local-holder flags, rejects
+duplicates and waits for the complete list before finishing the bind.
+Provider handles stay in the app. Its own ContentResolver handles queries
+locally. There is no cross-app endpoint discovery or permission delegation.
+The Counter's provider reads a resource ID from manifest metadata. Its
+Application queries a MatrixCursor for the Chinese label and owner PID.
 
 ## Recorded evidence
 
@@ -123,8 +151,9 @@ these workloads. The CPU uses interpreter mode without a compiled boot image.
 ## Current limits
 
 Admission covers a single signed APK, one user, one default application
-process and one selected launcher. The current parser rejects provider graphs
-and split APKs. Guest archive and catalog limits still apply. Native-library
+process and one selected MAIN Activity. Exported, multiprocess and remote
+providers, shared-user installation, and split APKs remain unsupported.
+Guest archive and catalog limits still apply. Native-library
 extraction is limited to arm64. Package queries expose the installed record
 and selected launcher, with a fixed set of metadata fields. Arbitrary query
 flags, grants, full package visibility, other services and native dependency

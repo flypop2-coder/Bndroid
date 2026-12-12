@@ -107,7 +107,10 @@ See [ART Managed-0](../../docs/milestones/androidbox/ART_MANAGED_0.md) for curre
 Run the signed Counter app with [the APK runner](../../scripts/run-android-apk.sh).
 It prepares required local inputs, verifies the application, creates a temporary
 disk, and runs the headless Framework lifecycle. The [preview guide](../../docs/milestones/androidbox/APK_PREVIEW.md)
-covers the interactive window, headless capture and optional arm64 JNI app.
+covers interactive windows, headless capture, private providers and files,
+the optional arm64 JNI app and the original Android 16 SDK Paint Activity.
+The [SDK demo helper](../../scripts/run-android-sdk-demo.py) uses only the
+local, read-only system image and a temporary signed application copy.
 See [the setup and supported subset](../../docs/milestones/androidbox/APK_BINDING.md)
 before trying another APK.
 

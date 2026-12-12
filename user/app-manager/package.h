@@ -5,15 +5,25 @@
 #define PACKAGE_DESCRIPTOR "android.content.pm.IPackageManager"
 #define PERMISSION_DESCRIPTOR "android.permission.IPermissionManager"
 
+#define MAX_LOCAL_PROVIDERS 16
+struct local_provider {
+    char component[512], authorities[512];
+    AParcel *info;
+};
 struct package {
     const char *name, *launcher, *digest;
     int32_t target;
     int64_t version;
     AParcel *splits, *application, *info, *activity, *bind;
     bool launch_activity, screen;
+    bool providers_published;
+    int32_t provider_count;
+    struct local_provider *providers;
     AParcel *instrumentation, *preview;
     AParcel *display, *transaction, *settings, *scale;
 };
+binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, const AParcel *in,
+                                          AParcel *out);
 binder_status_t package_provider(struct package *pkg, AIBinder *app, const AParcel *in, AParcel *out);
 binder_status_t package_setting(struct package *pkg, transaction_code_t code, const AParcel *in,
                                 AParcel *out);

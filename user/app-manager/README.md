@@ -81,6 +81,14 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
+The version 2 handoff includes a bounded directory of private, same-process
+providers. The manager validates ordered provider publication against the
+trusted parser records and the attached thread before finishing the bind.
+It serves package queries from those records and never exposes live
+provider handles. The preview separately admits one input method client
+on display 0. The client and fallback connection are released at teardown.
+There is no IME session or hardware keyboard service yet.
+
 After the original handler acknowledges the ping, the manager changes
 Responsive (3) to BindingApplication (5), supplies the timestamps and sends
 bindApplication. Only the matching synchronous finishAttachApplication

@@ -13,7 +13,7 @@ class ReportTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
-        self.package = dict(package="example.test", sha256="b" * 64,
+        self.package = dict(package="example.test", launcher="example.test.Main", sha256="b" * 64,
                             inputs={"data/app/example.test/base.apk": "b" * 64},
                             version=1, minimum=26, target=36, native="false", counter_demo=False)
         self.root = dict(mode="framework-apk", package=self.package,

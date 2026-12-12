@@ -553,16 +553,23 @@ pub fn monitor() -> ! {
                 bndroid_kernel::linux_fd::live_descriptions()
             );
             #[cfg(feature = "apk-runtime")]
-            if syscalls.failure == 0x740a
+            if matches!(syscalls.failure, 0x7409..=0x740c)
+                && crate::scheduler::user_init_fault_snapshot().count == 0
                 && processes.live == 1
-                && processes.reaped == 5
+                && processes.reaped == if syscalls.failure == 0x7409 { 3 } else { 5 }
                 && memory.pages == 0
                 && memory.tables == 0
                 && bndroid_kernel::linux_fd::live_descriptions() == 0
             {
                 // Init has terminated and reaped the entire guest session.
                 // Return a failed run to the owner without a kernel panic.
-                crate::kprintln!("APK_SESSION_FAILED reason=application-exit uid=10000");
+                let (reason, uid) = match syscalls.failure {
+                    0x7409 => ("package-stage", 1003),
+                    0x740a => ("application-exit", 10000),
+                    0x740b => ("manager-exit", 1001),
+                    _ => ("controller-exit", 1002),
+                };
+                crate::kprintln!("APK_SESSION_FAILED reason={} uid={}", reason, uid);
                 loop {
                     aarch64::wait_for_interrupt();
                 }

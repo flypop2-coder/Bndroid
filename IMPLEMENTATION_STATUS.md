@@ -2,6 +2,33 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Original SDK Paint, private providers and software windows — December 13, 2026
+
+The [Android 16 SDK demo](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo)
+ran the original signed com.android.egg APK on Bndroid. The package
+parser accepted the public Paint Activity by its explicit MAIN entry.
+ActivityThread installed both AndroidX providers before Application
+startup. The display adapter attached the decor to Android's ViewRootImpl,
+delivered focus and dispatched a virtual tablet stroke through the
+Activity. The two framebuffer captures show an empty canvas followed
+by a continuous black stroke. The run presented 14 frames and handled
+263,481 Linux calls.
+
+The JNI Counter verified private provider metadata and retrieved its own
+Chinese resource and process ID via ContentResolver. The attached window
+delivered both taps through the standard Android click queue. Its 8 frames
+showed 0, 1 and 0. The first and last captures had identical hashes. The
+original statsd JNI library now loads on demand for gesture classification.
+Both successful runs reported zero unknown syscalls, zero bad addresses,
+21 reaped threads and unchanged disk bases. The grouped checks passed
+62 Python tests and AArch64 Clippy with and without syscall tracing.
+
+During bring-up a main-thread exception triggered a race between Binder
+death and process exit. The supervisor now returns a failed session after
+complete cleanup. Subsequent Java failures were classified as application
+crashes. This profile has one software window and no system compositor,
+IME, or general Android services. A4 through A6 remain in progress.
+
 ## Session storage and APK evidence — December 13, 2026
 
 The supervised app has an 8 MiB [private file volume](docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files)

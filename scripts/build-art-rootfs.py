@@ -46,6 +46,9 @@ def service_profiles(mode, package=None):
                 profiles[1]["args"].append("--screen" if screen else "--activity")
                 profiles[3]["args"] = ["--" + screen if screen else "--activity"]
                 if screen:
+                    ime = "u:object_r:input_method_service:s0"
+                    profiles[1]["service_grants"].append((3, ime))
+                    profiles[2]["service_grants"].append((2, ime))
                     profiles[3]["device_grants"] = ["scanout", "pointer", "keyboard"]
                     profiles[3]["service_grants"].append((3, "u:object_r:bndroid_preview_service:s0"))
                     profiles[1]["service_grants"].append((2, "u:object_r:bndroid_preview_service:s0"))

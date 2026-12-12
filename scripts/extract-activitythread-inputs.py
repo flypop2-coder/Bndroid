@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 from android_art_inputs import LIMIT
-from android_framework_inputs import (ACTIVITYTHREAD_JNI_ENTRYPOINTS, APK_INPUTS,
+from android_framework_inputs import (ACTIVITYTHREAD_JNI_ENTRYPOINTS, APK_INPUTS, APK_JNI_ENTRYPOINTS,
                                      apk_inputs_complete,
                                      activitythread_inputs_complete,
                                      service_inputs_complete, validate_inputs)
@@ -28,7 +28,7 @@ def main():
     parser.add_argument("--sdk", type=Path, default=Path.home() / "Library/Android/sdk")
     parser.add_argument("--dump-erofs", type=Path, default=Path(shutil.which("dump.erofs") or "/opt/homebrew/opt/erofs-utils/bin/dump.erofs"))
     parser.add_argument("--debugfs", type=Path, default=Path(shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"))
-    parser.add_argument("--include-apk", action="store_true", help="include original fonts and package policy")
+    parser.add_argument("--include-apk", action="store_true", help="include View JNI, original fonts and package policy")
     args = parser.parse_args()
     output = args.runtime.resolve()
     receipt = validate_inputs(output)
@@ -86,6 +86,8 @@ def main():
         inventory = set((output / "framework-inventory.txt").read_text().splitlines()) | set(files)
         search = receipt["framework"]["dependency_search_paths"]
         queue, visited = list(ACTIVITYTHREAD_JNI_ENTRYPOINTS), set()
+        if args.include_apk:
+            queue.extend(APK_JNI_ENTRYPOINTS)
         while queue:
             path = queue.pop(0)
             if path in visited:
@@ -107,7 +109,8 @@ def main():
         if args.include_apk:
             for path in APK_INPUTS:
                 pull(path)
-            receipt["apk"] = dict(inputs=list(APK_INPUTS), source_image_sha256=source_hash)
+            receipt["apk"] = dict(inputs=list(APK_INPUTS), source_image_sha256=source_hash,
+                                  apex_payloads={key: digest(path) for key, path in offline.apexes.items()})
         require(digest(source) == source_hash, "SDK source changed during extraction")
         receipt.setdefault("activitythread", dict(entrypoints=list(ACTIVITYTHREAD_JNI_ENTRYPOINTS),
             source_image_sha256=source_hash, anchors=anchors,

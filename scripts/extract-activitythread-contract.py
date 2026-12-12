@@ -24,6 +24,7 @@ SIGNATURES = {
 # renamed methods, changed signatures or transaction-code drift in the stubs.
 for interface, methods in {
     "android/app/IActivityManager": {
+        "publishContentProviders": ("ACTIVITY_PUBLISH_PROVIDERS", "(Landroid/app/IApplicationThread;Ljava/util/List;)V"),
         "getContentProvider": ("ACTIVITY_PROVIDER", "(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;IZ)Landroid/app/ContentProviderHolder;"),
         "getCurrentUserId": ("ACTIVITY_CURRENT_USER", "()I"),
         "isUserAMonkey": ("ACTIVITY_MONKEY", "()Z"),
@@ -41,6 +42,9 @@ for interface, methods in {
         "getSdkSandboxPackageName": ("PM_SDK_SANDBOX", "()Ljava/lang/String;"),
         "getApplicationInfo": ("PM_APPLICATION_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/ApplicationInfo;"),
         "getInstrumentationInfoAsUser": ("PM_INSTRUMENTATION", "(Landroid/content/ComponentName;II)Landroid/content/pm/InstrumentationInfo;"),
+        "queryProperty": ("PM_QUERY_PROPERTY", "(Ljava/lang/String;I)Landroid/content/pm/ParceledListSlice;"),
+        "getProviderInfo": ("PM_PROVIDER_INFO", "(Landroid/content/ComponentName;JI)Landroid/content/pm/ProviderInfo;"),
+        "resolveContentProvider": ("PM_RESOLVE_PROVIDER", "(Ljava/lang/String;JI)Landroid/content/pm/ProviderInfo;"),
         "getActivityInfo": ("PM_ACTIVITY_INFO", "(Landroid/content/ComponentName;JI)Landroid/content/pm/ActivityInfo;"),
         "getPackageInfo": ("PM_PACKAGE_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/PackageInfo;"),
         "getPackageUid": ("PM_PACKAGE_UID", "(Ljava/lang/String;JI)I"),
@@ -76,6 +80,13 @@ for interface, methods in {
         "isUidPresentOnDisplay": ("DISPLAY_UID", "(II)Z"),
         "registerCallback": ("DISPLAY_REGISTER", "(Landroid/hardware/display/IDisplayManagerCallback;)V"),
         "registerCallbackWithEventMask": ("DISPLAY_MASK", "(Landroid/hardware/display/IDisplayManagerCallback;J)V"),
+    },
+    "com/android/internal/view/IInputMethodManager": {
+        "addClient": ("IME_ADD", "(Lcom/android/internal/inputmethod/IInputMethodClient;Lcom/android/internal/inputmethod/IRemoteInputConnection;I)V"),
+        "getCurrentInputMethodInfoAsUser": ("IME_CURRENT", "(I)Landroid/view/inputmethod/InputMethodInfo;"),
+        "isStylusHandwritingAvailableAsUser": ("IME_HANDWRITING", "(IZ)Z"),
+        "isImeTraceEnabled": ("IME_TRACE", "()Z"),
+        "isInputMethodPickerShownForTest": ("IME_PICKER", "()Z"),
     },
     "android/os/IUserManager": {
         "isUserRunning": ("USER_RUNNING", "(I)Z"),

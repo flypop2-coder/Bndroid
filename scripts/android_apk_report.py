@@ -21,6 +21,8 @@ def gaps(text):
     for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime "
                            r"message=FATAL EXCEPTION: .*? PID: \d+ ([a-zA-Z0-9_.$]+)", text, re.MULTILINE):
         result.add(f"Java {name}")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=7 tag=GraphicBufferMapper ", text, re.MULTILINE):
+        result.add("Graphics allocator failure")
     for number in re.findall(r"^(?:LINUX_SIGNAL_FATAL pid=\d+ tid=\d+ signal=|"
                              r"ANDROID_LOG pid=\d+ buffer=4 priority=7 tag=libc message=Fatal signal )(\d+)",
                              text, re.MULTILINE):
@@ -40,6 +42,9 @@ def inspect(folder):
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) or not re.fullmatch("[0-9a-f]{64}", digest)
             or package["inputs"]["data/app/" + name + "/base.apk"] != digest):
         raise ValueError("invalid APK identity")
+    entry = package["launcher"]
+    if not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", entry):
+        raise ValueError("invalid activity identity")
     text = (folder / "serial.log").read_text(errors="replace")
     mode = package.get("screen") or ("activity" if package.get("activity") else "application")
     status = summary["status"]
@@ -52,9 +57,11 @@ def inspect(folder):
         if summary["disk_unchanged"] is not True or summary["apk_application_bound_verified"] is not True:
             raise ValueError("a pass lacks binding or disk proof")
         checks.append("bind")
-        for flag, label in (("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
+        for flag, label in (("counter_provider_query_verified", "provider"),
+                            ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
-                            ("counter_input_verified", "taps")):
+                            ("window_attachment_verified", "attached"), ("counter_input_verified", "taps"),
+                            ("paint_stroke_verified", "stroke")):
             if summary.get(flag) is True:
                 checks.append(label)
         if package.get("native_demo") and "JNI" not in checks:
@@ -70,6 +77,12 @@ def inspect(folder):
                 if "taps" not in checks:
                     raise ValueError("a Counter capture lacks input proof")
                 required.update(("increment.png", "reset.png"))
+            if package.get("paint_demo"):
+                from android_paint import COMPONENT, EXPECTED
+                if ("stroke" not in checks or digest != EXPECTED or entry != COMPONENT
+                        or shots.get("stroke.png") == shots.get("activity.png")):
+                    raise ValueError("missing or inconsistent SDK stroke evidence")
+                required.add("stroke.png")
             if set(shots) != required or any(hashlib.sha256((folder / shot).read_bytes()).hexdigest()
                                              != shots[shot] for shot in required):
                 raise ValueError("missing or mismatched capture")
@@ -78,7 +91,8 @@ def inspect(folder):
             or contract != root["source"]["files"]["/system/framework/framework.jar"]["sha256"]):
         raise ValueError("different Framework receipts")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, package=name, version=int(package["version"]), sha256=digest,
+    return dict(run=folder.name, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
+                version=int(package["version"]), sha256=digest,
                 minimum=int(package["minimum"]), target=int(package["target"]),
                 abi="arm64-v8a" if package["native"] == "true" else "DEX", mode=mode,
                 framework_sha256=contract, build=root["source"]["source"]["build_fingerprint"],
@@ -94,10 +108,11 @@ def markdown(rows):
     yield "Each row describes one guest run. Empty checks indicate no verified pass."
     yield "Diagnostics include optional API calls. These observations do not establish general compatibility."
     yield ""
-    yield "| Run | Package | SHA-256 prefix | Min / target | Payload | Mode | Result | Verified | Diagnostics |"
-    yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    yield "| Run | Package | Activity | SHA-256 prefix | Min / target | Payload | Mode | Result | Verified | Diagnostics |"
+    yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     for row in rows:
-        fields = [row["run"], row["package"], row["sha256"][:12], f"{row['minimum']} / {row['target']}",
+        activity = row["component"].removeprefix(row["package"] + ".") if row["mode"] != "application" else ""
+        fields = [row["run"], row["package"], activity, row["sha256"][:12], f"{row['minimum']} / {row['target']}",
                   row["abi"], row["mode"], row["status"], ", ".join(row["checks"]), ", ".join(row["gaps"])]
         yield "| " + " | ".join(field.replace("|", r"\|").replace("\n", " ") or "—" for field in fields) + " |"
 

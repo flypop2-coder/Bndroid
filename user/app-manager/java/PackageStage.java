@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
 import android.content.res.Configuration;
 import android.os.Binder;
 import android.os.Build;
@@ -21,8 +22,10 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.lang.reflect.Method;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
@@ -66,22 +69,27 @@ public final class PackageStage {
         // explicitly just as an installed package record would.
         if (app.processName == null) app.processName = name;
         require(name.equals(app.processName), "unsupported global process " + app.processName);
-        require(((List<?>) type.getField("providers").get(parsed)).isEmpty(), "unsupported provider graph");
+        for (Object provider : (List<?>) type.getField("providers").get(parsed)) {
+            ProviderInfo info = (ProviderInfo) provider.getClass().getField("info").get(provider);
+            if (info.processName == null) info.processName = app.processName;
+        }
 
+        boolean explicitMain = Boolean.parseBoolean(spec.getProperty("explicit_main"));
         boolean launchable = false;
         Class<?> component = Class.forName("android.content.pm.PackageParser$Component");
         for (Object activity : (List<?>) type.getField("activities").get(parsed)) {
             ActivityInfo info = (ActivityInfo) activity.getClass().getField("info").get(activity);
             if (info.processName == null) info.processName = app.processName;
             if (!launcher.equals(info.name) || !info.enabled || !info.exported
-                    || !name.equals(info.processName)) continue;
+                    || info.permission != null || !name.equals(info.processName)) continue;
             for (Object item : (List<?>) component.getField("intents").get(activity)) {
                 IntentFilter filter = (IntentFilter) item;
-                if (filter.hasAction(Intent.ACTION_MAIN) && filter.hasCategory(Intent.CATEGORY_LAUNCHER))
+                if (filter.hasAction(Intent.ACTION_MAIN)
+                        && (explicitMain || filter.hasCategory(Intent.CATEGORY_LAUNCHER)))
                     launchable = true;
             }
         }
-        require(launchable, "missing exported MAIN/LAUNCHER activity");
+        require(launchable, "missing enabled, exported, permission-free MAIN entry");
 
         app.uid = Integer.parseInt(spec.getProperty("uid"));
         app.flags |= ApplicationInfo.FLAG_INSTALLED;
@@ -96,7 +104,7 @@ public final class PackageStage {
         // PackageParser expects the direct-boot match flags normally supplied
         // by the system package service. User 0 starts unlocked here.
         int flags = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
-                | PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA
+                | PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA | PackageManager.GET_PROVIDERS
                 | PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES | PackageManager.GET_RECEIVERS;
         PackageInfo pkg = (PackageInfo) parser.getMethod("generatePackageInfo", type,
                 Class.forName("android.apex.ApexInfo"), int.class).invoke(null, parsed, null, flags);
@@ -105,6 +113,33 @@ public final class PackageStage {
                 && pkg.applicationInfo.dataDir != null, "installed package metadata");
         require(pkg.activities != null, "no installed launchable activities for user 0");
         return pkg;
+    }
+
+    // The unlocked user has one process. Default process providers start in
+    // descending initOrder, with manifest order preserved for equal priorities.
+    private static List<ProviderInfo> localProviders(PackageInfo pkg) {
+        List<ProviderInfo> result = new ArrayList<>();
+        if (pkg.providers == null) return result;
+        HashSet<String> components = new HashSet<>();
+        HashSet<String> authorities = new HashSet<>();
+        authorities.add("settings");
+        for (ProviderInfo info : pkg.providers) {
+            if (!info.enabled) continue;
+            require(pkg.packageName.equals(info.packageName)
+                    && pkg.packageName.equals(info.processName)
+                    && info.applicationInfo.uid == pkg.applicationInfo.uid
+                    && !info.exported && !info.multiprocess
+                    && info.name != null && info.name.length() <= 255 && components.add(info.name)
+                    && info.authority != null && info.authority.length() <= 511
+                    && result.size() < 16, "unsupported provider identity or process");
+            for (String authority : info.authority.split(";", -1)) {
+                require(authority.matches("[A-Za-z0-9_.-]{1,255}") && authorities.add(authority),
+                        "invalid or conflicting provider authority");
+            }
+            result.add(info);
+        }
+        result.sort((a, b) -> Integer.compare(b.initOrder, a.initOrder));
+        return result;
     }
 
     static Configuration configuration() {
@@ -172,14 +207,15 @@ public final class PackageStage {
             require(written, "client transaction serialization");
         }
 
-        void encode(ApplicationInfo app, FileDescriptor fd, Bundle preview) throws Exception {
+        void encode(ApplicationInfo app, List<ProviderInfo> installed, FileDescriptor fd,
+                    Bundle preview) throws Exception {
             binding = true;
             Configuration config = configuration();
             Object compat = Class.forName("android.content.res.CompatibilityInfo")
                     .getConstructor(ApplicationInfo.class, int.class, int.class, boolean.class)
                     .newInstance(app, config.screenLayout, config.smallestScreenWidthDp, false);
             Object providers = Class.forName("android.content.pm.ProviderInfoList")
-                    .getMethod("fromList", List.class).invoke(null, Collections.emptyList());
+                    .getMethod("fromList", List.class).invoke(null, installed);
             Bundle settings = new Bundle();
             settings.putBundle("0", new Bundle());
             Object proxy = proxy();
@@ -205,7 +241,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(1);
+            data.writeInt(2);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -219,12 +255,20 @@ public final class PackageStage {
                 if (activity.name.equals(spec.getProperty("launcher"))) launcher = activity;
             require(launcher != null, "missing installed activity");
             writeItem(data, launcher);
+            List<ProviderInfo> providers = localProviders(pkg);
+            data.writeInt(providers.size());
+            for (ProviderInfo info : providers) {
+                data.writeString(info.name);
+                data.writeString(info.authority);
+                writeItem(data, info);
+            }
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
             new ThreadWriter(data, Integer.parseInt(spec.getProperty("bind")))
-                    .encode(pkg.applicationInfo, fd, preview);
+                    .encode(pkg.applicationInfo, providers, fd, preview);
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
                 ActivityStage.write(manager, data, launcher,
-                        Integer.parseInt(spec.getProperty("transaction")), preview != null);
+                        Integer.parseInt(spec.getProperty("transaction")), preview != null,
+                        Boolean.parseBoolean(spec.getProperty("explicit_main")));
             }
             require(manager.transact(2, data, reply, 0), "package handoff");
             reply.readException();

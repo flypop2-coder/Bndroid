@@ -7,7 +7,7 @@ import warnings
 import zipfile
 
 from android_apk_input import inspect_archive, manifest, split_permissions
-from android_framework_inputs import APK_INPUTS, apk_inputs_complete
+from android_framework_inputs import APK_INPUTS, APK_JNI_ENTRYPOINTS, apk_inputs_complete
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("build_art_rootfs", Path(__file__).with_name("build-art-rootfs.py"))
@@ -44,6 +44,16 @@ class PackageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 manifest(bad)
 
+    def test_explicit_main_request_is_canonical_and_never_implicit(self):
+        no_icon = BADGING.split("launchable-activity:")[0]
+        selected = manifest(no_icon, "org.example.demo.Other")
+        self.assertTrue(selected["explicit_main"])
+        self.assertEqual(selected["launcher"], "org.example.demo.Other")
+        self.assertNotIn("explicit_main", manifest(BADGING))
+        for invalid in ("", ".Other", "MainActivity", "org.example/A", "a.b\nuid=0", "a." + "b"*254):
+            with self.assertRaises(ValueError):
+                manifest(no_icon, invalid)
+
     def test_archive_bounds_and_native_abi(self):
         self.assertEqual(inspect_archive(archive()), {})
         elf = b"\x7fELF\x02\x01" + bytes(10) + b"\x03\x00\xb7\x00"
@@ -78,6 +88,10 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(broker["args"], ["--capture"])
         self.assertEqual(set(broker["device_grants"]), {"pointer", "keyboard", "scanout"})
         self.assertFalse(any(profile.get("device_grants") for profile in profiles if profile != broker))
+        ime = "u:object_r:input_method_service:s0"
+        self.assertIn((2, ime), app["service_grants"])
+        self.assertIn((3, ime), manager["service_grants"])
+        self.assertFalse(any(t == ime for p in (broker, parser) for _, t in p["service_grants"]))
         target = "u:object_r:bndroid_preview_service:s0"
         self.assertIn((3, target), broker["service_grants"])
         self.assertIn((2, target), manager["service_grants"])
@@ -86,6 +100,7 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         self.assertEqual(profiles[3]["args"], ["--activity"])
         self.assertFalse(any(p.get("device_grants") for p in profiles))
+        self.assertFalse(any(t == ime for p in profiles for _, t in p["service_grants"]))
 
     def test_platform_split_permissions_preserve_utf16_padding_and_target(self):
         xml = """<permissions>
@@ -106,7 +121,12 @@ class PackageTests(unittest.TestCase):
         receipt = dict(services=dict(source_image_sha256="a"),
                        apk=dict(inputs=list(APK_INPUTS), source_image_sha256="a"),
                        files={path: dict(source_image_sha256="a") for path in APK_INPUTS})
+        self.assertFalse(apk_inputs_complete(receipt))
+        receipt["dependencies"] = {path: [] for path in APK_JNI_ENTRYPOINTS}
         self.assertTrue(apk_inputs_complete(receipt))
+        receipt["dependencies"][APK_JNI_ENTRYPOINTS[0]].append("/missing.so")
+        self.assertFalse(apk_inputs_complete(receipt))
+        receipt["dependencies"][APK_JNI_ENTRYPOINTS[0]].clear()
         receipt["files"][APK_INPUTS[0]]["source_image_sha256"] = "b"
         self.assertFalse(apk_inputs_complete(receipt))
         del receipt["files"][APK_INPUTS[0]]

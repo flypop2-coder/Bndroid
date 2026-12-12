@@ -36,7 +36,7 @@ def split_permissions(xml):
     return data
 
 
-def manifest(badging):
+def manifest(badging, component=None):
     def match(pattern):
         found = re.findall(pattern, badging, re.MULTILINE)
         if len(found) != 1:
@@ -44,7 +44,9 @@ def manifest(badging):
         return found[0]
 
     name, version = match(r"^package: name='([\w.]+)' versionCode='(\d+)'")
-    launcher = match(r"^launchable-activity: name='([^']+)'")
+    # An explicit component is only a request. The in-guest platform parser
+    # must still find the exact enabled, exported MAIN entry in this APK.
+    launcher = component if component is not None else match(r"^launchable-activity: name='([^']+)'")
     target = int(match(r"^targetSdkVersion:'(\d+)'"))
     minimum = int(match(r"^(?:minSdkVersion|sdkVersion):'(\d+)'"))
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", name)
@@ -52,7 +54,10 @@ def manifest(badging):
             or len(launcher) > 255 or not 0 < minimum <= 36 or not 0 < target <= 36
             or int(version) >= 2**63 or re.search(r"^package: .* split='", badging, re.MULTILINE)):
         raise ValueError("APK requires an unsupported package name, component, SDK, version or split")
-    return dict(package=name, launcher=launcher, target=target, minimum=minimum, version=int(version), uid=10000)
+    info = dict(package=name, launcher=launcher, target=target, minimum=minimum, version=int(version), uid=10000)
+    if component is not None:
+        info["explicit_main"] = True
+    return info
 
 
 def inspect_archive(data):
@@ -106,7 +111,7 @@ def include_apk(inputs, work, contract):
             raise ValueError("APK signature verification failed: " + signature.stderr[:512])
         badging = subprocess.run([tools / "aapt2", "dump", "badging", snapshot], check=True,
                                  capture_output=True, text=True, timeout=30).stdout
-    info = manifest(badging)
+    info = manifest(badging, os.environ.get("BNDROID_APK_COMPONENT"))
     certificates = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([\da-f]{64})$",
                               signature.stdout, re.MULTILINE)
     if not certificates:
@@ -120,6 +125,12 @@ def include_apk(inputs, work, contract):
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
             info.update(screen=screen[2:])
+    if os.environ.get("BNDROID_APK_SDK_PAINT") == "1":
+        from android_paint import COMPONENT, EXPECTED
+        if (not local or info.get("screen") != "capture" or info["launcher"] != COMPONENT
+                or info["sha256"] != EXPECTED or not info.get("explicit_main")):
+            raise ValueError("Automatic tablet stroke requires the frozen SDK Paint Activity")
+        info["paint_demo"] = True
     app = "data/app/" + info["package"]
     files = {
         app + "/base.apk": data,

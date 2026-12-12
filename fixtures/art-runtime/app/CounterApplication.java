@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.database.Cursor;
 import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
@@ -17,6 +19,19 @@ import java.util.Arrays;
 
 /** A plain APK, built and signed separately from the system package parser. */
 public final class CounterApplication extends Application {
+    private void verifyProvider() {
+        ProviderInfo info = getPackageManager().resolveContentProvider(StartupProvider.AUTHORITY, 0);
+        if (info == null || !StartupProvider.class.getName().equals(info.name)
+                || !getPackageName().equals(info.packageName)
+                || getPackageManager().resolveContentProvider(StartupProvider.AUTHORITY + ".invalid", 0) != null)
+            throw new IllegalStateException("Provider lookup failed");
+        try (Cursor rows = getContentResolver().query(StartupProvider.URI, null, null, null, null)) {
+            if (rows == null || !rows.moveToFirst() || !getString(R.string.label).equals(rows.getString(0))
+                    || Process.myPid() != rows.getInt(1) || rows.moveToNext())
+                throw new IllegalStateException("Unexpected local provider query");
+        }
+    }
+
     private void verifyFiles() throws IOException {
         File directory = getFilesDir();
         File stored = new File(directory, "start");
@@ -79,12 +94,13 @@ public final class CounterApplication extends Application {
                     || Looper.getMainLooper() != Looper.myLooper()) {
                 throw new IllegalStateException("Unexpected application context");
             }
+            verifyProvider();
             verifyFiles();
             verifyPreferences();
             CounterMath.initialize(info.nativeLibraryDir);
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name
                     + " pid=" + Process.myPid() + " uid=" + Process.myUid()
-                    + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1");
+                    + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1");
         } catch (PackageManager.NameNotFoundException | IOException error) {
             throw new IllegalStateException(error);
         }

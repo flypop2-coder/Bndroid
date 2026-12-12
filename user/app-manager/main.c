@@ -20,7 +20,7 @@ struct manager {
     int64_t display_events;
     AParcel *task_description, *size_configurations;
     bool looked_up_display, resumed;
-    AIBinder *grant;
+    AIBinder *grant, *ime, *ime_client, *input_connection;
     AIBinder_Class *thread_type;
     AIBinder_DeathRecipient *death;
     uint64_t sequence; // immutable for this manager/endpoint lifetime
@@ -151,6 +151,8 @@ static binder_status_t finish(struct manager *m, const AParcel *in, AParcel *out
         AParcel_readInt64(in, &on_create_ns) != STATUS_OK || sequence <= 0 ||
         AParcel_getDataPosition(in) != AParcel_getDataSize(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if (m->pkg.provider_count && !m->pkg.providers_published)
+        return platform_status(out, EX_ILLEGAL_STATE);
     int admitted = bndroid_app_finish_bind(pid, uid, profile, (uint64_t)sequence, on_create_ns);
     if (admitted != 0)
         return platform_status(out, admitted == 1 ? EX_SECURITY : EX_ILLEGAL_STATE);
@@ -179,7 +181,12 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
     uint32_t pid, uid, profile;
     if (code == ACTIVITY_FINISH_ATTACH && m->pkg.name)
         return finish(m, in, out);
-    if (code == ACTIVITY_PROVIDER && m->pkg.launch_activity) {
+    if (code == ACTIVITY_PUBLISH_PROVIDERS && m->pkg.name) {
+        if (!app_caller(m, false))
+            return platform_status(out, EX_SECURITY);
+        return package_publish_providers(&m->pkg, m->application, in, out);
+    }
+    if (code == ACTIVITY_PROVIDER && m->pkg.name) {
         if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
         return package_provider(&m->pkg, m->application, in, out);
@@ -548,6 +555,58 @@ static binder_status_t user_transaction(AIBinder *binder, transaction_code_t cod
     return AParcel_writeBool(out, user == 0 && code != USER_DEMO && code != USER_QUIET);
 }
 
+// One input client can attach to the software display. There is no
+// installed keyboard, handwriting service, picker or trace session.
+static binder_status_t input_method_transaction(AIBinder *binder, transaction_code_t code,
+                                                const AParcel *in, AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    int32_t id;
+    switch (code) {
+    case IME_ADD: {
+        if (m->ime_client)
+            return platform_status(out, EX_ILLEGAL_STATE);
+        AIBinder *client = NULL, *connection = NULL;
+        bool valid = AParcel_readStrongBinder(in, &client) == STATUS_OK && client &&
+                     AIBinder_isRemote(client) && AParcel_readStrongBinder(in, &connection) == STATUS_OK &&
+                     connection && AIBinder_isRemote(connection) && client != connection &&
+                     AParcel_readInt32(in, &id) == STATUS_OK && id == 0 && END(in);
+        if (!valid) {
+            if (client)
+                AIBinder_decStrong(client);
+            if (connection)
+                AIBinder_decStrong(connection);
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        }
+        m->ime_client = client;
+        m->input_connection = connection;
+        printf("APK_INPUT_CLIENT pid=%d display=0\n", AIBinder_getCallingPid());
+        return platform_status(out, EX_NONE);
+    }
+    case IME_CURRENT:
+    case IME_HANDWRITING: {
+        bool connectionless;
+        TRY(AParcel_readInt32(in, &id));
+        if (id != 0)
+            return platform_status(out, EX_SECURITY);
+        if (code == IME_HANDWRITING)
+            TRY(AParcel_readBool(in, &connectionless));
+        break;
+    }
+    case IME_TRACE:
+    case IME_PICKER:
+        break;
+    default:
+        fprintf(stderr, "APK_INPUT_METHOD_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    TRY(platform_status(out, EX_NONE));
+    return code == IME_CURRENT ? AParcel_writeInt32(out, 0) : AParcel_writeBool(out, false);
+}
+
 static binder_status_t settings_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                             AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
@@ -576,7 +635,8 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
 static bool start_activity_services(struct manager *m) {
     if (m->pkg.screen) {
         m->grant = endpoint(m, PREVIEW_GRANT, get_surface);
-        if (!m->grant)
+        m->ime = endpoint(m, "com.android.internal.view.IInputMethodManager", input_method_transaction);
+        if (!m->grant || !m->ime || m->api.add(m->ime, "input_method") != EX_NONE)
             return false;
     }
     m->token = endpoint(m, "org.bndroid.core.IActivityToken", unused);
@@ -592,6 +652,12 @@ static bool start_activity_services(struct manager *m) {
 static void close_activity_services(struct manager *m) {
     if (m->grant)
         AIBinder_decStrong(m->grant);
+    if (m->ime_client)
+        AIBinder_decStrong(m->ime_client);
+    if (m->input_connection)
+        AIBinder_decStrong(m->input_connection);
+    if (m->ime)
+        AIBinder_decStrong(m->ime);
     if (m->listener)
         AIBinder_decStrong(m->listener);
     if (m->task_description)

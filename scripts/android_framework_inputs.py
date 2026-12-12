@@ -27,7 +27,11 @@ SERVICE_METADATA = ("/system/etc/init/servicemanager.rc",
 ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacrypto.so",)
 
 
+# View.PerformClick lazily records gesture classifications via StatsLog.
+# Its JNI entry point is loaded by name from the statsd boot jar.
+APK_JNI_ENTRYPOINTS = ("/apex/com.android.os.statsd/lib64/libstats_jni.so",)
 APK_INPUTS = (
+    *APK_JNI_ENTRYPOINTS,
     "/system/etc/fonts.xml", "/system/etc/font_fallback.xml",
     "/system/etc/permissions/platform.xml",
     *("/system/fonts/" + name for name in (
@@ -42,6 +46,16 @@ def apk_inputs_complete(receipt):
     if not activitythread_inputs_complete(receipt):
         return False
     source = receipt["services"].get("source_image_sha256")
+    dependencies = receipt.get("dependencies", {})
+    pending, visited = list(APK_JNI_ENTRYPOINTS), set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        if path not in receipt["files"] or path not in dependencies:
+            return False
+        visited.add(path)
+        pending.extend(dependencies[path])
     return bool(source and receipt.get("apk", {}).get("source_image_sha256") == source
                 and receipt["apk"].get("inputs") == list(APK_INPUTS)
                 and all(receipt["files"].get(path, {}).get("source_image_sha256") == source

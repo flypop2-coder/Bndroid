@@ -18,9 +18,37 @@ def complete_lines(text, line):
     return len(re.findall("^" + re.escape(line + "\n"), text, re.MULTILINE))
 
 
+def apk_failure(text):
+    """Classify supervised failures only after Init's complete teardown."""
+    if "kernel panic:" in text or "panicked at" in text:
+        return "guest-failure"
+    try:
+        marker = parse_marker(text, "APK_SESSION_FAILED")
+        if not marker:
+            return None
+        cleanup = parse_marker(text, "LINUX_RUNTIME_FAILURE_CLEANUP")
+        reason = marker["reason"]
+        uid, reaped = {"package-stage": ("1003", "3"), "application-exit": ("10000", "5"),
+                       "manager-exit": ("1001", "5"), "controller-exit": ("1002", "5")}[reason]
+        if (marker["uid"] != uid or not cleanup or cleanup["reaped"] != reaped
+                or cleanup["live_processes"] != "1"
+                or any(cleanup[k] != "0" for k in ("live_pages", "live_tables", "live_files"))):
+            return "invalid-apk-failure"
+    except (KeyError, ValueError):
+        return "invalid-apk-failure"
+    if reason == "package-stage":
+        return "apk-package-rejected"
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION",
+                 text, re.MULTILINE):
+        return "apk-runtime-crash"
+    return "apk-" + reason
+
+
 def apk_status(text, package, attached, client, exits):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION", text, re.MULTILINE):
         return "apk-runtime-crash"
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=7 tag=(?:libc|GraphicBufferMapper|AndroidRuntime) ", text, re.MULTILINE):
+        return "apk-native-failure"
     registered = parse_marker(text, "APK_REGISTERED")
     sent = parse_marker(text, "APK_BIND_SENT")
     bound = parse_marker(text, "APK_BOUND")
@@ -59,6 +87,17 @@ def apk_status(text, package, attached, client, exits):
     if (len(entries) != 2 or entries[0] != (owner, "PackageStage") or entries[1][1] != "android.app.ActivityThread"
             or entries[1][0] == owner or int(entries[1][0]) & 0xffffffff != int(attached["pid"])):
         return "invalid-apk-entrypoints"
+    count = int(registered["providers"])
+    providers = parse_marker(text, "APK_PROVIDERS_READY")
+    if not 0 <= count <= 16 or (package["counter_demo"] and count != 1):
+        return "invalid-provider-registration"
+    if count:
+        if (not providers or providers.get("count") != str(count)
+                or any(providers.get(k) != attached[k] for k in ("pid", "uid", "seq"))):
+            return "invalid-provider-publication"
+        ordered.append("APK_PROVIDERS_READY ")
+    elif providers:
+        return "unexpected-provider-publication"
     if package["counter_demo"]:
         demo = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-counter message=(COUNTER_APPLICATION_OK .*)\n", text, re.MULTILINE)
         if len(demo) != 1:
@@ -67,7 +106,9 @@ def apk_status(text, package, attached, client, exits):
         result = parse_marker(line + "\n", "COUNTER_APPLICATION_OK")
         if (not result or app != entries[1][0]
                 or any(result.get(k) != bound[k] for k in ("pid", "uid", "package"))
-                or any(result.get(k) != "1" for k in ("resources", "package_info", "class_loader", "main_looper", "private_files", "preferences"))):
+                or any(result.get(k) != "1" for k in (
+                    "resources", "package_info", "class_loader", "main_looper",
+                    "private_files", "preferences", "provider_query"))):
             return "invalid-apk-code-proof"
         if package.get("native_demo"):
             path = f"/data/app/{package['package']}/lib/arm64/libcounter.so"
@@ -109,7 +150,23 @@ def apk_status(text, package, attached, client, exits):
                 or closed.get("pid") != client["pid"] or int(closed.get("frames", 0)) < 1
                 or complete_lines(text, "APK_FRAME seq=1 touches=0") != 1):
             return "missing-screen-proof"
-        ordered.append("APK_FRAME seq=1 ")
+        prefix = f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-preview message="
+        connected = prefix + "PREVIEW_ATTACHED display=0 focus=1"
+        disconnected = prefix + "PREVIEW_DETACHED display=0"
+        if complete_lines(text, connected) != 1 or complete_lines(text, disconnected) != 1:
+            return "missing-window-attachment"
+        input_client = parse_marker(text, "APK_INPUT_CLIENT")
+        if (not input_client or input_client.get("pid") != attached["pid"]
+                or input_client.get("display") != "0"):
+            return "invalid-input-client"
+        ordered.extend([connected, "APK_FRAME seq=1 "])
+        if package.get("paint_demo"):
+            if package["screen"] != "capture" or closed.get("touches") != "1" or count != 2:
+                return "missing-paint-input"
+            strokes = re.findall(r"^APK_FRAME seq=(\d+) touches=1$", text, re.MULTILINE)
+            if not strokes or not 3 <= int(strokes[0]) <= int(closed["frames"]):
+                return "missing-paint-frame"
+            ordered.append(f"APK_FRAME seq={strokes[0]} touches=1")
         if package["counter_demo"] and package["screen"] == "capture":
             if closed.get("touches") != "2" or int(closed["frames"]) < 5:
                 return "missing-preview-input"
@@ -118,7 +175,7 @@ def apk_status(text, package, attached, client, exits):
                 if not frames or int(frames[0]) > int(closed["frames"]):
                     return "missing-preview-input"
                 ordered.append(f"APK_FRAME seq={frames[0]} touches={touches}")
-        ordered.append("APK_SCREEN_CLOSED ")
+        ordered.extend([disconnected, "APK_SCREEN_CLOSED "])
     positions = [text.index(marker) for marker in ordered]
     if positions != sorted(positions):
         return "invalid-apk-order"
@@ -525,7 +582,7 @@ def main():
                     elif capture:
                         import android_preview
                         try:
-                            screenshots = android_preview.capture(socket, artifacts, package["counter_demo"],
+                            screenshots = android_preview.capture(socket, artifacts, package,
                                                                   min(deadline, time.monotonic() + 60))
                         except (OSError, ValueError, RuntimeError, SystemExit) as error:
                             capture_error = str(error)
@@ -536,9 +593,11 @@ def main():
                     time.sleep(0.05)
                     continue
                 text = serial.read_text(errors="replace").replace("\r", "") if serial.exists() else ""
-                if mode == "framework-apk" and complete_lines(text, "APK_SESSION_FAILED reason=application-exit uid=10000"):
-                    status = "apk-application-exit"
-                    break
+                if mode == "framework-apk":
+                    failure = apk_failure(text)
+                    if failure is not None:
+                        status = failure
+                        break
                 if mode.startswith("signal-"):
                     completed = signal_failure_status(text, mode)
                     if completed is not None:
@@ -580,11 +639,14 @@ def main():
                "activity_thread_attach_verified": mode in ("framework-activitythread", "framework-apk") and status == mode + "-passed",
                "apk_application_bound_verified": mode == "framework-apk" and status == "framework-apk-passed",
                "activity_started_verified": bool(package and package.get("activity") and status == "framework-apk-passed"),
+               "window_attachment_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "screenshots": screenshots, "capture_error": capture_error,
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),
+               "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_application_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),
+               "counter_provider_query_verified": bool(package and package.get("counter_demo") and status == "framework-apk-passed"),
                "counter_private_files_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),
                "package": package,
                "service_bridge_verified": mode in ("framework-bridge", "framework-client") and status == mode + "-passed",

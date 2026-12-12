@@ -1,6 +1,6 @@
 import unittest
 
-from art_runtime_evidence import completion_status, signal_failure_status
+from art_runtime_evidence import apk_failure, completion_status, signal_failure_status
 
 
 HELP = "dalvikvm: [options] class [argument ...]\nThe following ART arguments are supported:\n"
@@ -20,6 +20,21 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_supervised_failure_requires_cleanup_and_expected_peer(self):
+        cleanup = ("LINUX_RUNTIME_FAILURE_CLEANUP live_processes=1 faulted=0 reaped=5 "
+                   "live_pages=0 live_tables=0 live_files=0\n")
+        failure = cleanup + "APK_SESSION_FAILED reason=manager-exit uid=1001\n"
+        self.assertEqual(apk_failure(failure), "apk-manager-exit")
+        self.assertIsNone(apk_failure(cleanup))
+        self.assertEqual(apk_failure(failure.replace("live_files=0", "live_files=1")), "invalid-apk-failure")
+        self.assertEqual(apk_failure(failure.replace("uid=1001", "uid=1002")), "invalid-apk-failure")
+        self.assertEqual(apk_failure(failure + "kernel panic: broken\n"), "guest-failure")
+        self.assertEqual(apk_failure(cleanup.replace("reaped=5", "reaped=3") +
+                                     "APK_SESSION_FAILED reason=package-stage uid=1003\n"), "apk-package-rejected")
+        crash = "ANDROID_LOG pid=8589934596 buffer=4 priority=6 tag=AndroidRuntime message=FATAL EXCEPTION: main\n"
+        self.assertEqual(apk_failure(crash + failure), "apk-runtime-crash")
+
+
     def test_activity_thread_requires_real_handler_callback_and_forced_app_teardown(self):
         records = "APPLICATION_MANAGER_READY pid=3 uid=1001 target_uid=10000 profile=2 seq=1\n"
         records += "ACTIVITY_THREAD_ATTACHED pid=4 uid=10000 profile=2 seq=1\n"
@@ -47,7 +62,7 @@ class EvidenceTests(unittest.TestCase):
                        sha256="a" * 64, target=36, version=2, counter_demo=True)
         records = """APPLICATION_MANAGER_READY pid=3 uid=1001 target_uid=10000 profile=2 seq=1
 ANDROID_LOG pid=4294967300 buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry PackageStage
-APK_REGISTERED pid=4 package=org.example launcher=org.example.Main target=36 version=2 uid=10000 sha256=DIGEST
+APK_REGISTERED pid=4 package=org.example launcher=org.example.Main target=36 version=2 uid=10000 sha256=DIGEST providers=1
 ANDROID_LOG pid=4294967300 buffer=0 priority=4 tag=bndroid-package message=PACKAGE_STAGE_OK pid=4 uid=1003 package=org.example sha256=DIGEST
 ANDROID_LOG pid=4294967300 buffer=0 priority=3 tag=AndroidRuntime message=Shutting down VM
 LINUX_PROCESS_EXIT pid=4294967300 code=0 native_handles=0
@@ -55,7 +70,8 @@ ANDROID_LOG pid=8589934596 buffer=0 priority=3 tag=AndroidRuntime message=Callin
 ACTIVITY_THREAD_ATTACHED pid=4 uid=10000 profile=2 seq=1
 ACTIVITY_THREAD_LOOPER_OK pid=4 uid=10000 profile=2 seq=1 callback_pid=0 original_handler=1
 APK_BIND_SENT pid=4 uid=10000 seq=1 package=org.example
-ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_APPLICATION_OK package=org.example pid=4 uid=10000 resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1
+APK_PROVIDERS_READY pid=4 uid=10000 seq=1 count=1
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_APPLICATION_OK package=org.example pid=4 uid=10000 resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1
 APK_BOUND pid=4 uid=10000 seq=1 package=org.example on_create_ns=123
 LINUX_PROPERTY_SET name=bndroid.application.ready bytes=4 profile=1
 APK_CONTROL_OK pid=5 app_pid=4 unauthorized_finish=1 phase=6
@@ -76,6 +92,9 @@ LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivere
         for old, new in (("on_create_ns=123", "on_create_ns=0"), ("phase=6", "phase=3"),
                          ("resources=1", "resources=0"), ("private_files=1", "private_files=0"),
                          ("preferences=1", "preferences=0"), ("fds_delivered=2", "fds_delivered=1"),
+                         ("provider_query=1", "provider_query=0"), ("providers=1", "providers=0"),
+                         ("count=1", "count=2"), ("APK_PROVIDERS_READY", "MISSING"),
+                         ("APK_PROVIDERS_READY pid=4", "APK_PROVIDERS_READY pid=5"),
                          ("uid=1003", "uid=10000"), ("8589934596", "4294967300"),
                          ("APK_REGISTERED", "MISSING"), ("APK_BOUND", "MISSING"),
                          ("PACKAGE_STAGE_OK", "MISSING"), ("Shutting down VM", "shutting down"),
@@ -84,6 +103,13 @@ LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivere
             with self.subTest(field=old):
                 self.assertNotEqual(completion_status(records.replace(old, new), "framework-apk", package), success)
 
+        external = dict(package, counter_demo=False)
+        no_providers = records.replace("providers=1", "providers=0")
+        self.assertEqual(completion_status(no_providers, "framework-apk", external),
+                         "unexpected-provider-publication")
+        no_providers = no_providers.replace("APK_PROVIDERS_READY pid=4 uid=10000 seq=1 count=1\n", "")
+        self.assertEqual(completion_status(no_providers, "framework-apk", external), success)
+        self.assertNotEqual(completion_status(no_providers, "framework-apk", package), success)
         path = "data/app/org.example/lib/arm64/libcounter.so"
         native = dict(package, native_demo=True, native="true", inputs={path: "hash"})
         message = ("ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter "
@@ -111,18 +137,25 @@ APK_ACTIVITY_STARTED pid=4 uid=10000 seq=1 launcher=org.example.Main display=0 c
         screen = dict(activity, screen="capture")
         self.assertNotEqual(completion_status(launch, "framework-apk", screen), success)
         preview = launch.replace("APK_ACTIVITY_STARTED ", "APK_ACTIVITY_RESUMED launcher=org.example.Main seq=1\nAPK_ACTIVITY_STARTED ")
-        preview = preview.replace("LINUX_PROCESS_EXIT pid=4294967301", """APK_FRAME seq=1 touches=0
+        preview = preview.replace("LINUX_PROCESS_EXIT pid=4294967301", """APK_INPUT_CLIENT pid=4 display=0
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_ATTACHED display=0 focus=1
+APK_FRAME seq=1 touches=0
 APK_FRAME seq=3 touches=1
 APK_FRAME seq=5 touches=2
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_DETACHED display=0
 APK_SCREEN_CLOSED pid=5 app_pid=4 frames=5 touches=2
 LINUX_PROCESS_EXIT pid=4294967301""")
         preview = preview.replace("fds_submitted=2 fds_delivered=2", "fds_submitted=3 fds_delivered=3")
         self.assertEqual(completion_status(preview, "framework-apk", screen), success)
         crash = "ANDROID_LOG pid=8589934596 buffer=4 priority=6 tag=AndroidRuntime message=FATAL EXCEPTION: main\n"
         self.assertEqual(completion_status(preview + crash, "framework-apk", screen), "apk-runtime-crash")
+        fault = "ANDROID_LOG pid=8589934596 buffer=0 priority=7 tag=GraphicBufferMapper message=gralloc-mapper is missing\n"
+        self.assertEqual(completion_status(preview + fault, "framework-apk", screen), "apk-native-failure")
         for old, new in (("APK_FRAME seq=1", "APK_FRAME seq=2"), ("frames=5", "frames=0"),
                          ("fds_delivered=3", "fds_delivered=2"), ("touches=1", "touches=0"),
                          ("APK_ACTIVITY_RESUMED", "MISSING"), ("touches=2", "touches=1"),
+                         ("APK_INPUT_CLIENT pid=4", "APK_INPUT_CLIENT pid=3"),
+                         ("PREVIEW_ATTACHED", "MISSING"), ("PREVIEW_DETACHED", "MISSING"),
                          ("APK_SCREEN_CLOSED pid=5", "APK_SCREEN_CLOSED pid=6")):
             with self.subTest(field=old):
                 self.assertNotEqual(completion_status(preview.replace(old, new), "framework-apk", screen), success)

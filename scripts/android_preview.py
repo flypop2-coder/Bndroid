@@ -18,7 +18,7 @@ def png(pixels):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def capture(socket, artifacts, counter, deadline):
+def capture(socket, artifacts, package, deadline):
     qmp = Qmp(str(socket), timeout=10)
     serial = artifacts / "serial.log"
     records = {}
@@ -39,7 +39,11 @@ def capture(socket, artifacts, counter, deadline):
 
     try:
         first = grab("activity")
-        if not counter:
+        if package.get("paint_demo"):
+            from android_paint import draw
+            draw(qmp, read, grab, first, deadline)
+            return records
+        if not package["counter_demo"]:
             return records
         log = read()
         owners = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
@@ -62,11 +66,12 @@ def capture(socket, artifacts, counter, deadline):
                     line = (f"ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-counter "
                             f"message=Displayed count={value}")
                     if text.splitlines().count(line) != 1:
-                        raise RuntimeError("Click did not update Counter")
+                        time.sleep(0.05)
+                        continue
                     break
                 time.sleep(0.05)
             else:
-                raise TimeoutError("Timed out waiting for a frame after the tap")
+                raise TimeoutError("Timed out waiting for Counter and its frame after a tap")
             pixels = grab(key)
             # Count text is above both controls. Checking this area excludes
             # pressed-state or ripple changes to the tapped button.

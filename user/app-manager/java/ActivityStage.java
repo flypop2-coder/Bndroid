@@ -40,6 +40,8 @@ final class ActivityStage {
         type.getField("committedState").setInt(value, Display.STATE_ON);
         type.getField("type").setInt(value, 1); // TYPE_INTERNAL
         type.getField("canHostTasks").setBoolean(value, true);
+        // The broker has neither an audio device nor a haptic actuator.
+        type.getField("flags").setInt(value, Display.class.getField("FLAG_TOUCH_FEEDBACK_DISABLED").getInt(null));
         type.getField("modeId").setInt(value, 1);
         type.getField("defaultModeId").setInt(value, 1);
         type.getField("supportedModes").set(value, new Display.Mode[] {mode});
@@ -70,14 +72,17 @@ final class ActivityStage {
         return (Parcelable)record;
     }
 
-    private static Object launch(IBinder token, IBinder controller, ActivityInfo info) throws Exception {
+    private static Object launch(IBinder token, IBinder controller, ActivityInfo info,
+                                 boolean explicitMain) throws Exception {
         // No GPU or SurfaceFlinger is advertised by this software display.
         // Keep the installed manifest intact and select the rendering path
         // only for this launch. Early RenderThread startup needs a compositor.
         info = new ActivityInfo(info);
         info.flags &= ~ActivityInfo.FLAG_HARDWARE_ACCELERATED;
-        Intent intent = Intent.makeMainActivity(new ComponentName(info.packageName, info.name))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        ComponentName target = new ComponentName(info.packageName, info.name);
+        Intent intent = explicitMain ? new Intent(Intent.ACTION_MAIN).setComponent(target)
+                                     : Intent.makeMainActivity(target);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         Configuration config = PackageStage.configuration();
         Rect bounds = new Rect(0, 0, WIDTH, HEIGHT);
         Object window = Configuration.class.getField("windowConfiguration").get(config);
@@ -143,7 +148,8 @@ final class ActivityStage {
         PackageStage.writeItem(target, preview);
     }
 
-    static void write(IBinder manager, Parcel target, ActivityInfo info, int code, boolean preview) throws Exception {
+    static void write(IBinder manager, Parcel target, ActivityInfo info, int code, boolean preview,
+                      boolean explicitMain) throws Exception {
         Parcel req = Parcel.obtain(manager);
         Parcel reply = Parcel.obtain();
         try {
@@ -159,7 +165,7 @@ final class ActivityStage {
             Class<?> type = Class.forName(TRANSACTIONS + "ClientTransaction");
             Object transaction = type.getConstructor().newInstance();
             Method add = type.getMethod("addTransactionItem", Class.forName(TRANSACTIONS + "ClientTransactionItem"));
-            add.invoke(transaction, launch(token, controller, info));
+            add.invoke(transaction, launch(token, controller, info, explicitMain));
             Object start = Class.forName(TRANSACTIONS + "StartActivityItem")
                     .getConstructor(IBinder.class, Class.forName("android.app.ActivityOptions$SceneTransitionInfo"))
                     .newInstance(token, null);

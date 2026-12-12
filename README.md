@@ -66,13 +66,16 @@ The tour exercises Calculator, shared appearance/accessibility settings, and the
 Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. Each run uses a fresh temporary disk. App-private files last for one session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 
 ```sh
+BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --window
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --window
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture --native
 BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --capture fixtures/androidbox-resource-demo/androidbox-resource-demo.apk
 ```
-Click the Counter buttons in QEMU and press F12 to finish. The headless capture command saves the actual guest screen, taps both Counter buttons and checks the changes. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
+The first command opens the [original Android 16 Paint Activity](docs/milestones/androidbox/APK_PREVIEW.md#original-android-16-sdk-paint-demo) from the local SDK image. Draw with the pointer inside its canvas. Use `--capture` with the SDK helper for a headless drawing check. The second command opens the Counter. Press F12 in QEMU to finish either interactive session.
 
-Omitting the display option runs only the Application callback. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a single trusted local APK. The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
+The third command saves the actual guest screen, taps both Counter buttons and checks the changes. A supplied APK gets one capture without automatic taps. The [preview guide](docs/milestones/androidbox/APK_PREVIEW.md) explains the separate Instrumentation APK, software Canvas, controls and compatibility limits.
+
+With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a single trusted local APK. The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 
 For the underlying kernel boot checks:
 

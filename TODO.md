@@ -12,7 +12,7 @@ Build a secure, responsive, maintainable mobile operating system capable of runn
 - Least privilege, application isolation, signed installation, verified boot, protected keys, and auditable access.
 - Progressive validation of real APKs, ART, Bionic, Binder, JNI, Framework APIs, and compatibility tests.
 
-The current QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's launcher Activity and software-rendered View hierarchy. It does not yet provide a general Android runtime or a physical-phone product.
+The QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's software-rendered View hierarchy. The SDK Paint Activity also runs from its original signed APK. It does not yet provide a general Android runtime or a physical-phone product.
 
 ## 2. Architecture principles
 
@@ -178,10 +178,12 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
-- [ ] Attach the window to ViewRootImpl and implement native surfaces, frame scheduling, focus, input dispatch and IME integration.
+- [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
+- [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
-- [ ] Run a non-customized managed APK through ActivityThread and Framework.
+- [x] Run an unmodified managed APK through ActivityThread and Framework. The local Android 16 SDK Paint Activity installs its two private providers, draws its own canvas and receives a tablet stroke.
+- [x] Attach one software-rendered decor hierarchy to the original Android 16 ViewRootImpl, deliver focus and MotionEvents, and verify detachment. System composition and IME remain open.
 - [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.
 - [ ] Bridge packages, permissions, windows/input, storage, networking, and media in order.
 - [ ] Build an API-gap database from real application behavior instead of fixture-specific exceptions.

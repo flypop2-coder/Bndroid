@@ -31,6 +31,7 @@ ten minutes. Closing QEMU directly interrupts the cleanup checks.
 | `--activity` | MAIN/LAUNCHER through start and an ordered main-thread callback |
 | `--window` | Resume, software display and interactive pointer input |
 | `--capture` | Resume, capture the guest scanout and stop via a virtual F12 |
+| `--component CLASS` | Select an exported, permission-free MAIN entry by its fully qualified name. Defaults to --activity if no mode was given |
 | `--native` | Use the Counter build containing `libcounter.so` with any mode |
 
 Pass a path to a signed monolithic APK in place of `--native` to try a
@@ -47,6 +48,31 @@ Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
 
+## Original Android 16 SDK Paint demo
+
+The local SDK image contains a signed application with several public
+MAIN activities and no launcher icon. Its Paint Activity is useful for
+checking AndroidX startup, custom Views and continuous pointer input.
+
+    BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --window
+    BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --capture
+
+Draw in the white area. Press F12 to finish. The second command saves the
+initial screen and a second capture after a virtual tablet stroke. It
+checks the actual down and up positions and changed pixels in three
+separate regions of the canvas. The SDK helper is pinned to the APK hash
+in emulator build BP41.250916.009.A1 / 14246511. It uses dump.erofs to
+read the system partition without mounting or modifying it, checks the
+hash and passes a temporary intact APK to the regular signature verifier.
+The app runs as an ordinary UID 10000 application, without system privileges.
+Only this pinned demo accepts the automatic stroke. Arbitrary local APKs
+receive no automatic gestures.
+
+For an eligible public MAIN entry that has no launcher icon, use the
+fully qualified Activity name from the manifest. Supply an APK you trust.
+
+    scripts/run-android-apk.sh --window --component org.example.MyActivity /path/to/local.apk
+
 ## Compare local runs
 
 Use the directories printed by the runner. The offline report reads only
@@ -62,8 +88,8 @@ python3 scripts/android_apk_report.py --json .bndroid/art-runtime/check.{H29EwN,
 ```
 
 Replace the example IDs with your own. The table distinguishes binding,
-private file checks, JNI, Activity start, frame presentation and verified
-taps. The JSON includes full hashes, target SDK, build fingerprint and
+private provider queries, file checks, JNI, Activity start, frame presentation,
+window attachment and verified taps or strokes. The JSON includes full hashes, target SDK, build fingerprint and
 Linux call count where available. Diagnostics group observed Binder calls,
 syscalls, missing services, fatal exceptions and signals. Some calls are
 optional. The report omits raw app messages. It still identifies packages
@@ -72,7 +98,7 @@ and builds, so review it before sharing.
 ## Implementation and limits
 
 * A short-lived parser running the original Framework builds an explicit
-  MAIN/LAUNCHER intent, ActivityInfo, configuration, task bounds and a
+  MAIN intent, ActivityInfo, configuration, task bounds and a
   ClientTransaction with launch, start and optional resume items. The
   native manager retains its own live token and Binder endpoints after
   the parser exits. It guards launch with the finished bind, credential
@@ -86,24 +112,28 @@ and builds, so review it before sharing.
 * Only the two display modes load the separate, locally signed
   [Instrumentation APK](../../../user/app-manager/preview). Its target comes
   from the verified package snapshot. The app's ActivityThread runs the
-  Activity on its main Looper. The adapter keeps the decor detached from
-  the compositor, measures and lays it out, and draws Android's Views into
-  a software Bitmap through Canvas. A size-sealed shared memory descriptor
-  crosses Binder. A separate broker checks caller profile, UID and PID
-  and owns the kernel display and input grants.
-* The broker consumes virtio absolute pointer packets. For clickable Views
-  the adapter checks press and release targets and calls their real
-  `performClick()` listeners. Other touches go to `dispatchTouchEvent()`.
-  Detached views cannot rely on ViewRoot's deferred click queue. The
-  Counter capture checks the app's count logs and the changed pixels above
-  the buttons. The adapter unmaps and closes the buffer before the broker
-  exits. Init terminates the app under supervision.
-* Full ViewRootImpl attachment, SurfaceFlinger, GPU surfaces, native input
-  channels, complex gestures, keyboard text entry, IME, multiple Activities,
-  background execution, unrestricted services and networking remain open.
-  Detached view invalidation, animations and custom touch behavior can
-  differ from an attached window. Apps requiring providers, split APKs or
-  other missing services may fail. `full_android_apps` stays false.
+  Activity on its main Looper. The [software window](../../../user/app-manager/preview/SoftwareWindow.java)
+  constructs an Android 16 ViewRootImpl and dispatches decor attachment,
+  focus, global layout, pre-draw and detachment. The root has a local
+  default window session. It never joins the system WindowManager.
+  The adapter suppresses the optional hardware allocator prewarm during
+  root construction. Its manual traversal draws the original Android
+  Views into a software Bitmap. The adapter depends on private Framework
+  interfaces from this exact image.
+* A size-sealed shared buffer crosses Binder. The broker authenticates
+  profile, UID and PID, and exclusively owns the display and input grants.
+  It consumes virtio pointer packets. The adapter dispatches MotionEvents
+  through Activity.dispatchTouchEvent, including down, move and release.
+  The main Looper runs click callbacks before the next frame. The input
+  service registers one client on display 0. It has no installed keyboard.
+  The adapter disconnects the decor and releases the shared buffer before
+  the broker exits. Init terminates the app under supervision.
+* System WindowManager registration, SurfaceFlinger, GPU surfaces, native
+  input channels, multitouch, keyboard text entry, IME, multiple Activities,
+  background execution, general services and networking remain open.
+  Timing, insets and animations can differ from system-composited windows.
+  Apps requiring remote providers, split APKs or other missing services
+  may fail. `full_android_apps` stays false.
 
 ## Temporary application files
 
@@ -152,7 +182,27 @@ report failure. The check requires the fault to belong to that application
 generation, full thread and resource reclamation, and an unchanged base disk.
 Each guest boots independently. There is no in-session app restart yet.
 
-## Local evidence from December 13, 2026
+## Android 16 SDK application evidence
+
+The unchanged com.android.egg APK had version code 12 and minimum and
+target SDK 36. The launch selected com.android.egg.paint.PaintActivity
+on display 0. Its two private providers were AndroidX FileProvider and
+InitializationProvider. The main thread received down at (160, 800),
+move events and up at (560, 800). The canvas showed the continuous
+black stroke after release. The HVF capture in check.x6UuZ5 recorded
+14 frames, 263,481 Linux calls, zero unknown syscalls, zero bad addresses,
+179 Binder submissions, 165 replies, 14 one-way calls and 21 reaped
+threads. All five children were reaped and the disk base was unchanged.
+
+An earlier detached preview reached resume and then failed during layout
+because the custom View had no Display. The next attempt required the
+input method client registration. Both cases were fixed. The software
+root also avoids an unusable hardware buffer prewarm. A fatal allocator
+diagnostic now fails a run even if a frame reached the display. These
+observations cover this Activity on this SDK build. Other entry points
+and the full feature set of the original app remain unverified.
+
+## Earlier local evidence from December 13, 2026
 
 The Android 16 HVF runs used a single CPU, 1 GiB of RAM, a fresh 8 MiB base
 with a temporary writable overlay and no network device.

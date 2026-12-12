@@ -42,7 +42,8 @@ public final class Preview extends Instrumentation implements Application.Activi
     private ByteBuffer buffer;
     private int width, height, sequence;
     private long downTime;
-    private View pressed;
+    private SoftwareWindow window;
+    private boolean pendingInput;
     private final Runnable frame = this::tick;
 
     @Override public void onCreate(Bundle options) {
@@ -92,20 +93,14 @@ public final class Preview extends Instrumentation implements Application.Activi
             buffer = storage.mapReadWrite();
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.setDensity(current.getResources().getDisplayMetrics().densityDpi);
+            window = new SoftwareWindow(current, width, height);
+            Log.i(TAG, "PREVIEW_ATTACHED display=0 focus=1");
         } finally {
             data.recycle();
             reply.recycle();
         }
     }
 
-    private void layout(View root) {
-        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, width, height);
-    }
-
-    // The decor itself stays invisible to WindowManager. Child visibility
-    // and enabled state still determine hit testing on the bitmap.
     private void controls(View view, int x, int y) {
         x += view.getLeft();
         y += view.getTop();
@@ -126,8 +121,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
-    private void draw(View root) throws RemoteException {
-        layout(root);
+    private void draw(View root) throws RemoteException, IllegalAccessException {
+        if (!window.prepare(width, height)) return;
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         root.draw(canvas);
@@ -149,22 +144,6 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
-    private static View target(View view, int x, int y) {
-        if (!view.isEnabled()
-                || x < 0 || y < 0 || x >= view.getWidth() || y >= view.getHeight()) return null;
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup)view;
-            for (int i = group.getChildCount() - 1; i >= 0; --i) {
-                View child = group.getChildAt(i);
-                if (child.getVisibility() != View.VISIBLE) continue;
-                View hit = target(child, x + group.getScrollX() - child.getLeft(),
-                        y + group.getScrollY() - child.getTop());
-                if (hit != null) return hit;
-            }
-        }
-        return view.isClickable() ? view : null;
-    }
-
     private boolean input() throws RemoteException {
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
         try {
@@ -182,23 +161,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
             long now = SystemClock.uptimeMillis();
-            View root = current.getWindow().getDecorView();
-            // Unattached Views queue their normal click Runnable until a
-            // ViewRoot attaches. Dispatch taps directly to the actual View
-            // in software preview mode. Other gestures go to the Activity.
-            if (action == MotionEvent.ACTION_DOWN) {
-                downTime = now;
-                pressed = target(root, x, y);
-            }
-            if (pressed != null) {
-                boolean inside = target(root, x, y) == pressed;
-                pressed.setPressed(inside && action != MotionEvent.ACTION_UP);
-                if (action == MotionEvent.ACTION_UP) {
-                    if (inside) pressed.performClick();
-                    pressed = null;
-                }
-                return true;
-            }
+            if (action == MotionEvent.ACTION_DOWN) downTime = now;
             MotionEvent e = MotionEvent.obtain(downTime, now, action, x, y, 0);
             e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             try {
@@ -218,9 +181,16 @@ public final class Preview extends Instrumentation implements Application.Activi
         try {
             if (surface == null) attach();
             View root = current.getWindow().getDecorView();
-            boolean changed = sequence > 0 && input();
+            if (sequence > 0 && !pendingInput && input()) {
+                // Let View's main-thread click and invalidation callbacks
+                // run before publishing the frame for this input packet.
+                pendingInput = true;
+                handler.post(frame);
+                return;
+            }
             if (current == null) return;
-            if (sequence == 0 || changed || root.isLayoutRequested() || root.isDirty()) draw(root);
+            if (sequence == 0 || pendingInput || window.invalidated()) draw(root);
+            pendingInput = false;
             handler.postDelayed(frame, 16);
         } catch (Exception error) {
             throw new IllegalStateException("Software preview failed", error);
@@ -230,7 +200,15 @@ public final class Preview extends Instrumentation implements Application.Activi
     private void releaseSurface() throws RemoteException {
         handler.removeCallbacks(frame);
         current = null;
-        pressed = null;
+        if (window != null) {
+            try {
+                window.close();
+                window = null;
+                Log.i(TAG, "PREVIEW_DETACHED display=0");
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Window detach failed", failure);
+            }
+        }
         if (buffer != null) SharedMemory.unmap(buffer);
         if (storage != null) storage.close();
         if (bitmap != null) bitmap.recycle();
