@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from android_apk_report import inspect, markdown
+from android_inspect import choose, describe, inspect_apk
 from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
 from art_runtime_evidence import completion_status
 
@@ -96,6 +97,8 @@ def local_path(raw):
         if len(parts) != 1:
             raise ValueError("请拖入一个 APK 文件。")
         path = Path(parts[0]).expanduser()
+    if path.suffix.lower() in (".apks", ".aab", ".xapk", ".apkm"):
+        raise ValueError("当前仅支持独立签名的 .apk 文件。请使用包含完整资源和代码的单文件版本。")
     if not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() != ".apk":
         raise ValueError("找不到可读取的 APK 文件。")
     return path.resolve()
@@ -121,19 +124,39 @@ def run(name, env, capture=False, apk=None, component=None):
     print("首次构建可能需要几分钟。", flush=True)
     cmd = command(name, capture, apk, component)
     results = []
+    progress = {
+        "Building framework-apk in ": "正在构建临时系统和应用。",
+        "Starting framework-apk in QEMU": "虚拟机已开始启动，首次启动需要加载 Android 框架。",
+        "Application visible.": "画面已显示，按 Esc 返回，按 F12 退出。",
+    }
     with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
         for line in proc.stdout:
+            update = next((value for key, value in progress.items() if line.startswith(key)), None)
+            if update:
+                print(update, flush=True)
             print(line, end="", flush=True)
             match = re.fullmatch(r"ART_RUNTIME_RESULT status=([a-z0-9-]+) evidence=(.+)", line.rstrip("\n"))
             if match:
                 results.append((match[1], Path(match[2])))
-    if proc.returncode or len(results) != 1 or results[0][0] != "framework-apk-passed":
-        raise ValueError("运行未通过。请查看上方的构建或运行记录。")
+    if len(results) != 1:
+        raise ValueError("未取得运行结果。请检查构建输出和本机 SDK。")
     folder = results[0][1].resolve()
     if folder.parent != RUNS.resolve() or not re.fullmatch(r"check\.[a-zA-Z0-9]+", folder.name):
         raise ValueError("运行记录目录异常。")
     if any((folder / file).exists() for file in ("storage.raw", "rootfs.tar")):
         raise ValueError("临时磁盘或文件系统未释放。")
+    if proc.returncode or results[0][0] != "framework-apk-passed":
+        failure = results[0][0]
+        explanation = {
+            "apk-package-rejected": "Android 未接受此包的签名、组件或安装信息。",
+            "apk-runtime-crash": "应用在 Android 中发生异常。",
+            "apk-application-exit": "应用进程提前退出。",
+            "apk-manager-exit": "应用管理进程提前退出。",
+            "qemu-exited": "虚拟机提前关闭，本次未完成正常退出流程。",
+            "timeout": "运行超过了时限。",
+            "capture-failed": "未取得完整的画面。",
+        }.get(failure, "会话未通过完整性检查。")
+        raise ValueError(f"{explanation}  {failure}\n运行日志  {folder / 'serial.log'}")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
 
@@ -179,8 +202,18 @@ def report(folders):
     return preview
 
 
-def launch(name, apk=None, component=None, capture=False):
+def launch(name, apk=None, component=None, capture=False, interactive=False):
     env = environment()
+    if name in ("apk", "inspect"):
+        apk = local_path(apk)
+        info = inspect_apk(apk, env)
+        describe(info)
+        if name == "inspect":
+            if info["issues"] or not info["entries"]:
+                raise ValueError("未找到可直接启动的入口。")
+            return
+        component = choose(info, component, interactive)
+        env["BNDROID_APK_SHA256"] = info["apk_sha256"]
     preflight(env, name in ("paint", "suite", "check"), name in ("counter", "suite", "check"))
     if name == "check":
         return
@@ -208,7 +241,7 @@ ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.S
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect"]
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
@@ -217,17 +250,18 @@ def menu():
         print("  4  本地 APK        只打开你信任的单文件签名应用")
         print("  5  统一验收        顺序运行前三项，保存截图和报告")
         print("  6  检查运行环境    不启动虚拟机")
+        print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
         if choice in ("0", "q", "Q"):
             return
-        if choice not in {"1", "2", "3", "4", "5", "6"}:
-            print("请输入 0 到 6。")
+        if choice not in {str(i) for i in range(1, len(options) + 1)}:
+            print(f"请输入 0 到 {len(options)}。")
             continue
         try:
             name = options[int(choice) - 1]
-            apk = local_path(input("将 APK 拖到这里并按回车  ")) if name == "apk" else None
-            launch(name, apk)
+            apk = local_path(input("将 APK 拖到这里并按回车  ")) if name in ("apk", "inspect") else None
+            launch(name, apk, interactive=True)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
 
@@ -237,6 +271,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--demo", choices=DEMOS, help="运行内置演示")
     group.add_argument("--apk", type=Path, help="运行本地签名 APK")
+    group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
     group.add_argument("--suite", action="store_true", help="在三个新会话中统一验收")
     group.add_argument("--review", type=Path, nargs=3, metavar="RUN", help="复核三份现有记录，不启动虚拟机")
@@ -246,7 +281,9 @@ def main():
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
     try:
-        if args.review:
+        if args.inspect:
+            launch("inspect", args.inspect)
+        elif args.review:
             report(args.review)
         elif args.check or args.suite or args.demo or args.apk:
             name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo

@@ -66,6 +66,8 @@ The tour exercises Calculator, shared appearance/accessibility settings, and the
 
 Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. On macOS, double-click [Bndroid.command](Bndroid.command) for a Chinese menu with Paint, Notes, Counter, local APKs and a [combined capture and review](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher). Run `./Bndroid.command --check` to check for local tools without starting QEMU.
 
+Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a local package without running it. Option 4 also checks the selected file and offers a choice of public MAIN entry points. The build verifies the selected file's hash again before launch.
+
 Each run uses a fresh temporary disk. App-private files last for one session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 
 ```sh

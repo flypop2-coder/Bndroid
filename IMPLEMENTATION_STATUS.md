@@ -2,6 +2,21 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Local APK inspection — December 13, 2026
+
+The launcher can [inspect a local APK](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)
+before building the system. It shows verified certificate and file digests,
+the package, SDK versions, code and library counts, permissions and public
+MAIN candidates. The menu offers component selection when needed. The
+build verifies the chosen file again and rejects a digest change.
+
+Read-only inspection identified the Counter's arm64 library and the
+catalog fixture's two launcher entries. A separate unchanged multi-action
+APK opened through the local-file path and displayed its two buttons and
+pending state. No automated tap was sent to this supplied APK. The guest
+completed 280,573 Linux calls without an unsupported syscall or invalid
+address and reclaimed 20 threads. All 80 host script tests passed.
+
 ## Offline connectivity and AppOps — December 13, 2026
 
 The [offline service adapter](user/app-manager/offline.c) resolves the

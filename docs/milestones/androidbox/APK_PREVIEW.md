@@ -21,9 +21,25 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --demo paint
 ./Bndroid.command --demo notes
 ./Bndroid.command --demo counter
+./Bndroid.command --inspect /path/to/trusted.apk
 ./Bndroid.command --apk /path/to/trusted.apk --capture
 ./Bndroid.command --suite
 ```
+
+Option 7 or `--inspect` uses the local SDK build tools to inspect an APK
+without compiling the system, booting a guest or executing app code. It
+shows the package, version, SDK levels, code and library counts, signer
+and APK hashes, permissions and public MAIN candidates. Inspection
+checks the archive and signature. Only the guest can verify runtime
+compatibility. The 24 MiB APK ceiling is an upper bound. The 320 MiB
+guest archive also includes the SDK files and extracted arm64 libraries.
+
+Option 4 runs the same inspection before launch. When several entry
+points are available, select a number or press Enter for the default
+icon. If there is no single default, the command line accepts
+`--component org.example.MainActivity`. The build checks the inspected
+digest again and rejects a changed file. The guest still verifies its
+manifest, process, signer and component policy.
 
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
