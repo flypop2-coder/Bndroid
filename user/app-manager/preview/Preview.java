@@ -105,6 +105,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             buffer = storage.mapReadWrite();
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.setDensity(current.getResources().getDisplayMetrics().densityDpi);
+            keyboard.attach(width, height);
         } finally {
             data.recycle();
             reply.recycle();

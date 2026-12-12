@@ -183,6 +183,7 @@ final class ActivityStage {
                         .newInstance(token, true, false);
                 add.invoke(transaction, resume);
                 instrumentation(target, info.applicationInfo);
+                InputStage.write(target, WIDTH, HEIGHT);
             }
             PackageStage.writeItem(target, display());
             PackageStage.writeItem(target, settings(provider));

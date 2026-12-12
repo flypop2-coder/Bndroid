@@ -41,6 +41,10 @@ struct task_call {
     AParcel *intent, *delivery;
     int32_t request;
 };
+struct input_devices {
+    AParcel *keyboard, *touch;
+    bool keys[512];
+};
 struct package {
     const char *name, *launcher, *digest;
     int32_t target;
@@ -54,6 +58,7 @@ struct package {
     AParcel *display, *settings, *scale;
     AParcel *launch, *pause, *stop, *destroy;
     struct task_catalog tasks;
+    struct input_devices devices;
 };
 binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, const AParcel *in,
                                           AParcel *out);

@@ -1,0 +1,268 @@
+"""Chinese launcher and serial capture suite for Bndroid's temporary APK guests."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from android_apk_report import inspect, markdown
+from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
+from art_runtime_evidence import completion_status
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNS = ROOT / ".bndroid/art-runtime"
+DEMOS = {
+    "paint": ("原版画板", "com.android.egg", {"stroke"}),
+    "notes": ("随手记", "org.bndroid.notes", {"keyboard", "SQLite"}),
+    "counter": ("计数器", "org.bndroid.counter", {"JNI", "provider", "files", "taps", "navigation", "results", "back"}),
+}
+HINTS = {
+    "paint": "在画布上按住鼠标拖动绘画。",
+    "notes": "点击编辑区，用英文键盘输入。保存后可以清空、读回、切换版本。",
+    "counter": "点击「加一」「查看详情」，再试试「加一并返回」。",
+    "apk": "仅限你信任的单文件签名 APK。依赖其他系统服务的应用可能无法启动。",
+}
+
+
+def environment():
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BNDROID_APK")}
+    # Each launcher run owns its temporary disk, even from a debug shell.
+    env["BNDROID_KEEP_RUNTIME_IMAGES"] = "0"
+    accel = env.get("BNDROID_ART_ACCEL")
+    if not accel:
+        accel = "tcg"
+        if platform.system() == "Darwin" and platform.machine() == "arm64":
+            try:
+                options = subprocess.run(["qemu-system-aarch64", "-accel", "help"], timeout=5,
+                                         check=True, capture_output=True, text=True)
+                if "hvf" in options.stdout.split():
+                    accel = "hvf"
+            except (OSError, subprocess.SubprocessError):
+                pass
+    if accel not in {"tcg", "hvf"}:
+        raise ValueError("BNDROID_ART_ACCEL 仅支持 hvf 或 tcg")
+    env["BNDROID_ART_ACCEL"] = accel
+    return env
+
+
+def preflight(env, paint, counter):
+    sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+    ndk = Path(env.get("BNDROID_NDK_ROOT") or sdk / "ndk/27.1.12297006")
+    image = Path(env.get("BNDROID_ANDROID_IMAGE") or sdk / "system-images/android-36.1/google_apis_playstore/arm64-v8a")
+    runtime = Path(env.get("BNDROID_ART_RUNTIME_DIR") or ROOT / ".bndroid/runtime-inputs/framework")
+    toolchain = "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"
+    tools = ("cargo", "rustc", "qemu-system-aarch64", "java", "javac")
+    missing = [name for name in tools if not shutil.which(name, path=env["PATH"])]
+    sdk_tools = [sdk / "build-tools/36.1.0" / tool for tool in ("aapt2", "apksigner", "d8", "dexdump", "zipalign")]
+    for api in ((28, 35) if counter else (35,)):
+        sdk_tools.append(ndk / "toolchains/llvm/prebuilt" / toolchain / f"bin/aarch64-linux-android{api}-clang")
+    required = [sdk / "platforms/android-36/android.jar"]
+    receipt = runtime / "art-provenance.json"
+    data = json.loads(receipt.read_text()) if receipt.is_file() else {}
+    cached = apk_inputs_complete(data)
+    if not framework_inputs_complete(data):
+        sdk_tools.extend([sdk / "emulator/emulator", sdk / "platform-tools/adb"])
+    if paint or not cached:
+        required.append(image / "system.img")
+        sdk_tools.append(Path(shutil.which("dump.erofs") or "/opt/homebrew/opt/erofs-utils/bin/dump.erofs"))
+    if not service_inputs_complete(data):
+        sdk_tools.append(Path(shutil.which("fsck.erofs") or "/opt/homebrew/opt/erofs-utils/bin/fsck.erofs"))
+    if not cached:
+        sdk_tools.append(Path(shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"))
+    missing.extend(str(path) for path in required if not path.is_file())
+    missing.extend(str(path) for path in sdk_tools if not path.is_file() or not os.access(path, os.X_OK))
+    print(f"加速方式  {env['BNDROID_ART_ACCEL'].upper()}    Android SDK  {sdk}")
+    print("框架缓存  " + ("已有本地清单，构建时校验文件" if cached else "首次运行时从本地 SDK 提取"))
+    if missing:
+        raise ValueError("缺少以下工具或文件\n  " + "\n  ".join(missing) +
+                         "\n安装说明  " + str(ROOT / "docs/milestones/androidbox/APK_BINDING.md"))
+    print("已找到所需工具和 SDK 文件。")
+
+
+def local_path(raw):
+    # Finder drops shell-quoted paths. Never evaluate the line as shell code.
+    if isinstance(raw, str):
+        raw = raw.strip()
+    path = Path(raw).expanduser()
+    if not path.is_file() and isinstance(raw, str):
+        parts = shlex.split(str(raw))
+        if len(parts) != 1:
+            raise ValueError("请拖入一个 APK 文件。")
+        path = Path(parts[0]).expanduser()
+    if not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() != ".apk":
+        raise ValueError("找不到可读取的 APK 文件。")
+    return path.resolve()
+
+
+def command(name, capture, apk=None, component=None):
+    mode = "--capture" if capture else "--window"
+    if name == "paint":
+        return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", mode]
+    cmd = [ROOT / "scripts/run-android-apk.sh", mode]
+    if name == "apk":
+        if component:
+            cmd += ["--component", component]
+        return cmd + ["--", local_path(apk)]
+    return cmd + [{"notes": "--notes", "counter": "--native"}[name]]
+
+
+def run(name, env, capture=False, apk=None, component=None):
+    print(f"\n正在运行 {DEMOS[name][0] if name in DEMOS else '本地 APK'}。每次都使用新的临时磁盘。")
+    if not capture:
+        print(HINTS[name])
+        print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。关闭后应用数据会清除。")
+    print("首次构建可能需要几分钟。", flush=True)
+    cmd = command(name, capture, apk, component)
+    results = []
+    with subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True, errors="replace") as proc:
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            match = re.fullmatch(r"ART_RUNTIME_RESULT status=([a-z0-9-]+) evidence=(.+)", line.rstrip("\n"))
+            if match:
+                results.append((match[1], Path(match[2])))
+    if proc.returncode or len(results) != 1 or results[0][0] != "framework-apk-passed":
+        raise ValueError("运行未通过。请查看上方的构建或运行记录。")
+    folder = results[0][1].resolve()
+    if folder.parent != RUNS.resolve() or not re.fullmatch(r"check\.[a-zA-Z0-9]+", folder.name):
+        raise ValueError("运行记录目录异常。")
+    if any((folder / file).exists() for file in ("storage.raw", "rootfs.tar")):
+        raise ValueError("临时磁盘或文件系统未释放。")
+    print(f"临时磁盘已释放，运行记录保留在 {folder}")
+    return folder
+
+
+def validate_capture(folder):
+    row = inspect(folder)
+    if not row or row["status"] != "framework-apk-passed" or row["mode"] != "capture":
+        raise ValueError(f"{folder.name} 缺少通过的截图记录")
+    name = next((key for key, (_, package, _) in DEMOS.items() if row["package"] == package), None)
+    if not name or not (DEMOS[name][2] | {"bind", "start", "frame", "attached", "finish"}) <= set(row["checks"]):
+        raise ValueError(f"{folder.name} 缺少指定演示的操作记录")
+    summary = json.loads((folder / "summary.json").read_text())
+    text = (folder / "serial.log").read_text(errors="replace")
+    if (summary.get("capture_error") or summary.get("full_android_apps") is not False
+            or completion_status(text, "framework-apk", summary["package"]) != "framework-apk-passed"):
+        raise ValueError(f"{folder.name} 运行日志与结果不符合验收要求")
+    return name, row, summary["screenshots"]
+
+
+def report(folders):
+    captures = {}
+    for path in folders:
+        folder = path.resolve()
+        if folder.parent != RUNS.resolve() or not re.fullmatch(r"check\.[a-zA-Z0-9]+", folder.name):
+            raise ValueError("请使用本项目 .bndroid/art-runtime/check.* 目录。")
+        name, row, shots = validate_capture(folder)
+        if name in captures:
+            raise ValueError("演示记录重复，不能替代缺失的应用。")
+        captures[name] = (row, shots)
+    if captures.keys() != DEMOS.keys():
+        raise ValueError("需要画板、随手记和计数器各一次完整的运行记录。")
+    rows = [captures[name][0] for name in DEMOS]
+    if len({(r["framework_sha256"], r["build"]) for r in rows}) != 1:
+        raise ValueError("三次运行使用了不同的 Android 框架。")
+    from android_gallery import gallery
+    page = gallery(captures)
+    output = Path(tempfile.mkdtemp(prefix="suite.", dir=RUNS))
+    (output / "report.json").write_text(json.dumps({"schema": 1, "runs": rows}, indent=2) + "\n")
+    (output / "report.md").write_text("\n".join(markdown(rows)) + "\n")
+    preview = output / "index.html"
+    preview.write_text(page, encoding="utf-8")
+    print(f"\n三项演示均通过。查看本地截图和报告\n{preview.as_uri()}\n{output / 'report.md'}")
+    return preview
+
+
+def launch(name, apk=None, component=None, capture=False):
+    env = environment()
+    preflight(env, name in ("paint", "suite", "check"), name in ("counter", "suite", "check"))
+    if name == "check":
+        return
+    RUNS.mkdir(exist_ok=True, parents=True)
+    with (RUNS / ".demo.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("另一场演示正在使用构建目录。请先结束该会话。") from error
+        if name == "suite":
+            folders, failed = [], []
+            for case in DEMOS:
+                try:
+                    folders.append(run(case, env, capture=True))
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    failed.append(DEMOS[case][0] + "  " + str(error))
+            if failed:
+                raise ValueError("以下演示未通过\n" + "\n".join(failed))
+            report(folders)
+        else:
+            run(name, env, capture, apk, component)
+
+
+ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
+
+
+def menu():
+    options = [*DEMOS, "apk", "suite", "check"]
+    while True:
+        print("\nBndroid  ·  Android 16 临时演示\n")
+        print("  1  原版画板        鼠标绘画")
+        print("  2  随手记          键盘输入和历史版本")
+        print("  3  计数器          原生库、页面跳转和结果回传")
+        print("  4  本地 APK        只打开你信任的单文件签名应用")
+        print("  5  统一验收        顺序运行前三项，保存截图和报告")
+        print("  6  检查运行环境    不启动虚拟机")
+        print("  0  退出\n")
+        choice = input("输入编号并按回车  ").strip()
+        if choice in ("0", "q", "Q"):
+            return
+        if choice not in {"1", "2", "3", "4", "5", "6"}:
+            print("请输入 0 到 6。")
+            continue
+        try:
+            name = options[int(choice) - 1]
+            apk = local_path(input("将 APK 拖到这里并按回车  ")) if name == "apk" else None
+            launch(name, apk)
+        except ERRORS as error:
+            print(f"\n{error}", file=sys.stderr)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--demo", choices=DEMOS, help="运行内置演示")
+    group.add_argument("--apk", type=Path, help="运行本地签名 APK")
+    group.add_argument("--check", action="store_true", help="检查运行环境")
+    group.add_argument("--suite", action="store_true", help="在三个新会话中统一验收")
+    group.add_argument("--review", type=Path, nargs=3, metavar="RUN", help="复核三份现有记录，不启动虚拟机")
+    parser.add_argument("--capture", action="store_true", help="后台运行并截图")
+    parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
+    args = parser.parse_args()
+    if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
+        parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    try:
+        if args.review:
+            report(args.review)
+        elif args.check or args.suite or args.demo or args.apk:
+            name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
+            launch(name, args.apk, args.component, args.capture)
+        else:
+            menu()
+    except ERRORS as error:
+        print(error, file=sys.stderr)
+        return 1
+    except EOFError:
+        return 0
+    except KeyboardInterrupt:
+        print("\n演示已中断，未确认本次清理结果。", file=sys.stderr)
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

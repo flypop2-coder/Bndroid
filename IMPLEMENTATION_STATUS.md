@@ -2,6 +2,33 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Local APK launcher and input devices — December 13, 2026
+
+The [launcher](Bndroid.command) offers a Chinese menu for three demos,
+a local APK, environment checks and a grouped capture. It selects HVF
+when advertised by QEMU on Apple Silicon. Each launch uses a temporary
+overlay. A combined offline review validates logs, package records,
+screenshot hashes and a common Framework identity before producing
+a [local gallery](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher).
+
+A capture of the checked-in Resources APK exposed a crash after the
+first frame. PhoneWindow prepared the system menu and attempted to
+load the virtual keyboard through a missing InputManagerGlobal. The
+preview now publishes a real IInputManager endpoint and serves static
+Android InputDevice records. The native KeyCharacterMap supplies US
+keys and modifiers to Android and the focused editor. The unchanged
+APK then displayed its title and XML content, passed the device checks
+and completed its lifecycle. It reaped all 20 threads, made 266,863
+Linux calls and left the base disk unchanged.
+
+The launcher suite then passed the unmodified SDK Paint Activity
+(14 frames), SQLite notebook (35 frames) and JNI Counter (22 frames).
+All four guests recorded zero unsupported syscalls and invalid addresses.
+Each demo reaped 21 threads and released its generated rootfs and disk.
+The gallery linked all 16 verified screenshots. The Python suite passed
+72 tests. These checks cover captured input and the selected applications.
+A system IME, other layouts and general Android compatibility remain open.
+
 ## Android Activity results and Intent extras — December 13, 2026
 
 The task service binds each result to its original request code, app

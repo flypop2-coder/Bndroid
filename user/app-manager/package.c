@@ -89,6 +89,10 @@ static void close_tasks(struct task_catalog *tasks) {
 
 void package_close(struct package *pkg) {
     close_tasks(&pkg->tasks);
+    if (pkg->devices.keyboard)
+        AParcel_delete(pkg->devices.keyboard);
+    if (pkg->devices.touch)
+        AParcel_delete(pkg->devices.touch);
     for (int32_t i = 0; i < pkg->provider_count; ++i)
         if (pkg->providers[i].info)
             AParcel_delete(pkg->providers[i].info);
@@ -135,6 +139,21 @@ static bool take_item(const AParcel *in, AParcel **item) {
     // appendFrom duplicates descriptor ownership before the caller exits.
     return *item && OK(AParcel_appendFrom(in, *item, at, length)) &&
            OK(AParcel_setDataPosition(in, at + length));
+}
+
+static bool take_devices(struct input_devices *d, const AParcel *in) {
+    int32_t count, previous = 0;
+    if (!take_item(in, &d->keyboard) || !take_item(in, &d->touch) || !OK(AParcel_readInt32(in, &count)) ||
+        count < 1 || count > 128)
+        return false;
+    for (int32_t i = 0; i < count; i++) {
+        int32_t code;
+        if (!OK(AParcel_readInt32(in, &code)) || code <= previous || code >= (int32_t)sizeof(d->keys))
+            return false;
+        d->keys[code] = true;
+        previous = code;
+    }
+    return true;
 }
 
 static bool take_template(const AParcel *in, struct task_template *step, int32_t count) {
@@ -237,7 +256,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 5 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 6 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -245,7 +264,8 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     struct package next = {0};
     if (!take_item(in, &next.application) || !take_item(in, &next.info) || !take_item(in, &next.activity) ||
         !take_providers(&next, in) || !take_item(in, &next.bind) ||
-        (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview))) ||
+        (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview) ||
+                         !take_devices(&next.devices, in))) ||
         (pkg->launch_activity && (!take_item(in, &next.display) || !take_item(in, &next.settings) ||
                                   !take_item(in, &next.scale) || !take_item(in, &next.launch))) ||
         (pkg->screen && (!take_item(in, &next.pause) || !take_item(in, &next.stop) ||
@@ -262,6 +282,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     pkg->bind = next.bind;
     pkg->instrumentation = next.instrumentation;
     pkg->preview = next.preview;
+    pkg->devices = next.devices;
     pkg->launch = next.launch;
     pkg->pause = next.pause;
     pkg->stop = next.stop;

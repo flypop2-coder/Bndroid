@@ -159,6 +159,13 @@ def apk_status(text, package, attached, client, exits):
         if (not input_client or input_client.get("pid") != attached["pid"]
                 or input_client.get("display") != "0"):
             return "invalid-input-client"
+        if package.get("input_devices"):
+            devices = ["APK_INPUT_DEVICE id=0 display=0", "APK_INPUT_DEVICE id=-1 display=0",
+                       prefix + "PREVIEW_INPUT_READY keyboard=-1 touch=0 display=0"]
+            if (any(complete_lines(text, marker) != 1 for marker in devices)
+                    or any(text.index(marker) > text.index(devices[-1]) for marker in devices[:2])):
+                return "missing-input-devices"
+            ordered.append(devices[-1])
         ordered.extend([connected, "APK_FRAME seq=1 "])
         if package.get("notes_demo") and package["screen"] == "capture":
             from android_notes import ACTIONS, KEYS, database_proof, editor_proof
@@ -683,6 +690,7 @@ def main():
                "activity_thread_attach_verified": mode in ("framework-activitythread", "framework-apk") and status == mode + "-passed",
                "apk_application_bound_verified": mode == "framework-apk" and status == "framework-apk-passed",
                "activity_started_verified": bool(package and package.get("activity") and status == "framework-apk-passed"),
+               "input_devices_verified": bool(package and package.get("input_devices") and status == "framework-apk-passed"),
                "window_attachment_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
                "activity_finished_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),

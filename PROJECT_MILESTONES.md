@@ -57,6 +57,12 @@ This index follows the milestone locations established on GitHub. English pages 
 | [Binder Files-2](docs/milestones/androidbox/BINDER_FILES_2.md) | Flat FD transfer, atomic receive/rollback, cross-process memory-file lifetime and Binder epoll readiness; service/policy integration remains open |
 | [Service Bootstrap-0](docs/milestones/androidbox/SERVICE_BOOTSTRAP_0.md) | Init-selected executables/identities, Binder manager authority, timerfd/ppoll and verified original service inputs; original ServiceManager acceptance remains open |
 | [Service Policy-1](docs/milestones/androidbox/SERVICE_POLICY_1.md) | Original ServiceManager startup, native service authority, authenticated Binder SIDs and shared property publication; original lookup/ping and denied spoofing |
+| [Service Bridge-2](docs/milestones/androidbox/SERVICE_BRIDGE_2.md) | Supervised native service provider with caller identity, authorization, death and restart |
+| [Framework Service-3](docs/milestones/androidbox/FRAMEWORK_SERVICE_3.md) | Android Java Binder client on the main Looper and native service rediscovery |
+| [ActivityThread attachment](docs/milestones/androidbox/ACTIVITY_THREAD_0.md) | Authenticated app attachment and original handler acknowledgement |
+| [APK binding](docs/milestones/androidbox/APK_BINDING.md) | Signed package admission, Application startup and private content providers |
+| [APK preview](docs/milestones/androidbox/APK_PREVIEW.md) | Original SDK Paint, SQLite notes, arm64 JNI, keyboard, pointer, Back, two Activities and results |
+| [Local demo launcher](Bndroid.command) | Chinese menu for interactive and captured sessions, supplied APKs and offline evidence review |
 
 ## Historical OS design records
 

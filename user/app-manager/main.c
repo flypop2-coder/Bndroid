@@ -21,6 +21,8 @@ struct manager {
     AParcel *task_description, *size_configurations;
     bool looked_up_display, resumed;
     AIBinder *grant, *ime, *ime_client, *input_connection;
+    AIBinder *input, *input_listener;
+    bool input_seen[2];
     AIBinder *tasks, *child;
     AIBinder_Class *activity_token_type;
     struct task_call call;
@@ -793,6 +795,94 @@ static binder_status_t user_transaction(AIBinder *binder, transaction_code_t cod
     return AParcel_writeBool(out, user == 0 && code != USER_DEMO && code != USER_QUIET);
 }
 
+// The keyboard (-1) and the touch device (0) belong to the software
+// display for one session. Clients can inspect these records but cannot
+// inject events or obtain a hardware file descriptor through this service.
+static bool mapped_key(const struct input_devices *d, int32_t code) {
+    return code > 0 && code < (int32_t)sizeof(d->keys) && d->keys[code];
+}
+
+static binder_status_t input_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                         AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false) || !m->pkg.screen || !m->pkg.devices.keyboard || !m->pkg.devices.touch)
+        return platform_status(out, EX_SECURITY);
+    const struct input_devices *devices = &m->pkg.devices;
+    int32_t id, key;
+    switch (code) {
+    case INPUT_VELOCITY:
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeString(out, NULL, -1); // platform default
+    case INPUT_IDS:
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        TRY(AParcel_writeInt32(out, 2));
+        TRY(AParcel_writeInt32(out, -1));
+        return AParcel_writeInt32(out, 0);
+    case INPUT_DEVICE: {
+        TRY(AParcel_readInt32(in, &id));
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        if (id != -1 && id != 0)
+            return AParcel_writeInt32(out, 0);
+        const AParcel *device = id == -1 ? devices->keyboard : devices->touch;
+        TRY(AParcel_appendFrom(device, out, 0, AParcel_getDataSize(device)));
+        if (!m->input_seen[id + 1]) {
+            printf("APK_INPUT_DEVICE id=%d display=0\n", id);
+            m->input_seen[id + 1] = true;
+        }
+        return STATUS_OK;
+    }
+    case INPUT_LISTENER: {
+        AIBinder *listener = NULL;
+        TRY(AParcel_readStrongBinder(in, &listener));
+        if (!listener || !AIBinder_isRemote(listener) || !END(in) || m->input_listener) {
+            if (listener)
+                AIBinder_decStrong(listener);
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        }
+        m->input_listener = listener; // no hotplug during a session
+        return platform_status(out, EX_NONE);
+    }
+    case INPUT_KEY_LOCATION:
+        TRY(AParcel_readInt32(in, &id));
+        TRY(AParcel_readInt32(in, &key));
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeInt32(out, id == -1 && mapped_key(devices, key) ? key : 0);
+    case INPUT_HAS_KEYS: {
+        int32_t mask, count, capacity;
+        bool supported[512];
+        TRY(AParcel_readInt32(in, &id));
+        TRY(AParcel_readInt32(in, &mask));
+        TRY(AParcel_readInt32(in, &count));
+        if (count < 0 || count > (int32_t)sizeof(supported))
+            return STATUS_BAD_VALUE;
+        for (int32_t i = 0; i < count; i++) {
+            TRY(AParcel_readInt32(in, &key));
+            supported[i] = id == -1 && (mask & 0x100) && mapped_key(devices, key);
+        }
+        TRY(AParcel_readInt32(in, &capacity));
+        if (!END(in) || capacity != count)
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        TRY(AParcel_writeBool(out, true));
+        TRY(AParcel_writeInt32(out, count));
+        for (int32_t i = 0; i < count; i++)
+            TRY(AParcel_writeBool(out, supported[i]));
+        return STATUS_OK;
+    }
+    default:
+        fprintf(stderr, "APK_INPUT_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+}
+
 // One input client can attach to the software display. There is no
 // installed keyboard, handwriting service, picker or trace session.
 static binder_status_t input_method_transaction(AIBinder *binder, transaction_code_t code,
@@ -879,6 +969,9 @@ static bool start_activity_services(struct manager *m) {
     if (m->pkg.screen) {
         m->finish_type =
             AIBinder_Class_define("android.app.IRequestFinishCallback", create, destroy, unused);
+        m->input = endpoint(m, "android.hardware.input.IInputManager", input_transaction);
+        if (!m->input || m->api.add(m->input, "input") != EX_NONE)
+            return false;
         m->tasks = endpoint(m, "android.app.IActivityTaskManager", task_transaction);
         if (!m->tasks || m->api.add(m->tasks, "activity_task") != EX_NONE)
             return false;
@@ -905,6 +998,10 @@ static void close_activity_services(struct manager *m) {
     package_release_call(&m->call);
     if (m->grant)
         AIBinder_decStrong(m->grant);
+    if (m->input_listener)
+        AIBinder_decStrong(m->input_listener);
+    if (m->input)
+        AIBinder_decStrong(m->input);
     if (m->ime_client)
         AIBinder_decStrong(m->ime_client);
     if (m->input_connection)

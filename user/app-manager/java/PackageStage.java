@@ -243,7 +243,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(5);
+            data.writeInt(6);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));

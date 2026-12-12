@@ -184,6 +184,18 @@ APK_LIFECYCLE_COMPLETE pid=5 app_pid=4 seq=1
 LINUX_PROCESS_EXIT pid=4294967301""")
         preview = preview.replace("fds_submitted=2 fds_delivered=2", "fds_submitted=3 fds_delivered=3")
         self.assertEqual(completion_status(preview, "framework-apk", screen), success)
+        hardware = dict(screen, input_devices=True)
+        self.assertEqual(completion_status(preview, "framework-apk", hardware), "missing-input-devices")
+        input_log = ("APK_INPUT_DEVICE id=0 display=0\nAPK_INPUT_DEVICE id=-1 display=0\n"
+                     "ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview "
+                     "message=PREVIEW_INPUT_READY keyboard=-1 touch=0 display=0\n")
+        anchor = "ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_ATTACHED"
+        devices = preview.replace(anchor, input_log + anchor)
+        self.assertEqual(completion_status(devices, "framework-apk", hardware), success)
+        for old, new in (("DEVICE id=-1", "DEVICE id=-2"), ("DEVICE id=0", "DEVICE id=-1"),
+                         ("PREVIEW_INPUT_READY", "MISSING")):
+            self.assertEqual(completion_status(devices.replace(old, new), "framework-apk", hardware),
+                             "missing-input-devices")
         ack = "APK_TASK_STEP seq=1 visit=1 step=9\n"
         delayed = preview.replace(ack, "").replace("APK_FRAME seq=7", ack + "APK_FRAME seq=7")
         self.assertEqual(completion_status(delayed, "framework-apk", screen), success)

@@ -60,6 +60,7 @@ def inspect(folder):
         for flag, label in (("counter_provider_query_verified", "provider"),
                             ("counter_private_files_verified", "files"), ("counter_jni_verified", "JNI"),
                             ("activity_started_verified", "start"), ("software_preview_verified", "frame"),
+                            ("input_devices_verified", "devices"),
                             ("window_attachment_verified", "attached"), ("counter_input_verified", "taps"),
                             ("notes_keyboard_verified", "keyboard"), ("notes_sqlite_verified", "SQLite"),
                             ("paint_stroke_verified", "stroke"),
@@ -78,6 +79,10 @@ def inspect(folder):
         # runs as finished or silently accept a failed check on a new one.
         if mode in ("window", "capture") and "activity_finished_verified" in summary and "finish" not in checks:
             raise ValueError("a preview lacks lifecycle completion")
+        if package.get("input_devices") and "devices" not in checks:
+            raise ValueError("missing input device proof")
+        if "devices" in checks and (mode not in ("window", "capture") or not package.get("input_devices")):
+            raise ValueError("invalid input devices")
         if "finish" in checks and mode not in ("window", "capture"):
             raise ValueError("only a foreground Activity can verify finish")
         if "navigation" in checks and ("back" not in checks or int(package["version"]) < 2):

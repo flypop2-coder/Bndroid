@@ -49,6 +49,9 @@ def service_profiles(mode, package=None):
                     tasks = "u:object_r:activity_task_service:s0"
                     profiles[1]["service_grants"].append((3, tasks))
                     profiles[2]["service_grants"].append((2, tasks))
+                    devices = "u:object_r:input_service:s0"
+                    profiles[1]["service_grants"].append((3, devices))
+                    profiles[2]["service_grants"].append((2, devices))
                     ime = "u:object_r:input_method_service:s0"
                     profiles[1]["service_grants"].append((3, ime))
                     profiles[2]["service_grants"].append((2, ime))

@@ -6,6 +6,45 @@ Run one guest build at a time. Use trusted APKs on this experimental system.
 The runner saves its receipts, screenshots and logs in a local
 `.bndroid/art-runtime/check.*` directory. Avoid sharing that directory.
 
+## Demo launcher
+
+Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
+it from a terminal. Its Chinese menu opens the SDK Paint Activity,
+SQLite notebook, JNI Counter or a trusted local APK. You can drag an APK
+path into the terminal after choosing option 4. The launcher detects
+HVF support on Apple Silicon and otherwise selects TCG. Set
+`BNDROID_ART_ACCEL` to override this choice. The menu disables the crash
+probe and always releases generated disk images after a normal exit.
+
+```sh
+./Bndroid.command --check
+./Bndroid.command --demo paint
+./Bndroid.command --demo notes
+./Bndroid.command --demo counter
+./Bndroid.command --apk /path/to/trusted.apk --capture
+./Bndroid.command --suite
+```
+
+Option 5 or `--suite` runs the three built-in captures sequentially with
+independent disks. The launcher checks the guest receipts, replays
+the log checks, verifies screenshot hashes and requires the same Android
+Framework build for all three. It prints a local `index.html` with 16
+screens and links to Markdown and JSON results. The page reads PNGs from
+their original local folders. Keep those folders alongside the report.
+
+Use `--review` with three existing capture directories in any order to
+repeat the verification and build a new gallery without starting QEMU.
+Replace the example directory names with the ones from your runs.
+
+```sh
+./Bndroid.command --review .bndroid/art-runtime/check.{tJKTlC,EGowVg,mlhXlU}
+```
+
+The launcher checks the presence of build tools and SDK files. Actual
+builds still validate signatures, runtime sources and guest behavior.
+Run only one guest build at a time, including when using the lower-level
+commands below.
+
 ## Quick start
 
 On Apple Silicon with HVF support, try the following from the repository root.
@@ -81,8 +120,12 @@ requires WAL mode and a successful SQLite integrity check. The kernel
 reports aggregate lock and mapping counts for the same application PID.
 
 The same keyboard path is available to focused Android text editors in
-other previewed applications. The display broker owns the keyboard and
-sends key presses and repeats to the focused app. The adapter calls the
+other previewed applications. Android's InputManager exposes a virtual US
+keyboard (ID -1) and a touchscreen (ID 0) on the software display. The
+preview validates the reported X/Y ranges and key support before drawing.
+The original PhoneWindow uses the virtual KeyCharacterMap for menu panels.
+The display broker owns the keyboard and sends key presses and repeats to
+the focused app. The adapter reads that same map and calls the
 editor's Android InputConnection for printable US keys, Shift, Caps Lock,
 line breaks, Backspace, Delete and Ctrl+A. Other supported navigation keys
 use Android KeyEvents. The adapter checks focus before each keystroke and

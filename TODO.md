@@ -185,6 +185,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Admit explicit same-package Activity launches, retain the stopped root, close a child with Android Back and restore the original window and count.
 - [x] Pass bounded scalar Intent extras to the child, verify caller identity and deliver both cancellation and a successful Activity result to the originating root.
 - [ ] Support deeper task stacks, broader Intent resolution and lifecycle recovery after process death.
+- [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.

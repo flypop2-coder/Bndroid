@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 5 handoff includes a bounded directory of private, same-process
+The version 6 handoff includes a bounded directory of private, same-process
 providers. The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
@@ -89,6 +89,17 @@ provider handles. The preview separately admits one input method client
 on display 0. The client and fallback connection are released at teardown.
 The broker forwards physical keyboard input to the preview's focused
 editor. This local InputConnection is independent of a system IME.
+
+The preview also registers the platform `input` service. Only the admitted
+app can enumerate its two static devices, query keyboard capabilities and
+register a change listener. No hardware handles are exposed. The parser
+builds a virtual US keyboard and a 720 × 1600 touch device on display 0.
+[InputStage](java/InputStage.java) encodes the Android 16 key map, reads it
+back with the original native KeyCharacterMap creator and checks its
+modifier behavior. The app verifies those devices through the platform
+InputManager before the first frame. Android menu panels and the focused
+editor use the same key map. There is no global injection or hotplug
+support.
 
 After the original handler acknowledges the ping, the manager changes
 Responsive (3) to BindingApplication (5), supplies the timestamps and sends

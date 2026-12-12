@@ -63,7 +63,9 @@ The tour exercises Calculator, shared appearance/accessibility settings, and the
 
 ### Run an APK through Android Framework
 
-Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. Each run uses a fresh temporary disk. App-private files last for one session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
+Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. On macOS, double-click [Bndroid.command](Bndroid.command) for a Chinese menu with Paint, Notes, Counter, local APKs and a [combined capture and review](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher). Run `./Bndroid.command --check` to check for local tools without starting QEMU.
+
+Each run uses a fresh temporary disk. App-private files last for one session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 
 ```sh
 BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --window

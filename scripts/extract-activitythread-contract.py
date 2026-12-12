@@ -98,6 +98,14 @@ for interface, methods in {
         "registerCallback": ("DISPLAY_REGISTER", "(Landroid/hardware/display/IDisplayManagerCallback;)V"),
         "registerCallbackWithEventMask": ("DISPLAY_MASK", "(Landroid/hardware/display/IDisplayManagerCallback;J)V"),
     },
+    "android/hardware/input/IInputManager": {
+        "getVelocityTrackerStrategy": ("INPUT_VELOCITY", "()Ljava/lang/String;"),
+        "getInputDeviceIds": ("INPUT_IDS", "()[I"),
+        "getInputDevice": ("INPUT_DEVICE", "(I)Landroid/view/InputDevice;"),
+        "registerInputDevicesChangedListener": ("INPUT_LISTENER", "(Landroid/hardware/input/IInputDevicesChangedListener;)V"),
+        "hasKeys": ("INPUT_HAS_KEYS", "(II[I[Z)Z"),
+        "getKeyCodeForKeyLocation": ("INPUT_KEY_LOCATION", "(II)I"),
+    },
     "com/android/internal/view/IInputMethodManager": {
         "addClient": ("IME_ADD", "(Lcom/android/internal/inputmethod/IInputMethodClient;Lcom/android/internal/inputmethod/IRemoteInputConnection;I)V"),
         "getCurrentInputMethodInfoAsUser": ("IME_CURRENT", "(I)Landroid/view/inputmethod/InputMethodInfo;"),

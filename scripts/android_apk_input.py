@@ -127,7 +127,7 @@ def include_apk(inputs, work, contract):
         if screen:
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
-            info.update(screen=screen[2:])
+            info.update(screen=screen[2:], input_devices=True)
     if os.environ.get("BNDROID_APK_SDK_PAINT") == "1":
         from android_paint import COMPONENT, EXPECTED
         if (not local or info.get("screen") != "capture" or info["launcher"] != COMPONENT

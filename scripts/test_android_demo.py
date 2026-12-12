@@ -1,0 +1,94 @@
+"""Host-only launcher tests. Guests run through the explicit suite option."""
+import io
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import android_demo as demo
+from android_gallery import SCENES, gallery
+
+
+class DemoTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_apple_silicon_acceleration_and_session_isolation(self):
+        help_text = subprocess.CompletedProcess([], 0, "Accelerators supported\nhvf\ntcg\n")
+        with patch.dict(os.environ, {"BNDROID_APK": "other.apk", "BNDROID_APK_SCREEN": "--window",
+                                     "BNDROID_APK_CRASH_PROBE": "1", "BNDROID_KEEP_RUNTIME_IMAGES": "1"},
+                        clear=True), patch("platform.system", return_value="Darwin"), \
+                patch("platform.machine", return_value="arm64"), patch("subprocess.run", return_value=help_text):
+            env = demo.environment()
+            self.assertEqual(env["BNDROID_ART_ACCEL"], "hvf")
+            self.assertEqual(env["BNDROID_KEEP_RUNTIME_IMAGES"], "0")
+            self.assertFalse(any(k.startswith("BNDROID_APK") for k in env))
+            help_text.stdout = "tcg\n"
+            self.assertEqual(demo.environment()["BNDROID_ART_ACCEL"], "tcg")
+            os.environ["BNDROID_ART_ACCEL"] = "bad"
+            with self.assertRaises(ValueError):
+                demo.environment()
+
+    def test_local_paths_are_always_one_argument(self):
+        path = self.root / "我的 $demo; --notes.apk"
+        path.touch()
+        cmd = demo.command("apk", False, path, "demo.Main")
+        self.assertEqual(cmd[1:], ["--window", "--component", "demo.Main", "--", path.resolve()])
+        self.assertEqual(demo.local_path("'" + str(path) + "' "), path.resolve())
+        self.assertEqual(demo.local_path(str(path).replace(" ", "\\ ")), path.resolve())
+        with self.assertRaises(ValueError):
+            demo.local_path("one.apk other.apk")
+        self.assertEqual(demo.command("notes", False)[1:], ["--window", "--notes"])
+        self.assertEqual(demo.command("counter", True)[1:], ["--capture", "--native"])
+        self.assertEqual(demo.command("paint", True)[-1], "--capture")
+
+    def test_suite_continues_after_failure_without_publishing_a_pass(self):
+        with patch.object(demo, "RUNS", self.root), patch.object(demo, "environment", return_value={}), \
+                patch.object(demo, "preflight"), patch.object(demo, "run") as run, patch.object(demo, "report") as report:
+            run.side_effect = [ValueError("first"), self.root, self.root]
+            with self.assertRaisesRegex(ValueError, "first"):
+                demo.launch("suite")
+            self.assertEqual([call.args[0] for call in run.call_args_list], list(demo.DEMOS))
+            self.assertTrue(all(call.kwargs["capture"] for call in run.call_args_list))
+            report.assert_not_called()
+
+    def test_gallery_reviews_three_distinct_demos_on_one_framework(self):
+        folders = [self.root / ("check." + key) for key in demo.DEMOS]
+        for path in folders:
+            path.mkdir()
+        def validate(folder):
+            key = folder.name.split(".")[1]
+            row = dict(run=folder.name, package=demo.DEMOS[key][1], component="x.Entry", target=36,
+                       framework_sha256="a" * 64, build="build", minimum=28, mode="capture", abi="DEX",
+                       sha256="b" * 64, status="framework-apk-passed", checks=["bind"], gaps=[])
+            shots = {scene + ".png": "c" * 64 for scene, _ in SCENES[key][-1]}
+            return key, row, shots
+        with patch.object(demo, "RUNS", self.root), patch.object(demo, "validate_capture", side_effect=validate), \
+                patch("sys.stdout", new=io.StringIO()):
+            output = demo.report(folders[::-1])
+            html = output.read_text()
+            self.assertEqual(html.count("<img "), 16)
+            self.assertEqual(html.count(" checked>"), 3)
+            self.assertNotIn("https://", html)
+            self.assertNotIn("<script", html)
+            self.assertIn("../check.counter/updated.png", html)
+            self.assertTrue(output.with_name("report.json").is_file())
+            with self.assertRaisesRegex(ValueError, "重复"):
+                demo.report([folders[0], folders[0], folders[2]])
+            with self.assertRaisesRegex(ValueError, "目录"):
+                demo.report([self.root / "wrong", *folders[1:]])
+            records = [validate(f) for f in folders]
+            records[-1][1]["build"] = "other"
+            with patch.object(demo, "validate_capture", side_effect=records), self.assertRaisesRegex(ValueError, "框架"):
+                demo.report(folders)
+            records[0][2].pop("stroke.png")
+            with self.assertRaisesRegex(ValueError, "截图"):
+                gallery({key: (row, shots) for key, row, shots in records})
+
+
+if __name__ == "__main__":
+    unittest.main()
