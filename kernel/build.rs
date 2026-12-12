@@ -906,8 +906,8 @@ fn configure_linux_launch() {
             )
             .replace("Grant {", "bndr_sm::service_authority::Grant {"),
         );
-        source.push_str(&format!("credentials: bndroid_kernel::linux_launch::Credentials {{ uid: {}, gid: {} }}, manager_domains: {},\n}},\n",
-            profile.credentials.uid, profile.credentials.gid, profile.manager_domains));
+        source.push_str(&format!("credentials: bndroid_kernel::linux_launch::Credentials {{ uid: {}, gid: {} }}, manager_domains: {}, device_grants: {},\n}},\n",
+            profile.credentials.uid, profile.credentials.gid, profile.manager_domains, profile.device_grants));
     }
     source.push_str("];\n");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("linux-launch.rs");

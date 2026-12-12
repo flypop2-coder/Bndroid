@@ -12,7 +12,7 @@ Build a secure, responsive, maintainable mobile operating system capable of runn
 - Least privilege, application isolation, signed installation, verified boot, protected keys, and auditable access.
 - Progressive validation of real APKs, ART, Bionic, Binder, JNI, Framework APIs, and compatibility tests.
 
-The current QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK’s Application callback. It does not yet provide a general Android runtime or a physical-phone product.
+The current QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's launcher Activity and software-rendered View hierarchy. It does not yet provide a general Android runtime or a physical-phone product.
 
 ## 2. Architecture principles
 
@@ -81,7 +81,7 @@ Decide versions, licensing, disk/build resources, updates, and maintenance costs
 - [x] A0: Repository-owned bounded APK signing, installation, resources, DEX subset, and QEMU UI loop.
 - [x] A1: ART and a real ActivityThread running an offline Java APK through [Application.onCreate](docs/milestones/androidbox/APK_BINDING.md). Window and Activity lifecycle coverage is tracked under A4.
 - [x] A2: Binder transaction/reply/death, original ServiceManager, and a minimal Framework service loop with an authenticated application manager. Broader service policy remains under P4.
-- [ ] A3: Bionic, dynamic linking, JNI, and an APK containing an arm64 native library.
+- [x] A3: Bionic, dynamic linking, JNI, and a signed [Counter APK with an arm64 native library](docs/milestones/androidbox/APK_PREVIEW.md).
 - [ ] A4: General Resources/View, lifecycle, intents, permissions, scoped storage, networking, and media.
 - [ ] A5: A target-API compatibility matrix and a set of real, non-customized applications.
 - [ ] A6: Product-level performance, power, background policy, security, and upgrade compatibility.
@@ -175,11 +175,12 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Run the original Framework Java client stack against a native provider using a reusable Java binding, authentic caller identity, denied maintenance/replacement, Binder-worker-to-main-Looper death delivery, rediscovery and normal VM cleanup; bound per-process mapping metadata for concurrent ART/services.
 - [x] Enter original ActivityThread, admit its IApplicationThread through native UID/profile/sequence policy, dispatch a main-Looper callback, reject foreign attachment and reclaim the supervised process after real Binder death.
 - [x] Verify the original Framework parser, installed package queries, application shared memory, main-Looper binding, and the signed Counter application's own DEX and Chinese resource lookup on a temporary disk.
-- [ ] Launch the installed MAIN/LAUNCHER component with a real client transaction, supervise Activity callbacks and render its window with routed input.
+- [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
+- [ ] Attach the window to ViewRootImpl and implement native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
 - [ ] Run a non-customized managed APK through ActivityThread and Framework.
-- [ ] Run a JNI/native-library APK with W^X, RELRO, ASLR, and crash-isolation checks.
+- [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.
 - [ ] Bridge packages, permissions, windows/input, storage, networking, and media in order.
 - [ ] Build an API-gap database from real application behavior instead of fixture-specific exceptions.
 

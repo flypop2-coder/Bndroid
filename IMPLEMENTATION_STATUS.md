@@ -2,6 +2,26 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Activity preview and arm64 JNI — December 13, 2026
+
+The [software preview](docs/milestones/androidbox/APK_PREVIEW.md) uses the
+original ActivityThread to launch a signed APK, inflate its layout and run
+its Activity callbacks. The native manager supervises the launch and checks
+the host-supplied package identity. An optional Instrumentation adapter
+draws Android Views into a shared Bitmap. An independent display broker
+accepts frames over Binder and routes virtio pointer events. The existing
+Resources APK displayed its own title and TextView. The JNI Counter loaded
+its own arm64 library, rendered 0, incremented to 1 and reset to 0. The
+initial and reset screenshots were byte-identical.
+
+The native check verifies code and data permissions, relocated read-only
+data and library location. An intentional app termination in a separate
+guest returned a failed application result and reclaimed the session
+without a kernel panic. The host suite passed 1,190 workspace tests, 454
+kernel tests for each APK configuration, 52 Python checks and host and
+AArch64 lint. The software display covers one detached View hierarchy.
+General Android window, service and device integration remain open.
+
 ## Signed APK Application startup — December 13, 2026
 
 The new [APK runner](docs/milestones/androidbox/APK_BINDING.md) starts an

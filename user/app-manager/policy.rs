@@ -96,6 +96,28 @@ pub extern "C" fn bndroid_app_finish_bind(
     }))
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_launch(
+    sequence: u64,
+    endpoint: u64,
+    token: u64,
+    callback: u64,
+) -> i32 {
+    status(with(|app| app.launch(sequence, endpoint, token, callback)))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_started(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+    token: u64,
+    callback: u64,
+) -> i32 {
+    status(with(|app| {
+        app.started(Peer { pid, uid, profile }, sequence, token, callback)
+    }))
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn bndroid_app_death(sequence: u64, endpoint: u64) -> i32 {
     status(with(|app| app.died(sequence, endpoint)))
 }
@@ -115,6 +137,8 @@ pub unsafe extern "C" fn bndroid_app_snapshot(output: *mut u64) -> i32 {
                 Phase::Dead => 4,
                 Phase::BindingApplication => 5,
                 Phase::Bound => 6,
+                Phase::StartingActivity => 7,
+                Phase::Started => 8,
             },
             peer.map_or(0, |p| p.pid as u64),
             permit.map_or(0, |p| p.uid as u64),

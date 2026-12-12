@@ -2,13 +2,35 @@
 # Admission and supervised Application startup on a per-run temporary disk.
 set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ "$#" -gt 1 || "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-  echo "Usage: scripts/run-android-apk.sh [local-signed.apk]"
-  echo "Omit the path for the built-in Counter APK. Runs headless with temporary storage."
+usage() {
+  echo "Usage: scripts/run-android-apk.sh [--activity|--window|--capture] [--native|local-signed.apk]"
+  echo "Omit the path for the signed Counter. All modes use temporary storage."
+  echo "By default, run the Application callback headlessly."
+  echo "--native builds Counter with its arm64-v8a JNI library."
+  echo "--activity launches the declared MAIN/LAUNCHER through onStart."
+  echo "--window opens a software preview. Click inside QEMU and finish with F12."
+  echo "--capture saves the guest screen and exercises Counter input headlessly."
   echo "BNDROID_ART_ACCEL=hvf selects Apple Silicon acceleration. Default is tcg."
-  if [[ "$#" -gt 1 ]]; then exit 2; fi
-  exit 0
-fi
+}
+mode=""
+native=""
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --activity|--window|--capture)
+      if [[ -n "$mode" ]]; then usage >&2; exit 2; fi
+      mode="$1" ;;
+    --native) native=1 ;;
+    --) shift; break ;;
+    -*) usage >&2; exit 2 ;;
+    *) break ;;
+  esac
+  shift
+done
+if [[ "$#" -gt 1 || ( "$#" -gt 0 && -n "$native" ) ]]; then usage >&2; exit 2; fi
+if [[ -n "$mode" ]]; then export BNDROID_APK_ACTIVITY=1; fi
+if [[ "$mode" == --capture || "$mode" == --window ]]; then export BNDROID_APK_SCREEN="$mode"; fi
+if [[ -n "$native" ]]; then export BNDROID_APK_NATIVE=1; fi
 if [[ "$#" -eq 1 ]]; then
   if [[ ! -f "$1" || ! -r "$1" ]]; then echo "APK is not a readable file: $1" >&2; exit 2; fi
   export BNDROID_APK="$(cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"

@@ -1620,3 +1620,29 @@ fn with_display<R>(
     let pixels = unsafe { &mut *FRAMEBUFFER.0.get() };
     operation(state, scene, pixels)
 }
+
+/// Copy a complete software-rendered Android RGBA_8888 buffer to the
+/// XRGB8888 scene. The display broker has exclusive scanout authority.
+/// All application execution is quiescent on this CPU during the copy.
+#[cfg(feature = "apk-display")]
+pub fn present_rgba(memory: &bndroid_kernel::linux_memfd::MemoryFile) -> Result<u64, i64> {
+    with_display(|state, scene, pixels| {
+        if !state.ready || memory.len() != BYTE_COUNT as u64 {
+            return Err(22);
+        }
+        // Every u32 bit pattern is valid. No slice of application memory
+        // escapes MemoryFile::read or survives publication to the device.
+        let bytes =
+            unsafe { core::slice::from_raw_parts_mut(scene.as_mut_ptr().cast::<u8>(), BYTE_COUNT) };
+        if memory.read(0, bytes) != BYTE_COUNT {
+            return Err(5);
+        }
+        for pixel in scene.iter_mut() {
+            *pixel = pixel.swap_bytes() >> 8;
+        }
+        pixels.copy_from_slice(scene);
+        dma::publish_to_device();
+        state.scene_commits = state.scene_commits.wrapping_add(1);
+        Ok(0)
+    })
+}

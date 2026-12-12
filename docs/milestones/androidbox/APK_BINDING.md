@@ -1,9 +1,9 @@
 # Supervised APK startup
 
 The `framework-apk` profile runs one local APK in an isolated Bndroid VM.
-This is a headless Application lifecycle check. It does not yet open the
-launcher Activity, provide a writable Android data volume, or implement general
-Android compatibility. The mobile UI demo uses a separate AndroidBox path.
+The default mode stops after the Application lifecycle check. The optional
+[Activity and preview modes](APK_PREVIEW.md) continue into the launcher.
+The mobile UI demo uses a separate AndroidBox path.
 
 ## Running the profile
 
@@ -31,7 +31,7 @@ With no supplied APK, the script compiles the small [Counter app](../../../fixtu
 and signs it with the repository's test-only key. The app uses public SDK
 APIs. Its Application callback checks a Chinese resource, installed package
 and launcher information, UID, APK code path, class loader and main Looper.
-The separate Activity and its controls are for subsequent UI integration.
+The optional preview also runs the launcher Activity and its controls.
 
 Each run gets a new directory under `.bndroid/art-runtime/check.*`, including
 `rootfs.json`, `rootfs.launch`, `serial.log`, `qemu.log` and `summary.json`.
@@ -67,7 +67,8 @@ Use only trusted local applications on this experimental kernel.
   finish-attach transaction. The manager checks the complete peer identity,
   launch sequence and a positive Application creation timestamp. A controller
   under UID 1002 tries foreign attach and finish calls and checks the final
-  state. Its authority does not include publication or readiness writes.
+  state. Only preview mode grants it the display endpoint and device access.
+  Readiness writes stay with the manager.
 * Init terminates the supervised app after the observation. The manager
   revokes readiness on real Binder death and exits. The check requires five
   reaped children, three normal exits, two supervised kills, and full thread,

@@ -552,6 +552,21 @@ pub fn monitor() -> ! {
                 memory.tables,
                 bndroid_kernel::linux_fd::live_descriptions()
             );
+            #[cfg(feature = "apk-runtime")]
+            if syscalls.failure == 0x740a
+                && processes.live == 1
+                && processes.reaped == 5
+                && memory.pages == 0
+                && memory.tables == 0
+                && bndroid_kernel::linux_fd::live_descriptions() == 0
+            {
+                // Init has terminated and reaped the entire guest session.
+                // Return a failed run to the owner without a kernel panic.
+                crate::kprintln!("APK_SESSION_FAILED reason=application-exit uid=10000");
+                loop {
+                    aarch64::wait_for_interrupt();
+                }
+            }
             panic!("LINUX_RUNTIME_FAIL init_failure={}", syscalls.failure);
         }
         if syscalls.ready {
@@ -648,7 +663,9 @@ pub fn monitor() -> ! {
         }
         // Two cold interpreter launches of the upstream ART/core jars exceed
         // the native smoke test's 30 seconds. Keep a finite ART-specific bound.
-        let timeout_ticks = if cfg!(feature = "apk-runtime") {
+        let timeout_ticks = if cfg!(feature = "apk-display") {
+            120000
+        } else if cfg!(feature = "apk-runtime") {
             60000
         } else if cfg!(feature = "framework-runtime") {
             30000

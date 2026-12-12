@@ -239,6 +239,20 @@ pub(crate) fn prepare_image_profile(
             return Err(UserBootError::AddressSpace(error));
         }
     };
+    #[cfg(feature = "apk-runtime")]
+    let address_space = {
+        let mut space = address_space;
+        if image_id == UserImageId::LinuxApp {
+            // Never derive a mapping base from userspace's AT_RANDOM bytes.
+            let mut seed = [0; 4];
+            if crate::linux_entropy::fill(&mut seed).is_err() {
+                release_unpublished_address_space(space)?;
+                return Err(UserBootError::InvalidImage);
+            }
+            space.randomize_linux_mmap(u32::from_le_bytes(seed));
+        }
+        space
+    };
     let (verified_leaf_pages, boot_user_unmapped, heap_shared) =
         match verify_prepared_address_space(&image, &address_space) {
             Ok(evidence) => evidence,
@@ -431,6 +445,7 @@ pub(crate) fn linux_launch(index: usize) -> Option<bndroid_kernel::linux_launch:
             environment: &[b"LANG=C"],
             credentials: Credentials::APPLICATION,
             manager_domains: 7,
+            device_grants: 0,
             service_grants: &[],
             property_grants: &[],
             control_grants: &[],

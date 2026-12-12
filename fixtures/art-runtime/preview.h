@@ -1,0 +1,154 @@
+// Single-window display broker in the supervised controller process (UID
+// 1002). It exclusively owns the scanout and the two input grants. The app
+// can access only a sealed-size buffer and this authenticated Binder endpoint.
+enum { WIDTH = 720, HEIGHT = 1600, SCANOUT = 0xb740, POINTER = 0xb741, KEYBOARD = 0xb742 };
+struct event {
+    uint16_t type, code;
+    int32_t value;
+};
+struct surface {
+    struct platform_api *api;
+    int fd, poll_fd, sequence;
+    pid_t pid;
+    AIBinder *service;
+    int x, y;
+    bool attached, stopping, closed, have_x, have_y, pressed, reported, dirty;
+    unsigned touches;
+};
+
+static int next_pointer(struct surface *s) {
+    for (int n = 0; n < 64; n++) {
+        struct event e;
+        if (ioctl(s->fd, POINTER, &e) < 0) {
+            CHECK(errno == EAGAIN);
+            break;
+        }
+        if (e.type == 3 && e.value >= 0 && e.value <= 32767) {
+            if (e.code == 0) {
+                s->x = e.value * (WIDTH - 1) / 32767;
+                s->have_x = true;
+            }
+            if (e.code == 1) {
+                s->y = e.value * (HEIGHT - 1) / 32767;
+                s->have_y = true;
+            }
+            s->dirty = true;
+        } else if (e.type == 1 && (e.code == 272 || e.code == 330) && (e.value == 0 || e.value == 1)) {
+            s->pressed = e.value == 1;
+            s->dirty = true;
+        } else if (e.type == 0 && e.code == 0 && e.value == 0 && s->dirty) {
+            s->dirty = false;
+            if (!s->have_x || !s->have_y || (!s->pressed && !s->reported))
+                continue;
+            int action = s->pressed ? (s->reported ? 2 : 0) : 1;
+            s->reported = s->pressed;
+            if (action == 1)
+                s->touches++;
+            if (action != 2)
+                printf("APK_POINTER action=%d x=%d y=%d\n", action, s->x, s->y);
+            return action;
+        }
+    }
+    return -1;
+}
+
+static binder_status_t surface_request(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                       AParcel *out) {
+    struct surface *s = AIBinder_getUserData(binder);
+    const char *sid = s->api->calling_sid();
+    if (!sid || strcmp(sid, "u:r:bndroid_profile_2:s0") || AIBinder_getCallingPid() != s->pid ||
+        s->pid <= 0 || AIBinder_getCallingUid() != 10000)
+        return platform_status(out, EX_SECURITY);
+    int32_t sequence = 0;
+    if ((code == 2 || code == 4) && AParcel_readInt32(in, &sequence) != STATUS_OK)
+        return STATUS_BAD_VALUE;
+    if (AParcel_getDataSize(in) != AParcel_getDataPosition(in))
+        return STATUS_BAD_VALUE;
+    if (code == 1) {
+        if (s->attached)
+            return platform_status(out, EX_ILLEGAL_STATE);
+        CHECK(platform_status(out, EX_NONE) == STATUS_OK);
+        CHECK(AParcel_writeInt32(out, WIDTH) == STATUS_OK && AParcel_writeInt32(out, HEIGHT) == STATUS_OK);
+        CHECK(AParcel_writeParcelFileDescriptor(out, s->fd) == STATUS_OK);
+        s->attached = true;
+        return STATUS_OK;
+    }
+    if (!s->attached || s->closed)
+        return platform_status(out, EX_ILLEGAL_STATE);
+    if (code == 2) {
+        if (s->sequence == INT32_MAX || sequence != s->sequence + 1)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        CHECK(ioctl(s->fd, SCANOUT, 0) == 0);
+        s->sequence = sequence;
+        if (sequence <= 3 || s->touches)
+            printf("APK_FRAME seq=%d touches=%u\n", sequence, s->touches);
+        CHECK(platform_status(out, EX_NONE) == STATUS_OK);
+        return AParcel_writeInt32(out, sequence);
+    }
+    if (code == 3) {
+        int action = s->stopping ? -2 : next_pointer(s);
+        CHECK(platform_status(out, EX_NONE) == STATUS_OK);
+        CHECK(AParcel_writeInt32(out, action) == STATUS_OK);
+        if (action >= 0) {
+            CHECK(AParcel_writeInt32(out, s->x) == STATUS_OK);
+            CHECK(AParcel_writeInt32(out, s->y) == STATUS_OK);
+        }
+        return STATUS_OK;
+    }
+    if (code == 4) {
+        if (sequence != s->sequence || sequence == 0)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        s->closed = true;
+        return platform_status(out, EX_NONE);
+    }
+    return STATUS_UNKNOWN_TRANSACTION;
+}
+
+static void start_surface(struct surface *s) {
+    CHECK(s->api->pool_max(0));
+    s->fd = (int)syscall(__NR_memfd_create, "bndroid-preview", 3);
+    CHECK(s->fd >= 3 && ftruncate(s->fd, WIDTH * HEIGHT * 4) == 0);
+    CHECK(fcntl(s->fd, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) == 0);
+    AIBinder_Class *type = AIBinder_Class_define(PREVIEW_DESCRIPTOR, create, destroy, surface_request);
+    CHECK(type && (s->service = AIBinder_new(type, s)));
+    s->api->request_sid(s->service, true);
+    CHECK(s->api->setup_poll(&s->poll_fd) == STATUS_OK &&
+          s->api->add(s->service, PREVIEW_SERVICE) == EX_NONE);
+}
+
+static void serve_surface(struct surface *s) {
+    struct timespec start, now;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
+    time_t closing = 0;
+    while (!s->closed) {
+        struct pollfd p = {.fd = s->poll_fd, .events = POLLIN};
+        int n = poll(&p, 1, 50);
+        if (n < 0 && errno == EINTR)
+            continue;
+        CHECK(n >= 0 && (n == 0 || ((p.revents & POLLIN) && s->api->handle_poll() == STATUS_OK)));
+        struct event e;
+        for (int i = 0; !s->stopping && i < 32; i++) {
+            if (ioctl(s->fd, KEYBOARD, &e) < 0) {
+                CHECK(errno == EAGAIN);
+                break;
+            }
+            if (e.type == 1 && e.code == 88 && e.value == 1) {
+                s->stopping = true;
+                break;
+            }
+        }
+        CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+        if (now.tv_sec - start.tv_sec >= (s->sequence ? 600 : 90))
+            s->stopping = true;
+        // Wait for the main Looper to release the buffer and acknowledge.
+        // Otherwise the next input poll could race the broker's death.
+        if (s->stopping && !closing)
+            closing = now.tv_sec + 15;
+        CHECK(!closing || now.tv_sec < closing);
+    }
+    CHECK(s->attached && s->sequence > 0);
+    printf("APK_SCREEN_CLOSED pid=%d app_pid=%d frames=%d touches=%u\n", getpid(), s->pid, s->sequence,
+           s->touches);
+    AIBinder_decStrong(s->service);
+    CHECK(close(s->fd) == 0);
+}

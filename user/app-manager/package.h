@@ -10,12 +10,21 @@ struct package {
     int32_t target;
     int64_t version;
     AParcel *splits, *application, *info, *activity, *bind;
+    bool launch_activity, screen;
+    AParcel *instrumentation, *preview;
+    AParcel *display, *transaction, *settings, *scale;
 };
+binder_status_t package_provider(struct package *pkg, AIBinder *app, const AParcel *in, AParcel *out);
+binder_status_t package_setting(struct package *pkg, transaction_code_t code, const AParcel *in,
+                                AParcel *out);
+binder_status_t package_launch(struct package *pkg, AIBinder *thread);
+binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
+binder_status_t package_check_permission(const AParcel *in, AParcel *out);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);
 binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out);
-binder_status_t package_query(struct package *pkg, transaction_code_t code, const AParcel *in,
-                              AParcel *out, int32_t uid);
+binder_status_t package_query(struct package *pkg, transaction_code_t code, const AParcel *in, AParcel *out,
+                              int32_t uid);
 binder_status_t package_permissions(struct package *pkg, transaction_code_t code, const AParcel *in,
                                     AParcel *out);
 binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elapsed, int64_t uptime);

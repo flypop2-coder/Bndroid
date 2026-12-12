@@ -876,6 +876,12 @@ fn page_descriptor(page: &Page) -> u64 {
 }
 
 impl UserAddressSpace {
+    #[cfg(feature = "apk-runtime")]
+    pub fn randomize_linux_mmap(&mut self, seed: u32) {
+        assert!(self.linux.layout.regions.is_empty());
+        self.linux.layout = VmLayout::randomized(seed);
+    }
+
     #[cfg(feature = "art-runtime")]
     pub fn linux_resize_memory_file<'a>(
         memory: &bndroid_kernel::linux_memfd::MemoryFile,

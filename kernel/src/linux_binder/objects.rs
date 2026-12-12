@@ -349,6 +349,10 @@ impl Objects {
                             TYPE_WEAK_BINDER
                         },
                     );
+                    // The sender's flat handle carries proxy flags, not the
+                    // local node's options. appendFrom can re-export this
+                    // same parcel after the proxy process has gone away.
+                    put32(bytes, at + 4, n.flags);
                     put64(bytes, at + 8, n.pointer);
                     put64(bytes, at + 16, n.cookie);
                 } else {

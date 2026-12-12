@@ -50,6 +50,7 @@ struct Description {
     snapshot: Option<Vec<u8>>,
     log_connected: AtomicBool,
     socket_shutdown: AtomicU32,
+    socket_timeouts_us: [AtomicU64; 2],
     memory: Option<crate::linux_memfd::MemoryFile>,
     native_backing: Option<FileRef>,
     binder: Option<BinderFile>,
@@ -227,6 +228,7 @@ impl FileRef {
                 snapshot,
                 log_connected: AtomicBool::new(false),
                 socket_shutdown: AtomicU32::new(0),
+                socket_timeouts_us: [const { AtomicU64::new(0) }; 2],
                 memory,
                 native_backing: None,
                 binder,
@@ -293,6 +295,29 @@ impl FileRef {
             Target::Control(crate::linux_control::Kind::Property) => Ok(1),
             _ => Err(88),
         }
+    }
+    // The log and property transports complete synchronously. Keep their
+    // SO_RCVTIMEO/SO_SNDTIMEO state on the open description across dup/IPC.
+    pub fn socket_timeout(&self, send: bool) -> Result<[i64; 2], i64> {
+        self.unix_socket_type()?;
+        let value = self.inner().socket_timeouts_us[send as usize].load(Ordering::Acquire);
+        Ok([(value / 1_000_000) as i64, (value % 1_000_000) as i64])
+    }
+    pub fn set_socket_timeout(&self, send: bool, secs: i64, micros: i64) -> Result<u64, i64> {
+        self.unix_socket_type()?;
+        if !(0..1_000_000).contains(&micros) {
+            return Err(33);
+        }
+        let value = if secs < 0 {
+            0
+        } else {
+            (secs as u64)
+                .checked_mul(1_000_000)
+                .and_then(|v| v.checked_add(micros as u64))
+                .ok_or(EINVAL)?
+        };
+        self.inner().socket_timeouts_us[send as usize].store(value, Ordering::Release);
+        Ok(0)
     }
     pub fn shutdown(&self, how: u64) -> Result<u64, i64> {
         let kind = self.unix_socket_type()?;
@@ -592,6 +617,20 @@ mod tests {
         )
         .unwrap()
     }
+    #[test]
+    fn socket_timeouts_are_directional_and_belong_to_the_description() {
+        let socket = FileRef::try_new(Target::UnixDatagram, 2).unwrap();
+        let alias = socket.clone();
+        assert_eq!(alias.socket_timeout(true), Ok([0, 0]));
+        assert_eq!(socket.set_socket_timeout(false, 2, 15000), Ok(0));
+        assert_eq!(alias.socket_timeout(false), Ok([2, 15000]));
+        assert_eq!(alias.socket_timeout(true), Ok([0, 0]));
+        assert_eq!(alias.set_socket_timeout(false, 0, 1_000_000), Err(33));
+        assert_eq!(alias.set_socket_timeout(false, i64::MAX, 0), Err(EINVAL));
+        assert_eq!(file().set_socket_timeout(true, 0, 10), Err(88));
+        assert_eq!(socket.socket_timeout(false), Ok([2, 15000]));
+    }
+
     #[test]
     fn dup_shares_offset_but_has_independent_descriptor_flags() {
         let mut table = Table::standard().unwrap();

@@ -24,14 +24,23 @@ SIGNATURES = {
 # renamed methods, changed signatures or transaction-code drift in the stubs.
 for interface, methods in {
     "android/app/IActivityManager": {
+        "getContentProvider": ("ACTIVITY_PROVIDER", "(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;IZ)Landroid/app/ContentProviderHolder;"),
+        "getCurrentUserId": ("ACTIVITY_CURRENT_USER", "()I"),
+        "isUserAMonkey": ("ACTIVITY_MONKEY", "()Z"),
+        "checkPermissionForDevice": ("ACTIVITY_CHECK_DEVICE", "(Ljava/lang/String;III)I"),
+        "frozenBinderTransactionDetected": ("ACTIVITY_FROZEN", "(IIII)V"),
+        "reportOptimizationInfo": ("ACTIVITY_OPTIMIZATION", "(Landroid/os/IBinder;Ljava/lang/String;Ljava/lang/String;)V"),
         "finishAttachApplication": ("ACTIVITY_FINISH_ATTACH", "(JJ)V"),
     },
     "android/app/IApplicationThread": {
+        "scheduleTransaction": ("APPLICATION_TRANSACTION", "(Landroid/app/servertransaction/ClientTransaction;)V"),
         "bindApplication": ("APPLICATION_BIND",
             "(Ljava/lang/String;Landroid/content/pm/ApplicationInfo;Ljava/lang/String;Ljava/lang/String;ZLandroid/content/pm/ProviderInfoList;Landroid/content/ComponentName;Landroid/app/ProfilerInfo;Landroid/os/Bundle;Landroid/app/IInstrumentationWatcher;Landroid/app/IUiAutomationConnection;IZZZZLandroid/content/res/Configuration;Landroid/content/res/CompatibilityInfo;Ljava/util/Map;Landroid/os/Bundle;Ljava/lang/String;Landroid/content/AutofillOptions;Landroid/content/ContentCaptureOptions;[J[JZLandroid/os/SharedMemory;Ljava/io/FileDescriptor;JJ)V"),
     },
     "android/content/pm/IPackageManager": {
+        "getSdkSandboxPackageName": ("PM_SDK_SANDBOX", "()Ljava/lang/String;"),
         "getApplicationInfo": ("PM_APPLICATION_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/ApplicationInfo;"),
+        "getInstrumentationInfoAsUser": ("PM_INSTRUMENTATION", "(Landroid/content/ComponentName;II)Landroid/content/pm/InstrumentationInfo;"),
         "getActivityInfo": ("PM_ACTIVITY_INFO", "(Landroid/content/ComponentName;JI)Landroid/content/pm/ActivityInfo;"),
         "getPackageInfo": ("PM_PACKAGE_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/PackageInfo;"),
         "getPackageUid": ("PM_PACKAGE_UID", "(Ljava/lang/String;JI)I"),
@@ -40,6 +49,44 @@ for interface, methods in {
         "notifyPackageUse": ("PM_NOTIFY_USE", "(Ljava/lang/String;I)V"),
         "isInstantApp": ("PM_IS_INSTANT", "(Ljava/lang/String;I)Z"),
     },
+    "android/app/IActivityClientController": {
+        "activityResumed": ("CLIENT_RESUMED", "(Landroid/os/IBinder;Z)V"),
+        "activityIdle": ("CLIENT_IDLE", "(Landroid/os/IBinder;Landroid/content/res/Configuration;Z)V"),
+        "getDisplayId": ("CLIENT_DISPLAY", "(Landroid/os/IBinder;)I"),
+        "getTaskForActivity": ("CLIENT_TASK", "(Landroid/os/IBinder;Z)I"),
+        "isTopOfTask": ("CLIENT_TOP", "(Landroid/os/IBinder;)Z"),
+        "getLaunchedFromUid": ("CLIENT_UID", "(Landroid/os/IBinder;)I"),
+        "getLaunchedFromPackage": ("CLIENT_SOURCE", "(Landroid/os/IBinder;)Ljava/lang/String;"),
+        "setTaskDescription": ("CLIENT_DESCRIPTION", "(Landroid/os/IBinder;Landroid/app/ActivityManager$TaskDescription;)V"),
+        "reportSizeConfigurations": ("CLIENT_SIZES", "(Landroid/os/IBinder;Landroid/window/SizeConfigurationBuckets;)V"),
+    },
+    "android/view/IWindowManager": {
+        "getCurrentAnimatorScale": ("WINDOW_ANIMATOR_SCALE", "()F"),
+        "getAnimationScale": ("WINDOW_SCALE", "(I)F"),
+        "getInitialDisplayDensity": ("WINDOW_INITIAL_DENSITY", "(I)I"),
+        "getBaseDisplayDensity": ("WINDOW_BASE_DENSITY", "(I)I"),
+        "hasNavigationBar": ("WINDOW_NAVIGATION", "(I)Z"),
+        "isInTouchMode": ("WINDOW_TOUCH_MODE", "(I)Z"),
+    },
+    "android/hardware/display/IDisplayManager": {
+        "getOverlaySupport": ("DISPLAY_OVERLAY", "()Landroid/hardware/OverlayProperties;"),
+        "getPreferredWideGamutColorSpaceId": ("DISPLAY_GAMUT", "()I"),
+        "getDisplayInfo": ("DISPLAY_INFO", "(I)Landroid/view/DisplayInfo;"),
+        "getDisplayIds": ("DISPLAY_IDS", "(Z)[I"),
+        "isUidPresentOnDisplay": ("DISPLAY_UID", "(II)Z"),
+        "registerCallback": ("DISPLAY_REGISTER", "(Landroid/hardware/display/IDisplayManagerCallback;)V"),
+        "registerCallbackWithEventMask": ("DISPLAY_MASK", "(Landroid/hardware/display/IDisplayManagerCallback;J)V"),
+    },
+    "android/os/IUserManager": {
+        "isUserRunning": ("USER_RUNNING", "(I)Z"),
+        "isUserVisible": ("USER_VISIBLE", "(I)Z"),
+        "isUserForeground": ("USER_FOREGROUND", "(I)Z"),
+        "isUserUnlockingOrUnlocked": ("USER_UNLOCKING", "(I)Z"),
+        "isUserUnlocked": ("USER_UNLOCKED", "(I)Z"),
+        "isMainUser": ("USER_MAIN", "(I)Z"),
+        "isDemoUser": ("USER_DEMO", "(I)Z"),
+        "isQuietModeEnabled": ("USER_QUIET", "(I)Z"),
+    },
     "android/permission/IPermissionManager": {
         "getSplitPermissions": ("PERMISSION_SPLITS", "()Ljava/util/List;"),
     },
@@ -47,6 +94,13 @@ for interface, methods in {
     for method, (constant, signature) in methods.items():
         WANTED[(f"L{interface}$Stub;", "TRANSACTION_" + method)] = constant
         SIGNATURES[(f"L{interface};", method)] = signature
+
+
+# This interface predates AIDL and carries its own transaction constants.
+WANTED[("Landroid/content/IContentProvider;", "CALL_TRANSACTION")] = "PROVIDER_CALL"
+SIGNATURES[("Landroid/content/ContentProviderProxy;", "call")] = (
+    "(Landroid/content/AttributionSource;Ljava/lang/String;Ljava/lang/String;"
+    "Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;")
 
 
 def extract(lines):
@@ -65,7 +119,7 @@ def extract(lines):
         match = re.search(r"type\s+: '([^']+)'", line)
         if match and (owner, field) in SIGNATURES:
             if match[1] != SIGNATURES[owner, field] or (owner, field) in signatures:
-                raise ValueError("Unexpected ActivityThread method signature")
+                raise ValueError(f"Unexpected method signature for {owner}.{field}: {match[1]}")
             signatures.add((owner, field))
         match = re.search(r"value\s+: ([0-9]+)\s*$", line)
         if match and (owner, field) in WANTED:

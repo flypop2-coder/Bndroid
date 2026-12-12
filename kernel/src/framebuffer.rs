@@ -1,12 +1,12 @@
 //! Deterministic XRGB8888 framebuffer geometry and boot-splash renderer.
 
-#[cfg(not(feature = "mobile-ui-runtime"))]
+#[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
 pub const WIDTH: usize = 320;
-#[cfg(feature = "mobile-ui-runtime")]
+#[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
 pub const WIDTH: usize = 720;
-#[cfg(not(feature = "mobile-ui-runtime"))]
+#[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
 pub const HEIGHT: usize = 480;
-#[cfg(feature = "mobile-ui-runtime")]
+#[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
 pub const HEIGHT: usize = 1_600;
 pub const BYTES_PER_PIXEL: usize = 4;
 pub const STRIDE: usize = WIDTH * BYTES_PER_PIXEL;
@@ -48,7 +48,7 @@ pub fn render_boot_splash(pixels: &mut [u32]) -> Result<u64, RenderError> {
     Ok(pixel_digest(pixels))
 }
 
-#[cfg(not(feature = "mobile-ui-runtime"))]
+#[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
 pub const fn boot_splash_pixel(x: usize, y: usize) -> u32 {
     if x >= WIDTH || y >= HEIGHT {
         return 0;
@@ -84,7 +84,7 @@ pub const fn boot_splash_pixel(x: usize, y: usize) -> u32 {
     color
 }
 
-#[cfg(feature = "mobile-ui-runtime")]
+#[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
 pub const fn boot_splash_pixel(x: usize, y: usize) -> u32 {
     if x >= WIDTH || y >= HEIGHT {
         return 0;
@@ -122,13 +122,13 @@ mod tests {
 
     #[test]
     fn geometry_is_exact_and_page_bounded() {
-        #[cfg(not(feature = "mobile-ui-runtime"))]
+        #[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
         {
             assert_eq!(STRIDE, 1280);
             assert_eq!(PIXEL_COUNT, 153_600);
             assert_eq!(BYTE_COUNT, 614_400);
         }
-        #[cfg(feature = "mobile-ui-runtime")]
+        #[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
         {
             assert_eq!(STRIDE, 2_880);
             assert_eq!(PIXEL_COUNT, 1_152_000);
@@ -137,7 +137,7 @@ mod tests {
         assert_eq!(BYTE_COUNT % 4096, 0);
     }
 
-    #[cfg(not(feature = "mobile-ui-runtime"))]
+    #[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
     #[test]
     fn splash_layers_and_bounds_are_deterministic() {
         assert_eq!(boot_splash_pixel(0, 0), COLOR_STATUS);
@@ -153,7 +153,7 @@ mod tests {
         assert_eq!(boot_splash_pixel(0, HEIGHT), 0);
     }
 
-    #[cfg(feature = "mobile-ui-runtime")]
+    #[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
     #[test]
     fn mobile_splash_covers_the_full_twenty_by_nine_scanout() {
         assert_eq!((WIDTH, HEIGHT), (720, 1_600));
@@ -171,7 +171,7 @@ mod tests {
         let mut pixels = vec![0_u32; PIXEL_COUNT];
         let digest = render_boot_splash(&mut pixels).expect("exact framebuffer");
         assert_eq!(digest, pixel_digest(&pixels));
-        #[cfg(not(feature = "mobile-ui-runtime"))]
+        #[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
         assert_eq!(digest, 0x6ef9_c2b7_d15f_de25);
         assert_eq!(
             render_boot_splash(&mut pixels[..PIXEL_COUNT - 1]),

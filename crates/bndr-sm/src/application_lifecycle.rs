@@ -23,6 +23,8 @@ pub enum Phase {
     Dead,
     BindingApplication,
     Bound,
+    StartingActivity,
+    Started,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,6 +46,7 @@ pub struct Application {
     permit: Option<LaunchPermit>,
     binding: Option<Binding>,
     phase: Phase,
+    activity: Option<(u64, u64)>,
 }
 
 impl Default for Application {
@@ -58,6 +61,7 @@ impl Application {
             permit: None,
             binding: None,
             phase: Phase::Vacant,
+            activity: None,
         }
     }
 
@@ -77,6 +81,7 @@ impl Application {
         }
         self.permit = Some(permit);
         self.binding = None;
+        self.activity = None;
         self.phase = Phase::AwaitingAttach;
         Ok(())
     }
@@ -174,6 +179,55 @@ impl Application {
         Ok(())
     }
 
+    /// Only the supervisor can select the task token and completion endpoint.
+    pub fn launch(
+        &mut self,
+        sequence: u64,
+        endpoint: u64,
+        token: u64,
+        callback: u64,
+    ) -> Result<(), Error> {
+        let binding = self.binding.ok_or(Error::InvalidState)?;
+        if self.permit.is_none_or(|p| p.sequence != sequence) || binding.endpoint != endpoint {
+            return Err(Error::Stale);
+        }
+        if self.phase != Phase::Bound {
+            return Err(Error::InvalidState);
+        }
+        if token == 0 || callback == 0 || callback == token || callback == binding.callback {
+            return Err(Error::InvalidArgument);
+        }
+        self.activity = Some((token, callback));
+        self.phase = Phase::StartingActivity;
+        Ok(())
+    }
+
+    pub fn started(
+        &mut self,
+        peer: Peer,
+        sequence: u64,
+        token: u64,
+        callback: u64,
+    ) -> Result<(), Error> {
+        let binding = self.binding.ok_or(Error::InvalidState)?;
+        if self.permit.is_none_or(|p| p.sequence != sequence)
+            || self.activity != Some((token, callback))
+        {
+            return Err(Error::Stale);
+        }
+        if self.phase != Phase::StartingActivity {
+            return Err(Error::InvalidState);
+        }
+        if peer.uid != binding.peer.uid
+            || peer.profile != binding.peer.profile
+            || (peer.pid != 0 && peer.pid != binding.peer.pid)
+        {
+            return Err(Error::PermissionDenied);
+        }
+        self.phase = Phase::Started;
+        Ok(())
+    }
+
     /// The adapter retains the endpoint and captures its launch sequence in
     /// the death cookie. Reusing a PID or endpoint token cannot revive it.
     pub fn died(&mut self, sequence: u64, endpoint: u64) -> Result<(), Error> {
@@ -186,7 +240,12 @@ impl Application {
         }
         if !matches!(
             self.phase,
-            Phase::Attached | Phase::Responsive | Phase::BindingApplication | Phase::Bound
+            Phase::Attached
+                | Phase::Responsive
+                | Phase::BindingApplication
+                | Phase::Bound
+                | Phase::StartingActivity
+                | Phase::Started
         ) {
             return Err(Error::InvalidState);
         }
@@ -282,6 +341,40 @@ mod tests {
         app.begin_bind(8, 101).unwrap();
         app.died(8, 101).unwrap();
         assert_eq!(app.finish_bind(APP, 8, 42), Err(Error::InvalidState));
+    }
+
+    #[test]
+    fn activity_start_requires_bound_owner_and_separate_callback() {
+        for finish in [false, true] {
+            let mut app = Application::new();
+            app.authorize_launch(PERMIT).unwrap();
+            app.attach(APP, 7, 101, 201).unwrap();
+            app.acknowledge(APP, 7, 201).unwrap();
+            app.begin_bind(7, 101).unwrap();
+            assert_eq!(app.launch(7, 101, 301, 401), Err(Error::InvalidState));
+            app.finish_bind(APP, 7, 42).unwrap();
+            assert_eq!(app.launch(7, 101, 301, 201), Err(Error::InvalidArgument));
+            assert_eq!(app.launch(7, 102, 301, 401), Err(Error::Stale));
+            app.launch(7, 101, 301, 401).unwrap();
+            assert_eq!(app.launch(7, 101, 301, 401), Err(Error::InvalidState));
+            assert_eq!(app.started(APP, 7, 302, 401), Err(Error::Stale));
+            assert_eq!(app.started(APP, 7, 301, 201), Err(Error::Stale));
+            assert_eq!(app.started(APP, 8, 301, 401), Err(Error::Stale));
+            for peer in [
+                Peer { uid: 1003, ..APP },
+                Peer { profile: 1, ..APP },
+                Peer { pid: 5, ..APP },
+            ] {
+                assert_eq!(app.started(peer, 7, 301, 401), Err(Error::PermissionDenied));
+            }
+            if finish {
+                app.started(Peer { pid: 0, ..APP }, 7, 301, 401).unwrap();
+                assert_eq!(app.snapshot().0, Phase::Started);
+                assert_eq!(app.started(APP, 7, 301, 401), Err(Error::InvalidState));
+            }
+            app.died(7, 101).unwrap();
+            assert_eq!(app.started(APP, 7, 301, 401), Err(Error::InvalidState));
+        }
     }
 
     #[test]

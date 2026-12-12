@@ -67,6 +67,23 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn((2, "u:object_r:bndroid_application_service:s0"), profiles[2]["service_grants"])
         self.assertNotIn((2, "u:object_r:activity_service:s0"), profiles[4]["service_grants"])
 
+    def test_preview_devices_are_only_available_to_the_display_broker(self):
+        package = dict(manifest(BADGING), sha256="a" * 64, activity=True, screen="capture")
+        profiles = builder.service_profiles("framework-apk", package)
+        manager, app, broker, parser = profiles[1:]
+        self.assertEqual(manager["args"][-1], "--screen")
+        self.assertEqual(broker["args"], ["--capture"])
+        self.assertEqual(set(broker["device_grants"]), {"pointer", "keyboard", "scanout"})
+        self.assertFalse(any(profile.get("device_grants") for profile in profiles if profile != broker))
+        target = "u:object_r:bndroid_preview_service:s0"
+        self.assertIn((3, target), broker["service_grants"])
+        self.assertIn((2, target), manager["service_grants"])
+        self.assertFalse(any(t == target for p in (app, parser) for _, t in p["service_grants"]))
+        package.pop("screen")
+        profiles = builder.service_profiles("framework-apk", package)
+        self.assertEqual(profiles[3]["args"], ["--activity"])
+        self.assertFalse(any(p.get("device_grants") for p in profiles))
+
     def test_platform_split_permissions_preserve_utf16_padding_and_target(self):
         xml = """<permissions>
           <split-permission name="a"><new-permission name="bc"/></split-permission>

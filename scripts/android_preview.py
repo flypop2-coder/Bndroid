@@ -1,0 +1,81 @@
+"""Capture actual QEMU scanout and inject taps through its virtio devices."""
+import hashlib
+import re
+import struct
+import time
+import zlib
+
+from mobile_ui_demo import ppm_pixels
+from mobile_ui_qmp import Qmp, screenshot, tap
+
+
+def png(pixels):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + pixels[y:y + 2160] for y in range(0, len(pixels), 2160))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 720, 1600, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def capture(socket, artifacts, counter, deadline):
+    qmp = Qmp(str(socket), timeout=10)
+    serial = artifacts / "serial.log"
+    records = {}
+
+    def grab(name):
+        path = artifacts / (name + ".ppm")
+        screenshot(qmp, str(path))
+        pixels = ppm_pixels(path)
+        if pixels == pixels[:3] * (720 * 1600):
+            raise RuntimeError("Guest returned a uniform screen")
+        path.with_suffix(".png").write_bytes(png(pixels))
+        records[name + ".png"] = hashlib.sha256(path.with_suffix(".png").read_bytes()).hexdigest()
+        path.unlink()
+        return pixels
+
+    def read():
+        return serial.read_text(errors="replace").replace("\r", "")
+
+    try:
+        first = grab("activity")
+        if not counter:
+            return records
+        log = read()
+        owners = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
+                            r"message=Calling main entry android\.app\.ActivityThread *$", log, re.MULTILINE)
+        targets = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-preview "
+                             r"message=PREVIEW_CONTROL id=(increment|reset) x=(\d+) y=(\d+)$", log, re.MULTILINE)
+        controls = {name: (int(x), int(y)) for _, name, x, y in targets}
+        if (len(owners) != 1 or len(targets) != 2 or set(controls) != {"increment", "reset"}
+                or {t[0] for t in targets} != set(owners)
+                or any(not 0 <= x < 720 or not 0 <= y < 1600 for x, y in controls.values())):
+            raise RuntimeError("Expected two controls on the Counter Activity")
+        for touches, (key, value) in enumerate([("increment", 1), ("reset", 0)], 1):
+            start = len(read())
+            tap(qmp, *controls[key])
+            while time.monotonic() < deadline:
+                text = read()[start:]
+                if "FATAL EXCEPTION" in text or "kernel panic:" in text:
+                    raise RuntimeError("Guest failed during input")
+                if re.search(rf"^APK_FRAME seq=\d+ touches={touches}$", text, re.MULTILINE):
+                    line = (f"ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-counter "
+                            f"message=Displayed count={value}")
+                    if text.splitlines().count(line) != 1:
+                        raise RuntimeError("Click did not update Counter")
+                    break
+                time.sleep(0.05)
+            else:
+                raise TimeoutError("Timed out waiting for a frame after the tap")
+            pixels = grab(key)
+            # Count text is above both controls. Checking this area excludes
+            # pressed-state or ripple changes to the tapped button.
+            row = min(y for x, y in controls.values()) - 70
+            if row <= 0 or (pixels[:row*2160] == first[:row*2160]) != (value == 0):
+                raise RuntimeError("Counter text did not change or reset in the guest screen")
+        return records
+    finally:
+        try:
+            qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "f12"}]}})
+        finally:
+            qmp.close()

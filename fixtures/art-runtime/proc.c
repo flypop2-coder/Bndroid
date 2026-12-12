@@ -11,6 +11,7 @@
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/un.h>
 #include <time.h>
@@ -122,6 +123,13 @@ int art_proc_checks(void) {
     socklen_t optlen = sizeof(option);
     CHECK(getsockopt(sock, SOL_SOCKET, SO_TYPE, &option, &optlen) == 0 && option == SOCK_DGRAM && optlen == sizeof(option));
     CHECK(getsockopt(sock, SOL_SOCKET, SO_DOMAIN, &option, &optlen) == 0 && option == AF_UNIX);
+    struct timeval timeout = {.tv_sec = 1, .tv_usec = 250000}, actual_timeout = {0};
+    socklen_t timeout_length = sizeof(actual_timeout);
+    CHECK(setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) == 0);
+    CHECK(getsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &actual_timeout, &timeout_length) == 0);
+    CHECK(timeout_length == sizeof(timeout) && actual_timeout.tv_sec == 1 && actual_timeout.tv_usec == 250000);
+    timeout.tv_usec = 1000000;
+    CHECK(setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == -1 && errno == EDOM);
     CHECK(getsockopt(STDOUT_FILENO, SOL_SOCKET, SO_TYPE, &option, &optlen) == -1 && errno == ENOTSOCK);
     CHECK(shutdown(sock, 3) == -1 && errno == EINVAL);
     struct sockaddr_un address = {.sun_family = AF_UNIX};

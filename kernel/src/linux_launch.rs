@@ -3,6 +3,9 @@
 use alloc::vec::Vec;
 
 pub const MAX_PROFILES: usize = 8;
+pub const SCANOUT: u8 = 1;
+pub const POINTER: u8 = 2;
+pub const KEYBOARD: u8 = 4;
 pub const SECURITY_CONTEXTS: [&str; 8] = [
     "u:r:bndroid_profile_0:s0",
     "u:r:bndroid_profile_1:s0",
@@ -33,6 +36,7 @@ pub struct Profile {
     pub environment: &'static [&'static [u8]],
     pub credentials: Credentials,
     pub manager_domains: u8,
+    pub device_grants: u8,
     pub service_grants: &'static [bndr_sm::service_authority::Grant<'static>],
     pub property_grants: &'static [&'static str],
     pub control_grants: &'static [&'static str],
@@ -48,6 +52,7 @@ pub struct Parsed<'a> {
     pub environment: Vec<&'a str>,
     pub credentials: Credentials,
     pub manager_domains: u8,
+    pub device_grants: u8,
     pub service_grants: Vec<bndr_sm::service_authority::Grant<'a>>,
     pub property_grants: Vec<&'a str>,
     pub control_grants: Vec<&'a str>,
@@ -59,6 +64,7 @@ impl Default for Parsed<'_> {
             environment: Vec::new(),
             credentials: Credentials::APPLICATION,
             manager_domains: 7,
+            device_grants: 0,
             service_grants: Vec::new(),
             property_grants: Vec::new(),
             control_grants: Vec::new(),
@@ -92,6 +98,7 @@ pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
                     || uid_seen
                     || gid_seen
                     || domains_seen
+                    || current.device_grants != 0
                     || !current.service_grants.is_empty()
                     || !current.property_grants.is_empty()
                     || !current.control_grants.is_empty()
@@ -109,6 +116,18 @@ pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
                 domains_seen = false;
             }
             "arg" => current.arguments.push(value),
+            "device_grant" => {
+                let right = match value {
+                    "scanout" => SCANOUT,
+                    "pointer" => POINTER,
+                    "keyboard" => KEYBOARD,
+                    _ => return Err("unknown device grant"),
+                };
+                if current.device_grants & right != 0 {
+                    return Err("duplicate device grant");
+                }
+                current.device_grants |= right;
+            }
             "control_grant" => {
                 if value.len() > 160
                     || !value.starts_with("u:object_r:")
@@ -319,6 +338,19 @@ mod tests {
             assert!(parse(&format!("{text}{field}")).is_err());
         }
     }
+    #[test]
+    fn device_grants_are_explicit_and_profile_local() {
+        let text = format!(
+            "profile=0\n{BASE}device_grant=scanout\ndevice_grant=pointer\nprofile=1\n{BASE}"
+        );
+        let profiles = parse(&text).unwrap();
+        assert_eq!(profiles[0].device_grants, SCANOUT | POINTER);
+        assert_eq!(profiles[1].device_grants, 0);
+        for bad in ["scanout\ndevice_grant=scanout", "camera", "all"] {
+            assert!(parse(&format!("{BASE}device_grant={bad}\n")).is_err());
+        }
+    }
+
     #[test]
     fn maintenance_grants_are_explicit_bounded_and_profile_local() {
         let target = "u:object_r:bndroid_runtime_service:s0";

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path, PurePosixPath
 import tarfile
 import zipfile
@@ -38,6 +39,18 @@ def service_profiles(mode, package=None):
             profiles[1]["service_grants"] += [(3, pm), (3, permission)]
             profiles[2]["service_grants"] += [(2, pm), (2, permission)]
             profiles[3]["args"] = ["--bound"]
+            if package.get("activity"):
+                screen = package.get("screen")
+                profiles[1]["args"].append("--screen" if screen else "--activity")
+                profiles[3]["args"] = ["--" + screen if screen else "--activity"]
+                if screen:
+                    profiles[3]["device_grants"] = ["scanout", "pointer", "keyboard"]
+                    profiles[3]["service_grants"].append((3, "u:object_r:bndroid_preview_service:s0"))
+                    profiles[1]["service_grants"].append((2, "u:object_r:bndroid_preview_service:s0"))
+                for service in ("window", "display", "user"):
+                    context = f"u:object_r:{service}_service:s0"
+                    profiles[1]["service_grants"].append((3, context))
+                    profiles[2]["service_grants"].append((2, context))
             profiles.append(dict(uid=1003, executable="app_process64", args=[], binder_managers=0,
                                  service_grants=[(2, manager), (2, control), (2, permission)],
                                  property_grants=[], control_grants=[]))
@@ -149,6 +162,11 @@ def main():
             properties["sys.use_memfd"] = "true"
             mutable.append("sys.use_memfd")  # no process has a write grant
             properties["ro.sf.lcd_density"] = "320"
+            if os.environ.get("BNDROID_APK_ACTIVITY") == "1":
+                # This software display uses Choreographer's timed fallback
+                # before SurfaceFlinger and a VSync source are available.
+                properties["debug.choreographer.vsync"] = "false"
+                mutable.append("debug.choreographer.vsync")
         inputs["dev/__properties__"] = encode_properties(properties, mutable=mutable)
     if args.mode == "memfd":
         inputs["system/bin/memfd-probe"] = (args.dex.parent / "memfd-probe").read_bytes()
@@ -166,6 +184,8 @@ def main():
         if overlay in inputs:
             raise SystemExit("Owned service-context overlay must not replace a verified source input")
         inputs[overlay] = (b"bndroid.application u:object_r:bndroid_application_service:s0\n" if activity_thread else b"bndroid.runtime u:object_r:bndroid_runtime_service:s0\n")
+        if bind_apk and os.environ.get("BNDROID_APK_SCREEN"):
+            inputs[overlay] += b"bndroid.preview u:object_r:bndroid_preview_service:s0\n"
         owned_inputs["/" + overlay] = hashlib.sha256(inputs[overlay]).hexdigest()
     if args.mode == "properties":
         inputs["system/bin/properties-probe"] = (args.dex.parent / "properties-probe").read_bytes()
@@ -268,6 +288,10 @@ def main():
         if args.mode == "framework-client" or activity_thread:
             profiles[2]["args"] = arguments[2:]
         if bind_apk:
+            if package.get("screen"):
+                # A software bitmap and the app's view hierarchy share the
+                # target heap. The short-lived parser retains its own limit.
+                profiles[2]["args"] = ["-Xmx40m" if arg == "-Xmx16m" else arg for arg in profiles[2]["args"]]
             profiles[4]["args"] = arguments[2:-3] + ["PackageStage"]
             profiles[4]["classpath"] = "/system/p.dex"
         for profile in profiles:
@@ -280,6 +304,7 @@ def main():
             launch += [f"service_grant={rights} {target}" for rights, target in profile["service_grants"]]
             launch += ["property_grant=" + name for name in profile["property_grants"]]
             launch += ["control_grant=" + target for target in profile["control_grants"]]
+            launch += ["device_grant=" + name for name in profile.get("device_grants", [])]
             launch += ["env=" + entry for entry in environment if profile["executable"] == "/system/bin/app_process64" or not entry.startswith(("CLASSPATH=", "BOOTCLASSPATH=", "DEX2OATBOOTCLASSPATH="))]
     args.output.with_suffix(".launch").write_text("\n".join(launch) + "\n")
     receipt = {"source": provenance, "rootfs_sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),

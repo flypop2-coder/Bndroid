@@ -83,6 +83,49 @@ LINUX_POLL_OK timers=1 epolls=1 eventfds=1 external=4 closed=7 external_delivere
             with self.subTest(field=old):
                 self.assertNotEqual(completion_status(records.replace(old, new), "framework-apk", package), success)
 
+        path = "data/app/org.example/lib/arm64/libcounter.so"
+        native = dict(package, native_demo=True, native="true", inputs={path: "hash"})
+        message = ("ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter "
+                   f"message=COUNTER_JNI_OK uid=10000 library=/{path} base=913440000 wx=1 relro=1\n")
+        with_jni = records.replace("ANDROID_LOG pid=8589934596 buffer=0 priority=4", message + "ANDROID_LOG pid=8589934596 buffer=0 priority=4")
+        self.assertEqual(completion_status(with_jni, "framework-apk", native), success)
+        for old, new in (("relro=1", "relro=0"), ("wx=1", "wx=0"), ("913440000", "913440010"),
+                         ("libcounter.so", "other.so"), ("base=913440000", "base=0")):
+            self.assertNotEqual(completion_status(with_jni.replace(old, new), "framework-apk", native), success)
+        self.assertNotEqual(completion_status(records, "framework-apk", native), success)
+
+        activity = dict(package, activity=True)
+        extra = """APK_DISPLAY_INFO id=0 width=720 height=1600 density=320
+APK_ACTIVITY_SENT pid=4 uid=10000 seq=1 launcher=org.example.Main
+ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_ACTIVITY_OK package=org.example pid=4 layout=1 started=1
+APK_ACTIVITY_STARTED pid=4 uid=10000 seq=1 launcher=org.example.Main display=0 callback_pid=0
+"""
+        launch = records.replace("phase=6", "phase=8").replace("LINUX_PROPERTY_SET", extra + "LINUX_PROPERTY_SET", 1)
+        self.assertEqual(completion_status(launch, "framework-apk", activity), success)
+        for old, new in (("layout=1", "layout=0"), ("phase=8", "phase=6"), ("display=0", "display=1"),
+                         ("APK_ACTIVITY_STARTED", "MISSING"), ("APK_ACTIVITY_SENT", "MISSING"),
+                         ("APK_DISPLAY_INFO", "MISSING"), ("density=320", "density=160")):
+            with self.subTest(field=old):
+                self.assertNotEqual(completion_status(launch.replace(old, new), "framework-apk", activity), success)
+        screen = dict(activity, screen="capture")
+        self.assertNotEqual(completion_status(launch, "framework-apk", screen), success)
+        preview = launch.replace("APK_ACTIVITY_STARTED ", "APK_ACTIVITY_RESUMED launcher=org.example.Main seq=1\nAPK_ACTIVITY_STARTED ")
+        preview = preview.replace("LINUX_PROCESS_EXIT pid=4294967301", """APK_FRAME seq=1 touches=0
+APK_FRAME seq=3 touches=1
+APK_FRAME seq=5 touches=2
+APK_SCREEN_CLOSED pid=5 app_pid=4 frames=5 touches=2
+LINUX_PROCESS_EXIT pid=4294967301""")
+        preview = preview.replace("fds_submitted=2 fds_delivered=2", "fds_submitted=3 fds_delivered=3")
+        self.assertEqual(completion_status(preview, "framework-apk", screen), success)
+        crash = "ANDROID_LOG pid=8589934596 buffer=4 priority=6 tag=AndroidRuntime message=FATAL EXCEPTION: main\n"
+        self.assertEqual(completion_status(preview + crash, "framework-apk", screen), "apk-runtime-crash")
+        for old, new in (("APK_FRAME seq=1", "APK_FRAME seq=2"), ("frames=5", "frames=0"),
+                         ("fds_delivered=3", "fds_delivered=2"), ("touches=1", "touches=0"),
+                         ("APK_ACTIVITY_RESUMED", "MISSING"), ("touches=2", "touches=1"),
+                         ("APK_SCREEN_CLOSED pid=5", "APK_SCREEN_CLOSED pid=6")):
+            with self.subTest(field=old):
+                self.assertNotEqual(completion_status(preview.replace(old, new), "framework-apk", screen), success)
+
     def test_service_bridge_requires_restart_authority_and_all_process_owners(self):
         provider = "RUNTIME_SERVICE_READY pid=3 uid=1001 instance=100\nRUNTIME_SERVICE_STOPPED instance=100\nRUNTIME_SERVICE_READY pid=3 uid=1001 instance=200\n"
         controller = "SERVICE_BRIDGE_CONTROLLER_OK pid=5 uid=1002 instance=100 control=authorized\n"

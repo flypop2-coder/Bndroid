@@ -1,3 +1,4 @@
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
@@ -32,7 +33,7 @@ import java.util.Properties;
  */
 public final class PackageStage {
     private static final String TAG = "bndroid-package";
-    private static final String CONTROL = "org.bndroid.core.IApplicationControl";
+    static final String CONTROL = "org.bndroid.core.IApplicationControl";
 
     private static void require(boolean condition, String problem) {
         if (!condition) throw new IllegalStateException(problem);
@@ -106,7 +107,7 @@ public final class PackageStage {
         return pkg;
     }
 
-    private static Configuration configuration() {
+    static Configuration configuration() {
         Configuration c = new Configuration();
         c.setToDefaults();
         c.setLocale(Locale.US);
@@ -124,7 +125,7 @@ public final class PackageStage {
         return c;
     }
 
-    private static void writeItem(Parcel target, Parcelable value) {
+    static void writeItem(Parcel target, Parcelable value) {
         int size = target.dataPosition();
         target.writeInt(0);
         target.writeTypedObject(value, 0);
@@ -137,12 +138,13 @@ public final class PackageStage {
     // Let the frozen AIDL proxy encode the complete platform-specific body.
     // Carry the real file descriptor through both Binder hops. The native
     // manager provides the two final start times after the parser is reaped.
-    private static final class BindWriter extends Binder {
+    static final class ThreadWriter extends Binder {
         private final Parcel target;
         private final int expectedCode;
         private boolean written;
+        private boolean binding;
 
-        BindWriter(Parcel target, int code) {
+        ThreadWriter(Parcel target, int code) {
             this.target = target;
             expectedCode = code;
         }
@@ -151,15 +153,27 @@ public final class PackageStage {
             require(!written && code == expectedCode && flags == IBinder.FLAG_ONEWAY, "bind contract");
             data.enforceInterface("android.app.IApplicationThread");
             int start = data.dataPosition();
-            int length = data.dataSize() - start - 16;
-            require(length > 0 && data.hasFileDescriptors(), "missing shared memory");
+            int length = data.dataSize() - start - (binding ? 16 : 0);
+            require(length > 0 && data.hasFileDescriptors() == binding, "thread parcel descriptors");
             target.writeInt(length);
             target.appendFrom(data, start, length);
             written = true;
             return true;
         }
 
-        void encode(ApplicationInfo app, FileDescriptor fd) throws Exception {
+        private Object proxy() throws Exception {
+            return Class.forName("android.app.IApplicationThread$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, this);
+        }
+
+        void schedule(Object transaction) throws Exception {
+            Class.forName("android.app.IApplicationThread")
+                    .getMethod("scheduleTransaction", transaction.getClass()).invoke(proxy(), transaction);
+            require(written, "client transaction serialization");
+        }
+
+        void encode(ApplicationInfo app, FileDescriptor fd, Bundle preview) throws Exception {
+            binding = true;
             Configuration config = configuration();
             Object compat = Class.forName("android.content.res.CompatibilityInfo")
                     .getConstructor(ApplicationInfo.class, int.class, int.class, boolean.class)
@@ -168,12 +182,13 @@ public final class PackageStage {
                     .getMethod("fromList", List.class).invoke(null, Collections.emptyList());
             Bundle settings = new Bundle();
             settings.putBundle("0", new Bundle());
-            Object proxy = Class.forName("android.app.IApplicationThread$Stub")
-                    .getMethod("asInterface", IBinder.class).invoke(null, this);
+            Object proxy = proxy();
+            ComponentName instrumentation = preview == null ? null :
+                    new ComponentName("org.bndroid.preview", "org.bndroid.preview.Preview");
             for (Method method : Class.forName("android.app.IApplicationThread").getMethods()) {
                 if (!method.getName().equals("bindApplication")) continue;
                 method.invoke(proxy, app.processName, app, null, null, false, providers,
-                        null, null, null, null, null, 0, false, false, false, false,
+                        instrumentation, null, preview, null, null, 0, false, false, false, false,
                         config, compat, null, settings, Build.UNKNOWN, null, null,
                         new long[0], new long[0], false, null, fd, 0L, 0L);
                 break;
@@ -204,7 +219,13 @@ public final class PackageStage {
                 if (activity.name.equals(spec.getProperty("launcher"))) launcher = activity;
             require(launcher != null, "missing installed activity");
             writeItem(data, launcher);
-            new BindWriter(data, Integer.parseInt(spec.getProperty("bind"))).encode(pkg.applicationInfo, fd);
+            Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
+            new ThreadWriter(data, Integer.parseInt(spec.getProperty("bind")))
+                    .encode(pkg.applicationInfo, fd, preview);
+            if (Boolean.parseBoolean(spec.getProperty("activity"))) {
+                ActivityStage.write(manager, data, launcher,
+                        Integer.parseInt(spec.getProperty("transaction")), preview != null);
+            }
             require(manager.transact(2, data, reply, 0), "package handoff");
             reply.readException();
             require(reply.dataAvail() == 0, "unexpected handoff reply");

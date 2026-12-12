@@ -113,6 +113,13 @@ def include_apk(inputs, work, contract):
         raise ValueError("Missing verified signing certificate")
     info.update(sha256=hashlib.sha256(data).hexdigest(), native=str(bool(libraries)).lower(),
                 bind=contract["transactions"]["APPLICATION_BIND"])
+    if os.environ.get("BNDROID_APK_ACTIVITY") == "1":
+        info.update(activity=True, transaction=contract["transactions"]["APPLICATION_TRANSACTION"])
+        screen = os.environ.get("BNDROID_APK_SCREEN")
+        if screen:
+            if screen not in ("--window", "--capture"):
+                raise ValueError("Unknown APK preview mode")
+            info.update(screen=screen[2:])
     app = "data/app/" + info["package"]
     files = {
         app + "/base.apk": data,
@@ -120,10 +127,17 @@ def include_apk(inputs, work, contract):
         "system/etc/bndroid-package.properties": "".join(f"{k}={v}\n" for k, v in info.items()).encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"]),
     }
+    if info.get("screen"):
+        if info["package"] == "org.bndroid.preview":
+            raise ValueError("APK name collides with the preview adapter")
+        build = Path(__file__).resolve().parents[1] / "fixtures/art-runtime/build-app.sh"
+        subprocess.run(["bash", build, "--preview", info["package"]], check=True,
+                       env={**os.environ, "BNDROID_ART_PROBE_DIR": str(work)}, timeout=120)
+        files["system/preview.apk"] = (work / "preview.apk").read_bytes()
     files.update({app + "/lib/arm64/" + name: elf for name, elf in libraries.items()})
     if files.keys() & inputs.keys() or not files["system/p.dex"].startswith(b"dex\n"):
         raise ValueError("Invalid staging DEX or existing rootfs package entry")
     inputs.update(files)
-    info.update(certificates=certificates, counter_demo=not local,
+    info.update(certificates=certificates, counter_demo=not local, native_demo=not local and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

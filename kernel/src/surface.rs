@@ -1528,7 +1528,7 @@ mod tests {
 
     #[cfg(not(feature = "mobile-ui-runtime"))]
     #[test]
-    fn first_full_frame_hands_off_once_and_reproduces_the_m27_home_scene() {
+    fn first_full_frame_hands_off_once_and_reproduces_the_m27_home_surface() {
         let mut expected = vec![0_u32; PIXEL_COUNT];
         render_boot_splash(&mut expected).unwrap();
         let mut scene = expected.clone();
@@ -1547,8 +1547,26 @@ mod tests {
         assert_eq!(evidence.raster_writes, 76_544 + 48 * 208 + 3 * 72 * 176);
         assert_eq!(session.last_frame_id(), Some(1));
         assert_eq!(session.commits(), 1);
+        // Only the original 320x480 boot scene already contains the M27
+        // surface. Check the entire replacement and untouched surroundings
+        // separately on the larger APK display.
+        if cfg!(feature = "apk-display") {
+            for y in 64..432 {
+                for x in 56..264 {
+                    expected[y * WIDTH + x] = match (x, y) {
+                        (_, 64..112) => COLOR_PHONE_HEADER,
+                        (72..248, 132..204) => COLOR_CARD_CYAN,
+                        (72..248, 220..292) => COLOR_CARD_PURPLE,
+                        (72..248, 308..380) => COLOR_CARD_GREEN,
+                        _ => COLOR_PHONE_SCREEN,
+                    };
+                }
+            }
+            assert_eq!(pixel_digest(&scene), pixel_digest(&expected));
+        } else {
+            assert_eq!(pixel_digest(&scene), 0x6ef9_c2b7_d15f_de25);
+        }
         assert_eq!(scene, expected);
-        assert_eq!(pixel_digest(&scene), 0x6ef9_c2b7_d15f_de25);
     }
 
     #[test]

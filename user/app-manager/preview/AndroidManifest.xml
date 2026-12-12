@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.bndroid.preview" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
+    <application android:hasCode="true" android:allowBackup="false"/>
+    <instrumentation android:name=".Preview" android:targetPackage="org.bndroid.target"/>
+</manifest>

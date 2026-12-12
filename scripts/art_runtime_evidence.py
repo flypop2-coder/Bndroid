@@ -19,6 +19,8 @@ def complete_lines(text, line):
 
 
 def apk_status(text, package, attached, client, exits):
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION", text, re.MULTILINE):
+        return "apk-runtime-crash"
     registered = parse_marker(text, "APK_REGISTERED")
     sent = parse_marker(text, "APK_BIND_SENT")
     bound = parse_marker(text, "APK_BOUND")
@@ -45,7 +47,7 @@ def apk_status(text, package, attached, client, exits):
             or int(bound.get("on_create_ns", "0")) <= 0):
         return "invalid-apk-bind"
     if (control.get("pid") != client["pid"] or control.get("app_pid") != attached["pid"]
-            or control.get("phase") != "6" or control.get("unauthorized_finish") != "1"):
+            or control.get("phase") != ("8" if package.get("activity") else "6") or control.get("unauthorized_finish") != "1"):
         return "invalid-apk-controller"
     ready = "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=4 profile=1"
     if complete_lines(text, ready) != 1:
@@ -67,15 +69,64 @@ def apk_status(text, package, attached, client, exits):
                 or any(result.get(k) != bound[k] for k in ("pid", "uid", "package"))
                 or any(result.get(k) != "1" for k in ("resources", "package_info", "class_loader", "main_looper"))):
             return "invalid-apk-code-proof"
+        if package.get("native_demo"):
+            path = f"/data/app/{package['package']}/lib/arm64/libcounter.so"
+            native = re.findall(rf"^ANDROID_LOG pid={app} buffer=0 priority=4 tag=bndroid-counter "
+                                rf"message=COUNTER_JNI_OK uid={bound['uid']} library={re.escape(path)} "
+                                r"base=([0-9a-f]{1,16}) wx=1 relro=1$", text, re.MULTILINE)
+            if (len(native) != 1 or int(native[0], 16) % 4096 or not 2**35 <= int(native[0], 16) < 2**39
+                    or path[1:] not in package["inputs"] or package.get("native") != "true"):
+                return "invalid-apk-jni"
+            ordered.append("message=COUNTER_JNI_OK ")
         ordered.append(line)
-    ordered.extend(["APK_BOUND ", ready, "APK_CONTROL_OK ", "ACTIVITY_THREAD_CLIENT_OK "])
+    ordered.append("APK_BOUND ")
+    if package.get("activity"):
+        started = parse_marker(text, "APK_ACTIVITY_STARTED")
+        launch = parse_marker(text, "APK_ACTIVITY_SENT")
+        screen = parse_marker(text, "APK_DISPLAY_INFO")
+        if (not started or not launch or any(record.get("launcher") != package["launcher"] or
+                any(record.get(k) != attached[k] for k in ("pid", "uid", "seq")) for record in (started, launch))
+                or started.get("callback_pid") != "0" or started.get("display") != "0"):
+            return "invalid-activity-launch"
+        if not screen or [screen.get(k) for k in ("id", "width", "height", "density")] != ["0", "720", "1600", "320"]:
+            return "invalid-activity-display"
+        ordered.append("APK_ACTIVITY_SENT ")
+        if package["counter_demo"]:
+            line = (f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-counter "
+                    f"message=COUNTER_ACTIVITY_OK package={package['package']} pid={attached['pid']} layout=1 started=1")
+            if complete_lines(text, line) != 1:
+                return "missing-counter-activity"
+            ordered.append(line)
+        if package.get("screen"):
+            ordered.append("APK_ACTIVITY_RESUMED ")
+        ordered.append("APK_ACTIVITY_STARTED ")
+    ordered.extend([ready, "APK_CONTROL_OK ", "ACTIVITY_THREAD_CLIENT_OK "])
+    if package.get("screen"):
+        resumed = parse_marker(text, "APK_ACTIVITY_RESUMED")
+        closed = parse_marker(text, "APK_SCREEN_CLOSED")
+        if (not resumed or not closed or resumed.get("launcher") != package["launcher"]
+                or resumed.get("seq") != attached["seq"] or closed.get("app_pid") != attached["pid"]
+                or closed.get("pid") != client["pid"] or int(closed.get("frames", 0)) < 1
+                or complete_lines(text, "APK_FRAME seq=1 touches=0") != 1):
+            return "missing-screen-proof"
+        ordered.append("APK_FRAME seq=1 ")
+        if package["counter_demo"] and package["screen"] == "capture":
+            if closed.get("touches") != "2" or int(closed["frames"]) < 5:
+                return "missing-preview-input"
+            for touches in (1, 2):
+                frames = re.findall(rf"^APK_FRAME seq=(\d+) touches={touches}$", text, re.MULTILINE)
+                if not frames or int(frames[0]) > int(closed["frames"]):
+                    return "missing-preview-input"
+                ordered.append(f"APK_FRAME seq={frames[0]} touches={touches}")
+        ordered.append("APK_SCREEN_CLOSED ")
     positions = [text.index(marker) for marker in ordered]
     if positions != sorted(positions):
         return "invalid-apk-order"
+    fds = 3 if package.get("screen") else 2
     binder = parse_marker(text, "LINUX_BINDER_OK")
     if (not binder or any(int(binder.get(key, 0)) < minimum for key, minimum in
             (("opened", 5), ("oneway", 3), ("submitted", 20), ("replied", 16),
-             ("fds_submitted", 2), ("fds_delivered", 2))) or binder.get("fd_install_failures") != "0"):
+             ("fds_submitted", fds), ("fds_delivered", fds))) or binder.get("fd_install_failures") != "0"):
         return "missing-apk-transport-proof"
     return None
 
@@ -436,12 +487,23 @@ def main():
     status = "timeout"
     if mode not in ("java", "managed", "memory", "memfd", "binder", "poll", "properties", "help", "framework", "framework-help", "framework-identities", "framework-services", "framework-bridge", "framework-client", "framework-activitythread", "framework-apk", "signals", "signal-bad-frame", "signal-bad-pc", "signal-bad-fp", "signal-default", "signal-guard"):
         raise SystemExit("Unknown ART mode")
-    with tempfile.NamedTemporaryFile(prefix="bndroid-art-entropy-") as entropy:
+    capture = package is not None and package.get("screen") == "capture"
+    window = package is not None and package.get("screen") == "window"
+    if window and "BNDROID_QEMU_TIMEOUT_SECONDS" not in os.environ:
+        timeout += 600
+    screenshots = {}
+    capture_error = None
+    command = sys.argv[2:]
+    with tempfile.TemporaryDirectory(prefix="bndroid-", dir="/tmp") as temporary, \
+            tempfile.NamedTemporaryFile(prefix="bndroid-art-entropy-") as entropy:
+        if capture:
+            socket = Path(temporary) / "qmp.sock"
+            command += ["-qmp", f"unix:{socket},server=on,wait=off"]
         entropy.write(os.urandom(65536))
         entropy.flush()
         try:
             with (artifacts / "qemu.log").open("wb") as output:
-                process = subprocess.Popen(sys.argv[2:] + ["-fw_cfg", f"name=opt/bndroid/entropy,file={entropy.name}"], stdout=output, stderr=subprocess.STDOUT)
+                process = subprocess.Popen(command + ["-fw_cfg", f"name=opt/bndroid/entropy,file={entropy.name}"], stdout=output, stderr=subprocess.STDOUT)
             started = time.monotonic()
             deadline = started + timeout
             serial = artifacts / "serial.log"
@@ -457,12 +519,26 @@ def main():
                         pending += stream.read()
                         offset = stream.tell()
                 lines, _, pending = pending.rpartition(b"\n")
+                if not exited and re.search(rb"^APK_FRAME seq=1 touches=0\r?$", lines, re.MULTILINE):
+                    if window:
+                        print("Application visible. Click inside QEMU. Press F12 to finish.", flush=True)
+                    elif capture:
+                        import android_preview
+                        try:
+                            screenshots = android_preview.capture(socket, artifacts, package["counter_demo"],
+                                                                  min(deadline, time.monotonic() + 60))
+                        except (OSError, ValueError, RuntimeError, SystemExit) as error:
+                            capture_error = str(error)
+                            print(f"Preview capture failed: {error}", file=sys.stderr)
                 if not exited and not any(marker in lines for marker in (
-                        b"BIONIC_DYNAMIC_RUNTIME_OK ", b"LINUX_RUNTIME_FAILURE_CLEANUP ",
+                        b"BIONIC_DYNAMIC_RUNTIME_OK ", b"LINUX_RUNTIME_FAILURE_CLEANUP ", b"APK_SESSION_FAILED ",
                         b"kernel panic:", b"panicked at", b"boot error:", b"fatal exception:")):
                     time.sleep(0.05)
                     continue
                 text = serial.read_text(errors="replace").replace("\r", "") if serial.exists() else ""
+                if mode == "framework-apk" and complete_lines(text, "APK_SESSION_FAILED reason=application-exit uid=10000"):
+                    status = "apk-application-exit"
+                    break
                 if mode.startswith("signal-"):
                     completed = signal_failure_status(text, mode)
                     if completed is not None:
@@ -489,6 +565,8 @@ def main():
                     process.wait()
     text = serial.read_text(errors="replace").replace("\r", "") if serial.exists() else ""
     unchanged = hashlib.sha256(disk.read_bytes()).hexdigest() == original_hash
+    if capture and not screenshots and status == mode + "-passed":
+        status = "capture-failed"
     if not unchanged and status == mode + "-passed":
         status = "disk-modified"
     summary = {"status": status, "elapsed_seconds": round(time.monotonic() - started, 3),
@@ -501,6 +579,11 @@ def main():
                "service_manager_verified": mode in ("framework-services", "framework-bridge", "framework-client", "framework-activitythread", "framework-apk") and status == mode + "-passed",
                "activity_thread_attach_verified": mode in ("framework-activitythread", "framework-apk") and status == mode + "-passed",
                "apk_application_bound_verified": mode == "framework-apk" and status == "framework-apk-passed",
+               "activity_started_verified": bool(package and package.get("activity") and status == "framework-apk-passed"),
+               "software_preview_verified": bool(package and package.get("screen") and status == "framework-apk-passed"),
+               "screenshots": screenshots, "capture_error": capture_error,
+               "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),
+               "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_application_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),
                "package": package,
                "service_bridge_verified": mode in ("framework-bridge", "framework-client") and status == mode + "-passed",
@@ -517,12 +600,16 @@ def main():
                "android_errors": re.findall(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=[67] tag=(.*)\n", text, re.MULTILINE)[-16:],
                "unsupported_syscalls": sorted(set(map(int, re.findall(r"LINUX_SYSCALL_UNSUPPORTED pid=\d+ number=(\d+)", text)))),
                "fault": diagnostic_record(text, "LINUX_USER_FAULT"),
+               "application_exit": diagnostic_record(text, "APK_PROCESS_END"),
+               "fatal_signal": diagnostic_record(text, "LINUX_SIGNAL_FATAL"),
                "cleanup": diagnostic_record(text, "LINUX_RUNTIME_FAILURE_CLEANUP"),
                "signals": diagnostic_record(text, "LINUX_SIGNALS_OK"),
                "paging": diagnostic_record(text, "LINUX_PAGING_OK"),
                "runtime": diagnostic_record(text, "BIONIC_DYNAMIC_RUNTIME_OK")}
     (artifacts / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"ART_RUNTIME_RESULT status={status} evidence={artifacts}")
+    for image in screenshots:
+        print(f"Guest screen saved to {artifacts / image}")
     if status != mode + "-passed" or not unchanged:
         print("\n".join(text.splitlines()[-45:]), file=sys.stderr)
         return 1

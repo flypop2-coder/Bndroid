@@ -7,21 +7,29 @@
 
 #define OK(expr) ((expr) == STATUS_OK)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
-#define TRY(expr) do { binder_status_t status_ = (expr); if (status_ != STATUS_OK) return status_; } while (0)
+#define TRY(expr)                                                                                          \
+    do {                                                                                                   \
+        binder_status_t status_ = (expr);                                                                  \
+        if (status_ != STATUS_OK)                                                                          \
+            return status_;                                                                                \
+    } while (0)
 
-struct string { char text[512]; int32_t length; };
+struct string {
+    char text[512];
+    int32_t length;
+};
 static bool allocate_string(void *opaque, int32_t length, char **buffer) {
     struct string *value = opaque;
-    if (length < 1 || length > (int32_t)sizeof(value->text)) return false;
+    if (length < 1 || length > (int32_t)sizeof(value->text))
+        return false;
     *buffer = value->text;
     value->length = length;
     return true;
 }
 
 static bool read_string(const AParcel *in, struct string *value) {
-    return OK(AParcel_readString(in, value, allocate_string))
-        && value->length > 1 && value->text[value->length - 1] == 0
-        && !memchr(value->text, 0, value->length - 1);
+    return OK(AParcel_readString(in, value, allocate_string)) && value->length > 1 &&
+           value->text[value->length - 1] == 0 && !memchr(value->text, 0, value->length - 1);
 }
 
 static bool matches(const AParcel *in, const char *expected) {
@@ -37,7 +45,8 @@ bool package_load_splits(struct package *pkg) {
     // Encoded from the same image's permissions/platform.xml. It contains
     // compatibility metadata only and confers no permission on a caller.
     FILE *file = fopen("/system/etc/bndroid-splits.bin", "rb");
-    if (!file) return false;
+    if (!file)
+        return false;
     uint8_t *data = malloc(65536);
     size_t size = data ? fread(data, 1, 65536, file) : 0;
     bool valid = size >= 4 && size < 65536 && !(size & 3) && !ferror(file);
@@ -51,11 +60,28 @@ bool package_load_splits(struct package *pkg) {
 }
 
 void package_close(struct package *pkg) {
-    if (pkg->splits) AParcel_delete(pkg->splits);
-    if (pkg->application) AParcel_delete(pkg->application);
-    if (pkg->activity) AParcel_delete(pkg->activity);
-    if (pkg->info) AParcel_delete(pkg->info);
-    if (pkg->bind) AParcel_delete(pkg->bind);
+    if (pkg->splits)
+        AParcel_delete(pkg->splits);
+    if (pkg->application)
+        AParcel_delete(pkg->application);
+    if (pkg->activity)
+        AParcel_delete(pkg->activity);
+    if (pkg->info)
+        AParcel_delete(pkg->info);
+    if (pkg->bind)
+        AParcel_delete(pkg->bind);
+    if (pkg->settings)
+        AParcel_delete(pkg->settings);
+    if (pkg->scale)
+        AParcel_delete(pkg->scale);
+    if (pkg->preview)
+        AParcel_delete(pkg->preview);
+    if (pkg->instrumentation)
+        AParcel_delete(pkg->instrumentation);
+    if (pkg->display)
+        AParcel_delete(pkg->display);
+    if (pkg->transaction)
+        AParcel_delete(pkg->transaction);
     *pkg = (struct package){0};
 }
 
@@ -64,11 +90,12 @@ static bool take_item(const AParcel *in, AParcel **item) {
     if (!OK(AParcel_readInt32(in, &length)) || length < 4 || length > 262144 || (length & 3))
         return false;
     int32_t at = AParcel_getDataPosition(in);
-    if (at < 0 || length > AParcel_getDataSize(in) - at) return false;
+    if (at < 0 || length > AParcel_getDataSize(in) - at)
+        return false;
     *item = AParcel_create();
     // appendFrom duplicates descriptor ownership before the caller exits.
-    return *item && OK(AParcel_appendFrom(in, *item, at, length))
-        && OK(AParcel_setDataPosition(in, at + length));
+    return *item && OK(AParcel_appendFrom(in, *item, at, length)) &&
+           OK(AParcel_setDataPosition(in, at + length));
 }
 
 binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out) {
@@ -77,15 +104,18 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 1 || !matches(in, pkg->name)
-            || !matches(in, pkg->launcher) || !matches(in, pkg->digest)
-            || !OK(AParcel_readInt32(in, &uid)) || uid != (int32_t)state[2]
-            || !OK(AParcel_readInt32(in, &target)) || target != pkg->target
-            || !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 1 || !matches(in, pkg->name) ||
+        !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
+        uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
+        !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     struct package next = {0};
-    if (!take_item(in, &next.application) || !take_item(in, &next.info)
-            || !take_item(in, &next.activity) || !take_item(in, &next.bind) || !END(in)) {
+    if (!take_item(in, &next.application) || !take_item(in, &next.info) || !take_item(in, &next.activity) ||
+        !take_item(in, &next.bind) ||
+        (pkg->screen && (!take_item(in, &next.instrumentation) || !take_item(in, &next.preview))) ||
+        (pkg->launch_activity && (!take_item(in, &next.display) || !take_item(in, &next.settings) ||
+                                  !take_item(in, &next.scale) || !take_item(in, &next.transaction))) ||
+        !END(in)) {
         package_close(&next);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     }
@@ -93,20 +123,32 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
     pkg->info = next.info;
     pkg->activity = next.activity;
     pkg->bind = next.bind;
-    printf("APK_REGISTERED pid=%u package=%s launcher=%s target=%d version=%" PRId64
-           " uid=%d sha256=%s\n", pid, pkg->name, pkg->launcher, target, version, uid, pkg->digest);
+    pkg->instrumentation = next.instrumentation;
+    pkg->preview = next.preview;
+    pkg->transaction = next.transaction;
+    pkg->display = next.display;
+    pkg->settings = next.settings;
+    pkg->scale = next.scale;
+    printf("APK_REGISTERED pid=%u package=%s launcher=%s target=%d version=%" PRId64 " uid=%d sha256=%s\n",
+           pid, pkg->name, pkg->launcher, target, version, uid, pkg->digest);
     return platform_status(out, EX_NONE);
 }
 
 binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elapsed, int64_t uptime) {
     AParcel *request = NULL, *reply = NULL;
     binder_status_t result = AIBinder_prepareTransaction(thread, &request);
-    if (OK(result)) result = append(pkg->bind, request);
-    if (OK(result)) result = AParcel_writeInt64(request, elapsed);
-    if (OK(result)) result = AParcel_writeInt64(request, uptime);
-    if (OK(result)) result = AIBinder_transact(thread, APPLICATION_BIND, &request, &reply, FLAG_ONEWAY);
-    if (request) AParcel_delete(request);
-    if (reply) AParcel_delete(reply);
+    if (OK(result))
+        result = append(pkg->bind, request);
+    if (OK(result))
+        result = AParcel_writeInt64(request, elapsed);
+    if (OK(result))
+        result = AParcel_writeInt64(request, uptime);
+    if (OK(result))
+        result = AIBinder_transact(thread, APPLICATION_BIND, &request, &reply, FLAG_ONEWAY);
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
     if (OK(result)) {
         AParcel_delete(pkg->bind);
         pkg->bind = NULL;
@@ -114,64 +156,216 @@ binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elap
     return result;
 }
 
+binder_status_t package_launch(struct package *pkg, AIBinder *thread) {
+    if (!pkg->transaction)
+        return STATUS_BAD_VALUE;
+    AParcel *request = NULL, *reply = NULL;
+    binder_status_t result = AIBinder_prepareTransaction(thread, &request);
+    if (OK(result))
+        result = append(pkg->transaction, request);
+    if (OK(result))
+        result = AIBinder_transact(thread, APPLICATION_TRANSACTION, &request, &reply, FLAG_ONEWAY);
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
+    if (OK(result)) {
+        AParcel_delete(pkg->transaction);
+        pkg->transaction = NULL;
+    }
+    return result;
+}
+
+binder_status_t package_report_optimization(AIBinder *application, const AParcel *in) {
+    AIBinder *thread = NULL;
+    TRY(AParcel_readStrongBinder(in, &thread));
+    bool valid = thread && thread == application;
+    if (thread)
+        AIBinder_decStrong(thread);
+    if (!valid)
+        return STATUS_PERMISSION_DENIED;
+    struct string filter, reason;
+    if (!read_string(in, &filter) || !read_string(in, &reason) || !END(in))
+        return STATUS_BAD_VALUE;
+    // These labels are untrusted. Keep diagnostic output on a single line.
+    const char *accepted = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-+.";
+    if (strspn(filter.text, accepted) != strlen(filter.text) ||
+        strspn(reason.text, accepted) != strlen(reason.text))
+        return STATUS_BAD_VALUE;
+    printf("APK_OPTIMIZATION filter=%s reason=%s\n", filter.text, reason.text);
+    return STATUS_OK;
+}
+
+binder_status_t package_provider(struct package *pkg, AIBinder *app, const AParcel *in, AParcel *out) {
+    AIBinder *caller = NULL;
+    TRY(AParcel_readStrongBinder(in, &caller));
+    bool valid = caller && !AIBinder_lt(app, caller) && !AIBinder_lt(caller, app);
+    if (caller)
+        AIBinder_decStrong(caller);
+    if (!valid || !matches(in, pkg->name))
+        return platform_status(out, EX_SECURITY);
+    struct string authority;
+    int32_t user;
+    bool stable;
+    if (!read_string(in, &authority) || !OK(AParcel_readInt32(in, &user)) ||
+        !OK(AParcel_readBool(in, &stable)) || !END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    TRY(platform_status(out, EX_NONE));
+    if (user != 0 || strcmp(authority.text, "settings") != 0)
+        return AParcel_writeInt32(out, 0);
+    printf("APK_SETTINGS_PROVIDER user=0 stable=%d\n", stable);
+    return append(pkg->settings, out);
+}
+
+binder_status_t package_setting(struct package *pkg, transaction_code_t code, const AParcel *in,
+                                AParcel *out) {
+    if (code != PROVIDER_CALL)
+        return STATUS_UNKNOWN_TRANSACTION;
+    // AttributionSourceState uses a bounded AIDL size prefix. Authority
+    // comes from the real Binder caller, never from delegated attribution.
+    int32_t at = AParcel_getDataPosition(in), size, pid, uid, device, extras;
+    if (at < 0 || !OK(AParcel_readInt32(in, &size)) || size < 16 || (size & 3) ||
+        size > AParcel_getDataSize(in) - at || !OK(AParcel_readInt32(in, &pid)) ||
+        !OK(AParcel_readInt32(in, &uid)) || !OK(AParcel_readInt32(in, &device)) || device != 0 ||
+        uid != (int32_t)AIBinder_getCallingUid() || (pid != -1 && pid != AIBinder_getCallingPid()) ||
+        !matches(in, pkg->name) || AParcel_getDataPosition(in) > at + size ||
+        !OK(AParcel_setDataPosition(in, at + size)))
+        return platform_status(out, EX_SECURITY);
+    struct string method, key = {0};
+    if (!matches(in, "settings") || !read_string(in, &method))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    bool list = strcmp(method.text, "LIST_config") == 0;
+    int32_t null_arg;
+    if ((list ? !OK(AParcel_readInt32(in, &null_arg)) || null_arg != -1 : !read_string(in, &key)) ||
+        !OK(AParcel_readInt32(in, &extras)))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    int32_t remaining = AParcel_getDataSize(in) - AParcel_getDataPosition(in);
+    // Android 16 wraps a nonempty Bundle with a magic word and a trailing
+    // hasIntent flag. Every user sees the same fixed public defaults.
+    // There are no device configuration overrides to list.
+    if (extras < -1 || extras > 16384 || (extras > 0 && (extras & 3)) ||
+        remaining != (extras > 0 ? extras + 8 : 0))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if (extras > 0) {
+        int32_t magic, has_intent;
+        if (!OK(AParcel_readInt32(in, &magic)) || magic != 0x4c444e42 ||
+            !OK(AParcel_setDataPosition(in, AParcel_getDataPosition(in) + extras)) ||
+            !OK(AParcel_readInt32(in, &has_intent)) || has_intent != 0 || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
+    bool global = strcmp(method.text, "GET_global") == 0, system = strcmp(method.text, "GET_system") == 0;
+    if (!list && !global && !system && strcmp(method.text, "GET_secure") != 0 &&
+        strcmp(method.text, "GET_config") != 0)
+        return platform_status(out, EX_SECURITY);
+    TRY(platform_status(out, EX_NONE));
+    bool scale = (system && strcmp(key.text, "font_scale") == 0) ||
+                 (global && (strcmp(key.text, "window_animation_scale") == 0 ||
+                             strcmp(key.text, "transition_animation_scale") == 0 ||
+                             strcmp(key.text, "animator_duration_scale") == 0));
+    // ContentProviderProxy.readBundle expects the Bundle body directly.
+    // Skip the typed-object presence word written by the package stage.
+    if (scale)
+        return AParcel_appendFrom(pkg->scale, out, 4, AParcel_getDataSize(pkg->scale) - 4);
+    return AParcel_writeInt32(out, 0); // Empty Bundle for an unset key
+}
+
+binder_status_t package_check_permission(const AParcel *in, AParcel *out) {
+    struct string permission;
+    int32_t pid, uid, device;
+    if (!read_string(in, &permission) || !OK(AParcel_readInt32(in, &pid)) ||
+        !OK(AParcel_readInt32(in, &uid)) || !OK(AParcel_readInt32(in, &device)) || !END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    // No permission grants exist for this offline package profile, including
+    // permissions requested in its manifest or checks on virtual devices.
+    TRY(platform_status(out, EX_NONE));
+    return AParcel_writeInt32(out, -1); // PackageManager.PERMISSION_DENIED
+}
+
 binder_status_t package_permissions(struct package *pkg, transaction_code_t code, const AParcel *in,
                                     AParcel *out) {
-    if (code != PERMISSION_SPLITS) return STATUS_UNKNOWN_TRANSACTION;
-    if (!END(in)) return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if (code != PERMISSION_SPLITS)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
     TRY(platform_status(out, EX_NONE));
     return append(pkg->splits, out);
 }
 
 // Only the current installed package for user 0 is visible to this profile.
 // No permission, installation or component mutations are exposed over Binder.
-binder_status_t package_query(struct package *pkg, transaction_code_t code, const AParcel *in,
-                              AParcel *out, int32_t uid) {
+binder_status_t package_query(struct package *pkg, transaction_code_t code, const AParcel *in, AParcel *out,
+                              int32_t uid) {
     struct string name, component;
     int32_t value;
     int64_t flags;
     switch (code) {
-        case PM_PACKAGES_FOR_UID:
-            TRY(AParcel_readInt32(in, &value));
-            if (!END(in)) return STATUS_BAD_VALUE;
-            TRY(platform_status(out, EX_NONE));
-            if (value != uid) return AParcel_writeInt32(out, -1);
-            TRY(AParcel_writeInt32(out, 1));
-            return AParcel_writeString(out, pkg->name, (int32_t)strlen(pkg->name));
-        case PM_HAS_FEATURE:
-        case PM_IS_INSTANT:
-        case PM_NOTIFY_USE:
-            if (!read_string(in, &name) || !OK(AParcel_readInt32(in, &value)) || !END(in))
-                return STATUS_BAD_VALUE;
-            if (code == PM_NOTIFY_USE) {
-                if (strcmp(name.text, pkg->name) != 0 || value < 0) return STATUS_PERMISSION_DENIED;
-                printf("APK_USE package=%s reason=%d\n", pkg->name, value);
-                return STATUS_OK;
-            }
-            // The product currently registers no optional system features and
-            // admits installed (non-instant) packages only.
-            TRY(platform_status(out, EX_NONE));
-            return AParcel_writeBool(out, false);
-        case PM_ACTIVITY_INFO:
-            TRY(AParcel_readInt32(in, &value));
-            if (value != 1) return platform_status(out, EX_ILLEGAL_ARGUMENT);
-            break;
-        case PM_APPLICATION_INFO:
-        case PM_PACKAGE_INFO:
-        case PM_PACKAGE_UID:
-            break;
-        default:
-            fprintf(stderr, "APK_PM_UNSUPPORTED code=%u\n", code);
-            return STATUS_UNKNOWN_TRANSACTION;
+    case PM_INSTRUMENTATION:
+        if (!pkg->screen || !OK(AParcel_readInt32(in, &value)) || value != 1 ||
+            !matches(in, "org.bndroid.preview") || !matches(in, "org.bndroid.preview.Preview") ||
+            !OK(AParcel_readInt32(in, &value)) || !OK(AParcel_readInt32(in, &value)) || value != 0 ||
+            !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        TRY(platform_status(out, EX_NONE));
+        return append(pkg->instrumentation, out);
+    case PM_SDK_SANDBOX:
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeString(out, NULL, -1);
+    case PM_PACKAGES_FOR_UID:
+        TRY(AParcel_readInt32(in, &value));
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        if (value != uid)
+            return AParcel_writeInt32(out, -1);
+        TRY(AParcel_writeInt32(out, 1));
+        return AParcel_writeString(out, pkg->name, (int32_t)strlen(pkg->name));
+    case PM_HAS_FEATURE:
+    case PM_IS_INSTANT:
+    case PM_NOTIFY_USE:
+        if (!read_string(in, &name) || !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return STATUS_BAD_VALUE;
+        if (code == PM_NOTIFY_USE) {
+            bool adapter = pkg->screen && strcmp(name.text, "org.bndroid.preview") == 0;
+            if ((!adapter && strcmp(name.text, pkg->name) != 0) || value < 0)
+                return STATUS_PERMISSION_DENIED;
+            printf("APK_USE package=%s reason=%d\n", pkg->name, value);
+            return STATUS_OK;
+        }
+        // The product currently registers no optional system features and
+        // admits installed (non-instant) packages only.
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeBool(out, false);
+    case PM_ACTIVITY_INFO:
+        TRY(AParcel_readInt32(in, &value));
+        if (value != 1)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        break;
+    case PM_APPLICATION_INFO:
+    case PM_PACKAGE_INFO:
+    case PM_PACKAGE_UID:
+        break;
+    default:
+        fprintf(stderr, "APK_PM_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
     }
-    if (!read_string(in, &name) || (code == PM_ACTIVITY_INFO && !read_string(in, &component))
-            || !OK(AParcel_readInt64(in, &flags)) || !OK(AParcel_readInt32(in, &value)) || !END(in))
+    if (!read_string(in, &name) || (code == PM_ACTIVITY_INFO && !read_string(in, &component)) ||
+        !OK(AParcel_readInt64(in, &flags)) || !OK(AParcel_readInt32(in, &value)) || !END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
-    bool found = value == 0 && strcmp(name.text, pkg->name) == 0
-        && (code != PM_ACTIVITY_INFO || strcmp(component.text, pkg->launcher) == 0);
+    bool found = value == 0 && strcmp(name.text, pkg->name) == 0 &&
+                 (code != PM_ACTIVITY_INFO || strcmp(component.text, pkg->launcher) == 0);
     TRY(platform_status(out, EX_NONE));
-    if (code == PM_PACKAGE_UID) return AParcel_writeInt32(out, found ? uid : -1);
-    if (!found) return AParcel_writeInt32(out, 0);
+    if (pkg->screen && code == PM_APPLICATION_INFO && value == 0 &&
+        strcmp(name.text, "org.bndroid.preview") == 0)
+        return append(pkg->preview, out);
+    if (code == PM_PACKAGE_UID)
+        return AParcel_writeInt32(out, found ? uid : -1);
+    if (!found)
+        return AParcel_writeInt32(out, 0);
     printf("APK_QUERY package=%s code=%u flags=%" PRId64 "\n", pkg->name, code, flags);
-    return append(code == PM_ACTIVITY_INFO ? pkg->activity :
-                  code == PM_APPLICATION_INFO ? pkg->application : pkg->info, out);
+    return append(code == PM_ACTIVITY_INFO      ? pkg->activity
+                  : code == PM_APPLICATION_INFO ? pkg->application
+                                                : pkg->info,
+                  out);
 }

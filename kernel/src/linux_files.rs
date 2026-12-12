@@ -84,23 +84,49 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
 }
 #[cfg(feature = "art-runtime")]
 fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
-    let kind = file(r[0])?.unix_socket_type()?;
-    let value: u32 = match (r[1], r[2]) {
-        (1, 3) => kind, // SO_TYPE
-        (1, 4) => 0,    // SO_ERROR, no asynchronous transport errors
-        (1, 30) => 0,   // SO_ACCEPTCONN
-        (1, 38) => 0,   // SO_PROTOCOL
-        (1, 39) => 1,   // SO_DOMAIN (AF_UNIX)
-        _ => return Err(92),
+    let socket = file(r[0])?;
+    let kind = socket.unix_socket_type()?;
+    let mut bytes = [0; 16];
+    let timeout = r[1] == 1 && matches!(r[2], 20 | 21);
+    if r[8] == 208 {
+        if !timeout {
+            return Err(92);
+        }
+        if r[4] < 16 {
+            return Err(EINVAL);
+        }
+        input(r[3], &mut bytes)?;
+        return socket.set_socket_timeout(
+            r[2] == 21,
+            i64::from_le_bytes(bytes[..8].try_into().unwrap()),
+            i64::from_le_bytes(bytes[8..].try_into().unwrap()),
+        );
+    }
+    let width = if timeout {
+        let [seconds, micros] = socket.socket_timeout(r[2] == 21)?;
+        bytes[..8].copy_from_slice(&seconds.to_le_bytes());
+        bytes[8..].copy_from_slice(&micros.to_le_bytes());
+        16
+    } else {
+        let value: u32 = match (r[1], r[2]) {
+            (1, 3) => kind, // SO_TYPE
+            (1, 4) => 0,    // SO_ERROR, no asynchronous transport errors
+            (1, 30) => 0,   // SO_ACCEPTCONN
+            (1, 38) => 0,   // SO_PROTOCOL
+            (1, 39) => 1,   // SO_DOMAIN (AF_UNIX)
+            _ => return Err(92),
+        };
+        bytes[..4].copy_from_slice(&value.to_le_bytes());
+        4
     };
     let mut size = [0; 4];
     input(r[4], &mut size)?;
-    let length = i32::from_le_bytes(size).min(4);
+    let length = i32::from_le_bytes(size).min(width);
     if length < 0 {
         return Err(EINVAL);
     }
     if length != 0 {
-        out(r[3], &value.to_le_bytes()[..length as usize])?;
+        out(r[3], &bytes[..length as usize])?;
     }
     out(r[4], &length.to_le_bytes())?;
     Ok(0)
@@ -227,6 +253,10 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             Target::Memory { length, .. } => Ok(length),
             _ => Err(25),
         }),
+        #[cfg(feature = "apk-display")]
+        29 if matches!(r[1], 0xb740..=0xb742) => {
+            file(r[0]).and_then(|file| crate::linux_display::ioctl(&file, r[1], r[2]))
+        }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
         43 => statfs_path(r[0], r[1]),
         44 => file_statfs(r[0], r[1]),
@@ -265,7 +295,7 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             crate::linux_property_service::recv(&f, r[1], r[2], r[3])
         }),
         #[cfg(feature = "art-runtime")]
-        209 => socket_option(r),
+        208 | 209 => socket_option(r),
         #[cfg(feature = "art-runtime")]
         210 => file(r[0]).and_then(|socket| socket.shutdown(r[1])),
         222 if r[3] & 0x20 == 0 => mmap_file(r[..6].try_into().unwrap()),

@@ -162,10 +162,14 @@ fn exported_handle_calls_return_to_original_pointer_and_can_be_passed_back() {
     let s = endpoint(&mut r, 1);
     let c = endpoint(&mut r, 2);
     r.set_manager(s, 100, 101).unwrap();
+    let client = r.index(c).unwrap();
+    r.connections[client].identity.security_context = "u:r:source:s0";
     send(&mut r, c, 2, packet(0, &[]));
     let request = read(&mut r, s, 1);
     free(&mut r, s, &request);
-    reply(&mut r, s, 1, packet(0, &[(TYPE_BINDER, 200, 201)]));
+    let mut export = packet(0, &[(TYPE_BINDER, 200, 201)]);
+    put32(&mut export.1, 4, 0x1100);
+    reply(&mut r, s, 1, export);
     let response = read(&mut r, c, 2);
     let handle = retained_handle(&mut r, c, &response, 0, true);
     assert_eq!(tx(&response).offsets, tx(&response).data + 24);
@@ -178,7 +182,9 @@ fn exported_handle_calls_return_to_original_pointer_and_can_be_passed_back() {
     );
     let request = read(&mut r, s, 1);
     assert_eq!((tx(&request).target, tx(&request).cookie), (200, 201));
+    assert_eq!(code(&request), BR_TRANSACTION_SEC_CTX);
     let b = request.payload.as_ref().unwrap();
+    assert_eq!(u32_at(b, 4), 0x1100);
     assert_eq!(
         (u32_at(b, 0), u64_at(b, 8), u64_at(b, 16)),
         (TYPE_BINDER, 200, 201)

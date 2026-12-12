@@ -7,26 +7,62 @@ ANDROID="$SDK/platforms/android-36/android.jar"
 OUT="${BNDROID_ART_PROBE_DIR:?missing output directory}"
 SOURCE="$ROOT/fixtures/art-runtime/app"
 KEYS="$ROOT/fixtures/androidbox-resource-demo"
-mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
-javac --release 8 -classpath "$ANDROID" -d "$OUT/stage/classes" "$ROOT/user/app-manager/java/PackageStage.java"
-"$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/"*.class
-if [[ -z "${BNDROID_APK:-}" ]]; then
-  mkdir -p "$OUT/app/generated" "$OUT/app/classes" "$OUT/app/dex"
-  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/app/res.zip"
-  "$TOOLS/aapt2" link -o "$OUT/app/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
-    --java "$OUT/app/generated" -I "$ANDROID" "$OUT/app/res.zip"
-  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/app/classes" \
-    "$SOURCE/"*.java "$OUT/app/generated/org/bndroid/counter/R.java"
-  "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/app/dex" "$OUT/app/classes/org/bndroid/counter/"*.class
-  python3 - "$OUT/app" <<'PY'
+
+sign_app() {
+  local work="$1" output="$2"
+  python3 - "$work" <<'PY'
 from pathlib import Path
 import sys
 import zipfile
 app = Path(sys.argv[1])
 with zipfile.ZipFile(app / "unsigned.apk", "a") as archive:
     archive.writestr(zipfile.ZipInfo("classes.dex"), (app / "dex/classes.dex").read_bytes())
+    library = app / "libcounter.so"
+    if library.is_file():
+        archive.writestr(zipfile.ZipInfo("lib/arm64-v8a/libcounter.so"), library.read_bytes())
 PY
-  "$TOOLS/zipalign" -P 16 -f 4 "$OUT/app/unsigned.apk" "$OUT/app/aligned.apk"
+  "$TOOLS/zipalign" -P 16 -f 4 "$work/unsigned.apk" "$work/aligned.apk"
   "$TOOLS/apksigner" sign --key "$KEYS/test-only-apk-signing-key.pk8" --cert "$KEYS/test-only-apk-signing-cert.pem" \
-    --v4-signing-enabled false --out "$OUT/counter.apk" "$OUT/app/aligned.apk"
+    --v4-signing-enabled false --out "$output" "$work/aligned.apk"
+}
+
+# Called only after admission, using the name from the verified APK snapshot.
+if [[ "${1:-}" == --preview ]]; then
+  mkdir -p "$OUT/preview/classes" "$OUT/preview/dex"
+  "$TOOLS/aapt2" link -o "$OUT/preview/unsigned.apk" --manifest "$ROOT/user/app-manager/preview/AndroidManifest.xml" \
+    -I "$ANDROID" --rename-instrumentation-target-package "$2"
+  javac --release 8 -classpath "$ANDROID" -d "$OUT/preview/classes" "$ROOT/user/app-manager/preview/Preview.java"
+  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/preview/dex" "$OUT/preview/classes/org/bndroid/preview/"*.class
+  sign_app "$OUT/preview" "$OUT/preview.apk"
+  exit 0
+fi
+
+mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
+javac --release 8 -classpath "$ANDROID" -d "$OUT/stage/classes" "$ROOT/user/app-manager/java/"*.java
+"$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/"*.class
+if [[ -z "${BNDROID_APK:-}" ]]; then
+  mkdir -p "$OUT/app/generated" "$OUT/app/classes" "$OUT/app/dex"
+  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/app/res.zip"
+  "$TOOLS/aapt2" link -o "$OUT/app/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
+    --java "$OUT/app/generated" -I "$ANDROID" "$OUT/app/res.zip"
+  math="$SOURCE/java/CounterMath.java"
+  if [[ "${BNDROID_APK_NATIVE:-}" == 1 ]]; then
+    math="$SOURCE/native/CounterMath.java"
+    ndk="${BNDROID_NDK_ROOT:-$SDK/ndk/27.1.12297006}"
+    case "$(uname -s)" in
+      Darwin) host=darwin-x86_64 ;;
+      Linux) host=linux-x86_64 ;;
+      *) exit 2 ;;
+    esac
+    fault=0
+    if [[ "${BNDROID_APK_CRASH_PROBE:-}" == 1 ]]; then fault=1; fi
+    "$ndk/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android28-clang" -DBNDROID_CRASH_PROBE="$fault" \
+      -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,relro,-z,now,-z,noexecstack \
+      -Wl,-z,max-page-size=16384,-z,separate-loadable-segments,-soname,libcounter.so \
+      "$SOURCE/native/counter.c" -ldl -o "$OUT/app/libcounter.so"
+  fi
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/app/classes" \
+    "$SOURCE/"*.java "$math" "$OUT/app/generated/org/bndroid/counter/R.java"
+  "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/app/dex" "$OUT/app/classes/org/bndroid/counter/"*.class
+  sign_app "$OUT/app" "$OUT/counter.apk"
 fi

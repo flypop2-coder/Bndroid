@@ -309,12 +309,17 @@ mod tests {
 
     #[cfg(not(feature = "mobile-ui-runtime"))]
     #[test]
-    fn home_surface_is_the_m27_scene_byte_for_byte() {
+    fn home_surface_matches_the_boot_scene_for_this_display() {
         let pixels: std::vec::Vec<u32> = (0..HEIGHT)
             .flat_map(|y| (0..WIDTH).map(move |x| scene_pixel(UiView::Home, x, y)))
             .collect();
         assert_eq!(pixels.len(), PIXEL_COUNT);
-        assert_eq!(pixel_digest(&pixels), 0x6ef9_c2b7_d15f_de25);
+        let expected = if cfg!(feature = "apk-display") {
+            0x311b_17cb_669e_cd05
+        } else {
+            0x6ef9_c2b7_d15f_de25
+        };
+        assert_eq!(pixel_digest(&pixels), expected);
     }
 
     #[cfg(not(feature = "mobile-ui-runtime"))]
@@ -338,7 +343,12 @@ mod tests {
         }
         assert!(changed > 50_000);
         assert_ne!(pixel_digest(&home), pixel_digest(&settings));
-        assert_eq!(pixel_digest(&settings), 0xf79f_5bb3_5824_52a5);
+        let expected = if cfg!(feature = "apk-display") {
+            0xe717_549f_b3e3_8785
+        } else {
+            0xf79f_5bb3_5824_52a5
+        };
+        assert_eq!(pixel_digest(&settings), expected);
         assert_eq!(scene_pixel(UiView::App(AppId::Settings), WIDTH, 0), 0);
         assert_eq!(scene_pixel(UiView::App(AppId::Settings), 0, HEIGHT), 0);
     }

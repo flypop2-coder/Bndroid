@@ -72,6 +72,9 @@ pub struct Region {
 #[derive(Debug, Default)]
 pub struct Layout {
     pub regions: Vec<Region>,
+    // Per-process offset for unconstrained high mappings. Survives changes
+    // to VMA metadata, including unmapping the last region.
+    offset: u64,
 }
 
 pub struct Change {
@@ -93,6 +96,15 @@ pub fn rounded_length(length: u64) -> Result<u64, i64> {
 }
 
 impl Layout {
+    /// Use up to 16 GiB of the high arena for mmap base randomization. The
+    /// low ART heap, explicit hints and MAP_FIXED retain their usual meaning.
+    pub fn randomized(seed: u32) -> Self {
+        Self {
+            offset: (u64::from(seed) & ((1 << 22) - 1)) * PAGE,
+            ..Self::default()
+        }
+    }
+
     /// Regions produced by all layout edits are sorted and disjoint. A page
     /// lookup must not scan the entire layout for every page in a large map.
     pub fn region_at(&self, address: u64) -> Option<&Region> {
@@ -283,7 +295,10 @@ impl Layout {
         if regions.len() > MAX_REGIONS {
             return Err(ENOMEM);
         }
-        Ok(Self { regions })
+        Ok(Self {
+            regions,
+            offset: self.offset,
+        })
     }
 
     fn free(&self, address: u64, size: u64) -> bool {
@@ -295,7 +310,8 @@ impl Layout {
     }
 
     fn first_fit(&self, size: u64) -> Result<u64, i64> {
-        self.first_fit_in(size, ARENA_START, ARENA_END)
+        self.first_fit_in(size, ARENA_START + self.offset, ARENA_END)
+            .or_else(|_| self.first_fit_in(size, ARENA_START, ARENA_END))
     }
 
     fn first_fit_in(&self, size: u64, start: u64, limit: u64) -> Result<u64, i64> {
@@ -426,7 +442,10 @@ impl Layout {
             end,
             protection,
             replace,
-            layout: Layout { regions },
+            layout: Layout {
+                regions,
+                offset: self.offset,
+            },
         })
     }
 }
@@ -453,6 +472,38 @@ pub fn is_arena_address(address: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn randomized_first_fit_preserves_fixed_hints_holes_and_large_allocations() {
+        let base = ARENA_START + 77 * PAGE;
+        let map = Layout::randomized(77).map(0, 2 * PAGE, 3, 0x22, 0).unwrap();
+        assert_eq!(map.start, base);
+        let layout = map.layout.protect(base, PAGE, 1).unwrap().layout;
+        assert_eq!(
+            layout.map(0, PAGE, 3, 0x22, 0).unwrap().start,
+            base + 2 * PAGE
+        );
+        for flags in [0x22, 0x32, 0x100022] {
+            assert_eq!(
+                layout.map(ARENA_START, PAGE, 3, flags, 0).unwrap().start,
+                ARENA_START
+            );
+        }
+        let layout = layout.unmap(base, PAGE * 2).unwrap().layout;
+        assert_eq!(layout.map(0, PAGE, 3, 0x22, 0).unwrap().start, base);
+        assert_eq!(
+            layout
+                .map(0, ARENA_END - ARENA_START, 3, 0x22, 0)
+                .unwrap()
+                .start,
+            ARENA_START
+        );
+        let other = Layout::randomized(u32::MAX)
+            .map(0, PAGE, 3, 0x22, 0)
+            .unwrap();
+        assert_ne!(other.start, base);
+        assert!(other.start < ARENA_START + (1 << 34));
+    }
+
     #[test]
     fn region_lookup_tracks_splits_holes_and_coalescing() {
         let mapping = Layout::default().map(0, PAGE * 5, 3, 0x22, 0).unwrap();

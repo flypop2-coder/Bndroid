@@ -1369,6 +1369,17 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
         panic!("terminal Process generation or role was inconsistent");
     }
     let image_id = process.image_id;
+    #[cfg(feature = "apk-runtime")]
+    if image_id == UserImageId::LinuxApp && process.linux_profile == 2 {
+        crate::kprintln!(
+            "APK_PROCESS_END pid={} uid={} profile={} reason={} code={}",
+            id.raw(),
+            process.linux_credentials.uid,
+            process.linux_profile,
+            termination_reason.raw(),
+            terminal.exit_code
+        );
+    }
     #[cfg(feature = "androidbox-restart0")]
     let android_app_restart_fault_reaped = image_id == UserImageId::AndroidApp
         && crate::syscall::record_android_app_restart_fault_reap(

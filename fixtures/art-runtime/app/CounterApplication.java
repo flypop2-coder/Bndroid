@@ -25,6 +25,7 @@ public final class CounterApplication extends Application {
                     || Looper.getMainLooper() != Looper.myLooper()) {
                 throw new IllegalStateException("Unexpected application context");
             }
+            CounterMath.initialize(info.nativeLibraryDir);
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name
                     + " pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " resources=1 package_info=1 class_loader=1 main_looper=1");

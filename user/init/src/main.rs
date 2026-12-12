@@ -2437,7 +2437,9 @@ fn linux_abi_init(system_root: u64) -> ! {
             }
             application_stopped = true;
         }
-        for index in 0..4 {
+        // Attribute a failed application before reaping a service which
+        // observed its death during the same scheduling interval.
+        for index in [2, 0, 1, 3] {
             if children[index] == 0 {
                 continue;
             }
@@ -2455,6 +2457,10 @@ fn linux_abi_init(system_root: u64) -> ! {
                 fail(0x7403);
             }
             children[index] = 0;
+            if cfg!(feature = "apk-runtime") && index == 2 {
+                cleanup_linux_children(&mut children);
+                fail(0x740a);
+            }
             if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
                 cleanup_linux_children(&mut children);
                 fail(0x7404);

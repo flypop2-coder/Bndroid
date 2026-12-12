@@ -25,6 +25,7 @@ if [[ "$BNDROID_ART_MODE" == binder ]]; then
   USER_FEATURES+=,binder-runtime
 fi
 MEMORY=512M
+DISPLAY_ARGS=(-display none)
 if [[ "$BNDROID_ART_MODE" == framework* ]]; then
   FEATURES=framework-runtime
   MEMORY=1G
@@ -41,6 +42,12 @@ elif [[ "$BNDROID_ART_MODE" == framework-bridge || "$BNDROID_ART_MODE" == framew
 elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   FEATURES+=,apk-runtime
   USER_FEATURES+=,apk-runtime
+  if [[ -n "${BNDROID_APK_SCREEN:-}" ]]; then
+    FEATURES+=,apk-display
+    if [[ "$BNDROID_APK_SCREEN" == --window ]]; then
+      DISPLAY_ARGS=(-name "Bndroid APK")
+    fi
+  fi
 elif [[ "$BNDROID_ART_MODE" == framework-activitythread ]]; then
   FEATURES+=,activity-thread-runtime
   USER_FEATURES+=,activity-thread-runtime
@@ -61,7 +68,7 @@ BNDROID_STORAGE_IMAGE="$ARTIFACTS/storage.raw" "$ROOT/scripts/build-storage-imag
 build_storage_qemu_args "$ARTIFACTS/storage.raw" modern writable-temporary
 python3 "$ROOT/scripts/art_runtime_evidence.py" "$ARTIFACTS" \
   qemu-system-aarch64 -machine virt,gic-version=2,secure=off,virtualization=off \
-  "${CPU_ARGS[@]}" -smp 1 -m "$MEMORY" -display none -monitor none -nic none \
+  "${CPU_ARGS[@]}" -smp 1 -m "$MEMORY" "${DISPLAY_ARGS[@]}" -monitor none -nic none \
   -serial "file:$ARTIFACTS/serial.log" -no-reboot \
   -kernel "$ROOT/target/art-build/aarch64-unknown-none/release/bndroid-kernel.img" -device ramfb \
   "${BNDROID_STORAGE_QEMU_ARGS[@]}" \

@@ -1,0 +1,185 @@
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.ProviderInfo;
+import android.content.pm.InstrumentationInfo;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.os.IBinder;
+import android.os.Bundle;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.view.Display;
+
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+
+/** Platform-side parcel construction for a single supervised display and task. */
+final class ActivityStage {
+    private static final int WIDTH = 720;
+    private static final int HEIGHT = 1600;
+    private static final int DENSITY = 320;
+    private static final String TRANSACTIONS = "android.app.servertransaction.";
+
+    private static Parcelable display() throws Exception {
+        Class<?> type = Class.forName("android.view.DisplayInfo");
+        Object value = type.getConstructor().newInstance();
+        Display.Mode mode = Display.Mode.class.getConstructor(int.class, int.class, int.class, float.class)
+                .newInstance(1, WIDTH, HEIGHT, 60f);
+        for (String key : new String[] {"logicalWidth", "appWidth", "smallestNominalAppWidth",
+                "largestNominalAppWidth"}) type.getField(key).setInt(value, WIDTH);
+        for (String key : new String[] {"logicalHeight", "appHeight", "smallestNominalAppHeight",
+                "largestNominalAppHeight"}) type.getField(key).setInt(value, HEIGHT);
+        type.getField("name").set(value, "Bndroid");
+        type.getField("uniqueId").set(value, "local:0");
+        type.getField("logicalDensityDpi").setInt(value, DENSITY);
+        type.getField("physicalXDpi").setFloat(value, DENSITY);
+        type.getField("physicalYDpi").setFloat(value, DENSITY);
+        type.getField("state").setInt(value, Display.STATE_ON);
+        type.getField("committedState").setInt(value, Display.STATE_ON);
+        type.getField("type").setInt(value, 1); // TYPE_INTERNAL
+        type.getField("canHostTasks").setBoolean(value, true);
+        type.getField("modeId").setInt(value, 1);
+        type.getField("defaultModeId").setInt(value, 1);
+        type.getField("supportedModes").set(value, new Display.Mode[] {mode});
+        type.getField("appsSupportedModes").set(value, new Display.Mode[] {mode});
+        type.getField("supportedRefreshRates").set(value, new float[] {60f});
+        type.getField("renderFrameRate").setFloat(value, 60f);
+        type.getField("presentationDeadlineNanos").setLong(value, 16666667L);
+        return (Parcelable) value;
+    }
+
+    private static Parcelable settings(IBinder endpoint) throws Exception {
+        ProviderInfo info = new ProviderInfo();
+        info.authority = "settings";
+        info.name = "org.bndroid.settings.ReadOnlySettings";
+        info.processName = "bndroid-app-manager";
+        info.packageName = "org.bndroid.settings";
+        info.exported = true;
+        info.applicationInfo = new ApplicationInfo();
+        info.applicationInfo.packageName = info.packageName;
+        info.applicationInfo.processName = info.processName;
+        info.applicationInfo.uid = 1001;
+        Class<?> holder = Class.forName("android.app.ContentProviderHolder");
+        Object record = holder.getConstructor(ProviderInfo.class).newInstance(info);
+        Object provider = Class.forName("android.content.ContentProviderNative")
+                .getMethod("asInterface", IBinder.class).invoke(null, endpoint);
+        holder.getField("provider").set(record, provider);
+        holder.getField("noReleaseNeeded").setBoolean(record, true);
+        return (Parcelable)record;
+    }
+
+    private static Object launch(IBinder token, IBinder controller, ActivityInfo info) throws Exception {
+        // No GPU or SurfaceFlinger is advertised by this software display.
+        // Keep the installed manifest intact and select the rendering path
+        // only for this launch. Early RenderThread startup needs a compositor.
+        info = new ActivityInfo(info);
+        info.flags &= ~ActivityInfo.FLAG_HARDWARE_ACCELERATED;
+        Intent intent = Intent.makeMainActivity(new ComponentName(info.packageName, info.name))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        Configuration config = PackageStage.configuration();
+        Rect bounds = new Rect(0, 0, WIDTH, HEIGHT);
+        Object window = Configuration.class.getField("windowConfiguration").get(config);
+        for (String key : new String[] {"setBounds", "setAppBounds", "setMaxBounds"})
+            window.getClass().getMethod(key, Rect.class).invoke(window, bounds);
+        window.getClass().getMethod("setWindowingMode", int.class).invoke(window, 1);
+        Class<?> activityWindow = Class.forName("android.window.ActivityWindowInfo");
+        Object windowInfo = activityWindow.getConstructor().newInstance();
+        activityWindow.getMethod("set", boolean.class, Rect.class, Rect.class)
+                .invoke(windowInfo, false, bounds, bounds);
+        Object client = Class.forName("android.app.IActivityClientController$Stub")
+                .getMethod("asInterface", IBinder.class).invoke(null, controller);
+
+        // Use the public constructor with the real Intent and ActivityInfo.
+        // The product has one task on the default device and display.
+        for (Constructor<?> ctor : Class.forName(TRANSACTIONS + "LaunchActivityItem").getConstructors()) {
+            Class<?>[] types = ctor.getParameterTypes();
+            if (types.length == 25 && types[1] == Intent.class && types[3] == ActivityInfo.class)
+                return ctor.newInstance(token, intent, 1, info, config, new Configuration(),
+                        0, null, null, 2, null, null, null, null, null, true, null,
+                        null, client, null, false, null, null, windowInfo, Display.DEFAULT_DISPLAY);
+        }
+        throw new IllegalStateException("Unknown launch transaction layout");
+    }
+
+    static Bundle preview(IBinder manager) throws Exception {
+        Parcel data = Parcel.obtain(manager), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(PackageStage.CONTROL);
+            if (!manager.transact(4, data, reply, 0)) throw new IllegalStateException("Display grant");
+            reply.readException();
+            IBinder grant = reply.readStrongBinder();
+            if (grant == null || reply.dataAvail() != 0) throw new IllegalStateException("Missing display grant");
+            Bundle options = new Bundle();
+            options.putBinder("surface", grant);
+            return options;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private static void instrumentation(Parcel target, ApplicationInfo app) throws Exception {
+        InstrumentationInfo info = new InstrumentationInfo();
+        info.name = "org.bndroid.preview.Preview";
+        info.packageName = "org.bndroid.preview";
+        info.targetPackage = app.packageName;
+        info.sourceDir = info.publicSourceDir = "/system/preview.apk";
+        info.dataDir = app.dataDir;
+        InstrumentationInfo.class.getField("nativeLibraryDir").set(info, app.nativeLibraryDir);
+        Object abi = ApplicationInfo.class.getField("primaryCpuAbi").get(app);
+        InstrumentationInfo.class.getField("primaryCpuAbi").set(info, abi);
+        ApplicationInfo preview = new ApplicationInfo();
+        preview.uid = app.uid;
+        preview.packageName = info.packageName;
+        preview.processName = app.processName;
+        preview.flags = ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE;
+        preview.sourceDir = preview.publicSourceDir = info.sourceDir;
+        preview.dataDir = app.dataDir;
+        preview.targetSdkVersion = 36;
+        preview.nativeLibraryDir = app.nativeLibraryDir;
+        PackageStage.writeItem(target, info);
+        PackageStage.writeItem(target, preview);
+    }
+
+    static void write(IBinder manager, Parcel target, ActivityInfo info, int code, boolean preview) throws Exception {
+        Parcel req = Parcel.obtain(manager);
+        Parcel reply = Parcel.obtain();
+        try {
+            // All Binder endpoints must outlive this parser process.
+            req.writeInterfaceToken(PackageStage.CONTROL);
+            if (!manager.transact(3, req, reply, 0)) throw new IllegalStateException("Activity endpoints");
+            reply.readException();
+            IBinder token = reply.readStrongBinder();
+            IBinder controller = reply.readStrongBinder();
+            IBinder provider = reply.readStrongBinder();
+            if (token == null || controller == null || provider == null || reply.dataAvail() != 0)
+                throw new IllegalStateException("Missing activity grant");
+            Class<?> type = Class.forName(TRANSACTIONS + "ClientTransaction");
+            Object transaction = type.getConstructor().newInstance();
+            Method add = type.getMethod("addTransactionItem", Class.forName(TRANSACTIONS + "ClientTransactionItem"));
+            add.invoke(transaction, launch(token, controller, info));
+            Object start = Class.forName(TRANSACTIONS + "StartActivityItem")
+                    .getConstructor(IBinder.class, Class.forName("android.app.ActivityOptions$SceneTransitionInfo"))
+                    .newInstance(token, null);
+            add.invoke(transaction, start);
+            if (preview) {
+                Object resume = Class.forName(TRANSACTIONS + "ResumeActivityItem")
+                        .getConstructor(IBinder.class, boolean.class, boolean.class)
+                        .newInstance(token, true, false);
+                add.invoke(transaction, resume);
+                instrumentation(target, info.applicationInfo);
+            }
+            PackageStage.writeItem(target, display());
+            PackageStage.writeItem(target, settings(provider));
+            Bundle scale = new Bundle();
+            scale.putString("value", "1.0");
+            PackageStage.writeItem(target, scale);
+            new PackageStage.ThreadWriter(target, code).schedule(transaction);
+        } finally {
+            reply.recycle();
+            req.recycle();
+        }
+    }
+}

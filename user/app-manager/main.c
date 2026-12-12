@@ -15,195 +15,684 @@ struct manager {
     struct platform_api api;
     struct package pkg;
     int64_t elapsed, uptime;
-    AIBinder *application,*callback;
+    AIBinder *application, *callback;
+    AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
+    int64_t display_events;
+    AParcel *task_description, *size_configurations;
+    bool looked_up_display, resumed;
+    AIBinder *grant;
     AIBinder_Class *thread_type;
     AIBinder_DeathRecipient *death;
     uint64_t sequence; // immutable for this manager/endpoint lifetime
-    bool exit_on_death,dead,failed;
+    bool exit_on_death, dead, failed;
 };
-static void *create(void *state){return state;}
-static void destroy(void *state){(void)state;}
-static binder_status_t unused(AIBinder *b,transaction_code_t c,const AParcel *in,AParcel *out){(void)b;(void)c;(void)in;(void)out;return STATUS_UNKNOWN_TRANSACTION;}
-static bool peer(struct manager *m,uint32_t *pid,uint32_t *uid,uint32_t *profile) {
-    const char *sid=m->api.calling_sid(),*prefix="u:r:bndroid_profile_";
-    size_t length=strlen(prefix);
-    if(!sid || strncmp(sid,prefix,length)!=0 || sid[length]<'0' || sid[length]>'7' || strcmp(sid+length+1,":s0")!=0)return false;
-    *profile=(uint32_t)(sid[length]-'0');*pid=(uint32_t)AIBinder_getCallingPid();*uid=(uint32_t)AIBinder_getCallingUid();return true;
+static void *create(void *state) { return state; }
+static void destroy(void *state) { (void)state; }
+static binder_status_t unused(AIBinder *b, transaction_code_t c, const AParcel *in, AParcel *out) {
+    (void)b;
+    (void)c;
+    (void)in;
+    (void)out;
+    return STATUS_UNKNOWN_TRANSACTION;
+}
+static bool peer(struct manager *m, uint32_t *pid, uint32_t *uid, uint32_t *profile) {
+    const char *sid = m->api.calling_sid(), *prefix = "u:r:bndroid_profile_";
+    size_t length = strlen(prefix);
+    if (!sid || strncmp(sid, prefix, length) != 0 || sid[length] < '0' || sid[length] > '7' ||
+        strcmp(sid + length + 1, ":s0") != 0)
+        return false;
+    *profile = (uint32_t)(sid[length] - '0');
+    *pid = (uint32_t)AIBinder_getCallingPid();
+    *uid = (uint32_t)AIBinder_getCallingUid();
+    return true;
 }
 static int64_t millis(clockid_t clock) {
     struct timespec t;
-    if (clock_gettime(clock, &t) != 0) return -1;
+    if (clock_gettime(clock, &t) != 0)
+        return -1;
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
+static bool app_caller(struct manager *m, bool oneway);
+static binder_status_t ping(AIBinder *application, AIBinder *callback) {
+    AParcel *request = NULL, *response = NULL;
+    binder_status_t result = AIBinder_prepareTransaction(application, &request);
+    if (result == STATUS_OK)
+        result = AParcel_writeInt32(request, 1);
+    if (result == STATUS_OK)
+        result = AParcel_writeStrongBinder(request, callback);
+    if (result == STATUS_OK)
+        result = AIBinder_transact(application, APPLICATION_PING, &request, &response, FLAG_ONEWAY);
+    if (request)
+        AParcel_delete(request);
+    if (response)
+        AParcel_delete(response);
+    return result;
+}
 static void died(void *cookie) {
-    struct manager *m=cookie;uint64_t state[5];
-    if(bndroid_app_snapshot(state)!=0 || bndroid_app_death(m->sequence,(uintptr_t)m->application)!=0){m->failed=true;return;}
-    m->dead=true;
-    if (state[0] != (m->pkg.name ? 6 : 3)) {
+    struct manager *m = cookie;
+    uint64_t state[5];
+    if (bndroid_app_snapshot(state) != 0 ||
+        bndroid_app_death(m->sequence, (uintptr_t)m->application) != 0) {
+        m->failed = true;
+        return;
+    }
+    m->dead = true;
+    if (state[0] != (m->pkg.launch_activity ? 8 : m->pkg.name ? 6 : 3)) {
         fprintf(stderr, "APPLICATION_DIED_EARLY phase=%" PRIu64 "\n", state[0]);
-        m->failed=true;
+        m->failed = true;
         return;
     }
     // A resident manager must not publish readiness for a dead application.
-    if(__system_property_set(APPLICATION_READY,"")!=0){m->failed=true;return;}
-    printf("ACTIVITY_THREAD_DEAD pid=%" PRIu64 " uid=%" PRIu64 " profile=%" PRIu64 " seq=%" PRIu64 "\n",state[1],state[2],state[3],state[4]);
+    if (__system_property_set(APPLICATION_READY, "") != 0) {
+        m->failed = true;
+        return;
+    }
+    printf("ACTIVITY_THREAD_DEAD pid=%" PRIu64 " uid=%" PRIu64 " profile=%" PRIu64 " seq=%" PRIu64 "\n",
+           state[1], state[2], state[3], state[4]);
 }
-static binder_status_t callback(AIBinder *binder,transaction_code_t code,const AParcel *in,AParcel *out) {
-    (void)out;struct manager *m=AIBinder_getUserData(binder);uint32_t pid,uid,profile;int32_t present;
-    if(code!=CALLBACK_RESULT)return STATUS_UNKNOWN_TRANSACTION;
-    if(!peer(m,&pid,&uid,&profile) || AParcel_readInt32(in,&present)!=STATUS_OK || present!=0 || AParcel_getDataPosition(in)!=AParcel_getDataSize(in))return STATUS_BAD_VALUE;
-    if(bndroid_app_ack(pid,uid,profile,m->sequence,(uintptr_t)binder)!=0)return STATUS_PERMISSION_DENIED;
-    uint64_t state[5];if(bndroid_app_snapshot(state)!=0){m->failed=true;return STATUS_FAILED_TRANSACTION;}
-    printf("ACTIVITY_THREAD_LOOPER_OK pid=%" PRIu64 " uid=%u profile=%u seq=%" PRIu64 " callback_pid=%u original_handler=1\n",state[1],uid,profile,state[4],pid);
-    if (m->pkg.name) {
-        if (bndroid_app_begin_bind(m->sequence,(uintptr_t)m->application)!=0 ||
-                package_bind(&m->pkg,m->application,m->elapsed,m->uptime)!=STATUS_OK) {
-            m->failed=true;
+static binder_status_t callback(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                AParcel *out) {
+    (void)out;
+    struct manager *m = AIBinder_getUserData(binder);
+    uint32_t pid, uid, profile;
+    int32_t present;
+    if (code != CALLBACK_RESULT)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!peer(m, &pid, &uid, &profile) || AParcel_readInt32(in, &present) != STATUS_OK || present != 0 ||
+        AParcel_getDataPosition(in) != AParcel_getDataSize(in))
+        return STATUS_BAD_VALUE;
+    if (binder == m->started) {
+        uint64_t state[5];
+        if (!m->looked_up_display || bndroid_app_snapshot(state) != 0 ||
+            bndroid_app_started(pid, uid, profile, m->sequence, (uintptr_t)m->token, (uintptr_t)binder) !=
+                0)
+            return STATUS_PERMISSION_DENIED;
+        printf("APK_ACTIVITY_STARTED pid=%" PRIu64 " uid=%u seq=%" PRIu64
+               " launcher=%s display=0 callback_pid=%u\n",
+               state[1], uid, m->sequence, m->pkg.launcher, pid);
+        if (__system_property_set(APPLICATION_READY, "true") != 0) {
+            m->failed = true;
             return STATUS_FAILED_TRANSACTION;
         }
-        printf("APK_BIND_SENT pid=%" PRIu64 " uid=%u seq=%" PRIu64 " package=%s\n",
-               state[1],uid,state[4],m->pkg.name);
-    } else if (__system_property_set(APPLICATION_READY,"true")!=0) {
-        m->failed=true;
+        return STATUS_OK;
+    }
+    if (bndroid_app_ack(pid, uid, profile, m->sequence, (uintptr_t)binder) != 0)
+        return STATUS_PERMISSION_DENIED;
+    uint64_t state[5];
+    if (bndroid_app_snapshot(state) != 0) {
+        m->failed = true;
+        return STATUS_FAILED_TRANSACTION;
+    }
+    printf("ACTIVITY_THREAD_LOOPER_OK pid=%" PRIu64 " uid=%u profile=%u seq=%" PRIu64
+           " callback_pid=%u original_handler=1\n",
+           state[1], uid, profile, state[4], pid);
+    if (m->pkg.name) {
+        if (bndroid_app_begin_bind(m->sequence, (uintptr_t)m->application) != 0 ||
+            package_bind(&m->pkg, m->application, m->elapsed, m->uptime) != STATUS_OK) {
+            m->failed = true;
+            return STATUS_FAILED_TRANSACTION;
+        }
+        printf("APK_BIND_SENT pid=%" PRIu64 " uid=%u seq=%" PRIu64 " package=%s\n", state[1], uid, state[4],
+               m->pkg.name);
+    } else if (__system_property_set(APPLICATION_READY, "true") != 0) {
+        m->failed = true;
         return STATUS_FAILED_TRANSACTION;
     }
     return STATUS_OK;
 }
-static binder_status_t finish(struct manager *m,const AParcel *in,AParcel *out) {
-    uint32_t pid,uid,profile;
-    int64_t sequence,on_create_ns;
+static binder_status_t finish(struct manager *m, const AParcel *in, AParcel *out) {
+    uint32_t pid, uid, profile;
+    int64_t sequence, on_create_ns;
     uint64_t state[5];
-    if (!peer(m,&pid,&uid,&profile) || bndroid_app_snapshot(state)!=0 ||
-            !pid || uid!=state[2] || profile!=state[3])
-        return platform_status(out,EX_SECURITY);
-    if (AParcel_readInt64(in,&sequence)!=STATUS_OK || AParcel_readInt64(in,&on_create_ns)!=STATUS_OK ||
-        sequence<=0 || AParcel_getDataPosition(in)!=AParcel_getDataSize(in))
-        return platform_status(out,EX_ILLEGAL_ARGUMENT);
-    int admitted=bndroid_app_finish_bind(pid,uid,profile,(uint64_t)sequence,on_create_ns);
-    if (admitted!=0) return platform_status(out,admitted==1?EX_SECURITY:EX_ILLEGAL_STATE);
-    printf("APK_BOUND pid=%u uid=%u seq=%" PRId64 " package=%s on_create_ns=%" PRId64 "\n",
-           pid,uid,sequence,m->pkg.name,on_create_ns);
-    if (__system_property_set(APPLICATION_READY,"true")!=0) {
-        m->failed=true;
-        return platform_status(out,EX_ILLEGAL_STATE);
+    if (!peer(m, &pid, &uid, &profile) || bndroid_app_snapshot(state) != 0 || !pid || uid != state[2] ||
+        profile != state[3])
+        return platform_status(out, EX_SECURITY);
+    if (AParcel_readInt64(in, &sequence) != STATUS_OK ||
+        AParcel_readInt64(in, &on_create_ns) != STATUS_OK || sequence <= 0 ||
+        AParcel_getDataPosition(in) != AParcel_getDataSize(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    int admitted = bndroid_app_finish_bind(pid, uid, profile, (uint64_t)sequence, on_create_ns);
+    if (admitted != 0)
+        return platform_status(out, admitted == 1 ? EX_SECURITY : EX_ILLEGAL_STATE);
+    printf("APK_BOUND pid=%u uid=%u seq=%" PRId64 " package=%s on_create_ns=%" PRId64 "\n", pid, uid,
+           sequence, m->pkg.name, on_create_ns);
+    if (m->pkg.launch_activity) {
+        // The two one-way transactions target the same application endpoint.
+        // The second callback runs on the main Looper after launch and start.
+        if (bndroid_app_launch(m->sequence, (uintptr_t)m->application, (uintptr_t)m->token,
+                               (uintptr_t)m->started) != 0 ||
+            package_launch(&m->pkg, m->application) != STATUS_OK ||
+            ping(m->application, m->started) != STATUS_OK) {
+            m->failed = true;
+            return platform_status(out, EX_ILLEGAL_STATE);
+        }
+        printf("APK_ACTIVITY_SENT pid=%u uid=%u seq=%" PRId64 " launcher=%s\n", pid, uid, sequence,
+               m->pkg.launcher);
+    } else if (__system_property_set(APPLICATION_READY, "true") != 0) {
+        m->failed = true;
+        return platform_status(out, EX_ILLEGAL_STATE);
     }
-    return platform_status(out,EX_NONE);
+    return platform_status(out, EX_NONE);
 }
-static binder_status_t attach(AIBinder *binder,transaction_code_t code,const AParcel *in,AParcel *out) {
-    struct manager *m=AIBinder_getUserData(binder);uint32_t pid,uid,profile;
-    if(code==ACTIVITY_FINISH_ATTACH && m->pkg.name)return finish(m,in,out);
-    if(code!=ACTIVITY_ATTACH)return STATUS_UNKNOWN_TRANSACTION;
-    if(m->pkg.name && !m->pkg.bind)return platform_status(out,EX_ILLEGAL_STATE);
-    AIBinder *application=NULL;int64_t sequence;
-    if(!peer(m,&pid,&uid,&profile))return platform_status(out,EX_SECURITY);
-    if(AParcel_readStrongBinder(in,&application)!=STATUS_OK || !application || AParcel_readInt64(in,&sequence)!=STATUS_OK || sequence<=0 || AParcel_getDataPosition(in)!=AParcel_getDataSize(in)) {
-        if(application)AIBinder_decStrong(application);
-        return platform_status(out,EX_ILLEGAL_ARGUMENT);
+static binder_status_t attach(AIBinder *binder, transaction_code_t code, const AParcel *in, AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    uint32_t pid, uid, profile;
+    if (code == ACTIVITY_FINISH_ATTACH && m->pkg.name)
+        return finish(m, in, out);
+    if (code == ACTIVITY_PROVIDER && m->pkg.launch_activity) {
+        if (!app_caller(m, false))
+            return platform_status(out, EX_SECURITY);
+        return package_provider(&m->pkg, m->application, in, out);
     }
-    int admitted=bndroid_app_attach(pid,uid,profile,(uint64_t)sequence,(uintptr_t)application,(uintptr_t)m->callback);
-    if(admitted!=0){AIBinder_decStrong(application);return platform_status(out,admitted==1?EX_SECURITY:EX_ILLEGAL_STATE);}
-    m->application=application;
+    if ((code == ACTIVITY_CURRENT_USER || code == ACTIVITY_MONKEY) && m->pkg.name) {
+        if (!app_caller(m, false))
+            return platform_status(out, EX_SECURITY);
+        if (AParcel_getDataPosition(in) != AParcel_getDataSize(in))
+            return STATUS_BAD_VALUE;
+        binder_status_t result = platform_status(out, EX_NONE);
+        return result == STATUS_OK ? AParcel_writeInt32(out, 0) : result;
+    }
+    if (code == ACTIVITY_OPTIMIZATION && m->pkg.name) {
+        if (!app_caller(m, true))
+            return STATUS_PERMISSION_DENIED;
+        return package_report_optimization(m->application, in);
+    }
+    if (code == ACTIVITY_CHECK_DEVICE && m->pkg.name) {
+        if (!app_caller(m, false))
+            return platform_status(out, EX_SECURITY);
+        return package_check_permission(in, out);
+    }
+    if (code == ACTIVITY_FROZEN && m->pkg.name) {
+        if (!app_caller(m, true))
+            return STATUS_PERMISSION_DENIED;
+        int32_t values[4];
+        for (size_t i = 0; i < 4; i++)
+            if (AParcel_readInt32(in, &values[i]) != STATUS_OK)
+                return STATUS_BAD_VALUE;
+        if (AParcel_getDataPosition(in) != AParcel_getDataSize(in))
+            return STATUS_BAD_VALUE;
+        printf("APK_BINDER_REPORT values=%d,%d,%d,%d\n", values[0], values[1], values[2], values[3]);
+        return STATUS_OK;
+    }
+    if (code != ACTIVITY_ATTACH) {
+        fprintf(stderr, "APK_ACTIVITY_MANAGER_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (m->pkg.name && !m->pkg.bind)
+        return platform_status(out, EX_ILLEGAL_STATE);
+    AIBinder *application = NULL;
+    int64_t sequence;
+    if (!peer(m, &pid, &uid, &profile))
+        return platform_status(out, EX_SECURITY);
+    if (AParcel_readStrongBinder(in, &application) != STATUS_OK || !application ||
+        AParcel_readInt64(in, &sequence) != STATUS_OK || sequence <= 0 ||
+        AParcel_getDataPosition(in) != AParcel_getDataSize(in)) {
+        if (application)
+            AIBinder_decStrong(application);
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
+    int admitted = bndroid_app_attach(pid, uid, profile, (uint64_t)sequence, (uintptr_t)application,
+                                      (uintptr_t)m->callback);
+    if (admitted != 0) {
+        AIBinder_decStrong(application);
+        return platform_status(out, admitted == 1 ? EX_SECURITY : EX_ILLEGAL_STATE);
+    }
+    m->application = application;
     if (m->pkg.name) {
-        m->elapsed=millis(CLOCK_BOOTTIME);
-        m->uptime=millis(CLOCK_MONOTONIC);
-        if (m->elapsed<0 || m->uptime<0) {m->failed=true;return platform_status(out,EX_ILLEGAL_STATE);}
+        m->elapsed = millis(CLOCK_BOOTTIME);
+        m->uptime = millis(CLOCK_MONOTONIC);
+        if (m->elapsed < 0 || m->uptime < 0) {
+            m->failed = true;
+            return platform_status(out, EX_ILLEGAL_STATE);
+        }
     }
-    if(!AIBinder_associateClass(application,m->thread_type) || AIBinder_linkToDeath(application,m->death,m)!=STATUS_OK){m->failed=true;return platform_status(out,EX_ILLEGAL_STATE);}
-    AParcel *request=NULL,*response=NULL;
-    binder_status_t result=AIBinder_prepareTransaction(application,&request);
-    if(result==STATUS_OK)result=AParcel_writeInt32(request,1); // typed RemoteCallback present
-    if(result==STATUS_OK)result=AParcel_writeStrongBinder(request,m->callback);
-    if(result==STATUS_OK)result=AIBinder_transact(application,APPLICATION_PING,&request,&response,FLAG_ONEWAY);
-    if(request)AParcel_delete(request);if(response)AParcel_delete(response);
-    if(result!=STATUS_OK){m->failed=true;return platform_status(out,EX_ILLEGAL_STATE);}
-    printf("ACTIVITY_THREAD_ATTACHED pid=%u uid=%u profile=%u seq=%" PRIu64 "\n",pid,uid,profile,(uint64_t)sequence);
-    return platform_status(out,EX_NONE);
+    if (!AIBinder_associateClass(application, m->thread_type) ||
+        AIBinder_linkToDeath(application, m->death, m) != STATUS_OK) {
+        m->failed = true;
+        return platform_status(out, EX_ILLEGAL_STATE);
+    }
+    binder_status_t result = ping(application, m->callback);
+    if (result != STATUS_OK) {
+        m->failed = true;
+        return platform_status(out, EX_ILLEGAL_STATE);
+    }
+    printf("ACTIVITY_THREAD_ATTACHED pid=%u uid=%u profile=%u seq=%" PRIu64 "\n", pid, uid, profile,
+           (uint64_t)sequence);
+    return platform_status(out, EX_NONE);
 }
-static binder_status_t query(AIBinder *binder,transaction_code_t code,const AParcel *in,AParcel *out) {
-    struct manager *m=AIBinder_getUserData(binder);int32_t version;const char *sid=m->api.calling_sid();
-    if(!sid || m->api.check_access(sid,APPLICATION_CONTEXT,"service_manager","find",NULL)!=0)return platform_status(out,EX_SECURITY);
-    if (code==2 && m->pkg.name) {
-        uint32_t pid,uid,profile;
-        if (!peer(m,&pid,&uid,&profile) || !pid || uid!=1003 || profile!=4)
-            return platform_status(out,EX_SECURITY);
-        return package_publish(&m->pkg,pid,in,out);
+static binder_status_t query(AIBinder *binder, transaction_code_t code, const AParcel *in, AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    int32_t version;
+    const char *sid = m->api.calling_sid();
+    if (!sid || m->api.check_access(sid, APPLICATION_CONTEXT, "service_manager", "find", NULL) != 0)
+        return platform_status(out, EX_SECURITY);
+    if ((code == 2 || (code == 3 && m->pkg.launch_activity) || (code == 4 && m->pkg.screen)) &&
+        m->pkg.name) {
+        uint32_t pid, uid, profile;
+        if (!peer(m, &pid, &uid, &profile) || !pid || uid != 1003 || profile != 4)
+            return platform_status(out, EX_SECURITY);
+        if (code == 3 || code == 4) {
+            uint64_t state[5];
+            if (AParcel_getDataPosition(in) != AParcel_getDataSize(in) ||
+                bndroid_app_snapshot(state) != 0 || state[0] != 1 || m->pkg.bind)
+                return platform_status(out, EX_ILLEGAL_STATE);
+            binder_status_t result = platform_status(out, EX_NONE);
+            if (code == 4)
+                return result == STATUS_OK ? AParcel_writeStrongBinder(out, m->grant) : result;
+            if (result == STATUS_OK)
+                result = AParcel_writeStrongBinder(out, m->token);
+            if (result == STATUS_OK)
+                result = AParcel_writeStrongBinder(out, m->client);
+            if (result == STATUS_OK)
+                result = AParcel_writeStrongBinder(out, m->settings);
+            return result;
+        }
+        return package_publish(&m->pkg, pid, in, out);
     }
-    if(code!=1)return STATUS_UNKNOWN_TRANSACTION;
-    if(AParcel_readInt32(in,&version)!=STATUS_OK || version!=1 || AParcel_getDataPosition(in)!=AParcel_getDataSize(in))return platform_status(out,EX_ILLEGAL_ARGUMENT);
-    uint64_t state[5];if(bndroid_app_snapshot(state)!=0)return platform_status(out,EX_ILLEGAL_STATE);
-    binder_status_t result=platform_status(out,EX_NONE);
-    for(size_t i=0;i<5 && result==STATUS_OK;++i)result=AParcel_writeUint64(out,state[i]);
+    if (code != 1)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (AParcel_readInt32(in, &version) != STATUS_OK || version != 1 ||
+        AParcel_getDataPosition(in) != AParcel_getDataSize(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    uint64_t state[5];
+    if (bndroid_app_snapshot(state) != 0)
+        return platform_status(out, EX_ILLEGAL_STATE);
+    binder_status_t result = platform_status(out, EX_NONE);
+    for (size_t i = 0; i < 5 && result == STATUS_OK; ++i)
+        result = AParcel_writeUint64(out, state[i]);
     return result;
 }
-static bool app_caller(struct manager *m,bool oneway) {
-    uint32_t pid,uid,profile;
+static bool app_caller(struct manager *m, bool oneway) {
+    uint32_t pid, uid, profile;
     uint64_t state[5];
-    return peer(m,&pid,&uid,&profile) && bndroid_app_snapshot(state)==0
-        && (state[0]==5 || state[0]==6) && uid==state[2] && profile==state[3]
-        && (pid==state[1] || (oneway && pid==0));
+    return peer(m, &pid, &uid, &profile) && bndroid_app_snapshot(state) == 0 &&
+           (state[0] >= 5 && state[0] <= 8) && uid == state[2] && profile == state[3] &&
+           (pid == state[1] || (oneway && pid == 0));
 }
-static binder_status_t packages(AIBinder *binder,transaction_code_t code,const AParcel *in,AParcel *out) {
-    struct manager *m=AIBinder_getUserData(binder);
-    if (!app_caller(m,code==PM_NOTIFY_USE)) return platform_status(out,EX_SECURITY);
-    return package_query(&m->pkg,code,in,out,AIBinder_getCallingUid());
+static binder_status_t packages(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, code == PM_NOTIFY_USE))
+        return platform_status(out, EX_SECURITY);
+    return package_query(&m->pkg, code, in, out, AIBinder_getCallingUid());
 }
-static binder_status_t permissions(AIBinder *binder,transaction_code_t code,const AParcel *in,AParcel *out) {
-    struct manager *m=AIBinder_getUserData(binder);
-    uint32_t pid,uid,profile;
-    if (!peer(m,&pid,&uid,&profile) || !pid || (!(uid==1003 && profile==4) && !app_caller(m,false)))
-        return platform_status(out,EX_SECURITY);
-    return package_permissions(&m->pkg,code,in,out);
+static binder_status_t permissions(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                   AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    uint32_t pid, uid, profile;
+    if (!peer(m, &pid, &uid, &profile) || !pid || (!(uid == 1003 && profile == 4) && !app_caller(m, false)))
+        return platform_status(out, EX_SECURITY);
+    return package_permissions(&m->pkg, code, in, out);
 }
-static AIBinder *endpoint(struct manager *m,const char *name,AIBinder_Class_onTransact handler) {
-    AIBinder_Class *type=AIBinder_Class_define(name,create,destroy,handler);
-    AIBinder *binder=type?AIBinder_new(type,m):NULL;
-    if(binder)m->api.request_sid(binder,true);
+static AIBinder *endpoint(struct manager *m, const char *name, AIBinder_Class_onTransact handler) {
+    AIBinder_Class *type = AIBinder_Class_define(name, create, destroy, handler);
+    AIBinder *binder = type ? AIBinder_new(type, m) : NULL;
+    if (binder)
+        m->api.request_sid(binder, true);
     return binder;
 }
+
+#define TRY(expr)                                                                                          \
+    do {                                                                                                   \
+        binder_status_t result_ = (expr);                                                                  \
+        if (result_ != STATUS_OK)                                                                          \
+            return result_;                                                                                \
+    } while (0)
+#define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
+
+// Task descriptions and resource size buckets are read-only opaque platform
+// parcelables. They cannot grant authority or select a task.
+static binder_status_t retain_record(const AParcel *in, AParcel **slot) {
+    int32_t at = AParcel_getDataPosition(in), size = AParcel_getDataSize(in) - at;
+    if (at < 0 || size < 4 || size > 65536)
+        return STATUS_BAD_VALUE;
+    AParcel *value = AParcel_create();
+    if (!value)
+        return STATUS_NO_MEMORY;
+    binder_status_t status = AParcel_appendFrom(in, value, at, size);
+    if (status != STATUS_OK) {
+        AParcel_delete(value);
+        return status;
+    }
+    if (*slot)
+        AParcel_delete(*slot);
+    *slot = value;
+    return STATUS_OK;
+}
+
+static binder_status_t client_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                          AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, code == CLIENT_SIZES || code == CLIENT_RESUMED || code == CLIENT_IDLE)) {
+        fprintf(stderr, "APK_CLIENT_DENIED code=%u reason=identity uid=%u pid=%u sid=%d\n", code,
+                AIBinder_getCallingUid(), AIBinder_getCallingPid(), m->api.calling_sid() != NULL);
+        return platform_status(out, EX_SECURITY);
+    }
+    AIBinder *token = NULL;
+    TRY(AParcel_readStrongBinder(in, &token));
+    bool valid = token && !AIBinder_lt(token, m->token) && !AIBinder_lt(m->token, token);
+    if (!valid)
+        fprintf(stderr, "APK_CLIENT_DENIED code=%u reason=token\n", code);
+    if (token)
+        AIBinder_decStrong(token);
+    if (!valid)
+        return platform_status(out, EX_SECURITY);
+    bool root;
+    switch (code) {
+    case CLIENT_RESUMED: {
+        bool splashExit;
+        TRY(AParcel_readBool(in, &splashExit));
+        if (!m->pkg.screen || m->resumed || !END(in))
+            return STATUS_BAD_VALUE;
+        m->resumed = true;
+        printf("APK_ACTIVITY_RESUMED launcher=%s seq=%" PRIu64 "\n", m->pkg.launcher, m->sequence);
+        return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
+    }
+    case CLIENT_IDLE:
+        if (!m->resumed || AParcel_getDataSize(in) - AParcel_getDataPosition(in) < 8)
+            return STATUS_BAD_VALUE;
+        printf("APK_ACTIVITY_IDLE seq=%" PRIu64 "\n", m->sequence);
+        return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
+    case CLIENT_SIZES:
+    case CLIENT_DESCRIPTION:
+        TRY(retain_record(in, code == CLIENT_SIZES ? &m->size_configurations : &m->task_description));
+        printf("APK_ACTIVITY_RECORD type=%s\n", code == CLIENT_SIZES ? "sizes" : "description");
+        return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
+    case CLIENT_TASK:
+        TRY(AParcel_readBool(in, &root));
+        break;
+    case CLIENT_DISPLAY:
+    case CLIENT_TOP:
+    case CLIENT_UID:
+    case CLIENT_SOURCE:
+        break;
+    default:
+        fprintf(stderr, "APK_CLIENT_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!END(in))
+        return STATUS_BAD_VALUE;
+    TRY(platform_status(out, EX_NONE));
+    // Native launcher owns the only task and has no Android package name.
+    if (code == CLIENT_SOURCE)
+        return AParcel_writeString(out, NULL, -1);
+    if (code == CLIENT_TOP)
+        return AParcel_writeBool(out, true);
+    return AParcel_writeInt32(out, code == CLIENT_TASK ? 1 : code == CLIENT_UID ? 1001 : 0);
+}
+
+static binder_status_t display_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                           AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    int32_t id, uid;
+    bool include_disabled;
+    switch (code) {
+    case DISPLAY_GAMUT:
+    case DISPLAY_OVERLAY:
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        // sRGB only, no hardware overlay capabilities on this scanout.
+        return AParcel_writeInt32(out, 0);
+    case DISPLAY_INFO:
+        TRY(AParcel_readInt32(in, &id));
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        if (id != 0)
+            return AParcel_writeInt32(out, 0);
+        TRY(AParcel_appendFrom(m->pkg.display, out, 0, AParcel_getDataSize(m->pkg.display)));
+        if (!m->looked_up_display)
+            printf("APK_DISPLAY_INFO id=0 width=720 height=1600 density=320\n");
+        m->looked_up_display = true;
+        return STATUS_OK;
+    case DISPLAY_IDS:
+        TRY(AParcel_readBool(in, &include_disabled));
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        TRY(AParcel_writeInt32(out, 1));
+        return AParcel_writeInt32(out, 0);
+    case DISPLAY_UID:
+        TRY(AParcel_readInt32(in, &uid));
+        TRY(AParcel_readInt32(in, &id));
+        if (!END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeBool(out, id == 0 && uid == (int32_t)AIBinder_getCallingUid());
+    case DISPLAY_MASK:
+    case DISPLAY_REGISTER: {
+        // The only logical display lives for the entire session. Its
+        // configuration and membership cannot change during this run.
+        AIBinder *listener = NULL;
+        int64_t events = 7;
+        TRY(AParcel_readStrongBinder(in, &listener));
+        if (!listener)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        if ((code == DISPLAY_MASK && AParcel_readInt64(in, &events) != STATUS_OK) || !END(in)) {
+            AIBinder_decStrong(listener);
+            return STATUS_BAD_VALUE;
+        }
+        if (m->listener)
+            AIBinder_decStrong(m->listener);
+        m->listener = listener;
+        m->display_events = events;
+        return platform_status(out, EX_NONE);
+    }
+    default:
+        fprintf(stderr, "APK_DISPLAY_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+}
+
+static binder_status_t window_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                          AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    int32_t id;
+    switch (code) {
+    case WINDOW_ANIMATOR_SCALE:
+        break;
+    case WINDOW_SCALE:
+    case WINDOW_BASE_DENSITY:
+    case WINDOW_INITIAL_DENSITY:
+    case WINDOW_NAVIGATION:
+    case WINDOW_TOUCH_MODE:
+        TRY(AParcel_readInt32(in, &id));
+        if (id < 0 || id > (code == WINDOW_SCALE ? 2 : 0))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        break;
+    default:
+        fprintf(stderr, "APK_WINDOW_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!END(in))
+        return STATUS_BAD_VALUE;
+    TRY(platform_status(out, EX_NONE));
+    if (code == WINDOW_TOUCH_MODE)
+        return AParcel_writeBool(out, true);
+    if (code == WINDOW_NAVIGATION)
+        return AParcel_writeBool(out, false);
+    if (code == WINDOW_ANIMATOR_SCALE || code == WINDOW_SCALE)
+        return AParcel_writeFloat(out, 1.0f);
+    return AParcel_writeInt32(out, 320);
+}
+
+static binder_status_t user_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                        AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    switch (code) {
+    case USER_RUNNING:
+    case USER_VISIBLE:
+    case USER_FOREGROUND:
+    case USER_UNLOCKING:
+    case USER_UNLOCKED:
+    case USER_MAIN:
+    case USER_DEMO:
+    case USER_QUIET:
+        break;
+    default:
+        fprintf(stderr, "APK_USER_UNSUPPORTED code=%u\n", code);
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    int32_t user;
+    TRY(AParcel_readInt32(in, &user));
+    if (!END(in))
+        return STATUS_BAD_VALUE;
+    TRY(platform_status(out, EX_NONE));
+    return AParcel_writeBool(out, user == 0 && code != USER_DEMO && code != USER_QUIET);
+}
+
+static binder_status_t settings_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                            AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (!app_caller(m, false))
+        return platform_status(out, EX_SECURITY);
+    return package_setting(&m->pkg, code, in, out);
+}
+
+static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, const AParcel *in,
+                                   AParcel *out) {
+    struct manager *m = AIBinder_getUserData(binder);
+    if (code != 1)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!END(in) || !app_caller(m, false) || !m->resumed)
+        return platform_status(out, EX_SECURITY);
+    AIBinder *surface = m->api.check(PREVIEW_SERVICE);
+    if (!surface)
+        return platform_status(out, EX_ILLEGAL_STATE);
+    binder_status_t result = platform_status(out, EX_NONE);
+    if (result == STATUS_OK)
+        result = AParcel_writeStrongBinder(out, surface);
+    AIBinder_decStrong(surface);
+    return result;
+}
+
+static bool start_activity_services(struct manager *m) {
+    if (m->pkg.screen) {
+        m->grant = endpoint(m, PREVIEW_GRANT, get_surface);
+        if (!m->grant)
+            return false;
+    }
+    m->token = endpoint(m, "org.bndroid.core.IActivityToken", unused);
+    m->client = endpoint(m, "android.app.IActivityClientController", client_transaction);
+    m->started = endpoint(m, CALLBACK_DESCRIPTOR, callback);
+    m->display = endpoint(m, "android.hardware.display.IDisplayManager", display_transaction);
+    m->window = endpoint(m, "android.view.IWindowManager", window_transaction);
+    m->settings = endpoint(m, "android.content.IContentProvider", settings_transaction);
+    m->user = endpoint(m, "android.os.IUserManager", user_transaction);
+    return m->settings && m->user && m->api.add(m->user, "user") == EX_NONE && m->token && m->client &&
+           m->started && m->display && m->window && m->api.add(m->display, "display") == EX_NONE &&
+           m->api.add(m->window, "window") == EX_NONE;
+}
+
+static void close_activity_services(struct manager *m) {
+    if (m->grant)
+        AIBinder_decStrong(m->grant);
+    if (m->listener)
+        AIBinder_decStrong(m->listener);
+    if (m->task_description)
+        AParcel_delete(m->task_description);
+    if (m->size_configurations)
+        AParcel_delete(m->size_configurations);
+    AIBinder_decStrong(m->token);
+    AIBinder_decStrong(m->client);
+    AIBinder_decStrong(m->started);
+    AIBinder_decStrong(m->settings);
+    AIBinder_decStrong(m->user);
+    AIBinder_decStrong(m->display);
+    AIBinder_decStrong(m->window);
+}
+
 static uint64_t number(const char *text) {
-    char *end;errno=0;unsigned long long value=strtoull(text,&end,10);
-    if(errno || !*text || *end){fputs("Invalid native launch permit\n",stderr);exit(71);}
-    for(const char *p=text;*p;++p)if(*p<'0' || *p>'9')exit(71);
+    char *end;
+    errno = 0;
+    unsigned long long value = strtoull(text, &end, 10);
+    if (errno || !*text || *end) {
+        fputs("Invalid native launch permit\n", stderr);
+        exit(71);
+    }
+    for (const char *p = text; *p; ++p)
+        if (*p < '0' || *p > '9')
+            exit(71);
     return value;
 }
-int main(int argc,char **argv) {
-    setvbuf(stdout,NULL,_IOLBF,0);
-    if(argc!=4 && argc!=5 && argc!=10)return 71;
-    uint64_t uid=number(argv[1]),profile=number(argv[2]),seq=number(argv[3]);
-    if(uid>=UINT32_MAX || profile>7 || seq==0 || seq>INT64_MAX || (argc>=5 && strcmp(argv[4],"--exit-on-death")!=0))return 71;
-    struct manager m={.exit_on_death=argc>=5,.sequence=seq};
-    AIBinder *pm=NULL,*permission=NULL;
-    if (argc==10) {
-        uint64_t target=number(argv[8]),version=number(argv[9]);
-        if (target==0 || target>INT32_MAX || version>INT64_MAX || strlen(argv[7])!=64) return 71;
-        m.pkg=(struct package){.name=argv[5],.launcher=argv[6],.digest=argv[7],
-            .target=(int32_t)target,.version=(int64_t)version};
-        if (!package_load_splits(&m.pkg)) return 71;
+int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc != 4 && argc != 5 && argc != 10 &&
+        !(argc == 11 && (strcmp(argv[10], "--activity") == 0 || strcmp(argv[10], "--screen") == 0)))
+        return 71;
+    uint64_t uid = number(argv[1]), profile = number(argv[2]), seq = number(argv[3]);
+    if (uid >= UINT32_MAX || profile > 7 || seq == 0 || seq > INT64_MAX ||
+        (argc >= 5 && strcmp(argv[4], "--exit-on-death") != 0))
+        return 71;
+    struct manager m = {.exit_on_death = argc >= 5, .sequence = seq};
+    AIBinder *pm = NULL, *permission = NULL;
+    if (argc >= 10) {
+        uint64_t target = number(argv[8]), version = number(argv[9]);
+        if (target == 0 || target > INT32_MAX || version > INT64_MAX || strlen(argv[7]) != 64)
+            return 71;
+        m.pkg = (struct package){.name = argv[5],
+                                 .launcher = argv[6],
+                                 .digest = argv[7],
+                                 .target = (int32_t)target,
+                                 .version = (int64_t)version,
+                                 .launch_activity = argc == 11,
+                                 .screen = argc == 11 && strcmp(argv[10], "--screen") == 0};
+        if (!package_load_splits(&m.pkg))
+            return 71;
     }
-    if(!platform_api_open(&m.api) || !m.api.pool_max(0) || bndroid_app_authorize((uint32_t)uid,(uint32_t)profile,seq)!=0)return 72;
-    m.thread_type=AIBinder_Class_define(APPLICATION_THREAD_DESCRIPTOR,create,destroy,unused);
-    m.death=AIBinder_DeathRecipient_new(died);
-    m.callback=endpoint(&m,CALLBACK_DESCRIPTOR,callback);
-    AIBinder *activity=endpoint(&m,ACTIVITY_DESCRIPTOR,attach),*control=endpoint(&m,APPLICATION_DESCRIPTOR,query);
-    if(!m.thread_type || !m.death || !m.callback || !activity || !control)return 73;
-    int fd;if(m.api.setup_poll(&fd)!=STATUS_OK || m.api.add(activity,"activity")!=EX_NONE || m.api.add(control,APPLICATION_SERVICE)!=EX_NONE)return 74;
+    if (!platform_api_open(&m.api) || !m.api.pool_max(0) ||
+        bndroid_app_authorize((uint32_t)uid, (uint32_t)profile, seq) != 0)
+        return 72;
+    m.thread_type = AIBinder_Class_define(APPLICATION_THREAD_DESCRIPTOR, create, destroy, unused);
+    m.death = AIBinder_DeathRecipient_new(died);
+    m.callback = endpoint(&m, CALLBACK_DESCRIPTOR, callback);
+    AIBinder *activity = endpoint(&m, ACTIVITY_DESCRIPTOR, attach),
+             *control = endpoint(&m, APPLICATION_DESCRIPTOR, query);
+    if (!m.thread_type || !m.death || !m.callback || !activity || !control)
+        return 73;
+    int fd;
+    if (m.api.setup_poll(&fd) != STATUS_OK || m.api.add(activity, "activity") != EX_NONE ||
+        m.api.add(control, APPLICATION_SERVICE) != EX_NONE)
+        return 74;
     if (m.pkg.name) {
-        pm=endpoint(&m,PACKAGE_DESCRIPTOR,packages);
-        permission=endpoint(&m,PERMISSION_DESCRIPTOR,permissions);
-        if (!pm || !permission || m.api.add(pm,"package")!=EX_NONE ||
-                m.api.add(permission,"permissionmgr")!=EX_NONE) return 74;
+        pm = endpoint(&m, PACKAGE_DESCRIPTOR, packages);
+        permission = endpoint(&m, PERMISSION_DESCRIPTOR, permissions);
+        if (!pm || !permission || m.api.add(pm, "package") != EX_NONE ||
+            m.api.add(permission, "permissionmgr") != EX_NONE)
+            return 74;
     }
-    printf("APPLICATION_MANAGER_READY pid=%d uid=%u target_uid=%" PRIu64 " profile=%" PRIu64 " seq=%" PRIu64 "\n",getpid(),getuid(),uid,profile,seq);
-    while(!m.failed && !(m.dead && m.exit_on_death)) {
-        struct pollfd event={.fd=fd,.events=POLLIN};int result=poll(&event,1,-1);
-        if(result<0 && errno==EINTR)continue;
-        if(result!=1 || !(event.revents&POLLIN) || m.api.handle_poll()!=STATUS_OK)return 75;
+    if (m.pkg.launch_activity && !start_activity_services(&m))
+        return 74;
+    printf("APPLICATION_MANAGER_READY pid=%d uid=%u target_uid=%" PRIu64 " profile=%" PRIu64 " seq=%" PRIu64
+           "\n",
+           getpid(), getuid(), uid, profile, seq);
+    while (!m.failed && !(m.dead && m.exit_on_death)) {
+        struct pollfd event = {.fd = fd, .events = POLLIN};
+        int result = poll(&event, 1, -1);
+        if (result < 0 && errno == EINTR)
+            continue;
+        if (result != 1 || !(event.revents & POLLIN) || m.api.handle_poll() != STATUS_OK)
+            return 75;
     }
-    if(pm)AIBinder_decStrong(pm);
-    if(permission)AIBinder_decStrong(permission);
+    if (m.pkg.launch_activity)
+        close_activity_services(&m);
+    if (pm)
+        AIBinder_decStrong(pm);
+    if (permission)
+        AIBinder_decStrong(permission);
     package_close(&m.pkg);
-    if(m.application)AIBinder_decStrong(m.application);
+    if (m.application)
+        AIBinder_decStrong(m.application);
     AIBinder_DeathRecipient_delete(m.death);
-    AIBinder_decStrong(m.callback);AIBinder_decStrong(control);AIBinder_decStrong(activity);
-    return m.failed?76:0;
+    AIBinder_decStrong(m.callback);
+    AIBinder_decStrong(control);
+    AIBinder_decStrong(activity);
+    return m.failed ? 76 : 0;
 }
