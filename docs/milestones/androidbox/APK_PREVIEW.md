@@ -45,7 +45,7 @@ manifest, process, signer and component policy.
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 20
+Framework build for all three. It prints a local `index.html` with 23
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
@@ -80,6 +80,10 @@ separate VMs start in the guest. In the Counter, **加一** increments the numbe
 and **清零** resets it. Tap **查看详情** to open the private DetailsActivity,
 then press Esc or tap **返回计数器** to resume counting on the original screen.
 **加一并返回** sends an updated value back to the root Activity.
+For a larger increment, open **选择增量**. The third Activity previews the
+new totals for steps of 1, 5 and 10. Select a step to change the button
+on the details page. Esc dismisses the picker without changing the step.
+Tap the updated button on the details page to apply the change.
 Use Tab and Shift+Tab to move forward and backward through controls, the
 arrow keys to move by direction, and Enter to press a focused button.
 The first navigation key can move focus to the default control. A touch
@@ -107,13 +111,16 @@ A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
 The Counter adds `increment.png`, `details.png`, `returned.png`,
-`updated.png` and `reset.png`. Before sending any taps, the Counter
+`steps.png`, `chosen.png`, `kept.png`, `updated.png` and `reset.png`.
+Before sending any taps, the Counter
 capture uses Tab, Tab, Shift+Tab, Enter, Down and Enter. It checks focus,
 increments and resets through the actual buttons, and then switches to
 touch input. Capture opens Details twice. Back cancels
-the first visit and keeps 1 on screen. The second visit sends 2 back
-through onActivityResult. Capture checks the count region, private file
-readback, both request codes, lifecycle order and four rejected requests.
+the first visit and keeps 1 on screen. The second visit opens the picker,
+chooses 5, opens the picker again and cancels. The details screen retains
+the step of 5 and returns 6 to the root through onActivityResult. Capture
+checks both parent windows, the count region, private file readback,
+request codes, lifecycle order and four rejected requests.
 Screenshots come from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
@@ -280,22 +287,22 @@ and builds, so review it before sharing.
   the original pause, stop and destroy transactions one at a time.
   Their acknowledgements must match the running app, task and launch.
 * A foreground Activity can call `startActivity(new Intent(this, Page.class))`
-  for an eligible target in its own package. The manager admits one child
-  at a time from up to 12 enabled, standard, same-process destinations.
+  for an eligible target in its own package. The manager admits up to seven
+  nested visits from 12 enabled, standard, same-process destinations.
   Private targets are available to their own app. Aliases, required
   permissions, flags and implicit resolution are outside this path.
-  The root stops and keeps its View tree. On child destruction the
-  same root restarts and receives focus again.
+  Each caller stops and keeps its View tree. On child destruction the
+  immediate caller restarts and receives focus again.
 * `startActivityForResult` supports a nonnegative request code and a
   component-only launch. A child can use `setResult` with a code and
-  an optional data Intent containing only extras. The original root
+  an optional data Intent containing only extras. The immediate caller
   receives `onActivityResult` before resume. Launch and result extras
   accept up to 32 scalar values in 16 KiB, including strings, booleans,
   int, long, float and double. Keys have at most 128 UTF-16 code units,
   strings 4096. Nested Bundles, parcelables, descriptors, URI grants,
   and cross-package dispatch are excluded.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
-  input channels, multitouch, system IME, deeper task stacks,
+  input channels, multitouch, system IME, multiple tasks,
   background execution, general services and networking remain open.
   Timing, insets and animations can differ from system-composited windows.
   Apps requiring remote providers, dynamic feature modules or other missing services

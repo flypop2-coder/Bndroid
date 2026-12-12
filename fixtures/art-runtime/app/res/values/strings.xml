@@ -9,5 +9,10 @@
     <string name="heading">本次计数</string>
     <string name="tip">返回后可继续计数</string>
     <string name="apply">加一并返回</string>
+    <string name="apply_step">加 %1$d 并返回</string>
+    <string name="steps">选择增量</string>
+    <string name="choose">这次要加多少？</string>
+    <string name="preview">加 %1$d，变为 %2$d</string>
+    <string name="cancel_step">取消，返回详情</string>
     <string name="back">返回计数器</string>
 </resources>

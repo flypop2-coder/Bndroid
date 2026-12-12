@@ -25,6 +25,10 @@ def gallery(captures):
                                     ("saved", "重做并保存")) + scenes[4:])
             if "toast" in row["checks"]:
                 scenes = scenes[:6] + (("toast", "保存提示"),) + scenes[6:]
+        if name == "counter" and "stack" in row["checks"]:
+            subtitle = "从详情页选择增量，取消第二次选择，再把计数传回主页"
+            scenes = scenes[:4] + (("steps", "选择增量"), ("chosen", "选中加 5"), ("kept", "取消后保留"),
+                                   ("updated", "加 5 并返回"), ("reset", "清零"))
         if set(hashes) != {key + ".png" for key, _ in scenes}:
             raise ValueError(f"{title} 截图集合不完整")
         run = escape(row["run"], quote=True)

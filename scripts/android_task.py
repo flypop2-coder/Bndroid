@@ -1,5 +1,9 @@
-"""Verify explicit Activity visits in the supervised Counter app."""
+"""Verify ordered Activity transitions, callbacks and actual presented frames."""
 import re
+
+
+def counter_taps(version):
+    return 8 if version >= 7 else 5 if version >= 3 else 3
 
 
 def navigation_proof(text, pid, sequence, frames, version=2):
@@ -7,61 +11,72 @@ def navigation_proof(text, pid, sequence, frames, version=2):
     base = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag="
     app = base + "bndroid-counter message=COUNTER_"
     preview = base + "bndroid-preview message=PREVIEW_"
-    results = version >= 3
+    results, nested = version >= 3, version >= 7
     rejected = f"APK_TASK_REJECTED seq={sequence}"
     checked = app + "TARGETS_CHECKED"
     back = f"APK_ACTIVITY_BACK seq={sequence}"
-    if (lines.count(checked) != 1 or lines.count(back) != 1 or "APK_TASK_SCHEDULE_FAILED" in text
-            or lines.count(rejected) != (4 if results else 2)
+    count = 4 if results else 2
+    if (lines.count(checked) != 1 or lines.count(back) != 1 or lines.count(rejected) != count
             or any(i > lines.index(checked) for i, line in enumerate(lines) if line == rejected)):
         return False
 
-    end = lines.index(back)
-    visits = 2 if results else 1
-    starts = [i for i, line in enumerate(lines) if line.startswith("APK_TASK_OPEN ")]
-    if len(starts) != visits or lines.index(checked) >= starts[0] or starts[-1] >= end:
+    # Each entry identifies the visit, whether it opens, and the number
+    # of tablet taps when the visible Activity changes. Back adds no tap.
+    transitions = [(1, True, 2), (1, False, 2)]
+    if results:
+        transitions.append((2, True, 3))
+        if nested:
+            transitions += [(3, True, 4), (3, False, 5), (4, True, 6), (4, False, 6)]
+        transitions.append((2, False, counter_taps(version) - 1))
+    expected_tasks = [rejected] * count
+    expected_app = []
+    rows = [i for i, line in enumerate(lines) if line.startswith("APK_TASK_OPEN ")
+            or (line.startswith("APK_TASK_STEP ") and line.endswith(" step=5"))]
+    if len(rows) != len(transitions) or not lines.index(checked) < rows[0] < rows[-1] < lines.index(back):
         return False
+
     previous = 1
-    expected_tasks = [rejected] * (4 if results else 2)
-    for visit, (start, stop) in enumerate(zip(starts, starts[1:] + [end]), 1):
+    for index, (visit, opening, touches) in enumerate(transitions):
         task = f"seq={sequence} visit={visit}"
-        steps = [f"APK_TASK_STEP {task} step={n}" for n in range(2, 10)]
-        opening = "APK_TASK_OPEN " + task
-        block = lines[start:stop]
-        numbers = []
-        for stage in ("CHILD", "PARENT"):
-            pattern = re.escape(preview + stage + "_FRAME seq=") + r"(\d+)"
-            values = [int(m[1]) for line in block if (m := re.fullmatch(pattern, line))]
-            if len(values) != 1:
-                return False
-            numbers.append(values[0])
-        child, parent = numbers
-        if not previous < child < parent < frames:
+        step = {n: f"APK_TASK_STEP {task} step={n}" for n in range(2, 10)}
+        end = rows[index + 1] if index + 1 < len(rows) else lines.index(back)
+        block = lines[rows[index]:end]
+        stage = "CHILD" if opening else "PARENT"
+        mark = preview + stage + "_FRAME seq="
+        shown = [int(m[1]) for line in block if (m := re.fullmatch(re.escape(mark) + r"(\d+)", line))]
+        if len(shown) != 1 or not previous < shown[0] < frames:
             return False
-        previous = parent
-        task_back = [f"APK_TASK_BACK {task}"] if visit == 1 else []
-        delivery = [f"APK_TASK_RESULT {task}"] if results else []
-        callback = [app + f"RESULT request={41+visit} result={1-visit} count={visit}"] if results else []
-        expected_tasks += [opening, *steps[:3], *task_back, *steps[3:7], *delivery, steps[7]]
-        ordered = [
-            opening, preview + "PARENT_PAUSED", steps[0], preview + "PARENT_STOPPED", steps[1],
-            app + "DETAILS_OPEN count=1", preview + "CHILD_ATTACHED",
-            f"APK_FRAME seq={child} touches={visit+1}", preview + f"CHILD_FRAME seq={child}",
-            *task_back, steps[3], preview + "CHILD_PAUSED", steps[4], preview + "CHILD_STOPPED",
-            steps[5], preview + "CHILD_DESTROYED", steps[6], *delivery, *callback,
-            app + f"PARENT_RESUMED count={visit}", preview + "PARENT_RESTORED",
-            f"APK_FRAME seq={parent} touches={visit*2}", preview + f"PARENT_FRAME seq={parent}",
-        ]
-        if any(block.count(line) != 1 for line in ordered + [steps[2], steps[7]]):
+        previous = shown[0]
+        frame = [f"APK_FRAME seq={previous} touches={touches}", mark + str(previous)]
+        if opening:
+            start = "APK_TASK_OPEN " + task
+            opened = app + ("STEP_OPEN count=1 caller=details" if visit >= 3 else "DETAILS_OPEN count=1")
+            end_back = [f"APK_TASK_BACK {task}"] if visit in (1, 4) else []
+            expected_tasks += [start, step[2], step[3], step[4], *end_back]
+            expected_app.append(opened)
+            ordered = [start, preview + "PARENT_PAUSED", step[2], preview + "PARENT_STOPPED", step[3],
+                       opened, preview + "CHILD_ATTACHED", *frame, *end_back]
+            resumed, ack = opened, step[4]
+        else:
+            delivery = [f"APK_TASK_RESULT {task}"] if results else []
+            if visit >= 3:
+                callback = [app + f"STEP_RESULT request=71 result={visit-4} step=5"]
+                resumed = app + "DETAILS_RESUMED step=5"
+            else:
+                value = 6 if nested and visit == 2 else visit
+                callback = [app + f"RESULT request={41+visit} result={1-visit} count={value}"] if results else []
+                resumed = app + f"PARENT_RESUMED count={value}"
+            expected_tasks += [step[5], step[6], step[7], step[8], *delivery, step[9]]
+            expected_app += [*callback, resumed]
+            ordered = [step[5], preview + "CHILD_PAUSED", step[6], preview + "CHILD_STOPPED", step[7],
+                       preview + "CHILD_DESTROYED", step[8], *delivery, *callback, resumed,
+                       preview + "PARENT_RESTORED", *frame]
+            ack = step[9]
+        # activityResumed is one-way. It may race with drawing, but must
+        # follow the app callback and precede the next transition.
+        if ([line for line in block if line in ordered] != ordered
+                or block.count(ack) != 1 or block.index(resumed) >= block.index(ack)):
             return False
-        # activityResumed is one-way. An acknowledgement may arrive after
-        # focus restoration but must precede Back or the next task start.
-        if (not block.index(app + "DETAILS_OPEN count=1") < block.index(steps[2])
-                < block.index(task_back[0] if task_back else steps[3])
-                or block.index(app + f"PARENT_RESUMED count={visit}") >= block.index(steps[7])):
-            return False
-        positions = [block.index(line) for line in ordered]
-        if positions != sorted(positions):
-            return False
+    actions = tuple(app + key for key in ("RESULT ", "STEP_", "DETAILS_", "PARENT_RESUMED "))
     return ([line for line in lines if line.startswith("APK_TASK_")] == expected_tasks
-            and sum(line.startswith(app + "RESULT ") for line in lines) == (2 if results else 0))
+            and [line for line in lines if line.startswith(actions)] == expected_app)

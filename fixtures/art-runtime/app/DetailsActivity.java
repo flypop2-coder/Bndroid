@@ -12,13 +12,18 @@ import java.io.IOException;
 
 /** An internal page launched by an ordinary explicit Android Intent. */
 public final class DetailsActivity extends Activity {
+    private static final int PICK_STEP = 71;
+    private int step = 1;
+    private long session;
+    private boolean selecting, returned;
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (!getComponentName().equals(getIntent().getComponent()) || getIntent().getAction() != null
                 || isTaskRoot() || getTaskId() < 0)
             throw new IllegalStateException("Unexpected task identity");
         Intent request = getIntent();
-        long session = request.getLongExtra("session", -1);
+        session = request.getLongExtra("session", -1);
         String title = request.getStringExtra("title");
         if (!getPackageName().equals(getCallingPackage())
                 || !new ComponentName(this, MainActivity.class).equals(getCallingActivity())
@@ -31,8 +36,15 @@ public final class DetailsActivity extends Activity {
             int value = input.readInt();
             if (request.getIntExtra("count", ~value) != value)
                 throw new IllegalStateException("Intent and stored count differ");
+            findViewById(R.id.steps).setOnClickListener(v -> {
+                if (selecting) return;
+                selecting = true;
+                startActivityForResult(new Intent(this, StepActivity.class)
+                        .putExtra("count", value).putExtra("session", session), PICK_STEP);
+            });
             findViewById(R.id.apply).setOnClickListener(v -> {
-                setResult(RESULT_OK, new Intent().putExtra("updated", CounterMath.next(value))
+                setResult(RESULT_OK, new Intent().putExtra("updated", StepActivity.add(value, step))
+                        .putExtra("step", step)
                         .putExtra("title", title).putExtra("session", session));
                 finish();
             });
@@ -42,5 +54,32 @@ public final class DetailsActivity extends Activity {
             throw new IllegalStateException("Could not open saved count", error);
         }
         findViewById(R.id.back).setOnClickListener(v -> finish());
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_STEP || !selecting || returned)
+            throw new IllegalStateException("Unexpected step callback");
+        if (result == RESULT_OK) {
+            int chosen = data == null ? 0 : data.getIntExtra("step", 0);
+            if (!StepActivity.valid(chosen) || data.getLongExtra("session", -1) != session)
+                throw new IllegalStateException("Invalid step result");
+            step = chosen;
+            ((TextView)findViewById(R.id.apply)).setText(step == 1
+                    ? getString(R.string.apply) : getString(R.string.apply_step, step));
+        } else if (result != RESULT_CANCELED || data != null) {
+            throw new IllegalStateException("Invalid step cancellation");
+        }
+        returned = true;
+        Log.i("bndroid-counter", "COUNTER_STEP_RESULT request=" + request + " result=" + result + " step=" + step);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (!selecting) return;
+        if (!returned || isTaskRoot() || !new ComponentName(this, MainActivity.class).equals(getCallingActivity()))
+            throw new IllegalStateException("Wrong parent after step selection");
+        selecting = returned = false;
+        Log.i("bndroid-counter", "COUNTER_DETAILS_RESUMED step=" + step);
     }
 }

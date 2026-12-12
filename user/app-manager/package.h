@@ -14,7 +14,7 @@ struct local_provider {
 struct task_template {
     AParcel *data;
     int32_t token_at[3];
-    int32_t slots;
+    int32_t slots, field_at;
 };
 struct task_filter {
     AParcel *plain, *sample;
@@ -24,21 +24,18 @@ struct task_target {
     char name[512];
     AParcel *info;
     struct task_filter filter;
-    int32_t intent_at;
     struct task_template launch;
 };
 struct task_catalog {
     int32_t count;
-    AParcel *cover, *stop, *resume;
+    struct task_template cover, stop, resume, delivery;
     struct task_template child_pause, child_stop, child_destroy;
     struct task_target *targets;
     struct task_filter reply;
-    AParcel *delivery;
-    int32_t result_at;
 };
 struct task_call {
     struct task_target *target;
-    AParcel *intent, *delivery;
+    AParcel *intent, *result;
     int32_t request;
 };
 struct input_devices {
@@ -99,10 +96,9 @@ binder_status_t package_publish_providers(struct package *pkg, AIBinder *app, co
 binder_status_t package_provider(struct package *pkg, AIBinder *app, const AParcel *in, AParcel *out);
 binder_status_t package_setting(struct package *pkg, transaction_code_t code, const AParcel *in,
                                 AParcel *out);
-binder_status_t package_replay(const AParcel *item, AIBinder *thread);
-binder_status_t package_child(const struct task_template *step, AIBinder *thread, AIBinder *root,
-                              AIBinder *token, const struct task_call *call);
-bool package_destination(struct package *pkg, AIBinder *app, AIBinder *root, const AParcel *in,
+binder_status_t package_step(const struct task_template *step, AIBinder *thread, AIBinder *root,
+                             AIBinder *token, const struct task_call *call);
+bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, const AParcel *in,
                          struct task_call *call);
 bool package_result(const struct task_catalog *catalog, struct task_call *call, const AParcel *in,
                     int32_t result, int32_t present);

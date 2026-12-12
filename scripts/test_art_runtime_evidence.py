@@ -260,6 +260,29 @@ LINUX_PROCESS_EXIT pid=4294967301""")
         both = both.replace("frames=9 touches=3", "frames=14 touches=5").replace("version=2", "version=3")
         updated = dict(screen, version=3)
         self.assertEqual(completion_status(both, "framework-apk", updated), success)
+        # Visit 2 stays live while two pickers return to it. The second
+        # Back must cancel only visit 4 and preserve the previous choice.
+        from android_task import navigation_proof
+        pick = second.replace("visit=2", "visit=3").replace("DETAILS_OPEN count=1", "STEP_OPEN count=1 caller=details")
+        pick = pick.replace("RESULT request=43 result=-1 count=2", "STEP_RESULT request=71 result=-1 step=5")
+        pick = pick.replace("PARENT_RESUMED count=2", "DETAILS_RESUMED step=5")
+        pick = pick.replace("seq=10", "seq=11").replace("seq=11 touches=3", "seq=11 touches=4")
+        pick = pick.replace("seq=12 touches=4", "seq=12 touches=5")
+        cancel = pick.replace("visit=3", "visit=4").replace("result=-1", "result=0")
+        cancel = cancel.replace("seq=11", "seq=13").replace("seq=12", "seq=14")
+        cancel = cancel.replace("touches=4", "touches=6").replace("touches=5", "touches=6")
+        close = "APK_TASK_STEP seq=1 visit=4 step=5"
+        cancel = cancel.replace(close, "APK_TASK_BACK seq=1 visit=4\n" + close)
+        resume = second.replace("count=2", "count=6").replace("seq=12", "seq=15").replace("touches=4", "touches=7")
+        close = "APK_TASK_STEP seq=1 visit=2 step=5"
+        stack = both.replace(second, resume.replace(close, pick + cancel + close))
+        stack = stack.replace("seq=14 touches=5", "seq=16 touches=8")
+        self.assertTrue(navigation_proof(stack, "8589934596", "1", 16, 7))
+        for old, new in (("visit=4", "visit=3"), ("caller=details", "caller=root"), ("step=5\n", "step=1\n"),
+                         ("request=71", "request=43"), ("touches=7", "touches=6"), ("seq=15", "seq=14"),
+                         ("PARENT_RESUMED count=6", "PARENT_RESUMED count=1"), ("CHILD_DESTROYED", "MISSING")):
+            with self.subTest(field=old):
+                self.assertFalse(navigation_proof(stack.replace(old, new), "8589934596", "1", 16, 7))
         policy = dict(catalog, activity=True, screen="capture")
         with_policy = both.replace("version=3", "version=4").replace(
             f"sha256={package['sha256']}\n", f"sha256={package['sha256']} signers={signer} features=3\n"

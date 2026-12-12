@@ -11,6 +11,8 @@
         android:textColor="#C9EDE3"/>
     <Button android:id="@+id/apply" android:layout_width="match_parent" android:layout_height="64dp"
         android:backgroundTint="#DCEDE8" android:textColor="#194339" android:text="@string/apply"/>
+    <Button android:id="@+id/steps" android:layout_width="match_parent" android:layout_height="64dp"
+        android:backgroundTint="#246D5F" android:textColor="#FFFFFF" android:text="@string/steps"/>
     <Button android:id="@+id/back" android:layout_width="match_parent" android:layout_height="60dp"
         style="?android:attr/borderlessButtonStyle" android:textColor="#DCEDE8" android:text="@string/back"/>
 </LinearLayout>

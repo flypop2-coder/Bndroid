@@ -72,10 +72,22 @@ def capture(socket, artifacts, package, deadline):
                 time.sleep(0.05)
             raise TimeoutError("Timed out waiting for " + prefix + " Activity")
 
-        if int(package["version"]) >= 6:
+        def point(log, name):
+            hits = re.findall(rf"^ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-preview "
+                              rf"message=PREVIEW_CONTROL id={name} x=(\d+) y=(\d+)$", log, re.MULTILINE)
+            if len(hits) != 1 or int(hits[0][0]) >= 720 or int(hits[0][1]) >= 1600:
+                raise RuntimeError("Missing Activity control " + name)
+            return tuple(map(int, hits[0]))
+
+        def back():
+            qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "esc"}]}})
+
+        from android_task import counter_taps
+        version = int(package["version"])
+        if version >= 6:
             from android_window import navigate
             navigate(qmp, read, deadline, owners[0])
-        for touches, key, value in ((1, "increment", 1), (5, "reset", 0)):
+        for touches, key, value in ((1, "increment", 1), (counter_taps(version), "reset", 0)):
             start = len(read())
             tap(qmp, *controls[key])
             while time.monotonic() < deadline:
@@ -106,7 +118,7 @@ def capture(socket, artifacts, package, deadline):
                 if child[:row*2160] == pixels[:row*2160]:
                     raise RuntimeError("Child Activity did not change the display")
                 start = len(read())
-                qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": "esc"}]}})
+                back()
                 presented("PARENT")
                 restored = grab("returned")
                 if restored[:row*2160] != pixels[:row*2160]:
@@ -116,12 +128,36 @@ def capture(socket, artifacts, package, deadline):
                 start = len(read())
                 tap(qmp, *controls["details"])
                 child_log = presented("CHILD")
-                apply = re.findall(rf"^ANDROID_LOG pid={owners[0]} buffer=0 priority=4 tag=bndroid-preview "
-                                   r"message=PREVIEW_CONTROL id=apply x=(\d+) y=(\d+)$", child_log, re.MULTILINE)
-                if len(apply) != 1 or int(apply[0][0]) >= 720 or int(apply[0][1]) >= 1600:
-                    raise RuntimeError("Missing child result control")
+                if version >= 7:
+                    start = len(read())
+                    tap(qmp, *point(child_log, "steps"))
+                    picker_log = presented("CHILD")
+                    picker = grab("steps")
+                    if picker[:row*2160] == child[:row*2160]:
+                        raise RuntimeError("Step picker did not replace the details screen")
+                    start = len(read())
+                    tap(qmp, *point(picker_log, "five"))
+                    child_log = presented("PARENT")
+                    chosen = grab("chosen")
+                    # The selection changes the middle of the Apply button.
+                    x, y = point(child_log, "apply")
+                    def label(pixels):
+                        if not 140 <= x <= 580 or not 32 <= y <= 1568:
+                            raise RuntimeError("Invalid apply button bounds")
+                        return b"".join(pixels[r*2160 + (x-140)*3:r*2160 + (x+140)*3]
+                                        for r in range(y - 32, y + 32))
+                    if label(child) == label(chosen):
+                        raise RuntimeError("Selected step did not update the action")
+                    start = len(read())
+                    tap(qmp, *point(child_log, "steps"))
+                    presented("CHILD")
+                    start = len(read())
+                    back()
+                    child_log = presented("PARENT")
+                    if label(grab("kept")) != label(chosen):
+                        raise RuntimeError("Cancelling a second selection lost the saved step")
                 start = len(read())
-                tap(qmp, *map(int, apply[0]))
+                tap(qmp, *point(child_log, "apply"))
                 presented("PARENT")
                 updated = grab("updated")
                 if updated[:row*2160] in (restored[:row*2160], first[:row*2160], child[:row*2160]):

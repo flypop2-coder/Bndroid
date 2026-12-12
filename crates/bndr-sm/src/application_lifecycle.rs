@@ -39,9 +39,8 @@ pub enum FinishEvent {
     Destroyed,
 }
 
-/// One subordinate Activity may cover the root. The native manager owns
-/// the token and schedules one transition at a time. No Activity is
-/// authorized by an Intent alone.
+/// Only the foreground Activity can cover itself or finish. One transition
+/// at a time is allowed, including while the caller is being restored.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TaskEvent {
     Open,
@@ -55,11 +54,9 @@ pub enum TaskEvent {
     ParentResumed,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct Visit {
-    token: u64,
-    expected: TaskEvent,
-}
+// The C adapter retains a matching number of live Binder tokens. The root
+// occupies the first screen in the task, outside this array of visits.
+pub const MAX_VISITS: usize = 7;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -81,7 +78,9 @@ pub struct Application {
     binding: Option<Binding>,
     phase: Phase,
     activity: Option<(u64, u64)>,
-    visit: Option<Visit>,
+    visits: [u64; MAX_VISITS],
+    depth: usize,
+    expected: TaskEvent,
 }
 
 impl Default for Application {
@@ -97,7 +96,9 @@ impl Application {
             binding: None,
             phase: Phase::Vacant,
             activity: None,
-            visit: None,
+            visits: [0; MAX_VISITS],
+            depth: 0,
+            expected: TaskEvent::Open,
         }
     }
 
@@ -118,7 +119,9 @@ impl Application {
         self.permit = Some(permit);
         self.binding = None;
         self.activity = None;
-        self.visit = None;
+        self.visits.fill(0);
+        self.depth = 0;
+        self.expected = TaskEvent::Open;
         self.phase = Phase::AwaitingAttach;
         Ok(())
     }
@@ -279,9 +282,7 @@ impl Application {
         if self.phase != Phase::Started {
             return Err(Error::InvalidState);
         }
-        if self.permit.is_none_or(|permit| permit.sequence != sequence)
-            || self.visit.is_some_and(|v| v.token != child)
-        {
+        if self.permit.is_none_or(|permit| permit.sequence != sequence) {
             return Err(Error::Stale);
         }
         let asynchronous = matches!(
@@ -297,15 +298,33 @@ impl Application {
         if child == 0 || child == root {
             return Err(Error::InvalidArgument);
         }
-        let parent = matches!(event, Open | ParentPaused | ParentStopped | ParentResumed);
-        if caller != if parent { root } else { child } {
+        let live = &self.visits[..self.depth];
+        if event == Open {
+            if !matches!(self.expected, Open | Close) || live.len() == MAX_VISITS {
+                return Err(Error::InvalidState);
+            }
+            if caller != live.last().copied().unwrap_or(root) || live.contains(&child) {
+                return Err(Error::Stale);
+            }
+            self.visits[self.depth] = child;
+            self.depth += 1;
+            self.expected = ParentPaused;
+            return Ok(());
+        }
+        let (&current, parents) = live.split_last().ok_or(Error::InvalidState)?;
+        let owner = if matches!(event, ParentPaused | ParentStopped | ParentResumed) {
+            parents.last().copied().unwrap_or(root)
+        } else {
+            current
+        };
+        if current != child || owner != caller {
             return Err(Error::Stale);
         }
-        if self.visit.map_or(Open, |v| v.expected) != event {
+        if self.expected != event {
             return Err(Error::InvalidState);
         }
-        let expected = match event {
-            Open => ParentPaused,
+        self.expected = match event {
+            Open => unreachable!(),
             ParentPaused => ParentStopped,
             ParentStopped => ChildResumed,
             ChildResumed => Close,
@@ -314,14 +333,11 @@ impl Application {
             ChildStopped => ChildDestroyed,
             ChildDestroyed => ParentResumed,
             ParentResumed => {
-                self.visit = None;
-                return Ok(());
+                self.depth -= 1;
+                self.visits[self.depth] = 0;
+                if self.depth == 0 { Open } else { Close }
             }
         };
-        self.visit = Some(Visit {
-            token: child,
-            expected,
-        });
         Ok(())
     }
 
@@ -347,7 +363,7 @@ impl Application {
         {
             return Err(Error::PermissionDenied);
         }
-        if self.visit.is_some() {
+        if self.depth != 0 {
             return Err(Error::InvalidState);
         }
         self.phase = match (self.phase, event) {
@@ -601,6 +617,65 @@ mod tests {
     }
 
     #[test]
+    fn nested_visits_unwind_only_to_the_immediate_parent() {
+        use TaskEvent::*;
+        let mut app = started_application();
+        let root = 301;
+        for n in 1..=MAX_VISITS as u64 {
+            let child = root + n;
+            let parent = child - 1;
+            if n > 1 {
+                assert_eq!(app.task_event(APP, 7, root, child, Open), Err(Error::Stale));
+                assert_eq!(
+                    app.task_event(APP, 7, parent, parent, Open),
+                    Err(Error::Stale)
+                );
+            }
+            app.task_event(APP, 7, parent, child, Open).unwrap();
+            app.task_event(APP, 7, parent, child, ParentPaused).unwrap();
+            app.task_event(APP, 7, parent, child, ParentStopped)
+                .unwrap();
+            assert_eq!(
+                app.task_event(APP, 7, child, child + 1, Open),
+                Err(Error::InvalidState)
+            );
+            app.task_event(APP, 7, child, child, ChildResumed).unwrap();
+        }
+        let top = root + MAX_VISITS as u64;
+        assert_eq!(
+            app.task_event(APP, 7, top, top + 1, Open),
+            Err(Error::InvalidState)
+        );
+        for child in (root + 1..=top).rev() {
+            assert_eq!(
+                app.finish_activity(APP, 7, root, FinishEvent::Request),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, child - 1, child, Close),
+                Err(Error::Stale)
+            );
+            for event in [Close, ChildPaused, ChildStopped, ChildDestroyed] {
+                app.task_event(APP, 7, child, child, event).unwrap();
+                assert_eq!(
+                    app.task_event(APP, 7, child, top + 1, Open),
+                    Err(Error::InvalidState)
+                );
+            }
+            if child > root + 1 {
+                assert_eq!(
+                    app.task_event(APP, 7, root, child, ParentResumed),
+                    Err(Error::Stale)
+                );
+            }
+            app.task_event(APP, 7, child - 1, child, ParentResumed)
+                .unwrap();
+        }
+        app.finish_activity(APP, 7, root, FinishEvent::Request)
+            .unwrap();
+    }
+
+    #[test]
     fn mid_visit_death_rejects_stale_returns() {
         let mut app = started_application();
         app.task_event(APP, 7, 301, 601, TaskEvent::Open).unwrap();
@@ -614,7 +689,8 @@ mod tests {
             ..PERMIT
         })
         .unwrap();
-        assert!(app.visit.is_none());
+        assert_eq!(app.depth, 0);
+        assert_eq!(app.expected, TaskEvent::Open);
     }
 
     const FINISH: [(FinishEvent, Phase); 4] = [

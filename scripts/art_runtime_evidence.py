@@ -209,10 +209,10 @@ def apk_status(text, package, attached, client, exits):
                 from android_window import focus_proof
                 if not focus_proof(text, entries[1][0]):
                     return "missing-keyboard-navigation"
-            taps = 5 if int(package["version"]) >= 3 else 3
+            from android_task import counter_taps, navigation_proof
+            taps = counter_taps(int(package["version"]))
             if closed.get("touches") != str(taps) or int(closed["frames"]) < 7:
                 return "missing-preview-input"
-            from android_task import navigation_proof
             if not navigation_proof(text, entries[1][0], attached["seq"], int(closed["frames"]), int(package["version"])):
                 return "missing-task-navigation"
             for touches in (1, taps):
@@ -727,6 +727,8 @@ def main():
                "counter_back_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_results_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 3
                                                 and status == "framework-apk-passed"),
+               "counter_stack_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 7
+                                              and status == "framework-apk-passed"),
                "counter_navigation_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "screenshots": screenshots, "capture_error": capture_error,
                "counter_jni_verified": bool(package and package.get("native_demo") and status == "framework-apk-passed"),

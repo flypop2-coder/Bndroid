@@ -239,7 +239,7 @@ public final class CounterApplication extends Application {
                     || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != BuildConfig.VERSION_CODE
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
-                    || pkg.activities == null || pkg.activities.length != 2
+                    || pkg.activities == null || pkg.activities.length != 3
                     || !getPackageManager().getActivityInfo(new ComponentName(this, MainActivity.class), 0).exported
                     || Looper.getMainLooper() != Looper.myLooper()) {
                 throw new IllegalStateException("Unexpected application context");

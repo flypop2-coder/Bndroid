@@ -188,7 +188,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Admit explicit same-package Activity launches, retain the stopped root, close a child with Android Back and restore the original window and count.
 - [x] Pass bounded scalar Intent extras to the child, verify caller identity and deliver both cancellation and a successful Activity result to the originating root.
 - [x] Resolve the selected icon through its installed MAIN filters and query plain explicit same-package destinations without granting launch authority.
-- [ ] Support deeper task stacks, broader Intent resolution and lifecycle recovery after process death.
+- [x] Keep a bounded stack of stopped Activities, deliver results to the immediate caller and restore keyboard focus, selection and state on return.
+- [ ] Support broader Intent resolution, additional launch modes, multiple tasks and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
 - [x] Serve a session-only Android plain-text clipboard with change listeners. Verify copy, cut, paste, undo and redo through the real editor.
 - [x] Render Android text toasts in the software preview, deliver callbacks after presentation and check cancellation and expiry.

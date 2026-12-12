@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 
 /**
  * Explicit software preview instrumentation. The target's own Activity,
@@ -37,8 +38,17 @@ public final class Preview extends Instrumentation implements Application.Activi
     private IBinder grant;
     private IBinder surface;
     private Activity current, rootActivity;
-    private SoftwareWindow parked;
-    private boolean switching;
+    private static final class Stopped {
+        final Activity activity;
+        final SoftwareWindow window;
+        Stopped(Activity activity, SoftwareWindow window) {
+            this.activity = activity;
+            this.window = window;
+        }
+    }
+
+    private final ArrayDeque<Stopped> parked = new ArrayDeque<>();
+    private boolean switching, restoring;
     private Bitmap bitmap;
     private SharedMemory storage;
     private ByteBuffer buffer;
@@ -62,7 +72,8 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     @Override public void onActivityPreResumed(Activity activity) {
-        if (activity == rootActivity && parked != null) parked.resumeClient(activity);
+        Stopped previous = parked.peek();
+        if (previous != null && previous.activity == activity) previous.window.resumeClient(activity);
     }
 
     @Override public void onActivityPostResumed(Activity activity) {
@@ -114,9 +125,9 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     private void activate() throws ReflectiveOperationException {
-        if (current == rootActivity && parked != null) {
-            window = parked;
-            parked = null;
+        restoring = !parked.isEmpty() && parked.peek().activity == current;
+        if (restoring) {
+            window = parked.pop().window;
             window.focus(true);
             Log.i(TAG, "PREVIEW_PARENT_RESTORED");
         } else {
@@ -167,7 +178,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (reply.readInt() != sequence || reply.dataAvail() != 0)
                 throw new RemoteException("Presentation acknowledgement");
             if (switching && sequence > 1)
-                Log.i(TAG, (current == rootActivity ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
+                Log.i(TAG, (restoring ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
                         + sequence);
             toasts.presented(grant, sequence);
             switching = false;
@@ -298,6 +309,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, "PREVIEW_CHILD_DESTROYED");
             return;
         }
+        if (!parked.isEmpty()) throw new IllegalStateException("Root destroyed with stopped ancestors");
         Log.i(TAG, "PREVIEW_DESTROYED");
         try {
             releaseSurface();
@@ -311,10 +323,8 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
     @Override public void onActivityPostPaused(Activity activity) {
         if (current != activity) return;
-        if (activity != rootActivity) {
-            Log.i(TAG, "PREVIEW_CHILD_PAUSED");
-        } else if (activity.isFinishing()) {
-            Log.i(TAG, "PREVIEW_PAUSED");
+        if (activity.isFinishing()) {
+            Log.i(TAG, activity == rootActivity ? "PREVIEW_PAUSED" : "PREVIEW_CHILD_PAUSED");
         } else {
             try {
                 window.focus(false);
@@ -326,12 +336,11 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
     @Override public void onActivityPostStopped(Activity activity) {
         if (current != activity) return;
-        if (activity != rootActivity) {
-            Log.i(TAG, "PREVIEW_CHILD_STOPPED");
-        } else if (activity.isFinishing()) {
-            Log.i(TAG, "PREVIEW_STOPPED");
+        if (activity.isFinishing()) {
+            Log.i(TAG, activity == rootActivity ? "PREVIEW_STOPPED" : "PREVIEW_CHILD_STOPPED");
         } else {
-            parked = window;
+            if (window == null) throw new IllegalStateException("Missing parent window");
+            parked.push(new Stopped(activity, window));
             window = null;
             current = null;
             Log.i(TAG, "PREVIEW_PARENT_STOPPED");

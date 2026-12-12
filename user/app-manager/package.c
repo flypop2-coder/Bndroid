@@ -78,11 +78,9 @@ static void close_tasks(struct task_catalog *tasks) {
     }
     free(tasks->targets);
     close_filter(&tasks->reply);
-    if (tasks->delivery)
-        AParcel_delete(tasks->delivery);
-    AParcel *items[] = {tasks->cover,           tasks->stop,
-                        tasks->resume,          tasks->child_pause.data,
-                        tasks->child_stop.data, tasks->child_destroy.data};
+    AParcel *items[] = {tasks->cover.data,        tasks->stop.data,        tasks->resume.data,
+                        tasks->delivery.data,     tasks->child_pause.data, tasks->child_stop.data,
+                        tasks->child_destroy.data};
     for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i)
         if (items[i])
             AParcel_delete(items[i]);
@@ -291,11 +289,13 @@ static bool take_template(const AParcel *in, struct task_template *step, int32_t
     return true;
 }
 
-static bool take_step(const AParcel *in, struct task_template *step, int32_t count, int32_t *patch) {
-    if (!take_template(in, step, count))
+static bool take_step(const AParcel *in, struct task_template *step, int32_t count) {
+    if (count < 1 || count > 3 || !take_template(in, step, count))
         return false;
-    if (patch && (!OK(AParcel_readInt32(in, patch)) || *patch <= step->token_at[0] || (*patch & 3) ||
-                  *patch >= step->token_at[1]))
+    // Launch and result templates have a variable-length field between
+    // the first two tokens. Single lifecycle steps have only one token.
+    if (count > 1 && (!OK(AParcel_readInt32(in, &step->field_at)) || step->field_at <= step->token_at[0] ||
+                      (step->field_at & 3) || step->field_at >= step->token_at[1]))
         return false;
     return take_item(in, &step->data) && step->token_at[count - 1] < AParcel_getDataSize(step->data);
 }
@@ -313,11 +313,10 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
         return false;
     if (count == 0)
         return true;
-    if (!take_item(in, &tasks->cover) || !take_item(in, &tasks->stop) || !take_item(in, &tasks->resume) ||
-        !take_step(in, &tasks->child_pause, 1, NULL) || !take_step(in, &tasks->child_stop, 1, NULL) ||
-        !take_step(in, &tasks->child_destroy, 1, NULL) || !OK(AParcel_readInt32(in, &tasks->result_at)) ||
-        !take_item(in, &tasks->delivery) || tasks->result_at < 8 || (tasks->result_at & 3) ||
-        tasks->result_at > AParcel_getDataSize(tasks->delivery) - 12 || !take_filter(&tasks->reply, in))
+    if (!take_step(in, &tasks->cover, 1) || !take_step(in, &tasks->stop, 1) ||
+        !take_step(in, &tasks->resume, 1) || !take_step(in, &tasks->child_pause, 1) ||
+        !take_step(in, &tasks->child_stop, 1) || !take_step(in, &tasks->child_destroy, 1) ||
+        !take_step(in, &tasks->delivery, 2) || !take_filter(&tasks->reply, in))
         return false;
     tasks->targets = calloc((size_t)count, sizeof(*tasks->targets));
     if (!tasks->targets)
@@ -327,7 +326,7 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
         struct task_target *target = &tasks->targets[i];
         struct string name;
         if (!read_string(in, &name) || !take_item(in, &target->info) || !take_filter(&target->filter, in) ||
-            !take_step(in, &target->launch, 3, &target->intent_at))
+            !take_step(in, &target->launch, 3))
             return false;
         for (int32_t j = 0; j < i; ++j)
             if (!strcmp(tasks->targets[j].name, name.text))
@@ -380,7 +379,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 9 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 10 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -450,7 +449,7 @@ binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elap
     return result;
 }
 
-binder_status_t package_replay(const AParcel *item, AIBinder *thread) {
+static binder_status_t package_replay(const AParcel *item, AIBinder *thread) {
     if (!item)
         return STATUS_BAD_VALUE;
     AParcel *request = NULL, *reply = NULL;
@@ -582,20 +581,22 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
 void package_release_call(struct task_call *call) {
     if (call->intent)
         AParcel_delete(call->intent);
-    if (call->delivery)
-        AParcel_delete(call->delivery);
+    if (call->result)
+        AParcel_delete(call->result);
     *call = (struct task_call){0};
 }
 
-// Replace the parser's root token only in validated token slots. Before
-// replacing the Intent, check the full original typed value in the launch
-// template. All offsets refer to the unmodified template.
-binder_status_t package_child(const struct task_template *step, AIBinder *thread, AIBinder *root,
-                              AIBinder *token, const struct task_call *call) {
-    if (!step || !step->data || !root || !token || token == root || step->slots < 1 || step->slots > 3)
+// All offsets refer to the unmodified Framework template. Every token
+// slot must contain the manager's root token. The recipient of both the
+// result and its following resume always comes from the live task stack.
+binder_status_t package_step(const struct task_template *step, AIBinder *thread, AIBinder *root,
+                             AIBinder *token, const struct task_call *call) {
+    if (!step || !step->data || !root || !token || step->slots < 1 || step->slots > 3)
         return STATUS_BAD_VALUE;
-    bool launch = step->slots == 3;
-    if (launch && (!call->target || step != &call->target->launch || !call->intent))
+    if (step->slots == 3 &&
+        (token == root || !call->target || step != &call->target->launch || !call->intent))
+        return STATUS_BAD_VALUE;
+    if (step->slots == 2 && (!call->result || call->request < 0))
         return STATUS_BAD_VALUE;
     AParcel *body = AParcel_create();
     if (!body)
@@ -611,16 +612,22 @@ binder_status_t package_child(const struct task_template *step, AIBinder *thread
         at = AParcel_getDataPosition(step->data);
         if (at + delta != AParcel_getDataPosition(body))
             goto done;
-        if (i == 0 && launch) {
-            int32_t field = call->target->intent_at;
-            AParcel *original = call->target->filter.plain;
+        if (i == 0 && step->slots > 1) {
+            int32_t field = step->field_at;
             if (field < at || !OK(AParcel_setDataPosition(step->data, field)) ||
-                !flat_item_matches(step->data, original) ||
-                !OK(AParcel_appendFrom(step->data, body, at, field - at)) ||
-                !OK(append(call->intent, body)))
+                !OK(AParcel_appendFrom(step->data, body, at, field - at)))
                 goto done;
+            if (step->slots == 3) {
+                if (!flat_item_matches(step->data, call->target->filter.plain) ||
+                    !OK(append(call->intent, body)))
+                    goto done;
+            } else {
+                if (!integer(step->data, 0x12567a34) || !integer(step->data, 0x234589ab) ||
+                    !integer(step->data, 0) || !OK(append(call->result, body)))
+                    goto done;
+            }
             at = AParcel_getDataPosition(step->data);
-            delta = AParcel_getDataSize(call->intent) - AParcel_getDataSize(original);
+            delta = AParcel_getDataPosition(body) - at;
         }
     }
     if (at <= length && (at == length || OK(AParcel_appendFrom(step->data, body, at, length - at))) &&
@@ -631,7 +638,7 @@ done:
     return result;
 }
 
-bool package_destination(struct package *pkg, AIBinder *app, AIBinder *root, const AParcel *in,
+bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, const AParcel *in,
                          struct task_call *call) {
     int32_t tag, type, who, request, flags, profiler, options;
     if (!application_thread(app, in) || !matches(in, pkg->name) || !OK(AParcel_readInt32(in, &tag)) ||
@@ -642,7 +649,7 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *root, con
         AParcel *intent = NULL;
         if (!read_intent(&target->filter, in, &intent))
             continue;
-        if (!OK(AParcel_readInt32(in, &type)) || type != -1 || !same_binder(in, root) ||
+        if (!OK(AParcel_readInt32(in, &type)) || type != -1 || !same_binder(in, caller) ||
             !OK(AParcel_readInt32(in, &who)) || who != -1 || !OK(AParcel_readInt32(in, &request)) ||
             request < -1 || !OK(AParcel_readInt32(in, &flags)) || flags != 0 ||
             !OK(AParcel_readInt32(in, &profiler)) || profiler != 0 ||
@@ -661,10 +668,10 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *root, con
 // Delivery and resume share one transaction so the callback precedes resume.
 bool package_result(const struct task_catalog *catalog, struct task_call *call, const AParcel *in,
                     int32_t result, int32_t present) {
-    if (!call->target || call->delivery || (present != 0 && present != 1))
+    if (!call->target || call->result || (present != 0 && present != 1))
         return false;
     AParcel *data = NULL, *body = NULL;
-    int32_t mode, code, status, empty;
+    int32_t mode;
     bool valid = false;
     if (present && (!OK(AParcel_setDataPosition(in, AParcel_getDataPosition(in) - 4)) ||
                     !read_intent(&catalog->reply, in, &data)))
@@ -675,17 +682,11 @@ bool package_result(const struct task_catalog *catalog, struct task_call *call, 
         valid = true;
         goto done;
     }
-    AParcel *src = catalog->delivery;
-    int32_t at = catalog->result_at;
     body = AParcel_create();
-    if (!body || !OK(AParcel_setDataPosition(src, at)) || !OK(AParcel_readInt32(src, &code)) ||
-        code != 0x12567a34 || !OK(AParcel_readInt32(src, &status)) || status != 0x234589ab ||
-        !OK(AParcel_readInt32(src, &empty)) || empty != 0 || !OK(AParcel_appendFrom(src, body, 0, at)) ||
-        !OK(AParcel_writeInt32(body, call->request)) || !OK(AParcel_writeInt32(body, result)) ||
-        !OK(data ? append(data, body) : AParcel_writeInt32(body, 0)) ||
-        !OK(AParcel_appendFrom(src, body, at + 12, AParcel_getDataSize(src) - at - 12)))
+    if (!body || !OK(AParcel_writeInt32(body, call->request)) || !OK(AParcel_writeInt32(body, result)) ||
+        !OK(data ? append(data, body) : AParcel_writeInt32(body, 0)))
         goto done;
-    call->delivery = body;
+    call->result = body;
     body = NULL;
     valid = true;
 done:

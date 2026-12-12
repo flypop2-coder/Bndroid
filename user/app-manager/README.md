@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 9 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 10 handoff includes an immutable [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -188,20 +188,23 @@ In preview mode the manager also registers `activity_task`. The parser
 records up to 12 enabled, standard, non-alias Activities in the same
 package, UID and process. Targets requiring a permission are excluded.
 Each record includes a Framework-serialized explicit Intent, ActivityInfo
-and a launch transaction. The manager validates the caller, package, root
+and a launch transaction. The manager validates the caller, package, foreground
 token and entire Intent before accepting a start. It returns Android's
 class-not-found result to an invalid destination.
 
-Each visit gets a fresh child token. Only verified token slots in parser
-transactions are substituted. The manager checks pause and stop of the
-root, resume of the child, its finish, pause, stop and destruction, and
-finally the root's resume. A stopped root retains its software window and
-shares no focus or input with the child. Only completion of the root can
-close the display session.
+Each visit gets a fresh child token. One foreground task admits the root
+and up to seven more Activities. The Rust owner enforces one transition at
+a time and only allows pushes from the resumed top. The adapter checks
+every token slot against the parser template, including both slots of a
+result and resume transaction. A stopped parent retains its software
+window without focus or input. The manager checks the immediate parent's
+pause and stop, the child's resume, finish, pause, stop and destruction,
+then the parent's resume before releasing the child. Only completion of
+the root can close the display session.
 
 A nonnegative request code selects delivery of an Activity result.
 The child can query the calling component and package. A result goes
-to the original root token and request code. Android processes
+to the immediate caller's token and request code. Android processes
 ActivityResultItem and ResumeActivityItem in the same client transaction.
 A normal start without a request code has no result recipient.
 
@@ -213,5 +216,5 @@ checks the map length, magic, ordered unique keys, scalar types, UTF-16
 strings, padding and trailing nested-Intent flag before the manager
 copies data. It consumes at most 16 KiB and 32 entries. Untrusted code
 cannot supply transaction types or choose a result recipient.
-Options, nested objects, additional stack levels and background tasks
+Options, nested objects, multiple tasks and background execution
 remain open.

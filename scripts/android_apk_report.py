@@ -136,6 +136,9 @@ def inspect(folder):
                 checks.append("focus")
         if "finish" in checks and mode not in ("window", "capture"):
             raise ValueError("only a foreground Activity can verify finish")
+        nested = mode == "capture" and package["counter_demo"] and int(package["version"]) >= 7
+        if nested != (summary.get("counter_stack_verified") is True):
+            raise ValueError("inconsistent task stack receipt")
         if "navigation" in checks and ("back" not in checks or int(package["version"]) < 2):
             raise ValueError("invalid task navigation receipt")
         if "results" in checks and ("navigation" not in checks or int(package["version"]) < 3):
@@ -158,14 +161,14 @@ def inspect(folder):
                     raise ValueError("a Counter capture lacks input proof")
                 required.update(("increment.png", "reset.png"))
                 if int(package["version"]) >= 2:
-                    from android_task import navigation_proof
+                    from android_task import counter_taps, navigation_proof
                     from linux_runtime_evidence import parse_marker
                     end = parse_marker(text, "APK_PROCESS_END")
                     closed = parse_marker(text, "APK_SCREEN_CLOSED")
                     attached = parse_marker(text, "ACTIVITY_THREAD_ATTACHED")
                     version = int(package["version"])
                     if ("navigation" not in checks or name != "org.bndroid.counter"
-                            or not end or not closed or not attached or closed["touches"] != ("5" if version >= 3 else "3")
+                            or not end or not closed or not attached or closed["touches"] != str(counter_taps(version))
                             or shots.get("details.png") == shots.get("returned.png")
                             or not navigation_proof(text, end["pid"], attached["seq"], int(closed["frames"]), version)):
                         raise ValueError("missing Counter task navigation")
@@ -174,6 +177,12 @@ def inspect(folder):
                         if "results" not in checks or shots.get("updated.png") in {shots.get(s) for s in required}:
                             raise ValueError("missing Activity result capture")
                         required.add("updated.png")
+                    if nested:
+                        if (shots.get("chosen.png") in {shots.get("details.png"), shots.get("steps.png")}
+                                or shots.get("kept.png") == shots.get("steps.png")):
+                            raise ValueError("missing nested Activity result capture")
+                        checks.append("stack")
+                        required.update(("steps.png", "chosen.png", "kept.png"))
             if package.get("notes_demo"):
                 if "keyboard" not in checks or name != "org.bndroid.notes":
                     raise ValueError("missing notebook input proof")

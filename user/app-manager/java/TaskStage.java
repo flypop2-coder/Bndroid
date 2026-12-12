@@ -68,16 +68,12 @@ final class TaskStage {
     // The first item's final fields identify a patchable section. Android 16
     // ends LaunchActivityItem with Intent + ActivityInfo and ActivityResultItem
     // with a typed list of ResultInfo. Verify the actual fields again in C.
-    private void transaction(boolean substitute, int tail, Object... items) throws Exception {
+    private void transaction(int tail, Object... items) throws Exception {
         String base = ActivityStage.TRANSACTIONS;
         Class<?> type = Class.forName(base + "ClientTransaction");
         Object transaction = type.getConstructor().newInstance();
         Method add = type.getMethod("addTransactionItem", Class.forName(base + "ClientTransactionItem"));
         for (Object item : items) add.invoke(transaction, item);
-        if (!substitute && tail == 0) {
-            new PackageStage.ThreadWriter(target, code).schedule(transaction);
-            return;
-        }
         Parcel layout = Parcel.obtain();
         try {
             layout.writeInt(1);
@@ -86,7 +82,7 @@ final class TaskStage {
             for (int i = 0; i < items.length; ++i) {
                 Object item = items[i];
                 layout.writeString(item.getClass().getName());
-                if (substitute) target.writeInt(layout.dataPosition());
+                target.writeInt(layout.dataPosition());
                 ((Parcelable)item).writeToParcel(layout, 0);
                 if (i == 0) patch = layout.dataPosition() - tail;
             }
@@ -108,7 +104,7 @@ final class TaskStage {
                 .getConstructor(IBinder.class, List.class)
                 .newInstance(token, Collections.singletonList(record));
         // Skip the typed object's presence and null mResultWho words.
-        transaction(false, size(record) - 8, delivery, resume);
+        transaction(size(record) - 8, delivery, resume);
         filter(new Intent(), true);
     }
 
@@ -134,12 +130,12 @@ final class TaskStage {
         Object cover = Class.forName(ActivityStage.TRANSACTIONS + "PauseActivityItem")
                 .getConstructor(IBinder.class, boolean.class, boolean.class, boolean.class, boolean.class)
                 .newInstance(token, false, false, false, false);
-        transaction(false, 0, cover);
-        transaction(false, 0, stop);
-        transaction(false, 0, resume);
-        transaction(true, 0, pause);
-        transaction(true, 0, stop);
-        transaction(true, 0, destroy);
+        transaction(0, cover);
+        transaction(0, stop);
+        transaction(0, resume);
+        transaction(0, pause);
+        transaction(0, stop);
+        transaction(0, destroy);
         result(resume);
         for (ActivityInfo info : targets) {
             Intent intent = new Intent().setComponent(new ComponentName(info.packageName, info.name));
@@ -147,7 +143,7 @@ final class TaskStage {
             PackageStage.writeItem(target, info);
             filter(intent, false);
             Object launch = ActivityStage.launch(token, controller, info, intent, 2);
-            transaction(true, size(intent, ActivityStage.softwareInfo(info)), launch, start, resume);
+            transaction(size(intent, ActivityStage.softwareInfo(info)), launch, start, resume);
         }
     }
 }

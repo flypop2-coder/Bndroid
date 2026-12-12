@@ -95,6 +95,11 @@ class DemoTests(unittest.TestCase):
             updated = gallery({key: (row, shots) for key, row, shots in records})
             self.assertEqual(updated.count("<img "), 20)
             self.assertIn("保存提示", updated)
+            records[2][1]["checks"].append("stack")
+            records[2][2].update({name + ".png": "f" * 64 for name in ("steps", "chosen", "kept")})
+            updated = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(updated.count("<img "), 23)
+            self.assertIn("加 5 并返回", updated)
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

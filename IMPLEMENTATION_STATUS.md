@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Nested Android Activities — December 13, 2026
+
+The [task owner](crates/bndr-sm/src/application_lifecycle.rs) accepts up
+to seven visits above the launcher. Each parked Activity retains its own
+window. Client transactions for pause, stop, result and resume use the
+immediate caller's token. The preview delivers focus only to the restored
+top. Cross-package calls, new tasks and process recreation remain open.
+
+The ARM64 Counter ran three visible Activities on a fresh HVF disk.
+Details selected 5 through the picker, cancelled a second selection and
+returned 6 to the root. Nine QEMU captures verified the changes. The app
+completed four visits with eight taps and nine keyboard actions including
+Back, presented 41 frames and reset to zero. All 22 threads were reaped
+after 300,288 Linux calls without unsupported calls or invalid addresses.
+The 108 bndr-sm tests, Clippy and 90 Python checks passed. Reviewing this
+run with the existing Paint and notebook captures verified 23 images and
+51 links.
+
 ## Android text toasts — December 13, 2026
 
 The [notification endpoint](user/app-manager/notification.c) accepts

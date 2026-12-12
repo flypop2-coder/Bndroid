@@ -89,8 +89,9 @@ public final class MainActivity extends Activity {
         if (!visiting || received || request != requestCode)
             throw new IllegalStateException("Stale Activity result");
         if (resultCode == RESULT_OK) {
-            if (data == null || data.getLongExtra("session", -1) != session
-                    || data.getIntExtra("updated", count) != CounterMath.next(count)
+            int step = data == null ? 0 : data.getIntExtra("step", 0);
+            if (!StepActivity.valid(step) || data.getLongExtra("session", -1) != session
+                    || data.getIntExtra("updated", count) != StepActivity.add(count, step)
                     || !getString(R.string.heading).equals(data.getStringExtra("title")))
                 throw new IllegalStateException("Invalid Activity result");
             show(data.getIntExtra("updated", count));
