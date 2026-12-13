@@ -27,6 +27,9 @@ use super::{
     UiSystemUiMode,
 };
 
+#[path = "alpine.rs"]
+mod alpine;
+
 #[path = "mobile_font_data.rs"]
 mod mobile_font_data;
 
@@ -235,7 +238,6 @@ impl MobileSpacingTokens {
     const XS: i32 = 4;
     const MD: i32 = 12;
     const LG: i32 = 16;
-    const PAGE_GUTTER: i32 = 18;
     const APP_GUTTER: i32 = 20;
     const CONTENT_GUTTER: i32 = 24;
 }
@@ -455,17 +457,17 @@ const STATUS_TIME_DAMAGE: DamageRect = DamageRect {
 };
 #[cfg(feature = "mobile-ui-runtime")]
 const HOME_TIME_DAMAGE: DamageRect = DamageRect {
-    x: 32,
+    x: 128,
     y: 120,
-    width: 300,
-    height: 152,
+    width: 464,
+    height: 146,
 };
 #[cfg(feature = "mobile-ui-runtime")]
 const HOME_DATE_DAMAGE: DamageRect = DamageRect {
     x: 36,
-    y: 328,
+    y: 266,
     width: 648,
-    height: 160,
+    height: 72,
 };
 #[cfg(feature = "mobile-ui-runtime")]
 const LOCK_TIME_DATE_DAMAGE: DamageRect = DamageRect {
@@ -1757,6 +1759,8 @@ pub enum MobilePressedTarget {
     DrawerInstalledAndroid(u64),
     DrawerHandle,
     DrawerHome,
+    HomeLibrary,
+    HomeHandle,
     AndroidBoxExecute,
     #[cfg(feature = "androidbox-interactive0")]
     InstalledAndroidButton(u32),
@@ -4446,6 +4450,9 @@ impl TouchController {
                     Some(MobilePressedTarget::DrawerInstalledAndroid(generation)) => {
                         Some(MobileAction::LaunchInstalledAndroid(generation))
                     }
+                    Some(MobilePressedTarget::HomeLibrary | MobilePressedTarget::HomeHandle) => {
+                        Some(MobileAction::OpenDrawer)
+                    }
                     Some(MobilePressedTarget::DrawerHandle | MobilePressedTarget::DrawerHome) => {
                         Some(MobileAction::CloseDrawer)
                     }
@@ -5882,6 +5889,14 @@ fn stable_drawer_is_open(model: MobileModel) -> bool {
 #[cfg(feature = "mobile-ui-runtime")]
 fn pressed_target_damage(model: MobileModel, target: MobilePressedTarget) -> Option<DamageRect> {
     let fixed = |target| shell_target_damage(target);
+    if stable_page_is(model, MobilePage::Home) {
+        if target == MobilePressedTarget::HomeHandle {
+            return fixed(alpine::DRAWER);
+        }
+        if let Some(i) = alpine::shortcuts(model).iter().position(|t| *t == target) {
+            return fixed(alpine::SHORTCUTS[i]);
+        }
+    }
     match target {
         MobilePressedTarget::SystemHome => fixed(SYSTEM_HOME_TARGET),
         MobilePressedTarget::OverviewRecent
@@ -6593,6 +6608,17 @@ fn hit_test(model: MobileModel, x: u16, y: u16) -> Option<MobilePressedTarget> {
             | AndroidInstalledUninstallStatus::Removed { .. } => {}
         }
     }
+    if model.page == MobilePage::Home {
+        if alpine::DRAWER.contains(x, y) {
+            return Some(MobilePressedTarget::HomeHandle);
+        }
+        if let Some(i) = alpine::SHORTCUTS
+            .iter()
+            .position(|rect| rect.contains(x, y))
+        {
+            return Some(alpine::shortcuts(model)[i]);
+        }
+    }
     let page_content_y = page_scroll_content_y(model, y).unwrap_or(y);
     match model.page {
         MobilePage::Home if HOME_PHONE_TARGET.contains(x, y) => Some(MobilePressedTarget::Phone),
@@ -7079,7 +7105,9 @@ fn validated_row_count(pixels: &[u32], first_row: usize) -> Result<usize, Render
 }
 
 fn render_content_layers(canvas: &mut Canvas<'_>, model: MobileModel) {
-    canvas.wallpaper(model.dark_theme, model.alternate_accent);
+    if !matches!(model.page, MobilePage::Home | MobilePage::Lock) {
+        canvas.wallpaper(model.dark_theme, model.alternate_accent);
+    }
     let page_transition_offset_px = model.effective_page_transition_offset_px();
     if page_transition_offset_px != 0 && !matches!(model.page, MobilePage::Lock | MobilePage::Home)
     {
@@ -7120,10 +7148,27 @@ fn render_page(canvas: &mut Canvas<'_>, model: MobileModel) {
             // the upward gesture reveals its actual destination rather than a
             // synthetic transition frame. Input remains fail-closed until the
             // separate Unlock action commits on release.
-            render_home(canvas, model);
+            if model.effective_unlock_reveal_px() > 0 {
+                render_home(canvas, model);
+            }
             render_lock_screen(canvas, model);
         }
-        MobilePage::Home => render_home(canvas, model),
+        MobilePage::Home => {
+            let mut launcher = model;
+            // A press on an overlay only affects that layer, even if its
+            // action also has a shortcut underneath the translucent panel.
+            if model.effective_drawer_reveal_px() != 0
+                || model.effective_shade_reveal_px() != 0
+                || model.effective_overview_reveal_px() != 0
+            {
+                launcher.pressed_target = None;
+            }
+            if model.effective_drawer_reveal_px() == DRAWER_REVEAL_MAX {
+                alpine::landscape(canvas, model);
+            } else {
+                render_home(canvas, launcher);
+            }
+        }
         MobilePage::Phone => render_phone(canvas, model),
         MobilePage::Messages => render_messages(canvas, model),
         MobilePage::Calculator => render_calculator(canvas, model),
@@ -7152,7 +7197,11 @@ fn render_page_transition(canvas: &mut Canvas<'_>, model: MobileModel, offset_px
     home.unlock_reveal_px = 0;
     home.page_transition_offset_px = 0;
     home.pressed_target = None;
+    // Keep the target's status band fixed while the window slides over Home.
+    let top = canvas.clip_top_y_px;
+    canvas.clip_top_y_px = top.max(64);
     render_home(canvas, home);
+    canvas.clip_top_y_px = top;
 
     let previous_offset_y_px = canvas.design_offset_y_px;
     let previous_clip_bottom_y_px = canvas.clip_bottom_y_px;
@@ -8097,7 +8146,10 @@ fn render_system_chrome_state(
     // This small preview safe-area outline keeps content clear of a common
     // centered camera position. It is not a claim that the emulator has a
     // camera, sensor, display cutout, or physical panel.
-    canvas.circle(180, 18, 5, COLOR_BLACK);
+    canvas.circle(180, 18, 9, COLOR_BLACK);
+    canvas.circle(180, 18, 6, 0x00121a2b);
+    canvas.circle(180, 18, 4, COLOR_BLACK);
+    canvas.circle(182, 16, 1, 0x0031435d);
     // The preview is intentionally isolated, so never imply a live radio or
     // Wi-Fi connection in the status area.
     draw_icon(canvas, 303, 19, IconSize::Status, text, Icon::Airplane);
@@ -8126,7 +8178,7 @@ fn render_system_chrome_state(
         );
     }
     canvas.rounded_rect(
-        DRect::new(130, 787, 100, MobileSpacingTokens::XS),
+        DRect::new(125, 786, 110, MobileSpacingTokens::XS),
         MobileSpacingTokens::XXS,
         text,
     );
@@ -8194,73 +8246,7 @@ fn render_screen_corner_mask(canvas: &mut Canvas<'_>) {
 
 #[inline(never)]
 fn render_home(canvas: &mut Canvas<'_>, model: MobileModel) {
-    let text = model.text_primary();
-    let muted = model.text_secondary();
-    let date = model.time.long_date_text();
-
-    draw_time_role(canvas, 22, 68, model.time, MobileTextRole::Display, text);
-
-    // Keep the launcher quiet and wallpaper-led. Runtime diagnostics belong
-    // in About; the Home surface must not advertise inert controls.
-    canvas.elevated_surface(
-        DRect::screen_inset(MobileSpacingTokens::PAGE_GUTTER, 164, 80),
-        MobileShapeTokens::RADIUS_LARGE,
-        model.surface_color(true),
-        model.dark_theme,
-        false,
-    );
-    let calendar_surface = if model.time.is_available() {
-        model.accent()
-    } else {
-        model.surface_color(false)
-    };
-    let calendar_ink = if model.time.is_available() {
-        model.on_accent()
-    } else {
-        muted
-    };
-    canvas.circle(52, 204, 22, calendar_surface);
-    draw_icon(
-        canvas,
-        52,
-        204,
-        IconSize::List,
-        calendar_ink,
-        Icon::Calendar,
-    );
-    canvas.text_role(84, 174, "Today", MobileTextRole::Headline, text);
-    canvas.text_role(84, 210, date.as_str(), MobileTextRole::Caption, muted);
-
-    // A single page indicator communicates launcher position without looking
-    // like another tappable control.
-    canvas.circle(180, 646, 3, muted);
-
-    // Bottom dock and its hit targets use the same geometry as the shell.
-    canvas.elevated_surface(
-        DRect::screen_inset(14, 676, 84),
-        MobileShapeTokens::RADIUS_LARGE,
-        model.surface_color(true),
-        model.dark_theme,
-        false,
-    );
-    for (target, x) in [
-        (MobilePressedTarget::Phone, 52),
-        (MobilePressedTarget::Messages, 138),
-        (MobilePressedTarget::Calculator, 224),
-        (MobilePressedTarget::Settings, 310),
-    ] {
-        if model.is_pressed(target) {
-            canvas.circle(x, 706, 31, pressed_surface_color(model));
-        }
-    }
-    draw_app_icon(canvas, 52, 706, COLOR_PHONE, Icon::Phone);
-    draw_app_icon(canvas, 138, 706, COLOR_MESSAGES, Icon::Messages);
-    draw_app_icon(canvas, 224, 706, COLOR_CALCULATOR, Icon::Calculator);
-    draw_app_icon(canvas, 310, 706, COLOR_SETTINGS, Icon::Settings);
-    canvas.text_center(52, 737, "Phone", MobileTextRole::Label, muted);
-    canvas.text_center(138, 737, "Messages", MobileTextRole::Label, muted);
-    canvas.text_center(224, 737, "Calculator", MobileTextRole::Label, muted);
-    canvas.text_center(310, 737, "Settings", MobileTextRole::Label, muted);
+    alpine::home(canvas, model);
 }
 
 #[inline(never)]
@@ -8269,37 +8255,23 @@ fn render_lock_screen(canvas: &mut Canvas<'_>, model: MobileModel) {
     let muted = model.text_secondary();
     let weak = model.text_tertiary();
     let date = model.time.long_date_text();
-    let theme = model.theme_tokens();
-    let sheet = theme.background_top;
     let reveal_px = model.effective_unlock_reveal_px();
     let previous_offset_y_px = canvas.design_offset_y_px;
     let previous_clip_bottom_y_px = canvas.clip_bottom_y_px;
     canvas.design_offset_y_px = previous_offset_y_px - i32::from(reveal_px);
     canvas.clip_bottom_y_px = previous_clip_bottom_y_px.min(i32::from(SYSTEM_NAV_TOP_PX));
 
-    // The oversized rounded sheet fully covers the stable display. Its bottom
-    // edge becomes visible only while the contact-follow unlock preview moves.
-    canvas.rounded_rect(DRect::new(-24, -20, 408, 850), 40, theme.shadow);
-    canvas.rounded_rect(DRect::new(-24, -24, 408, 850), 40, sheet);
-    canvas.radial_glow(
-        304,
-        if model.dark_theme { 92 } else { 82 },
-        if model.dark_theme { 248 } else { 238 },
-        theme.wallpaper_glow_primary,
-        if model.dark_theme { 78 } else { 58 },
+    alpine::landscape(canvas, model);
+    draw_icon(canvas, 180, 84, IconSize::List, COLOR_WHITE, Icon::Lock);
+    draw_time_center(
+        canvas,
+        180,
+        126,
+        model.time,
+        MobileTextRole::Display,
+        COLOR_WHITE,
     );
-    canvas.radial_glow(
-        if model.dark_theme { 42 } else { 38 },
-        if model.dark_theme { 510 } else { 500 },
-        if model.dark_theme { 220 } else { 210 },
-        theme.wallpaper_glow_secondary,
-        if model.dark_theme { 42 } else { 38 },
-    );
-
-    canvas.circle(180, 82, 22, model.surface_color(true));
-    draw_icon(canvas, 180, 82, IconSize::List, text, Icon::Lock);
-    draw_time_center(canvas, 180, 126, model.time, MobileTextRole::Display, text);
-    canvas.text_center(180, 194, date.as_str(), MobileTextRole::Body, muted);
+    canvas.text_center(180, 194, date.as_str(), MobileTextRole::Body, COLOR_WHITE);
 
     let notification_offset = if model.boot_notification_visible {
         i32::from(model.boot_notification_offset_px) / SCALE
@@ -8321,11 +8293,12 @@ fn render_lock_screen(canvas: &mut Canvas<'_>, model: MobileModel) {
             COLOR_WHITE,
         );
     }
-    canvas.card(
+    alpine::glass(
+        canvas,
         DRect::new(24 + notification_offset, 326, 312, 116),
         26,
-        model.dark_theme,
-        true,
+        model.surface_color(true),
+        if model.high_contrast { 255 } else { 208 },
     );
     if model.boot_notification_visible {
         if model.is_pressed(MobilePressedTarget::BootNotification) {
@@ -8335,14 +8308,13 @@ fn render_lock_screen(canvas: &mut Canvas<'_>, model: MobileModel) {
                 pressed_surface_color(model),
             );
         }
-        canvas.circle(58 + notification_offset, 384, 22, model.accent());
-        draw_icon(
+        alpine::tile(
             canvas,
             58 + notification_offset,
             384,
-            IconSize::List,
-            model.on_accent(),
-            Icon::Info,
+            84,
+            Icon::Settings,
+            false,
         );
         canvas.text_role(
             92 + notification_offset,
@@ -8378,9 +8350,21 @@ fn render_lock_screen(canvas: &mut Canvas<'_>, model: MobileModel) {
         );
     }
 
-    draw_icon(canvas, 180, 680, IconSize::List, text, Icon::ChevronUp);
-    canvas.text_center(180, 706, "Swipe up to continue", MobileTextRole::Body, text);
-    canvas.text_center(180, 740, "Local preview", MobileTextRole::Label, weak);
+    draw_icon(
+        canvas,
+        180,
+        697,
+        IconSize::List,
+        COLOR_WHITE,
+        Icon::ChevronUp,
+    );
+    canvas.text_center(
+        180,
+        718,
+        "Swipe up to unlock",
+        MobileTextRole::Body,
+        COLOR_WHITE,
+    );
 
     canvas.design_offset_y_px = previous_offset_y_px;
     canvas.clip_bottom_y_px = previous_clip_bottom_y_px;
@@ -8399,7 +8383,6 @@ fn render_overview(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16) 
     let weak = model.text_tertiary();
     let theme = model.theme_tokens();
     let neutral = theme.background_top;
-    let panel = theme.panel;
     let sheet_top_px = SYSTEM_NAV_TOP_PX.saturating_sub(
         ((u32::from(SYSTEM_NAV_TOP_PX - 240) * u32::from(reveal_px))
             / u32::from(OVERVIEW_RENDER_MAX_PX)) as u16,
@@ -8409,34 +8392,43 @@ fn render_overview(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16) 
         (64_u32 * u32::from(reveal_px) / u32::from(OVERVIEW_RENDER_MAX_PX)) as i32;
     let scrim_alpha = 255_u32 * u32::from(reveal_px) / u32::from(OVERVIEW_RENDER_MAX_PX);
 
-    // At full reveal this opaque neutral layer makes the stable Overview
-    // byte-identical whether the focus handoff originated in Launcher or App.
-    // It contains no copied App pixels or synthetic thumbnail.
-    canvas.blend_rect(DRect::new(0, 32, 360, 742), neutral, scrim_alpha);
+    // A settled overview never exposes another client's underlying pixels.
+    if scrim_alpha == 255 {
+        let top = canvas.clip_top_y_px;
+        canvas.clip_top_y_px = top.max(64);
+        alpine::landscape(canvas, model);
+        canvas.clip_top_y_px = top;
+        canvas.blend_rect(DRect::new(0, 32, 360, 742), neutral, 60);
+    } else {
+        canvas.blend_rect(DRect::new(0, 32, 360, 742), neutral, scrim_alpha);
+    }
 
     let previous_offset_y_px = canvas.design_offset_y_px;
     let previous_clip_bottom_y_px = canvas.clip_bottom_y_px;
     canvas.design_offset_y_px = previous_offset_y_px + content_offset_y_px;
     canvas.clip_bottom_y_px = previous_clip_bottom_y_px.min(i32::from(SYSTEM_NAV_TOP_PX));
 
-    canvas.rounded_rect(
-        DRect::new(0, 124, 360, 654),
+    alpine::glass(
+        canvas,
+        DRect::new(12, 120, 336, 590),
         (corner_radius_px / SCALE).max(0),
-        theme.shadow,
+        theme.panel,
+        if model.dark_theme { 160 } else { 203 },
     );
-    canvas.rounded_rect(
-        DRect::new(0, 120, 360, 654),
-        (corner_radius_px / SCALE).max(0),
-        panel,
-    );
+    canvas.fill_rect(DRect::new(44, 120, 272, 1), theme.panel);
     canvas.rounded_rect(DRect::new(150, 132, 60, 4), 2, muted);
-    canvas.text_role(24, 148, "Overview", MobileTextRole::Title, text);
-    canvas.text_role(24, 176, "This session", MobileTextRole::Label, weak);
+    canvas.text_center(180, 155, "Recent apps", MobileTextRole::Title, text);
 
     let overview_sheet_offset_y_px = canvas.design_offset_y_px;
     canvas.design_offset_y_px =
         overview_sheet_offset_y_px - i32::from(model.effective_overview_recent_offset_px());
-    canvas.card(DRect::new(24, 212, 312, 380), 28, model.dark_theme, true);
+    alpine::glass(
+        canvas,
+        DRect::new(24, 212, 312, 380),
+        28,
+        model.surface_color(true),
+        206,
+    );
     if model.is_pressed(MobilePressedTarget::OverviewRecent) {
         canvas.rounded_rect(
             DRect::new(28, 216, 304, 372),
@@ -8506,15 +8498,22 @@ fn render_overview(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16) 
             // Activity surface, screenshot, thumbnail, or background task.
             draw_installed_app_icon(canvas, 180, 308, model.android_installed_app);
         } else {
-            canvas.rounded_rect(DRect::new(148, 276, 64, 64), 18, app_color);
-            draw_icon(
-                canvas,
-                180,
-                308,
-                IconSize::App,
-                accessible_surface_ink(app_color),
+            if matches!(
                 app_icon,
-            );
+                Icon::Phone | Icon::Messages | Icon::Settings | Icon::DroidCode
+            ) {
+                alpine::tile(canvas, 180, 308, 124, app_icon, false);
+            } else {
+                canvas.rounded_rect(DRect::new(148, 276, 64, 64), 18, app_color);
+                draw_icon(
+                    canvas,
+                    180,
+                    308,
+                    IconSize::App,
+                    accessible_surface_ink(app_color),
+                    app_icon,
+                );
+            }
         }
         canvas.text_center(180, 366, app_name, MobileTextRole::Title, text);
         canvas.text_center(180, 400, recent_label, MobileTextRole::Caption, muted);
@@ -8574,11 +8573,12 @@ fn render_app_drawer(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16
         previous_offset_y_px + i32::from(DRAWER_REVEAL_MAX.saturating_sub(reveal_px));
     canvas.clip_bottom_y_px = previous_clip_bottom_y_px.min(i32::from(SYSTEM_NAV_TOP_PX));
 
-    canvas.rounded_rect(DRect::new(0, 68, 360, 760), 30, COLOR_SHADOW);
-    canvas.rounded_rect(
+    alpine::glass(
+        canvas,
         DRect::new(0, 64, 360, 756),
         MobileShapeTokens::RADIUS_PANEL,
         panel,
+        if model.dark_theme { 150 } else { 185 },
     );
     if model.is_pressed(MobilePressedTarget::DrawerHandle) {
         canvas.rounded_rect(
@@ -11378,24 +11378,18 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
             theme.shadow,
         );
         canvas.clip_bottom_y_px = previous_clip_bottom_y_px.min(i32::from(shade_reveal_px));
-        canvas.rounded_rect(DRect::new(-24, -28, 408, reveal_bottom + 28), 38, panel);
-    } else {
-        canvas.rounded_rect(DRect::new(-24, -24, 408, 824), 38, theme.shadow);
-        canvas.rounded_rect(DRect::new(-24, -28, 408, 828), 38, panel);
     }
-    canvas.radial_glow(
-        330,
-        34,
-        150,
-        theme.wallpaper_glow_primary,
-        if model.dark_theme { 42 } else { 28 },
-    );
-    canvas.radial_glow(
-        12,
-        404,
-        170,
-        theme.wallpaper_glow_secondary,
-        if model.dark_theme { 28 } else { 18 },
+    alpine::landscape(canvas, model);
+    canvas.blend_rect(
+        DRect::new(0, 0, 360, 800),
+        panel,
+        if model.high_contrast {
+            240
+        } else if model.dark_theme {
+            126
+        } else {
+            174
+        },
     );
 
     draw_time_role(canvas, 20, 56, model.time, MobileTextRole::Headline, text);
@@ -11412,8 +11406,14 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     );
     draw_icon(canvas, 324, 80, IconSize::List, text, Icon::ChevronDown);
 
-    canvas.text_role(20, 124, "Quick settings", MobileTextRole::Label, muted);
-    canvas.card(DRect::new(16, 148, 156, 84), 20, model.dark_theme, true);
+    canvas.text_role(20, 124, "Control Center", MobileTextRole::Label, muted);
+    alpine::glass(
+        canvas,
+        DRect::new(16, 148, 156, 84),
+        20,
+        model.surface_color(true),
+        212,
+    );
     if model.is_pressed(MobilePressedTarget::Theme) {
         canvas.rounded_rect(
             DRect::new(20, 152, 148, 76),
@@ -11421,7 +11421,7 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
             pressed_surface_color(model),
         );
     }
-    draw_setting_icon(canvas, 50, 181, model.accent(), Icon::Moon);
+    alpine::tile(canvas, 50, 181, 72, Icon::Moon, false);
     canvas.text_role(78, 163, "Theme", MobileTextRole::Body, text);
     canvas.text_role(
         78,
@@ -11433,7 +11433,13 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     canvas.circle(146, 214, 6, model.accent());
     canvas.circle(146, 214, 2, model.on_accent());
 
-    canvas.card(DRect::new(188, 148, 156, 84), 20, model.dark_theme, true);
+    alpine::glass(
+        canvas,
+        DRect::new(188, 148, 156, 84),
+        20,
+        model.surface_color(true),
+        212,
+    );
     if model.is_pressed(MobilePressedTarget::Accent) {
         canvas.rounded_rect(
             DRect::new(192, 152, 148, 76),
@@ -11441,7 +11447,7 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
             pressed_surface_color(model),
         );
     }
-    draw_setting_icon(canvas, 222, 181, model.accent(), Icon::Palette);
+    alpine::tile(canvas, 222, 181, 72, Icon::Palette, false);
     canvas.text_role(250, 163, "Accent", MobileTextRole::Body, text);
     canvas.text_role(
         250,
@@ -11457,19 +11463,35 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     canvas.circle(318, 214, 6, model.accent());
     canvas.circle(318, 214, 2, model.on_accent());
 
-    canvas.card(DRect::new(16, 244, 156, 84), 20, model.dark_theme, false);
+    alpine::glass(
+        canvas,
+        DRect::new(16, 244, 156, 84),
+        20,
+        model.surface_color(false),
+        212,
+    );
     draw_setting_icon(canvas, 50, 277, COLOR_SETTINGS, Icon::Wifi);
     canvas.text_role(78, 259, "Wi-Fi", MobileTextRole::Body, text);
     canvas.text_role(78, 290, "Unavailable", MobileTextRole::Caption, muted);
-    canvas.rounded_rect(DRect::new(124, 306, 32, 14), 7, COLOR_TOGGLE_OFF);
-    canvas.text_center(140, 307, "Off", MobileTextRole::Label, COLOR_WHITE);
 
-    canvas.card(DRect::new(188, 244, 156, 84), 20, model.dark_theme, false);
+    alpine::glass(
+        canvas,
+        DRect::new(188, 244, 156, 84),
+        20,
+        model.surface_color(false),
+        212,
+    );
     draw_setting_icon(canvas, 222, 277, COLOR_AMBER, Icon::Airplane);
     canvas.text_role(250, 259, "Network", MobileTextRole::Body, text);
     canvas.text_role(250, 290, "Disabled", MobileTextRole::Caption, muted);
 
-    canvas.card(DRect::new(16, 344, 328, 60), 20, model.dark_theme, true);
+    alpine::glass(
+        canvas,
+        DRect::new(16, 344, 328, 60),
+        20,
+        model.surface_color(true),
+        212,
+    );
     if model.is_pressed(MobilePressedTarget::SoftwareDimming) {
         canvas.rounded_rect(
             DRect::new(168, 344, 168, 60),
@@ -11502,11 +11524,12 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
                 COLOR_WHITE,
             );
         }
-        canvas.card(
+        alpine::glass(
+            canvas,
             DRect::new(16 + offset, 452, 328, 116),
             22,
-            model.dark_theme,
-            true,
+            model.surface_color(true),
+            209,
         );
         if model.is_pressed(MobilePressedTarget::BootNotification) {
             canvas.rounded_rect(
@@ -11515,15 +11538,7 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
                 pressed_surface_color(model),
             );
         }
-        canvas.circle(52 + offset, 510, 22, model.accent());
-        draw_icon(
-            canvas,
-            52 + offset,
-            510,
-            IconSize::List,
-            model.on_accent(),
-            Icon::Info,
-        );
+        alpine::tile(canvas, 52 + offset, 510, 84, Icon::Settings, false);
         canvas.text_role(82 + offset, 464, "System UI", MobileTextRole::Label, weak);
         canvas.text_role(
             82 + offset,
@@ -11556,7 +11571,13 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
             },
         );
     } else {
-        canvas.card(DRect::new(16, 452, 328, 168), 22, model.dark_theme, false);
+        alpine::glass(
+            canvas,
+            DRect::new(16, 452, 328, 168),
+            22,
+            model.surface_color(false),
+            212,
+        );
         canvas.circle(180, 502, 28, model.surface_color(true));
         draw_icon(canvas, 180, 502, IconSize::App, muted, Icon::Bell);
         canvas.text_center(180, 544, "No notifications", MobileTextRole::Body, text);
@@ -11591,6 +11612,7 @@ enum Icon {
     Airplane,
     Info,
     Backspace,
+    #[cfg(test)]
     Calendar,
     Bell,
     Lock,
@@ -11792,6 +11814,7 @@ fn draw_icon(canvas: &mut Canvas<'_>, x: i32, y: i32, size: IconSize, color: u32
                 canvas.round_line(ox(x0), oy(y0), ox(x1), oy(y1), stroke, color);
             }
         }
+        #[cfg(test)]
         Icon::Calendar => {
             for (x0, y0, x1, y1) in [
                 (-9, -7, 9, -7),
@@ -11870,14 +11893,8 @@ fn draw_icon(canvas: &mut Canvas<'_>, x: i32, y: i32, size: IconSize, color: u32
     }
 }
 
-fn draw_app_icon(canvas: &mut Canvas<'_>, x: i32, y: i32, color: u32, icon: Icon) {
-    canvas.rounded_rect(
-        DRect::new(x - 25, y - 25, 50, 50),
-        MobileShapeTokens::RADIUS_APP_ICON,
-        color,
-    );
-    let foreground = accessible_surface_ink(color);
-    draw_icon(canvas, x, y, IconSize::App, foreground, icon);
+fn draw_app_icon(canvas: &mut Canvas<'_>, x: i32, y: i32, _color: u32, icon: Icon) {
+    alpine::tile(canvas, x, y, 100, icon, false);
 }
 
 /// Draws an honest launcher fallback when the admitted package snapshot has
@@ -11959,13 +11976,41 @@ fn draw_installed_app_icon(
 }
 
 fn draw_setting_icon(canvas: &mut Canvas<'_>, x: i32, y: i32, color: u32, icon: Icon) {
-    canvas.rounded_rect(
-        DRect::new(x - 18, y - 18, 36, 36),
+    if matches!(
+        icon,
+        Icon::Moon | Icon::Palette | Icon::DroidCode | Icon::Settings
+    ) {
+        alpine::tile(canvas, x, y, 72, icon, false);
+        return;
+    }
+    let base = match icon {
+        Icon::Airplane => 0x00d46a00,
+        Icon::Wifi => 0x00126ce4,
+        Icon::Sun => 0x00365bdf,
+        Icon::Bell => 0x00d62b51,
+        Icon::Accessibility => 0x000279bc,
+        Icon::Contrast => 0x00523cbc,
+        Icon::TextSize => 0x00017762,
+        Icon::Info => 0x00455979,
+        _ => color,
+    };
+    let rect = DRect::new(x - 18, y - 18, 36, 36);
+    canvas.rounded_rect(rect, MobileShapeTokens::RADIUS_SETTING_ICON, base);
+    alpine::glass(
+        canvas,
+        rect,
         MobileShapeTokens::RADIUS_SETTING_ICON,
-        color,
+        base,
+        240,
     );
-    let foreground = accessible_surface_ink(color);
-    draw_icon(canvas, x, y, IconSize::List, foreground, icon);
+    draw_icon(
+        canvas,
+        x,
+        y,
+        IconSize::List,
+        accessible_surface_ink(base),
+        icon,
+    );
 }
 
 #[cfg(feature = "androidbox-runtime-uninstall1")]
@@ -13024,8 +13069,8 @@ mod tests {
     #[test]
     fn time_changes_are_confined_to_declared_phone_ui_regions() {
         const STATUS_TIME: (usize, usize, usize, usize) = (32, 12, 232, 64);
-        const HOME_TIME: (usize, usize, usize, usize) = (32, 120, 332, 272);
-        const HOME_TODAY: (usize, usize, usize, usize) = (36, 328, 684, 488);
+        const HOME_TIME: (usize, usize, usize, usize) = (128, 120, 592, 266);
+        const HOME_TODAY: (usize, usize, usize, usize) = (36, 266, 684, 338);
         const LOCK_TIME_DATE: (usize, usize, usize, usize) = (96, 232, 624, 444);
         const QUICK_TIME_DATE: (usize, usize, usize, usize) = (32, 96, 360, 224);
 

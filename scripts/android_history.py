@@ -69,7 +69,8 @@ def collect(directory):
 
 
 def passed(row):
-    return row["status"] == PASS and not row.get("blocker")
+    return (row["status"] == PASS and not row.get("blocker")
+            and (not row.get("document") or "document-open" in row["checks"]))
 
 
 def index(rows, skipped):
@@ -81,7 +82,8 @@ def index(rows, skipped):
             row.get("flow_sha256"), (row.get("aconfig") or {}).get("files_sha256"),
             (row.get("app_files") or {}).get("slot"),
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
-            json.dumps(row.get("entry_intent"), sort_keys=True),
+            json.dumps(row.get("entry_intent"), sort_keys=True), json.dumps(row.get("document"), sort_keys=True),
+            row.get("media_grants"), row.get("gestures"),
             (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
@@ -105,6 +107,8 @@ def label(row):
     checks = set(row["checks"])
     if row.get("blocker"):
         return "依赖受阻"
+    if row["status"] == "missing-gesture-proof":
+        return "手势或后台恢复未通过"
     if row["status"] == "missing-flow-proof":
         return "操作未完成"
     if row["status"] == "apk-closed-before-frame":
@@ -113,10 +117,16 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if {"shade", "edge-back", "task-resume", "draft-restored"} <= checks:
+        return "手势与草稿恢复"
     if "entry-send" in checks:
         return "分享文字与读回" if "flow" in checks and row.get("package") == "org.bndroid.notes" else "接收分享文字"
     if "contact-card" in checks:
         return "原版通讯录直达详情"
+    if "document-open" in checks:
+        return "从文件读入并保存笔记" if "flow" in checks and row.get("package") == "org.bndroid.notes" else "打开只读文件"
+    if "document-ready" in checks:
+        return "已提供文件，应用未打开"
     if "entry-view" in checks:
         return "打开链接"
     if "entry-search" in checks:
@@ -163,6 +173,12 @@ def element(row, latest):
     color = "ok" if checked else "fail"
     brief = " · ".join([row["abi"], mode, f'版本 {row["version"]}'])
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
+    if row.get("gestures"):
+        details += " · 手势与后台恢复"
+    if row.get("media_grants"):
+        details += " · 临时媒体库"
+    if document := row.get("document"):
+        details += f" · {document['mime']} · {document['size']:,} 字节 · {document['sha256'][:12]}"
     if entry := row.get("entry_intent"):
         details += " · " + entry["kind"].upper() + " " + entry["sha256"][:12]
     if tcp := row.get("tcp"):

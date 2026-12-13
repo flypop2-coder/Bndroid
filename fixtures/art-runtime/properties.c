@@ -37,8 +37,14 @@ int main(void) {
     int count = 0;
     __system_property_read_callback(property, read_value, &result);
     CHECK(result.matched == 1 && __system_property_foreach(count_property, &count) == 0 && count == 13);
-    struct timespec before, after, monotonic;
+    uint64_t frequency, tick, later;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(frequency));
+    __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(tick));
+    CHECK(frequency != 0);
+    struct timespec before, after, monotonic, raw;
+    CHECK(clock_gettime(CLOCK_MONOTONIC_RAW, &raw) == 0 && raw.tv_nsec >= 0 && raw.tv_nsec < 1000000000);
     CHECK(clock_gettime(CLOCK_BOOTTIME, &before) == 0);
+    CHECK(raw.tv_sec < before.tv_sec || (raw.tv_sec == before.tv_sec && raw.tv_nsec <= before.tv_nsec));
     struct timespec timeout = {0, 10000000};
     uint32_t next = 0;
     CHECK(!__system_property_wait(property, result.serial, &next, &timeout));
@@ -46,6 +52,8 @@ int main(void) {
     int64_t elapsed = (after.tv_sec-before.tv_sec)*1000000000LL + after.tv_nsec-before.tv_nsec;
     int64_t clocks = (monotonic.tv_sec-after.tv_sec)*1000000000LL + monotonic.tv_nsec-after.tv_nsec;
     CHECK(elapsed >= 10000000 && clocks >= 0 && clocks < 1000000000);
+    __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(later));
+    CHECK(later > tick && later - tick >= frequency / 100);
     int fd = open("/dev/__properties__", O_RDONLY|O_CLOEXEC);
     CHECK(fd >= 0);
     void *mapped = mmap(NULL, 128*1024, PROT_READ, MAP_SHARED, fd, 0);

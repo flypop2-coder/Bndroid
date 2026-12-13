@@ -64,6 +64,39 @@ writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
 and opens a record in its original UI. Neither reads the Mac address book.
 
+## Read-only PNG and task restoration
+
+[Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)
+(version 52, arm64-v8a, min API 26, target 36) opened a single PNG in
+`org.fossify.gallery.activities.PhotoActivity` on Android 16. The tested
+FOSS APK has SHA-256
+`9fd3e3ba6843825728872cc9e7ca236450fb207c69fe7423b7aeb83dca42da67`.
+Its signer digest was
+`affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292`.
+Supply the original APK locally. The repository does not include it.
+
+```sh
+./Bndroid.command --apk /path/to/gallery-52-foss-arm64-v8a-release.apk \
+  --open-file docs/assets/bndroid-mobile-ui-home.png --temporary-media \
+  --locale zh-CN --capture --settle 26
+```
+
+In `check.iMkI60` the viewer opened the read-only URI, drew seven frames
+and exited through Android's lifecycle. The 720×1100 RGB24 region at
+(0, 160) in the screenshot matched the same region in the input exactly.
+Both had SHA-256
+`bfa52bc9967285b6379b9517871865d14e7b8076e73395925fac4f702a361218`.
+That comparison excludes the viewer's toolbars. The app requested
+media access without the opt-in. Video, hardware TextureView rendering,
+editing and a general MediaStore are outside this result.
+
+The [gesture check](APK_PREVIEW.md#phone-gestures) uses a separate
+notebook session. The [resumed draft](../../assets/bndroid-android-resumed.png)
+is still unsaved. The [file check](APK_PREVIEW.md#open-a-read-only-file)
+imports the repository's sample through a content URI and verifies a
+save, clear and read-back via SQLite. These checks are separate from the
+eight-workflow suite above.
+
 ## Launching with data
 
 These [additional captures](APK_PREVIEW.md#open-an-app-with-a-request)

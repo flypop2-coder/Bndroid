@@ -45,8 +45,23 @@ for tool in qemu-system-aarch64 python3 mktemp mkdir; do
   fi
 done
 
-# Keep this DEX-enabled kernel separate from the pure-mobile acceptance gate.
-TARGET_ROOT="${BNDROID_MOBILE_TARGET_DIR:-$WORKSPACE_ROOT/target/mobile-ui-demo-build}"
+# Use the guest virtual timer with Hypervisor.framework on Apple Silicon.
+ACCEL="${BNDROID_MOBILE_ACCEL:-}"
+if [[ -z "$ACCEL" ]]; then
+  ACCEL=tcg
+  if [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]] && qemu-system-aarch64 -accel help | grep -qw hvf; then
+    ACCEL=hvf
+  fi
+fi
+FEATURES=mobile-ui-runtime,androidbox-dex0
+case "$ACCEL" in
+  hvf) CPU_ARGS=(-accel hvf -cpu host); FEATURES+=,virtual-timer ;;
+  tcg) CPU_ARGS=(-accel tcg -cpu cortex-a72) ;;
+  *) echo "Use BNDROID_MOBILE_ACCEL=hvf or tcg" >&2; exit 2 ;;
+esac
+# Keep the timer-specific images separate, including on --skip-build.
+
+TARGET_ROOT="${BNDROID_MOBILE_TARGET_DIR:-$WORKSPACE_ROOT/target/mobile-ui-demo-build-$ACCEL}"
 KERNEL_IMAGE="$TARGET_ROOT/aarch64-unknown-none/release/bndroid-kernel.img"
 STORAGE_IMAGE="$TARGET_ROOT/bndroid-storage-m25.raw"
 if [[ "$HEADLESS" == 1 ]]; then
@@ -70,7 +85,7 @@ if [[ "${BNDROID_SKIP_BUILD:-0}" != "1" ]]; then
   echo "Building the offline mobile + AndroidBox demo..."
   CARGO_TARGET_DIR="$TARGET_ROOT" \
     BNDROID_PROFILE=release \
-    BNDROID_KERNEL_FEATURES=mobile-ui-runtime,androidbox-dex0 \
+    BNDROID_KERNEL_FEATURES="$FEATURES" \
     BNDROID_USERSPACE_FEATURES=mobile-ui-runtime,androidbox-dex0 \
     "$SCRIPT_DIR/build-kernel.sh" >"$ARTIFACT_DIR/build.log" 2>&1 || {
       tail -n 60 "$ARTIFACT_DIR/build.log" >&2
@@ -96,7 +111,7 @@ fi
 build_storage_qemu_args "$STORAGE_IMAGE" modern writable-temporary
 : >"$SERIAL_LOG"
 
-echo "Launching Bndroid with a temporary disk. Evidence: $ARTIFACT_DIR"
+echo "Launching Bndroid ($ACCEL) with a temporary disk. Evidence: $ARTIFACT_DIR"
 
 # Bash 3.2 treats an empty array as unset under `set -u`. Append the mandatory
 # arguments before expansion so the ordinary no-option launch works on macOS.
@@ -105,7 +120,7 @@ exec python3 "$SCRIPT_DIR/mobile_ui_demo.py" "${DEMO_ARGS[@]}" -- \
   qemu-system-aarch64 \
   -name "Bndroid Mobile UI Preview" \
   -machine virt,gic-version=2,secure=off,virtualization=off \
-  -cpu cortex-a72 \
+  "${CPU_ARGS[@]}" \
   -smp 1 \
   -m 256M \
   -display "$QEMU_DISPLAY" \

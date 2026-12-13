@@ -40,7 +40,10 @@ ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacryp
 # Its JNI entry point is loaded by name from the statsd boot jar.
 # ActivityThread also reads the default proxy at bind time once connectivity
 # is published. NetworkUtils loads this separate JNI library by name.
+# Bitmap operations are a public NDK API reached from app-supplied JNI
+# libraries. libjnigraphics is not a dependency of app_process itself.
 APK_JNI_ENTRYPOINTS = (
+    "/system/lib64/libjnigraphics.so",
     "/apex/com.android.os.statsd/lib64/libstats_jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
 )

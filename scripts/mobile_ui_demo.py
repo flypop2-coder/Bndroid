@@ -90,13 +90,23 @@ class Demo:
         last_count = before
         changed_at = time.monotonic()
         while time.monotonic() < deadline:
-            count = len(COMMIT.findall(self.log()))
+            log = self.log()
+            commits = list(COMMIT.finditer(log))
+            count = len(commits)
+            # A focus handoff or clock update can supersede the queued
+            # animation. The client then redraws the stable page directly.
+            if minimum_commits > 1 and count > before:
+                transition = log[commits[before].start():]
+                cancelled = transition.find("\nUI_ROUTE_PRESENT_CANCELLED_OK ")
+                if cancelled >= 0 and re.search(r"^USER_SURFACE_BUFFER_COMMIT_OK .*mode=full ",
+                                                transition[cancelled:], re.MULTILINE):
+                    minimum_commits = 1
             if count != last_count:
                 last_count, changed_at = count, time.monotonic()
-            if count >= before + minimum_commits and time.monotonic() - changed_at >= 0.4:
+            if count >= before + minimum_commits and time.monotonic() - changed_at >= 0.8:
                 return
             time.sleep(0.05)
-        raise TimeoutError("The UI did not commit and settle after input")
+        raise TimeoutError(f"Expected {minimum_commits} frame(s) after {before}, reached {last_count}")
 
     def touch(self, x: int, y: int, minimum_commits: int = 1) -> None:
         before = len(COMMIT.findall(self.log()))
@@ -167,7 +177,7 @@ class Demo:
         self.touch(360, 1570)
 
         print("Tour: Settings, shared theme, accent and accessibility", flush=True)
-        self.touch(615, 1430)
+        self.touch(615, 1430, minimum_commits=7)
         self.wait_for(r"^UI_ROUTE_FOCUS_OK .* active_client=app app=settings ", "Settings focus")
         self.capture("08-settings")
         self.touch(360, 474)
@@ -207,8 +217,31 @@ class Demo:
         dock = slice(1100 * 720 * 3, 1512 * 720 * 3)
         if returned[dock] != home[dock]:
             raise RuntimeError("The tour did not restore the Home dock")
+        print("Tour: shade, edge back and recent task restoration", flush=True)
+        self.swipe(360, 42, 360, 1090)
+        shade = self.capture("16-shade")
+        self.swipe(360, 1060, 360, 360)
+        self.touch(104, 1410, minimum_commits=7)
+        phone = self.capture("17-phone")
+        self.swipe(12, 774, 290, 774)
+        back = self.capture("18-edge-return")
+        if back[dock] != home[dock] or phone[dock] == home[dock] or shade == back:
+            raise RuntimeError("Shade or edge back did not change the visible surface")
+        self.touch(618, 1410, minimum_commits=7)
+        settings = self.capture("19-before-parking")
+        self.swipe(360, 1578, 360, 1240)
+        overview = self.capture("20-overview")
+        self.touch(360, 700)
+        restored = self.capture("21-restored")
+        body = slice(160 * 720 * 3, 1430 * 720 * 3)
+        if settings[body] != restored[body] or settings[body] == overview[body]:
+            raise RuntimeError("Task switcher did not restore Settings")
+        self.touch(360, 1570)
+        if self.capture("22-home")[dock] != home[dock]:
+            raise RuntimeError("Home did not return after restoring Settings")
         self.log()
         summary = {
+            "navigation": ["shade", "edge-back", "overview", "resume"],
             "status": "passed", "disk": "temporary-overlay", "screen": "720x1600",
             "calculator": "12 + 7 = 19 (pixel comparison with literal 19)",
             "calculator_error_recovery": True, "appearance_synced_clients": 2,

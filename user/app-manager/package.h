@@ -93,7 +93,7 @@ struct widget_metadata {
 };
 enum { CONTACTS_READ = 1, CONTACTS_WRITE = 2, CONTACTS_ACCOUNTS = 4 };
 struct session_catalog {
-    int32_t contact_grants;
+    int32_t contact_grants, media_grants;
     AParcel *contacts;
     int32_t widget_count;
     struct widget_metadata *widgets;

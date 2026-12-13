@@ -108,10 +108,15 @@ class PackageTests(unittest.TestCase):
         private = {"system/lib64/libandroid_runtime.so": b"internal", "data/app/test/lib/arm64/libandroid.so": b"fake"}
         with self.assertRaisesRegex(ValueError, "libandroid.so"):
             builder.public_libraries(private, True)
-        inputs = {**private, "system/lib64/libandroid.so": b"verified"}
+        names = ["libandroid.so", "libjnigraphics.so", "libnativewindow.so", "libEGL.so",
+                 "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"]
+        inputs = {**private, **{"system/lib64/" + name: b"verified" for name in names}}
+        for name in names:
+            with self.assertRaisesRegex(ValueError, name):
+                builder.public_libraries({k: v for k, v in inputs.items() if k != "system/lib64/" + name}, True)
         normal = builder.public_libraries(inputs, False)
         self.assertNotIn(b"libandroid.so", normal)
-        self.assertEqual(builder.public_libraries(inputs, True), normal + b"libandroid.so\n")
+        self.assertEqual(builder.public_libraries(inputs, True), normal + ("\n".join(names) + "\n").encode())
         self.assertNotIn(b"libandroid_runtime.so", builder.public_libraries(inputs, True))
 
     def test_profile_authority_is_split_and_uses_expected_package(self):

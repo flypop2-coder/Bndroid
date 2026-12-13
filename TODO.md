@@ -118,6 +118,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Add a shared mountain wallpaper, launcher artwork, Control Center and [real gesture captures](docs/DEMO.md) on temporary disks.
+- [x] Park and resume the current Android Activity through its own manager callbacks and verify a typed draft after restoration.
+
 - [x] Give Launcher/App two mapped 720x1600 backings each in mobile and bounded DEX0 profiles, with producer RW and SurfaceServer RO mappings.
 - [x] Use exact logical slots and Present/Discard transactions, up to two canonical non-overlapping regions in 64-byte BufferPresent v6, and v5 decoding compatibility.
 - [x] Share one software frame clock: a 100 Hz logical timer divided by two provides nominal 50 Hz grants; accepted commits acquire one consecutive epoch and cancelled frames consume none.
@@ -147,6 +150,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Automate screenshot/pixel, semantic, keyboard/touch, and rotation regressions.
 
 ### P4: AndroidBox A1 through A4
+
+- [x] Open one user-selected, read-only file using ACTION_VIEW and ContentResolver. Verify a notebook round trip and [a third-party image viewer](docs/milestones/androidbox/APK_MATRIX.md#read-only-png-and-task-restoration).
 
 - [x] Establish a restricted Linux arm64 entry foundation: NDK static ELF, validated startup stack/program headers, isolated syscall dispatch, checked user copies, and two native process exit/reap cycles (ABI 70). This does not include Bionic startup or ART.
 - [x] Run unmodified local NDK Bionic static startup and a C program with ELF TLS, Scudo allocation, stdio, constructors/destructors, sparse anonymous mappings, tagged pointers, host entropy, and complete process mapping cleanup. This does not include ART or general APK execution.

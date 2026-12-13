@@ -16,7 +16,6 @@ import android.os.Process;
 import android.provider.ContactsContract;
 import android.util.Log;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,29 +42,11 @@ public final class LocalContacts extends ContentProvider {
                     != ((grants & (1 << i)) != 0))
                 throw new IllegalStateException("Inconsistent address book grants");
         }
-        int initial;
-        try {
-            // The real ContentResolver acquires this transport through the
-            // current ActivityThread. No additional process or remote publication.
-            LocalContacts local = new LocalContacts((grants & 2) != 0);
-            local.attachInfo(context, info);
-            initial = ContactImport.load(local.store, digest);
-            local.store.traceSearch = traceSearch;
-            Object transport = ContentProvider.class.getMethod("getIContentProvider").invoke(local);
-            Class<?> holder = Class.forName("android.app.ContentProviderHolder");
-            Object record = holder.getConstructor(ProviderInfo.class).newInstance(info);
-            holder.getField("provider").set(record, transport);
-            holder.getField("noReleaseNeeded").setBoolean(record, true);
-            Class<?> type = Class.forName("android.app.ActivityThread");
-            Object thread = type.getMethod("currentActivityThread").invoke(null);
-            Method install = type.getDeclaredMethod("installProvider", Context.class, holder,
-                    ProviderInfo.class, boolean.class, boolean.class, boolean.class);
-            install.setAccessible(true);
-            if (install.invoke(thread, context, record, info, false, true, true) != record)
-                throw new IllegalStateException("Temporary provider registration failed");
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("Could not install address book", failure);
-        }
+        LocalContacts local = new LocalContacts((grants & 2) != 0);
+        local.attachInfo(context, info);
+        int initial = ContactImport.load(local.store, digest);
+        local.store.traceSearch = traceSearch;
+        LocalProvider.publish(local, context, info);
         Log.i(TAG, "PREVIEW_CONTACTS_READY grants=" + grants + " initial=" + initial);
     }
 

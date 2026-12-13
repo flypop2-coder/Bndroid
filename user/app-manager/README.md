@@ -118,6 +118,48 @@ the parser receipt and the interval between dispatch and the first
 frame. See the [launcher options](../../docs/milestones/androidbox/APK_PREVIEW.md#open-an-app-with-a-request)
 for limits and storage precautions.
 
+## Read-only document provider
+
+With [`--open-file`](../../docs/milestones/androidbox/APK_PREVIEW.md#open-a-read-only-file),
+the host puts one verified snapshot at a fixed read-only guest path.
+The package parser checks the bytes, length and UTF-8 display name,
+confirms that the launch request points to that content hash, and
+rejects a duplicate authority or a mapped TCP session.
+
+[LocalProvider](preview/LocalProvider.java) installs an in-process
+ContentProvider transport in ActivityThread. The document and contacts
+adapters share this registration path. [LocalDocument](preview/LocalDocument.java)
+matches a single content URI. It answers getType and OpenableColumns
+queries and returns a fresh seekable ParcelFileDescriptor in read mode.
+The display name and URI cannot select a different path. The provider
+exposes neither an external storage path nor a writable descriptor.
+The target process has the read-only copy, so this is suitable only for
+an app trusted with the whole input.
+
+The preview logs the first successful open separately from registration.
+Both receipts contain hashes and metadata. No display name or payload is
+required in either marker. The notebook reads through ContentResolver,
+decodes UTF-8 on a worker and checks the restored text after a save.
+
+An explicit temporary media request also registers the media authority
+for the session. The package parser verifies the declared platform
+permissions and passes the read grants through the version 25 handoff.
+The provider exposes a single row with ID 1 and an alias for the same
+read-only snapshot. It supports a small set of equality predicates.
+No host gallery is mounted.
+
+## Single-task overview
+
+[PhoneShell](preview/PhoneShell.java) owns the edge gestures in interactive
+windows and in the dedicated gesture capture. The bottom swipe requests
+a pause on the current top token. The manager waits for the application
+to acknowledge pause and stop before exposing the overview. A tap sends
+the matching resume transaction. The stopped window returns to the same
+Activity and input connection. A card dismissal resumes and then finishes
+that Activity through the normal lifecycle. The preview keeps a scaled
+in-memory thumbnail unless the window uses FLAG_SECURE. It releases the
+thumbnail on return or detach. There is one card per display session.
+
 ## Package lifecycle
 
 The [APK binding profile](../../docs/milestones/androidbox/APK_BINDING.md)
@@ -139,7 +181,7 @@ same defaults for [target SDK permission splits](../../docs/milestones/androidbo
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 24 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 25 handoff includes a verified [session catalog](java/SessionCatalog.java).
 For larger apps [PackageStage](java/PackageStage.java) splits the completed
 handoff at record boundaries, including between complete Activity
 destinations. Each part carries up to 512 KiB. The manager

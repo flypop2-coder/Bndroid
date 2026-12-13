@@ -288,7 +288,6 @@ def mix(first, second, numerator, denominator):
     return tuple((left * (denominator - numerator) + right * numerator) // denominator for left, right in zip(first, second))
 
 ocean = (78, 127, 255)
-panel = blend((13, 22, 41), ocean, 12)
 raised_surface = blend((32, 45, 73), ocean, 22)
 background_top = blend((7, 13, 28), ocean, 10)
 background_bottom = blend((16, 24, 48), ocean, 8)
@@ -298,7 +297,7 @@ activity_wallpaper = blend(activity_wallpaper, ocean, primary_glow_strength)
 
 expected = {
     "drawer": {
-        (360, 300): panel,
+        (360, 300): (26, 36, 84),
         (104, 630): (16, 118, 111),
         (719, 1599): (0, 0, 0),
     },
@@ -310,19 +309,19 @@ expected = {
         (719, 1599): (0, 0, 0),
     },
     "overview": {
-        (360, 300): panel,
+        (360, 300): (26, 36, 76),
         (360, 580): (142, 36, 170),
         (719, 1599): (0, 0, 0),
     },
     "overview-empty": {
-        (360, 300): panel,
+        (360, 300): (26, 36, 76),
         (360, 580): (26, 39, 66),
-        (100, 500): raised_surface,
+        (100, 500): (48, 61, 96),
         (719, 1599): (0, 0, 0),
     },
     "overview-drag": {
         (360, 324): (142, 36, 170),
-        (100, 244): raised_surface,
+        (100, 244): (45, 60, 93),
         (719, 1599): (0, 0, 0),
     },
 }.get(kind)
@@ -980,7 +979,8 @@ if pixel(overview, 360, 580) != bytes((142, 36, 170)):
     raise SystemExit("compatible Overview baseline lacks the package-derived app icon")
 if pixel(drag, 360, 324) != pixel(overview, 360, 580):
     raise SystemExit("compatible card icon did not follow the finger by exactly 256 px")
-if pixel(drag, 100, 244) != pixel(overview, 100, 500):
+# The transparent card samples a different part of the background after moving.
+if pixel(drag, 100, 244) != bytes((45, 60, 93)) or pixel(overview, 100, 500) != bytes((48, 61, 96)):
     raise SystemExit("compatible card surface did not follow the finger by exactly 256 px")
 if pixel(drag, 360, 324) == pixel(overview, 360, 324):
     raise SystemExit("held compatible card did not visibly leave its resting position")

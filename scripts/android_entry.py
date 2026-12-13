@@ -91,7 +91,7 @@ def matches(data, kind, mime, value):
     return not authorities or any(host_matches(d) for d in authorities)
 
 
-def select(filters, wire, component=None):
+def select(filters, wire, component=None, *, interactive=False):
     kind, mime, value = decode(wire)
     candidates = sorted(name for name, declarations in filters.items()
                         if any(k == kind and matches(data, kind, mime, value) for k, data in declarations))
@@ -102,6 +102,13 @@ def select(filters, wire, component=None):
     if not candidates:
         raise ValueError("未找到匹配的公开入口。打开 content 地址时请同时指定 --mime-type。")
     if len(candidates) != 1:
+        if interactive:
+            for index, name in enumerate(candidates, 1):
+                print(f"  {index}  {name}")
+            choice = input("请选择打开文件的页面编号  ").strip()
+            if choice in {str(i) for i in range(1, len(candidates) + 1)}:
+                return candidates[int(choice) - 1]
+            raise ValueError("未选择可用页面，已取消。")
         raise ValueError("多个页面可能匹配。请用 --component 指定一个页面。\n  " + "\n  ".join(candidates))
     return candidates[0]
 
@@ -112,16 +119,25 @@ def valid_receipt(info):
             and isinstance(info["sha256"], str) and bool(re.fullmatch("[0-9a-f]{64}", info["sha256"])))
 
 
-def notes_plan(info, wire):
+def notes_plan(info, wire, document_text_sha256=None):
     kind, _, value = decode(wire)
-    if kind != "send" or len(value.encode("utf-16-le")) > 4000 or info["package"] != "org.bndroid.notes":
+    if document_text_sha256 is None:
+        if kind != "send" or len(value.encode("utf-16-le")) > 4000:
+            raise ValueError("无效的分享文字。")
+        digest = hashlib.sha256(value.encode()).hexdigest()
+    else:
+        if kind != "view" or not re.fullmatch("[a-f0-9]{64}", document_text_sha256):
+            raise ValueError("无效的笔记文件信息。")
+        digest = document_text_sha256
+    if info["package"] != "org.bndroid.notes":
         raise ValueError("笔记分享需要 1 至 2000 个 UTF-16 字符。")
 
-    def step(button, field, text):
-        return dict(tap=button, expect=dict(id=field, sha256=hashlib.sha256(text.encode()).hexdigest()))
+    def step(button, field, expected):
+        return dict(tap=button, expect=dict(id=field, sha256=expected))
 
     return dict(package=info["package"], component=info["launcher"], install_sha256=info["sha256"],
-                steps=[step("save", "state", "已保存"), step("clear", "body", ""), step("restore", "body", value)])
+                steps=[step("save", "state", hashlib.sha256("已保存".encode()).hexdigest()),
+                       step("clear", "body", hashlib.sha256(b"").hexdigest()), step("restore", "body", digest)])
 
 
 def profile(package, stage, text, pid, before_frame=False):

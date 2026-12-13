@@ -339,7 +339,7 @@ public final class PackageStage {
 
     // The platform Binder window is shared with other transactions. Split large
     // catalogs only at complete record boundaries, never inside an FD or Binder.
-    private static final int HANDOFF_VERSION = 24;
+    private static final int HANDOFF_VERSION = 25;
     private static final int PART_BYTES = 512 * 1024;
 
     private static void publishParts(IBinder manager, Parcel data, List<Integer> boundaries) throws Exception {
@@ -411,7 +411,49 @@ public final class PackageStage {
                 writeItem(data, info);
             }
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
+            if (preview != null) {
+                preview.putBoolean("gestures", "window".equals(spec.getProperty("screen"))
+                        || "1".equals(spec.getProperty("gestures")));
+            }
             if (entry != null) preview.putString("entryDigest", spec.getProperty("entry_sha256"));
+            if (spec.containsKey("document_sha256")) {
+                String authority = "org.bndroid.session.files";
+                String digest = spec.getProperty("document_sha256");
+                File snapshot = new File("/system/etc/bndroid-document.bin");
+                long size = Long.parseLong(spec.getProperty("document_size"));
+                require(size > 0 && size <= 8 * 1024 * 1024 && snapshot.length() == size
+                        && sha256(snapshot).equals(digest), "document input mismatch");
+                require(entry != null && Intent.ACTION_VIEW.equals(entry.getAction()) && entry.getType() != null
+                        && entry.getDataString().matches("content://org\\.bndroid\\.session\\.files/inbox/"
+                            + digest + "/item\\.[a-z0-9]+") && !spec.containsKey("tcp_addresses"),
+                        "invalid read-only document request");
+                byte[] name = android.util.Base64.decode(spec.getProperty("document_name"), android.util.Base64.NO_WRAP);
+                String label = new String(name, java.nio.charset.StandardCharsets.UTF_8);
+                require(name.length > 0 && name.length <= 255 && !label.contains("/") && !label.contains("\\")
+                        && !".".equals(label) && !"..".equals(label)
+                        && !label.matches("(?s).*\\p{Cc}.*")
+                        && hex(MessageDigest.getInstance("SHA-256").digest(name))
+                                .equals(spec.getProperty("document_name_sha256")), "invalid document label");
+                ProviderInfo document = new ProviderInfo();
+                document.packageName = pkg.packageName;
+                document.processName = pkg.applicationInfo.processName;
+                document.applicationInfo = pkg.applicationInfo;
+                document.authority = catalog.mediaGrants == 0 ? authority : authority + ";media";
+                document.name = "org.bndroid.preview.LocalDocument";
+                document.exported = false;
+                for (ProviderInfo provider : providers)
+                    require(!provider.name.equals(document.name) &&
+                            java.util.Collections.disjoint(Arrays.asList(provider.authority.split(";")),
+                                    Arrays.asList(document.authority.split(";"))),
+                            "document provider conflict");
+                preview.putParcelable("document", document);
+                preview.putInt("mediaGrants", catalog.mediaGrants);
+                preview.putString("documentUri", entry.getDataString());
+                preview.putString("documentType", entry.getType());
+                preview.putString("documentName", label);
+                preview.putString("documentDigest", digest);
+                preview.putLong("documentSize", size);
+            }
             if (catalog.contacts != null) {
                 for (ProviderInfo provider : providers) {
                     require(!provider.name.equals(catalog.contacts.name)
@@ -504,6 +546,14 @@ public final class PackageStage {
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
                     spec.getProperty("signer_sha256"), mainFilters, declared, routes,
                     "1".equals(spec.getProperty("temporary_contacts")), spec.getProperty("tcp_addresses"));
+            if (spec.containsKey("media_grants")) {
+                require(spec.containsKey("document_sha256") && entry != null && entry.getType() != null,
+                        "missing media snapshot");
+                catalog.enableMedia(pkg, Integer.parseInt(spec.getProperty("media_grants")));
+                require((entry.getType().startsWith("image/") && (catalog.mediaGrants & 1) != 0)
+                        || (entry.getType().startsWith("video/") && (catalog.mediaGrants & 2) != 0),
+                        "missing matching media permission");
+            }
             Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
             Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
@@ -525,7 +575,9 @@ public final class PackageStage {
                     + (spec.containsKey("tcp_addresses") ? " network_routes=" + catalog.networkRoutes : "")
                     + " loopback=" + (catalog.loopback ? 1 : 0)
                     + " contact_grants=" + catalog.contactGrants
+                    + (catalog.mediaGrants == 0 ? "" : " media_grants=" + catalog.mediaGrants)
                     + (spec.containsKey("vcard_sha256") ? " vcard=" + spec.getProperty("vcard_sha256") : "")
+                    + (spec.containsKey("document_sha256") ? " document=" + spec.getProperty("document_sha256") : "")
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)

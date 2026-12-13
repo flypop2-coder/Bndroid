@@ -162,17 +162,14 @@ def blend(base, overlay, alpha):
     return tuple((left * (255 - alpha) + right * alpha) // 255 for left, right in zip(base, overlay))
 
 ocean = (78, 127, 255)
-panel = blend((13, 22, 41), ocean, 12)
+panel = (26, 36, 76)  # Mountain wallpaper beneath the Overview sheet.
 surface = blend((24, 34, 56), ocean, 14)
 
-# Full Overview has the semantic Ocean-dark panel at this unadorned point.
-# The empty identity additionally has the matching surface inside its Info
-# disc; Phone has the Phone-green icon field at the same point. Deriving the
-# two palette values mirrors the renderer's integer blend without weakening
-# the exact stable-frame predicate.
+# Check the settled translucent sheet and distinguish the empty Info
+# disc from the green highlight in the Phone atlas at the same point.
 if pixel(360, 300) != panel:
     raise SystemExit(1)
-expected = surface if identity == "empty" else (49, 200, 90)
+expected = surface if identity == "empty" else (85, 221, 153)
 raise SystemExit(0 if pixel(360, 580) == expected else 1)
 PY
     then
@@ -207,7 +204,7 @@ def pixel(x, y):
 # These three unadorned points cover wallpaper, content, and dock. Requiring
 # the complete default Home palette prevents an unlocked state notification
 # from racing ahead of the Launcher frame that visually implements it.
-expected = ((360, 300, (23, 40, 83)), (360, 580, (13, 23, 49)), (360, 1400, (35, 52, 88)))
+expected = ((360, 580, (166, 101, 164)), (100, 500, (119, 85, 238)), (104, 1416, (17, 204, 102)))
 raise SystemExit(0 if all(pixel(x, y) == color for x, y, color in expected) else 1)
 PY
     then
@@ -991,11 +988,11 @@ def blend(base, overlay, alpha):
     return tuple((left * (255 - alpha) + right * alpha) // 255 for left, right in zip(base, overlay))
 
 ocean = (78, 127, 255)
-panel = blend((13, 22, 41), ocean, 12)
+panel = (26, 36, 76)  # Mountain wallpaper beneath the Overview sheet.
 surface = blend((24, 34, 56), ocean, 14)
 if pixel(images["overview-empty.ppm"], 360, 300) != panel or pixel(images["overview-empty.ppm"], 360, 580) != surface:
     raise SystemExit("overview-empty.ppm is not the stable empty identity-card Overview")
-if pixel(images["overview-phone.ppm"], 360, 300) != panel or pixel(images["overview-phone.ppm"], 360, 580) != (49, 200, 90):
+if pixel(images["overview-phone.ppm"], 360, 300) != panel or pixel(images["overview-phone.ppm"], 360, 580) != (85, 221, 153):
     raise SystemExit("overview-phone.ppm is not the stable Phone identity-card Overview")
 def pixel_changes(a, b, bounds=None):
     count = 0

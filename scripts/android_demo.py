@@ -120,7 +120,7 @@ def preflight(env, sdk_demo, counter, *, relay=False):
     print("已找到所需工具和 SDK 文件。")
 
 
-def local_path(raw):
+def dropped_path(raw):
     # Finder drops shell-quoted paths. Never evaluate the line as shell code.
     if isinstance(raw, str):
         raw = raw.strip()
@@ -128,8 +128,13 @@ def local_path(raw):
     if (not raw or not path.exists()) and isinstance(raw, str):
         parts = shlex.split(str(raw))
         if len(parts) != 1:
-            raise ValueError("请一次只拖入一个 APK、分包目录或安装包压缩文件。")
+            raise ValueError("请一次只拖入一个文件或目录。")
         path = Path(parts[0]).expanduser()
+    return path
+
+
+def local_path(raw):
+    path = dropped_path(raw)
     if path.is_dir() and (path / "base.apk").is_file():
         return path.resolve()
     if path.suffix.lower() == ".aab":
@@ -167,6 +172,7 @@ def run(name, env, capture=False, apk=None, component=None):
             print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
         else:
             print(HINTS[name])
+        print("顶部下拉控制中心，左右边缘向内滑动返回，底部上滑看后台。点卡片继续，上滑卡片关闭页面。")
         print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。")
         print("请等待终端显示已保存。强行关闭窗口会丢失本次修改。" if profile else "关闭后应用数据会清除。")
     print("首次构建可能需要几分钟。", flush=True)
@@ -243,6 +249,16 @@ def run(name, env, capture=False, apk=None, component=None):
         if (not row or row.get("entry_intent") != expected or "entry-" + expected["kind"] not in row["checks"]):
             raise ValueError("无法核实启动请求是否送达所选页面。")
         print(f"已确认 {expected['kind'].upper()} 请求送达 {row['component']}。")
+        if "BNDROID_APK_DOCUMENT" in env:
+            facts = row.get("document") or {}
+            if (facts.get("sha256") != env["BNDROID_APK_DOCUMENT_SHA256"]
+                    or facts.get("name_sha256") != env["BNDROID_APK_DOCUMENT_NAME"]):
+                raise ValueError("未核实交给应用的文件。")
+            if row.get("blocker") == "照片和视频读取权限" and "BNDROID_APK_TEMPORARY_MEDIA" not in env:
+                raise ValueError("图库要求照片和视频读取权限。可用 --temporary-media 仅向应用提供本次文件。")
+            if "document-open" not in row["checks"]:
+                raise ValueError("请求已送达，但应用没有打开只读文件。请检查画面、文件格式或增加 --settle 等待时间。")
+            print("已确认应用通过 Android 内容提供程序打开了只读文件。")
         if capture and name == "contact-card":
             if "contact-card" not in row["checks"]:
                 raise ValueError("未能确认联系人详情。")
@@ -251,11 +267,16 @@ def run(name, env, capture=False, apk=None, component=None):
             from android_entry import notes_plan
             from android_flow import identity
             plan = notes_plan(dict(package=row["package"], launcher=row["component"], sha256=row["sha256"]),
-                              env["BNDROID_APK_ENTRY"])
+                              env["BNDROID_APK_ENTRY"], env.get("BNDROID_APK_NOTE_TEXT_SHA256"))
             if row.get("flow_sha256") != identity(plan) or "flow" not in row["checks"]:
                 raise ValueError("未核实笔记的保存、清空和读回。")
-            print(f"已核对保存、清空和读回的分享原文  {(folder / 'step_03.png').as_uri()}")
+            print(f"已核对保存、清空和读回的原文  {(folder / 'step_03.png').as_uri()}")
     if capture:
+        if env.get("BNDROID_APK_GESTURES"):
+            row = inspect(folder)
+            if not row or "task-resume" not in row["checks"]:
+                raise ValueError("未能核实手势与后台恢复。")
+            print(f"已核对短滑取消、下拉、侧滑及未保存草稿恢复。查看最近使用  {(folder / 'overview.png').as_uri()}")
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
         if name == "contacts":
             _, row, _ = validate_capture(folder)
@@ -356,7 +377,9 @@ def calculator(env, capture):
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
-           view=None, share_text=None, search=None, mime_type=None):
+           view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False):
+    if temporary_media and (name != "apk" or open_file is None):
+        raise ValueError("--temporary-media 需要本地 APK 和 --open-file。")
     if tcp is not None:
         if name != "apk" or temporary_contacts or vcard is not None:
             raise ValueError("--tcp 只供本地 APK 使用，不能同时启用临时通讯录。")
@@ -369,14 +392,26 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         raise ValueError("--temporary-contacts 仅适用于 --apk。")
     if flow is not None and (name != "apk" or not capture):
         raise ValueError("--flow 需要 --apk 和 --capture")
+    if name in ("desktop", "gestures") and profile:
+        raise ValueError("桌面和手势演示只使用临时磁盘。")
+    if name == "desktop":
+        print("向上滑动解锁。顶部下拉控制中心，左侧滑动返回，底部短上滑查看最近使用，长上滑回桌面。", flush=True)
+        return subprocess.run([str(ROOT / "scripts/run-mobile-ui.sh")] + (["--headless"] if capture else []), check=True)
     if name == "history":
         from android_history import report as history
         return history(RUNS)
     env = environment()
     requests = [(kind, value) for kind, value in (("view", view), ("send", share_text), ("search", search))
                 if value is not None]
-    if mime_type is not None and view is None:
-        raise ValueError("--mime-type 需要 --view。")
+    if open_file is not None:
+        if requests or name not in ("apk", "notes") or tcp is not None:
+            raise ValueError("--open-file 适用于本地 APK 或随手记，不能与其他启动请求或 TCP 转发同时使用。")
+        from android_document import prepare
+        facts = prepare(env, open_file, mime_type, notes=name == "notes")
+        print(f"只读文件  {facts['mime']} · {facts['size']:,} 字节。应用可读取文件名和全部内容。")
+        print("仅向信任的应用提供文件。应用存档、日志和截图可能保留内容。")
+    elif mime_type is not None and view is None:
+        raise ValueError("--mime-type 需要 --view 或 --open-file。")
     if requests:
         from android_entry import encode
         if len(requests) != 1 or not (name == "apk" or name == "notes" and share_text is not None
@@ -417,12 +452,17 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             if info["issues"] or not (info["entries"] or info.get("intent_filters")):
                 raise ValueError("未找到可直接启动的入口。")
             return
-        if requests:
+        if "BNDROID_APK_ENTRY" in env:
             from android_entry import select
             if info["issues"]:
                 raise ValueError("安装检查未通过。")
-            component = select(info["intent_filters"], env["BNDROID_APK_ENTRY"], component)
+            component = select(info["intent_filters"], env["BNDROID_APK_ENTRY"], component, interactive=interactive)
             print("接收请求的页面  " + component)
+            if temporary_media:
+                from android_document import media_grants
+                grants = media_grants(info["permissions"], info["target"], facts["mime"])
+                env["BNDROID_APK_TEMPORARY_MEDIA"] = str(grants)
+                print("已启用临时媒体库，仅读取本次导入的媒体，不连接本机照片库。")
         else:
             component = choose(info, component, interactive)
         if tcp is not None:
@@ -489,6 +529,8 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
 
 
 def run_demo(name, env, capture):
+    if name == "gestures":
+        return run("notes", dict(env, BNDROID_APK_GESTURES="1"), capture)
     if name == "contact-card":
         from android_contacts import card_wire
         env = dict(env, BNDROID_APK_ENTRY=card_wire())
@@ -548,6 +590,13 @@ Bndroid  ·  Android 应用快速上手
   也可以用 ./Bndroid.command --demo directory --search ada 直接打开搜索结果。
   选 18 通过链接直达 Ada Chen 的详情。随手记接收文字可运行
   ./Bndroid.command --demo notes --share-text '周六去图书馆'。
+  选 19 拖入 UTF-8 文本，也可直接回车使用示例。选 20 先拖入 APK，再拖入一个文件。
+  用 ./Bndroid.command --demo notes --open-file 路径.txt 打开文本，点保存写入笔记。
+  选 21 启动手机桌面。上滑解锁，点击图标，顶部下拉，左侧向右滑返回，底部短上滑看最近使用。
+  选 22 在 Android 随手记中体验手势。顶部下拉可调亮度，边缘向内滑返回，底部上滑暂停当前页面。
+  点击后台卡片恢复，上滑卡片关闭。两项均使用临时磁盘，桌面与 Android 应用分开启动。
+  本地 APK 可用 --open-file 传入一个只读文件，最多 8 MiB，只应交给信任的应用。
+  若图库要求照片权限，可追加 --temporary-media，仅允许读取导入的照片或视频。
   本地 APK 可选 --share-text 文字、--search 搜索词或 --view 链接 [--mime-type 类型]。
   使用自己的名片时运行 ./Bndroid.command --demo contacts --vcard 路径.vcf。
   --apk 也可搭配 --vcard，只向信任的应用提供数据。默认不导入名片，不读取本机通讯录。
@@ -589,7 +638,8 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory", "saved-notes", "saved-apk", "relay", "contact-card"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address",
+               "contacts", "directory", "saved-notes", "saved-apk", "relay", "contact-card", "file-notes", "file-apk", "desktop", "gestures"]
     while True:
         print("\nBndroid  ·  Android 16 应用\n")
         print("  1  原版画板        鼠标绘画")
@@ -610,6 +660,10 @@ def menu():
         print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
         print(" 17  本地留言板      向临时 HTTPS 服务发送留言并读回")
         print(" 18  联系人详情      用链接直接打开原版通讯录中的 Ada Chen")
+        print(" 19  读入文本        用随手记打开 UTF-8 文件，原文件只读")
+        print(" 20  用 APK 打开文件  选择本机应用与文件，使用只读副本")
+        print(" 21  手机桌面        雪山壁纸、控制中心、应用列表与最近使用")
+        print(" 22  Android 手势    随手记中下拉、侧滑返回和上滑后台")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -624,9 +678,16 @@ def menu():
         try:
             name = options[int(choice) - 1]
             profile = "default" if name.startswith("saved-") else None
-            name = name.removeprefix("saved-")
+            with_file = name.startswith("file-")
+            name = name.removeprefix("saved-").removeprefix("file-")
             apk = local_path(input("将 APK、分包目录或安装包压缩文件拖到这里并按回车  ")) if name in ("apk", "inspect") else None
-            launch(name, apk, interactive=True, profile=profile)
+            document = None
+            if with_file:
+                path = input("拖入一个要交给应用的文件，直接回车" + ("使用示例  " if name == "notes" else "取消  ")).strip()
+                if not path and name == "apk":
+                    continue
+                document = dropped_path(path) if path else ROOT / "fixtures/art-runtime/notes/example.txt"
+            launch(name, apk, interactive=True, profile=profile, open_file=document)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
 
@@ -635,7 +696,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -656,11 +717,13 @@ def main():
     parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
     parser.add_argument("--component", help="指定 APK 中匹配启动请求的公开 Activity 全名")
     entry = parser.add_mutually_exclusive_group()
+    entry.add_argument("--open-file", type=Path, metavar="PATH", help="以 Android 只读内容地址打开一个本地文件，最多 8 MiB")
     entry.add_argument("--view", metavar="URI", help="将链接传给声明 VIEW 的页面")
     entry.add_argument("--share-text", metavar="TEXT", help="向应用或随手记分享纯文本")
     entry.add_argument("--search", metavar="QUERY", help="通过系统 SEARCH 操作传入搜索词")
-    parser.add_argument("--mime-type", metavar="TYPE", help="为 --view 指定 MIME 类型")
+    parser.add_argument("--mime-type", metavar="TYPE", help="为 --view 或 --open-file 指定 MIME 类型")
     parser.add_argument("--vcard", type=Path, metavar="FILE.vcf", help="向本次原版通讯录或受信 APK 导入临时名片")
+    parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
@@ -671,8 +734,12 @@ def main():
         parser.error("--search 需要 --apk、--demo directory 或 --demo contacts")
     if args.share_text is not None and not (args.apk or args.demo == "notes"):
         parser.error("--share-text 需要 --apk 或 --demo notes")
-    if args.mime_type is not None and args.view is None:
-        parser.error("--mime-type 需要 --view")
+    if args.temporary_media and not (args.apk and args.open_file):
+        parser.error("--temporary-media 需要 --apk 和 --open-file")
+    if args.open_file is not None and not (args.apk or args.demo == "notes"):
+        parser.error("--open-file 需要 --apk 或 --demo notes")
+    if args.mime_type is not None and args.view is None and args.open_file is None:
+        parser.error("--mime-type 需要 --view 或 --open-file")
     if args.vcard is not None and not (args.apk or args.demo == "contacts"):
         parser.error("--vcard 需要 --apk 或 --demo contacts")
     if args.tcp is not None and not args.apk:
@@ -712,7 +779,8 @@ def main():
                    flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
                    temporary_contacts=args.temporary_contacts, with_address=args.with_address,
                    with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
-                   view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type)
+                   view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
+                   open_file=args.open_file, temporary_media=args.temporary_media)
         else:
             menu()
     except ERRORS as error:

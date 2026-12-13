@@ -125,6 +125,9 @@ def gaps(text):
 # Require the reviewed install, entry and independently re-hashed screen.
 # A Play Store warning alone also appears in working offline apps.
 REVIEWED_BLOCKERS = {
+    ("9fd3e3ba6843825728872cc9e7ca236450fb207c69fe7423b7aeb83dca42da67",
+     "org.fossify.gallery.activities.PhotoActivity",
+     "1aa05c0a9349212ed98cf5118eb6d93fa5627b0f5b62ebc8b27f7ca1fb9ef772"): "照片和视频读取权限",
     ("f838873683a9ae8517feee349aca117832c218a841e9e070a3192de3db20a8d1",
      "com.android.calendar.AllInOneActivity",
      "348f26979b5821490cd5da5b7cccd26df518985b28857bc310233c18f5a31393"): "Google Play services",
@@ -148,6 +151,13 @@ def inspect(folder, *, pending_summary=None):
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) or not re.fullmatch("[0-9a-f]{64}", digest)
             or package["inputs"]["data/app/" + name + "/base.apk"] != digest):
         raise ValueError("invalid APK identity")
+    if "gestures" in package and (package["gestures"] is not True or package.get("screen") != "capture"
+                                   or name != "org.bndroid.notes" or package.get("notes_demo")
+                                   or "entry_intent" in package or "flow" in package):
+        raise ValueError("invalid gesture demo")
+    from android_document import valid as valid_document
+    if "document" in package and not valid_document(package["document"]):
+        raise ValueError("invalid document receipt")
     from android_entry import valid_receipt
     if "entry_intent" in package and not valid_receipt(package["entry_intent"]):
         raise ValueError("invalid entry receipt")
@@ -253,6 +263,12 @@ def inspect(folder, *, pending_summary=None):
             checks.append("signers")
             if "entry_intent" in package:
                 checks.append("entry-" + package["entry_intent"]["kind"])
+            if "document" in package:
+                checks.append("document-ready")
+                if package.get("media_grants"):
+                    checks.append("temporary-media")
+                if "tag=bndroid-preview message=PREVIEW_DOCUMENT_OPEN " in text:
+                    checks.append("document-open")
             if "aconfig" in package:
                 checks.append("Aconfig")
             if "APK_PACKAGE_ASSEMBLED " in text:
@@ -461,7 +477,7 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7, 8, 9, 10)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 12)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
@@ -573,6 +589,16 @@ def inspect(folder, *, pending_summary=None):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if package.get("gestures"):
+                from android_gestures import NAMES, proof as gesture_proof, screens
+                from android_preview import capture_pixels as gesture_pixels
+                from linux_runtime_evidence import parse_marker
+                closed, end = parse_marker(text, "APK_SCREEN_CLOSED"), parse_marker(text, "APK_PROCESS_END")
+                required.update(name + ".png" for name in NAMES)
+                if (not closed or not end or not gesture_proof(text, end["pid"], closed)
+                        or not screens(*(gesture_pixels(folder / (name + ".png")) for name in NAMES))):
+                    raise ValueError("missing gesture or task restoration evidence")
+                checks.extend(["shade", "edge-back", "task-resume", "draft-restored"])
             if "flow" in package:
                 from android_flow import names, proof
                 from linux_runtime_evidence import parse_marker
@@ -703,7 +729,8 @@ def inspect(folder, *, pending_summary=None):
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
-                entry_intent=package.get("entry_intent"),
+                gestures=package.get("gestures"), entry_intent=package.get("entry_intent"), document=package.get("document"),
+                media_grants=package.get("media_grants"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),

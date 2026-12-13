@@ -110,6 +110,11 @@ def capture(socket, artifacts, package, deadline):
                         raise RuntimeError("The expected contact name, phone or email did not appear")
                     time.sleep(0.5)
                     first = first_frame(grab, read, until)
+        if package.get("gestures"):
+            from android_gestures import play
+            play(qmp, read, grab, first, deadline)
+            close_key = None  # The verified card dismissal already finished the Activity.
+            return records
         if "flow" in package:
             from android_flow import play
             play(qmp, read, grab, deadline, package)
@@ -283,7 +288,8 @@ def capture(socket, artifacts, package, deadline):
         try:
             def send(key):
                 qmp.command({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": key}]}})
-            send(close_key)
+            if close_key is not None:
+                send(close_key)
             if close_key == "esc":
                 # A missing callback should fail the run promptly, without
                 # waiting for the interactive ten-minute session limit.

@@ -12277,11 +12277,18 @@ fn mobile_app_loop(startup: u64) -> ! {
             }
             UiServerEventPayload::SystemUiChanged { .. } => {
                 let was_nav_pressed = model.system_nav_pressed;
+                // A focus handoff can invalidate the queued enter frame when
+                // the matching Foreground revision arrives. Publish a stable
+                // app surface now instead of waiting for the next clock tick.
+                let entering_foreground = model.system_ui_mode != UiSystemUiMode::Foreground
+                    && runtime.events.active_app().is_some();
                 let changed = apply_mobile_system_ui(&mut model, &runtime);
                 let app_needs_system_layer_frame = runtime.delivered_active_client
                     == UiClientId::App
                     && runtime.delivered_system_ui_mode == UiSystemUiMode::Foreground
-                    && (runtime.delivered_system_nav_pressed || was_nav_pressed)
+                    && (entering_foreground
+                        || runtime.delivered_system_nav_pressed
+                        || was_nav_pressed)
                     && {
                         #[cfg(feature = "androidbox-el0-runtime0")]
                         {

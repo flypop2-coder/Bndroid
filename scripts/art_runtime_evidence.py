@@ -247,6 +247,10 @@ def apk_status(text, package, attached, client, exits):
             ordered.extend([editor, "APK_KEY_FRAME ", "message=NOTE_FIRST", "message=NOTE_SAVED", sample,
                             "message=NOTE_CLEARED", "message=NOTE_RESTORED", "message=NOTE_PREVIOUS",
                             "message=NOTE_LATEST", "message=NOTE_SQLITE_OK"])
+        if package.get("gestures"):
+            from android_gestures import proof as gesture_proof
+            if not gesture_proof(text, entries[1][0], closed):
+                return "missing-gesture-proof"
         if "flow" in package:
             from android_flow import proof as flow_proof
             if not flow_proof(package, text, entries[1][0], closed):

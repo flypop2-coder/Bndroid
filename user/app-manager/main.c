@@ -46,6 +46,7 @@ struct manager {
     struct receivers receivers;
     struct service_book services;
     bool pause_pending;
+    enum { SHELL_ACTIVE, SHELL_PAUSING, SHELL_STOPPING, SHELL_PARKED, SHELL_RESUMING } overview;
     struct alarms alarms;
     struct senders senders;
     int64_t elapsed, uptime;
@@ -1003,6 +1004,15 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     case CLIENT_PAUSED:
         if (!END(in))
             return STATUS_BAD_VALUE;
+        if (m->overview == SHELL_PAUSING) {
+            m->overview = SHELL_STOPPING;
+            printf("APK_OVERVIEW_PAUSED depth=%u\n", m->depth);
+            if (package_step(&m->pkg.tasks.stop, m->application, m->token, top_token(m), NULL) != STATUS_OK) {
+                m->failed = true;
+                return STATUS_FAILED_TRANSACTION;
+            }
+            return platform_status(out, EX_NONE);
+        }
         if (m->pending_intent.target)
             return deliver_top(m, TASK_INTENT_PAUSED, out);
         if (v)
@@ -1014,6 +1024,11 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         int32_t bytes = AParcel_getDataSize(in) - AParcel_getDataPosition(in);
         if (bytes < 16 || bytes > 65536 || (bytes & 3))
             return STATUS_BAD_VALUE;
+        if (m->overview == SHELL_STOPPING) {
+            m->overview = SHELL_PARKED;
+            printf("APK_OVERVIEW_STOPPED depth=%u\n", m->depth);
+            return STATUS_OK;
+        }
         if (v)
             return task_report(m, v->child_on_top ? TASK_CHILD_STOPPED : TASK_PARENT_STOPPED, out);
         return advance_finish(m, FINISH_STOPPED, out);
@@ -1029,6 +1044,12 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         TRY(AParcel_readBool(in, &splashExit));
         if (!m->pkg.screen || !m->pkg.pause || m->resumed || !END(in))
             return STATUS_BAD_VALUE;
+        if (m->overview == SHELL_RESUMING) {
+            m->overview = SHELL_ACTIVE;
+            m->resumed = true;
+            printf("APK_OVERVIEW_RESUMED depth=%u\n", m->depth);
+            return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
+        }
         if (m->pending_intent.target)
             return deliver_top(m, TASK_INTENT_RESUMED, out);
         // ResumeActivityItem posts this report even when Activity.finish()
@@ -1458,6 +1479,32 @@ static binder_status_t settings_transaction(AIBinder *binder, transaction_code_t
 static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                    AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
+    if (code >= 4 && code <= 6) {
+        // Keep the existing task and exact token. Only the application's
+        // own display grant may park or restore its current foreground top.
+        uint64_t state[5];
+        if (!END(in) || !app_caller(m, false) || !m->pkg.screen || !m->pkg.pause ||
+            bndroid_app_snapshot(state) != 0 || state[0] != APP_STARTED ||
+            m->pause_pending || m->pending_launch.target || m->pending_intent.target)
+            return platform_status(out, EX_ILLEGAL_STATE);
+        if (code == 6) {
+            TRY(platform_status(out, EX_NONE));
+            return AParcel_writeBool(out, m->overview == SHELL_PARKED);
+        }
+        bool park = code == 4;
+        if (park ? (m->overview != SHELL_ACTIVE || !m->resumed)
+                 : (m->overview != SHELL_PARKED || m->resumed))
+            return platform_status(out, EX_ILLEGAL_STATE);
+        const struct task_template *step = park ? &m->pkg.tasks.cover : &m->pkg.tasks.resume;
+        m->overview = park ? SHELL_PAUSING : SHELL_RESUMING;
+        m->resumed = false;
+        if (package_step(step, m->application, m->token, top_token(m), NULL) != STATUS_OK) {
+            m->failed = true;
+            return STATUS_FAILED_TRANSACTION;
+        }
+        printf("APK_OVERVIEW_%s depth=%u\n", park ? "PARK" : "RESTORE", m->depth);
+        return platform_status(out, EX_NONE);
+    }
     if (code == 2 || code == 3) {
         if (!app_caller(m, false) || !m->pkg.pause)
             return platform_status(out, EX_SECURITY);

@@ -111,6 +111,42 @@ builds still validate signatures, runtime sources and guest behavior.
 Run only one guest build at a time, including when using the lower-level
 commands below.
 
+## Phone gestures
+
+Choose option 22 or run `./Bndroid.command --demo gestures`. Type in the
+notebook, then swipe up from the bottom and tap the card to continue.
+Interactive APK windows offer the same controls. Coordinates below refer
+to the 720×1600 image before QEMU window scaling.
+
+| Action | Gesture |
+| --- | --- |
+| Open Control Center | Pull down from the top 46 pixels. Switch the panel appearance, adjust software brightness or open the task card |
+| Dismiss the panel | Tap below it, swipe upward outside the slider, or go back |
+| Back | Drag inward from the left or right 30 pixels. Back closes the panel, keyboard or dialog first, then reaches the Activity |
+| Park the current Activity | Drag upward from the bottom 48 pixels by more than 165 pixels |
+| Resume | Tap the card or press Esc on the overview screen |
+| Close the page | Swipe the card up more than 280 pixels. A child Activity can return to its caller |
+| End the session | Press F12. Wait for the terminal to confirm cleanup |
+
+<p>
+  <img width="31%" src="../../assets/bndroid-android-shade.png" alt="Control Center">
+  <img width="31%" src="../../assets/bndroid-android-overview.png" alt="Paused notebook">
+  <img width="31%" src="../../assets/bndroid-android-resumed.png" alt="Restored draft">
+</p>
+
+The card is scoped to the current task. Secure windows hide their
+thumbnail. Control Center adjusts only the overlay appearance and guest
+dimming. There is no cross-package switcher or recovery after process
+death. Use [desktop mode](../../DEMO.md) separately to explore Home.
+
+`./Bndroid.command --demo gestures --capture` types an unsaved draft,
+checks that a short swipe cancels, opens and dismisses the shade, parks
+the Activity and restores it. It then opens the task card from Control
+Center, compares the two thumbnails and swipes the card away.
+Eight screenshots, pointer events, keyboard
+receipts, manager acknowledgements and Activity callbacks are checked.
+Other scripted captures keep the full touch area for app interactions.
+
 ## Open an app with a request
 
 Menu option 18 opens the SDK Contacts quick-contact Activity directly
@@ -165,6 +201,56 @@ to keep the earlier records intact.
 History groups requests by action and payload digest. A digest is
 not encryption. Commands, guest files, logs, images and optional local
 profiles may reveal the input. Use only non-sensitive examples.
+
+## Open a read-only file
+
+Choose 19 to open a UTF-8 text file in the notebook. Press Enter at
+the file prompt to use the [sample](../../../fixtures/art-runtime/notes/example.txt).
+Option 20 accepts a trusted APK followed by a file. If more than one
+Activity can display the content, choose a candidate by number.
+
+```sh
+./Bndroid.command --demo notes --open-file fixtures/art-runtime/notes/example.txt --capture
+./Bndroid.command --apk /path/to/viewer.apk --open-file /path/to/photo.jpg
+./Bndroid.command --apk /path/to/viewer.apk --open-file /path/to/book --mime-type application/pdf
+```
+
+The launcher reads one nonempty regular file of up to 8 MiB. Symbolic
+links are rejected. It chooses the MIME type from the extension or
+uses a concrete `--mime-type` supplied by the caller. The type identifies
+which Activity to select. It does not validate the format or install a
+decoder. The chosen app needs to handle ACTION_VIEW for that type and
+a content URI. The file must fit alongside the APK and the runtime in
+the selected temporary system image.
+
+The file is copied to read-only guest storage. The original directory
+is never mounted. The app gets the original display name, the size,
+the MIME type and access to all the bytes. Apps may retain copies in
+a named profile. Use trusted apps and avoid sensitive documents, since
+logs, captures and application data may survive the session. TCP
+forwarding is disabled for this launch mode.
+
+Some gallery applications also check Android's media permissions
+before using even a single URI. Add `--temporary-media` explicitly
+for an image or video. For apps targeting API 33 or later, the session
+can grant the declared READ_MEDIA_IMAGES and READ_MEDIA_VIDEO permissions
+after verifying their platform definitions. The isolated provider
+lists just one record under external and external_primary. Basic
+ID, display-name, MIME and media-type equality queries are supported.
+Unsupported filters yield no rows. Neither write permission nor
+general filesystem access is granted. The host Photos library is
+never queried.
+
+The launcher checks both file and display-name digests again during
+assembly. Android verifies the installed copy before publishing the
+session provider. History distinguishes the provider being ready from
+the app actually opening the file. An open descriptor alone does not
+prove the app rendered or processed the data correctly.
+
+The notebook accepts up to 2000 UTF-16 units of plain text, with an
+optional UTF-8 BOM. It opens the text as a draft. Save creates a
+notebook revision without overwriting the original file. A temporary
+`--capture` verifies the saved text after Clear and Restore.
 
 ## Quick start
 
@@ -1237,8 +1323,10 @@ and the original Android linker. The example checks the library path with
 data, read-only relocated data inside PT_GNU_RELRO, and rejection of an RWX
 mapping. The app uses the JNI function when its increment button is tapped.
 
-The APK profile includes the verified system libandroid.so in the app
-class loader's public library list. The launch receipt records a digest
+The APK class loader can load the verified libandroid.so,
+libjnigraphics.so, libnativewindow.so, libEGL.so, libGLESv1_CM.so,
+libGLESv2.so and libGLESv3.so. A successful load does not establish
+GPU rendering support. The launch receipt records a digest
 of that list. [Counter JNI](../../../fixtures/art-runtime/app/native/counter.c)
 converts the Java AssetManager to an AAssetManager and reads
 `assets/counter.txt` from the installed APK. It checks the exact bytes,

@@ -49,6 +49,10 @@ guest memory and expire with the app by default. A [named profile](APK_PREVIEW.m
 can restore saved files in a new app process. Android [FileObserver](APK_PREVIEW.md#watching-application-files)
 can watch these paths. The APK class loader can use the verified
 [NDK asset API](APK_PREVIEW.md#native-library-checks) in libandroid.so.
+The APK cache imports libjnigraphics.so and its dependency graph from
+the same verified system image. The public NDK library list also exposes
+the already verified native window, EGL and GLES libraries for app JNI
+dependencies. Display composition remains software-only.
 The runner compares the base
 image before and after execution. By default the runner releases the generated
 rootfs archive and temporary disk on exit. Set `BNDROID_KEEP_RUNTIME_IMAGES=1`

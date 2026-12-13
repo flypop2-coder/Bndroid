@@ -201,6 +201,35 @@ extern "C" fn lower_sync_dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
     if source_mode == 0 {
         #[cfg(feature = "art-runtime")]
         if crate::process::current_live_user_image_id() == Some(bndr_abi::UserImageId::LinuxApp) {
+            // Some NDK libraries sample the architectural counter directly.
+            // Restrict emulation to MRS CNTVCT_EL0 and CNTFRQ_EL0. No EL0
+            // timer control, physical counter or other register is exposed.
+            if exception_class == 0x18 && crate::scheduler::validate_current_user_frame(frame) {
+                let rt = ((esr >> 5) & 31) as usize;
+                let value = match esr & 0x01ff_fc1f {
+                    0x0034_f801 => Some(super::timer::counter_value()),
+                    0x0030_f801 => Some(super::timer::frequency_hz()),
+                    _ => None,
+                };
+                if let Some(value) = value {
+                    // SAFETY: validated current EL0 frame. XZR discards reads.
+                    unsafe {
+                        if rt != 31 {
+                            (*frame).x[rt] = value;
+                        }
+                        (*frame).elr_el1 = (*frame).elr_el1.wrapping_add(4);
+                    }
+                    if crate::scheduler::validate_current_user_frame(frame) {
+                        return frame;
+                    }
+                    return crate::scheduler::fault_current_user(
+                        frame,
+                        crate::scheduler::UserFaultReason::InvalidReturnState,
+                        esr,
+                        far,
+                    );
+                }
+            }
             let address = crate::linux_runtime::user_address(far);
             if crate::process::with_current_linux_address_space(|space| {
                 space.linux_demand_fault(esr, address)

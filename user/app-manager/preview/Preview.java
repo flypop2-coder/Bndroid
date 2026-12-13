@@ -57,6 +57,9 @@ public final class Preview extends Instrumentation implements Application.Activi
     private SoftwareWindow window;
     private boolean pendingInput;
     private Flow flow;
+    private PhoneShell shell;
+    private boolean parking, parkedTask, resumePending, finishOnResume;
+    private final Runnable overview = this::overviewTick;
     private String entryDigest;
     private final PanelHost panels = new PanelHost();
     private final Keyboard keyboard = new Keyboard();
@@ -67,9 +70,11 @@ public final class Preview extends Instrumentation implements Application.Activi
         super.onCreate(options);
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         grant = options.getBinder("surface");
+        if (options.getBoolean("gestures")) shell = new PhoneShell();
         entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
+        if (options.containsKey("document")) LocalDocument.install(getTargetContext(), options);
         if (options.containsKey("contacts"))
             LocalContacts.install(getTargetContext(), options.getParcelable("contacts",
                     android.content.pm.ProviderInfo.class), options.getInt("contactGrants"),
@@ -134,6 +139,12 @@ public final class Preview extends Instrumentation implements Application.Activi
         activity.setVisible(false);
         if (activity.isFinishing()) return;
         if (rootActivity == null) rootActivity = activity;
+        if (resumePending) {
+            resumePending = parking = parkedTask = false;
+            handler.removeCallbacks(overview);
+            shell.reset();
+            Log.i(TAG, "PREVIEW_OVERVIEW_RETURN");
+        }
         if (current != null && current != activity)
             throw new IllegalStateException("Overlapping foreground activities");
         reusing = current == activity && window != null;
@@ -228,19 +239,30 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
-    private void draw(View root) throws RemoteException, ReflectiveOperationException {
-        if (!window.prepare(width, height)) return;
+    private boolean paintWindow(View root, boolean includeShell) throws ReflectiveOperationException {
+        if (!window.prepare(width, height)) return false;
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
             root.draw(canvas);
-            if (!panels.draw(canvas, this)) return;
+            if (!panels.draw(canvas, this)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
+            if (includeShell && shell != null)
+                shell.overlay(canvas, bitmap.getPixel(width / 2, height - 25));
+            return true;
         } finally {
             canvas.setBitmap(null);
         }
+    }
+
+    private void draw(View root) throws RemoteException, ReflectiveOperationException {
+        if (!paintWindow(root, true)) return;
         if (switching) controls(root, 0, 0);
+        present(root);
+    }
+
+    private void present(View root) throws RemoteException {
         buffer.clear();
         bitmap.copyPixelsToBuffer(buffer);
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
@@ -251,6 +273,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             reply.readException();
             if (reply.readInt() != sequence || reply.dataAvail() != 0)
                 throw new RemoteException("Presentation acknowledgement");
+            if (root == null) {
+                Log.i(TAG, "PREVIEW_OVERVIEW_FRAME seq=" + sequence);
+                return;
+            }
             if (switching && sequence > 1) {
                 String role = reusing ? "TOP" : restoring ? "PARENT" : "CHILD";
                 Log.i(TAG, "PREVIEW_" + role + "_FRAME seq=" + sequence);
@@ -265,6 +291,42 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
+    private void overviewTick() {
+        if (!parkedTask || resumePending) return;
+        try {
+            if (parking) {
+                if (!shell.command(grant, 6)) {
+                    handler.postDelayed(overview, 32);
+                    return;
+                }
+                parking = false;
+                drawOverview();
+            }
+            if (input() && !resumePending) drawOverview();
+            if (!resumePending) handler.postDelayed(overview, 24);
+        } catch (Exception failure) {
+            throw new IllegalStateException("Overview failed", failure);
+        }
+    }
+
+    private void drawOverview() throws RemoteException {
+        Canvas canvas = new Canvas(bitmap);
+        try { shell.overview(canvas); }
+        finally { canvas.setBitmap(null); }
+        present(null);
+    }
+
+    private void unpark(boolean finish) throws RemoteException {
+        shell.command(grant, 5);
+        resumePending = true;
+        finishOnResume = finish;
+    }
+
+    private void back() {
+        if (shell != null && shell.back()) return;
+        if (!keyboard.back() && !panels.back()) current.onBackPressed();
+    }
+
     private boolean input() throws RemoteException, ReflectiveOperationException {
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
         try {
@@ -273,6 +335,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             reply.readException();
             int action = reply.readInt();
             if (action == STOP) {
+                if (parkedTask) {
+                    unpark(true);
+                    return false;
+                }
                 // Use Android's normal completion path. The Activity keeps its
                 // window until its final onDestroy has returned.
                 current.finish();
@@ -284,10 +350,15 @@ public final class Preview extends Instrumentation implements Application.Activi
                 int scan = reply.readInt(), meta = reply.readInt(), value = reply.readInt();
                 if (reply.dataAvail() != 0 || scan < 1 || scan > 127 || meta < 0 || meta > 7
                         || (value != 1 && value != 2)) throw new RemoteException("Invalid keyboard event");
+                if (parkedTask) {
+                    if (scan == 1 && value == 1) unpark(false);
+                    return true;
+                }
+                if (shell != null && shell.shadeOpen() && scan != 1) return true;
                 if (scan == 1) {
                     // No predictive animation on the software display. Esc
                     // still reaches app overrides and the fragment back stack.
-                    if (value == 1 && !keyboard.back() && !panels.back()) current.onBackPressed();
+                    if (value == 1) back();
                 } else {
                     if (flow != null) flow.key(current.getCurrentFocus());
                     keyboard.send(current, panels.keyboardWindow(), scan, meta, value == 2);
@@ -298,28 +369,56 @@ public final class Preview extends Instrumentation implements Application.Activi
             int x = reply.readInt(), y = reply.readInt();
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
-            if (flow != null && action != MotionEvent.ACTION_MOVE)
-                flow.pointer(action == MotionEvent.ACTION_DOWN);
-            if (keyboard.touch(action, x, y)) return true;
-            long now = SystemClock.uptimeMillis();
-            if (action == MotionEvent.ACTION_DOWN) {
-                window.touchMode(true);
-                downTime = now;
+            if (shell != null) {
+                int decision = shell.touch(parkedTask, action, x, y);
+                if (decision == PhoneShell.PARK) {
+                    // Capture the app alone. The previous scanout may still
+                    // include Control Center, its dimming or a drag indicator.
+                    if (!paintWindow(current.getWindow().getDecorView(), false)) return true;
+                    shell.snapshot(current, bitmap);
+                    parking = true;
+                    shell.command(grant, 4);
+                    return true;
+                }
+                if (decision == PhoneShell.RESUME || decision == PhoneShell.CLOSE) {
+                    if (decision == PhoneShell.CLOSE) Log.i(TAG, "PREVIEW_OVERVIEW_CLOSE");
+                    unpark(decision == PhoneShell.CLOSE);
+                    return true;
+                }
+                if (decision == PhoneShell.BACK) {
+                    Log.i(TAG, "PREVIEW_EDGE_BACK");
+                    back();
+                    return true;
+                }
+                if (decision == PhoneShell.CONSUME || parkedTask) return true;
+                if (decision == PhoneShell.REPLAY) dispatchPointer(MotionEvent.ACTION_DOWN, shell.downX(), shell.downY());
             }
-            MotionEvent e = MotionEvent.obtain(downTime, now, action, x, y, 0);
-            e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-            try {
-                if (!panels.touch(e)) current.dispatchTouchEvent(e);
-                if (action == MotionEvent.ACTION_UP && flow == null)
-                    keyboard.afterTouch(current, panels.keyboardWindow(), x, y);
-            } finally {
-                e.recycle();
-            }
-            return true;
+            return dispatchPointer(action, x, y);
         } finally {
             reply.recycle();
             data.recycle();
         }
+    }
+
+    private boolean dispatchPointer(int action, int x, int y) throws ReflectiveOperationException {
+        if (flow != null && action != MotionEvent.ACTION_MOVE)
+            flow.pointer(action == MotionEvent.ACTION_DOWN);
+        if (keyboard.touch(action, x, y)) return true;
+        long now = SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_DOWN) {
+            window.touchMode(true);
+            downTime = now;
+        }
+        MotionEvent e = MotionEvent.obtain(downTime, now, action, x, y, 0);
+        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            if (!panels.touch(e)) current.dispatchTouchEvent(e);
+            if (action == MotionEvent.ACTION_UP && flow == null)
+                keyboard.afterTouch(current, panels.keyboardWindow(), x, y);
+        } finally {
+            e.recycle();
+        }
+        return true;
     }
 
     private void tick() {
@@ -330,6 +429,12 @@ public final class Preview extends Instrumentation implements Application.Activi
                 activate();
                 needsActivation = false;
             }
+            if (finishOnResume) {
+                finishOnResume = false;
+                current.finish();
+                return;
+            }
+            if (parking || parkedTask) return;
             View root = current.getWindow().getDecorView();
             boolean editorChanged = keyboard.refresh(current, panels.keyboardWindow());
             if (!switching && !pendingInput && input()) {
@@ -347,12 +452,15 @@ public final class Preview extends Instrumentation implements Application.Activi
             pendingInput = false;
             handler.postDelayed(frame, 16);
         } catch (Exception error) {
+            Log.e(TAG, "PREVIEW_EXCEPTION frame", error);
             throw new IllegalStateException("Software preview failed", error);
         }
     }
 
     private void releaseSurface() throws RemoteException {
         handler.removeCallbacks(frame);
+        handler.removeCallbacks(overview);
+        if (shell != null) shell.reset();
         current = null;
         toasts.clear();
         keyboard.close();
@@ -439,6 +547,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             window = null;
             current = null;
             Log.i(TAG, "PREVIEW_PARENT_STOPPED");
+            if (parking) {
+                parkedTask = true;
+                handler.post(overview);
+            }
         }
     }
     @Override public void onActivityDestroyed(Activity activity) {}

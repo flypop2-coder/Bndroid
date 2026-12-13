@@ -45,7 +45,7 @@ final class SessionCatalog {
     private final String tcpAddresses;
     int networkRoutes;
     ProviderInfo contacts;
-    int contactGrants;
+    int contactGrants, mediaGrants;
     private final Set<String> components;
     private final ActivityRoutes routes;
     private final Signature[] history;
@@ -90,6 +90,25 @@ final class SessionCatalog {
         if (tcpAddresses != null && (!screen || !loopback || temporaryContacts))
             throw new IllegalStateException("Network policy requires an authorized screen app");
         if (temporaryContacts) enableContacts(pkg);
+    }
+
+    // Only the one-file temporary MediaStore can be visible. No general
+    // storage, write, location, legacy storage or host access is granted.
+    void enableMedia(PackageInfo pkg, int expected) {
+        if (!screen || tcpAddresses != null || pkg.requestedPermissions == null
+                || pkg.applicationInfo.targetSdkVersion < 33 || expected < 1 || expected > 3)
+            throw new IllegalStateException("Invalid temporary media request");
+        String[] names = {android.Manifest.permission.READ_MEDIA_IMAGES,
+                          android.Manifest.permission.READ_MEDIA_VIDEO};
+        for (int i = 0; i < names.length; i++) {
+            int at = Arrays.asList(pkg.requestedPermissions).indexOf(names[i]);
+            PermissionInfo info = permissions.get(names[i]);
+            if (at < 0 || info == null || !"android".equals(info.packageName)
+                    || info.getProtection() != PermissionInfo.PROTECTION_DANGEROUS) continue;
+            mediaGrants |= 1 << i;
+            pkg.requestedPermissionsFlags[at] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
+        }
+        if (mediaGrants != expected) throw new IllegalStateException("Different media permissions");
     }
 
     // This capability is exclusively for an empty, process-private address
@@ -417,6 +436,7 @@ final class SessionCatalog {
         data.writeInt(syncSettings ? 1 : 0);
         data.writeInt(syncStats ? 1 : 0);
         data.writeInt(loopback ? 1 : 0);
+        data.writeInt(mediaGrants);
         data.writeInt(contactGrants);
         if (contacts != null) PackageStage.writeItem(data, contacts);
         data.writeInt(components.size());

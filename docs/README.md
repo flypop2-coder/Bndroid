@@ -5,8 +5,10 @@ Public Markdown documentation is maintained in English. Paths already establishe
 ## Start here
 
 - [Project overview](../README.md)
-- [Interactive demo and smoke checks](DEMO.md)
+- [Desktop, gestures and smoke checks](DEMO.md)
+- [Android Control Center and task restoration](milestones/androidbox/APK_PREVIEW.md#phone-gestures)
 - [Signed Android APKs, temporary disks and local app demos](milestones/androidbox/APK_PREVIEW.md)
+- [Open a read-only file in an Android app](milestones/androidbox/APK_PREVIEW.md#open-a-read-only-file)
 - [Start an APK with VIEW, SEND or SEARCH](milestones/androidbox/APK_PREVIEW.md#open-an-app-with-a-request)
 - [Package-directed Activity lookup, launch and results](milestones/androidbox/APK_PREVIEW.md#package-directed-activities)
 - [Reusing the foreground Activity with singleTop](milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity)

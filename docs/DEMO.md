@@ -13,10 +13,10 @@ Dependencies must already be installed. Builds run offline, and the included dem
 ## Start
 
 ```sh
-./scripts/run-mobile-ui.sh
+./Bndroid.command --demo desktop
 ```
 
-The script builds a release kernel, starts QEMU, checks guest readiness, and reports its log directory. On macOS the phone window scales to fit the display. Close the window or use Ctrl-C in the launching terminal to exit. The runner stops only the QEMU process it started.
+Menu option 21 runs the same command. Apple Silicon uses HVF when QEMU provides it. Set `BNDROID_MOBILE_ACCEL=tcg` for software emulation. The script builds a release kernel, starts QEMU, checks guest readiness, and reports its log directory. On macOS the phone window scales to fit the display. Close the window or use Ctrl-C in the launching terminal to exit. The runner stops only the QEMU process it started.
 
 ```sh
 # Automatically demonstrate the UI, then leave Home ready for interaction.
@@ -29,7 +29,7 @@ The script builds a release kernel, starts QEMU, checks guest readiness, and rep
 ./scripts/run-mobile-ui.sh --skip-build --tour
 ```
 
-`--help` prints usage without building or launching anything. The demo build lives in `target/mobile-ui-demo-build`, separate from the pure-mobile acceptance profile, so running that gate cannot silently replace the demo's AndroidBox-enabled kernel.
+`--help` prints usage without building or launching anything. The demo build lives in `target/mobile-ui-demo-build-hvf` or `target/mobile-ui-demo-build-tcg`, separate from the pure-mobile acceptance profile, so running that gate cannot silently replace the demo's AndroidBox-enabled kernel.
 
 ## Controls
 
@@ -39,19 +39,41 @@ Use the mouse as a single touch: hold the left button and drag for a swipe, and 
 | --- | --- |
 | Unlock | Swipe upward through the lower half of Lock |
 | Open an app | Click a Home dock or All apps icon |
-| Open All apps | Swipe upward through the middle of Home |
+| Open All apps | Tap Library or Apps, or swipe upward through the middle of Home |
+| Change appearance | Tap Theme or Colors on Home |
+| Back | Drag right from the left edge of an app, below the status bar |
 | Return Home | Click the bottom navigation bar |
-| Open Overview | Drag upward a short distance from the bottom bar |
-| Quick Settings | Drag downward from the top edge |
+| Open Overview | Drag upward 240–479 pixels from the bottom bar on the 720×1600 screen |
+| Reopen or dismiss | Tap the card for Phone, Messages or Settings to reopen it, or swipe up on it to remove it |
+| Home gesture | Drag upward at least 480 pixels from the bottom bar |
+| Control Center | Pull down from the top edge to change theme, accent or screen dimming. Swipe up to close |
 | Display preferences | Settings → Display |
 | Text size / high contrast | Settings → Display → Accessibility |
-| AndroidBox | Home → All apps → AndroidBox; click its execution button |
+| AndroidBox | Tap Android on Home, then tap its execution button |
 
 Calculator supports bounded decimal arithmetic, signs, percentages, backspace, and clear-to-recover errors. Phone and Messages remain local previews; they do not place calls or deliver messages. AndroidBox executes only the included bounded APK/DEX/resource subset. This demo does not establish general APK compatibility or physical-phone support.
 
+<p>
+  <img width="31%" src="assets/bndroid-alpine-home.png" alt="Home">
+  <img width="31%" src="assets/bndroid-alpine-library.png" alt="All apps">
+  <img width="31%" src="assets/bndroid-alpine-recent.png" alt="Reopen Settings">
+</p>
+
+The desktop tracks one recent identity. Calculator and the bundled demo
+run inside Launcher and do not register a separate task. The other
+[Android session](milestones/androidbox/APK_PREVIEW.md#phone-gestures)
+can pause a running app, show its current screen and resume the same editor.
+
+The wallpaper is an original generated landscape. The renderer samples
+a 180×400 RGB texture into the full display. The Android overlay uses a
+720×1600 WebP. The [eight SVG icons](../crates/bndr-ui/assets/alpine/icons.svg)
+and their two packed atlases are checked in. To regenerate the atlases,
+make `@resvg/resvg-js` 2.6.2 available to Node and run
+`node scripts/pack-mobile-icons.cjs`. Normal builds do not need Node.
+
 ## Repeatable evidence
 
-Every run gets a separate `target/mobile-ui/demo.*/` directory containing `serial.log` and `qemu.log`, plus build logs when building. A successful tour adds 15 PPM screenshots and `summary.json` with screenshot hashes. The final `MOBILE_UI_DEMO_OK` marker is emitted only after all checks pass.
+Every run gets a separate `target/mobile-ui/demo.*/` directory containing `serial.log` and `qemu.log`, plus build logs when building. A successful tour adds 22 PPM screenshots and `summary.json` with screenshot hashes. The final `MOBILE_UI_DEMO_OK` marker is emitted only after all checks pass.
 
 The tour checks real QMP touch input, committed guest frames, and guest trace evidence:
 
@@ -59,6 +81,7 @@ The tour checks real QMP touch input, committed guest frames, and guest trace ev
 - Calculator `12 + 7 = 19`, comparing the numeric display against independently entering `19`; division by zero and clear recovery.
 - Dark/light and Ocean/Violet changes, large text, and high contrast reaching both Launcher and App; original appearance restored before the end.
 - The bundled APK's manifest-selected Activity `onCreate`, compiled resource resolution, and DEX `onTap` result.
+- Pulling down the shade, returning from Phone by swiping the edge, opening Overview from Settings and checking the restored controls against the first Settings frame.
 - A final return to Home with no guest failure marker.
 
 These are smoke checks. The existing mobile and AndroidBox gates retain their deeper geometry, damage, identity, and lifecycle assertions:

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define HANDOFF_VERSION 24
+#define HANDOFF_VERSION 25
 #define OK(expr) ((expr) == STATUS_OK)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
 #define TRY(expr)                                                                                          \
@@ -403,7 +403,7 @@ static bool take_network(struct session_catalog *c, const AParcel *in, bool scre
         return true;
     // One virtual network. The immutable kernel route table remains the
     // authority for every socket, independent of these display records.
-    return screen && c->loopback && !c->contact_grants && c->network_id == 100 &&
+    return screen && c->loopback && !c->contact_grants && !c->media_grants && c->network_id == 100 &&
            OK(AParcel_readInt32(in, &c->network_type)) && c->network_type == 18 &&
            take_network_item(in, &c->network) && AParcel_getDataSize(c->network) == 12 &&
            integer(c->network, c->network_id) && integer(c->network, 0) &&
@@ -419,6 +419,8 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
         !take_filter(&c->broadcast[0], in) || !take_filter(&c->broadcast[1], in) ||
         !take_item(in, &c->empty_accounts) || !OK(AParcel_readBool(in, &c->sync_settings)) ||
         !OK(AParcel_readBool(in, &c->sync_stats)) || !OK(AParcel_readBool(in, &c->loopback)) ||
+        !OK(AParcel_readInt32(in, &c->media_grants)) ||
+        (c->media_grants && (!screen || (c->media_grants & ~3))) ||
         !OK(AParcel_readInt32(in, &c->contact_grants)) ||
         (c->contact_grants && (!screen || !(c->contact_grants & CONTACTS_READ) ||
                                (c->contact_grants & ~7) || !take_item(in, &c->contacts))) ||
@@ -573,10 +575,12 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
     int32_t count;
     if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > MAX_TASK_TARGETS)
         return false;
+    if (!take_step(in, &tasks->cover, 1) || !take_step(in, &tasks->stop, 1) ||
+        !take_step(in, &tasks->resume, 1))
+        return false;
     if (count == 0)
         return true;
-    if (!take_step(in, &tasks->cover, 1) || !take_step(in, &tasks->stop, 1) ||
-        !take_step(in, &tasks->resume, 1) || !take_step(in, &tasks->child_pause, 1) ||
+    if (!take_step(in, &tasks->child_pause, 1) ||
         !take_step(in, &tasks->child_stop, 1) || !take_step(in, &tasks->child_destroy, 1) ||
         !take_step(in, &tasks->delivery, 2) || !take_filter(&tasks->reply, in) ||
         !take_item(in, &tasks->placeholder) || !take_step(in, &tasks->new_intent, 2) ||
@@ -1402,7 +1406,10 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
 
 static bool granted(const struct package *pkg, const char *permission) {
     int contacts = pkg->catalog.contact_grants;
-    return ((contacts & CONTACTS_READ) && !strcmp(permission, "android.permission.READ_CONTACTS")) ||
+    int media = pkg->catalog.media_grants;
+    return ((media & 1) && !strcmp(permission, "android.permission.READ_MEDIA_IMAGES")) ||
+           ((media & 2) && !strcmp(permission, "android.permission.READ_MEDIA_VIDEO")) ||
+           ((contacts & CONTACTS_READ) && !strcmp(permission, "android.permission.READ_CONTACTS")) ||
            ((contacts & CONTACTS_WRITE) && !strcmp(permission, "android.permission.WRITE_CONTACTS")) ||
            ((contacts & CONTACTS_ACCOUNTS) && !strcmp(permission, "android.permission.GET_ACCOUNTS")) ||
            (pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE")) ||

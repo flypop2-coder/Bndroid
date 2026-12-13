@@ -149,13 +149,13 @@ final class TaskStage {
                Object pause, Object stop, Object destroy, List<Integer> boundaries) throws Exception {
         List<ActivityInfo> targets = destinations(installed, root);
         target.writeInt(targets.size());
-        if (targets.isEmpty()) return;
         Object cover = Class.forName(ActivityStage.TRANSACTIONS + "PauseActivityItem")
                 .getConstructor(IBinder.class, boolean.class, boolean.class, boolean.class, boolean.class)
                 .newInstance(token, false, false, false, false);
         transaction(0, cover);
         transaction(0, stop);
         transaction(0, resume);
+        if (targets.isEmpty()) return;
         transaction(0, pause);
         transaction(0, stop);
         transaction(0, destroy);

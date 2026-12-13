@@ -2,6 +2,36 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Phone interface and read-only documents — December 13, 2026
+
+Menu option 21 starts the [offline mobile desktop](docs/DEMO.md).
+The lock screen, dock, launcher, controls and recent-app card use
+the new wallpaper and icon set. A foreground revision now publishes a
+stable app frame when it supersedes a queued enter animation. A QEMU
+tour on Apple Silicon captured 22 frames in `demo.k99nNh`, including
+edge Back and reopening Settings. HVF uses the virtual timer. TCG has
+a separate kernel cache. The independent QEMU desktop gate passed in
+`check-overview.Sy0O2Y` with 23 full and 13 partial frame commits.
+
+Option 22 runs a [Framework gesture check](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)
+in the notebook. In `check.w0NgyL`, the application manager
+scheduled pause, stop and resume twice on the existing top token. The
+first cycle restored the unsaved draft. The second verified the Control
+Center shortcut and closed the Activity by swiping the card away.
+The desktop and Android sessions remain separate. The Android card covers a single live task and is
+discarded on return. This does not establish multi-app scheduling or
+recovery after process death.
+
+Options 19 and 20 hand a verified, read-only snapshot to an Android
+Activity. The [image viewer result](docs/milestones/androidbox/APK_MATRIX.md#read-only-png-and-task-restoration)
+uses the public NDK graphics libraries from the local SDK. Native code
+can query CLOCK_MONOTONIC_RAW and read CNTFRQ_EL0 and CNTVCT_EL0 in
+the ART profile. The timer probe completed in `check.CQshfo`.
+The three-app suite passed in `suite.tfsfa7zv`. Notebook file import
+and restoration passed in `check.QBHkJd`. Host checks passed for 265
+Python tests, 264 mobile UI tests and 298 tests in the extended
+AndroidBox UI configuration. The two Rust configurations overlap.
+
 ## Starting an APK with data — December 13, 2026
 
 The [launcher](docs/milestones/androidbox/APK_PREVIEW.md#open-an-app-with-a-request)

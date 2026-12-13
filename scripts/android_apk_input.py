@@ -396,6 +396,26 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         # Only virtual addresses belong in the Android installation catalog.
         addresses = dict.fromkeys(r["address"] for r in routes(info["tcp"]))
         props += "tcp_addresses=" + ",".join(addresses) + "\n"
+    document = note_digest = None
+    if "BNDROID_APK_DOCUMENT" in os.environ:
+        from android_document import GUEST as DOCUMENT_PATH, note_text, snapshot
+        if not intent or info.get("tcp"):
+            raise ValueError("只读文件需要独立的本地启动请求，不能同时开启 TCP 转发。")
+        document, details, properties = snapshot(os.environ)
+        if notes:
+            note_digest = hashlib.sha256(note_text(document, details).encode()).hexdigest()
+        info["document"] = details
+        props += properties
+    if "BNDROID_APK_TEMPORARY_MEDIA" in os.environ:
+        from android_document import media_grants
+        if document is None or not local:
+            raise ValueError("临时媒体库需要本地 APK 和文件。")
+        permissions = re.findall(r"^uses-permission: name='([A-Za-z0-9_.]{1,255})'", badging, re.M)
+        grants = media_grants(permissions, info["target"], details["mime"])
+        if str(grants) != os.environ["BNDROID_APK_TEMPORARY_MEDIA"]:
+            raise ValueError("应用的媒体权限发生变化。")
+        props += f"media_grants={grants}\n"
+        info["media_grants"] = grants
     contact_data = None
     if "BNDROID_APK_VCARD" in os.environ:
         from android_vcard import load, GUEST
@@ -419,10 +439,13 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if members:
         info.update(metadata)
         props += f"split_count={len(members)}\ninstall_sha256={install}\n"
+    if notes and os.environ.get("BNDROID_APK_GESTURES") == "1" and info.get("screen") == "capture":
+        info["gestures"] = True
+        props += "gestures=1\n"
     if notes and intent and info["screen"] == "capture" and not os.environ.get("BNDROID_APK_PROFILE"):
         from android_entry import notes_plan
         from android_flow import encoded
-        plan = notes_plan(info, wire)
+        plan = notes_plan(info, wire, note_digest)
         props += "flow=" + encoded(plan, info) + "\n"
         info["flow"] = plan
     elif "BNDROID_APK_FLOW" in os.environ:
@@ -445,6 +468,8 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         "system/etc/bndroid-package.properties": props.encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"], defaults),
     }
+    if document is not None:
+        files[DOCUMENT_PATH] = document
     if contact_data is not None:
         files[GUEST] = contact_data
     if local and info.get("screen") == "capture" and not info.get("paint_demo"):
@@ -467,7 +492,9 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         raise ValueError("Unexpected notebook entry point")
     info.update(installation_sizes(data, libraries, splits))
     info.update(selection)
-    info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes and "entry_intent" not in info and not os.environ.get("BNDROID_APK_PROFILE"),
+    notebook = notes and not info.get("gestures") and "entry_intent" not in info
+    info.update(certificates=certificates, offline_services=True, loopback_policy=1,
+                counter_demo=not local and not notes, notes_demo=notebook and not os.environ.get("BNDROID_APK_PROFILE"),
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

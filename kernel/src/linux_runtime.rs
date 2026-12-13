@@ -461,12 +461,12 @@ fn clock_gettime(clock: u64, address: u64) -> u64 {
             .timespec(anchor.counter.wrapping_add(elapsed), frequency)
             .map_or_else(|| errno(EINVAL), |bytes| copy_out(address, &bytes));
     }
-    if !(matches!(clock, 1 | 6) || cfg!(feature = "art-runtime") && clock == 7) {
+    if !(matches!(clock, 1 | 6) || cfg!(feature = "art-runtime") && matches!(clock, 4 | 7)) {
         return errno(EINVAL);
     }
-    // MONOTONIC, MONOTONIC_COARSE and ART's BOOTTIME. There is no system
-    // suspend in this personality; the always-running counter includes the
-    // whole boot lifetime, including thread sleeps, for both 1 and 7.
+    // This counter has no frequency discipline or suspend. Android's
+    // MONOTONIC_RAW (4), MONOTONIC (1) and BOOTTIME (7) share its ticks.
+    // Only MONOTONIC_COARSE (6) rounds down to a 10 ms quantum.
     let frequency = aarch64::timer::frequency_hz();
     let mut counter = aarch64::timer::counter_value();
     if clock == 6 {

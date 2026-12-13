@@ -115,6 +115,11 @@ public final class NoteActivity extends Activity {
             ((TextView)findViewById(R.id.session)).setText(R.string.persisted);
         }
         Intent intent = getIntent();
+        if (saved == null && Intent.ACTION_VIEW.equals(intent.getAction()) && "text/plain".equals(intent.getType())
+                && "content".equals(intent.getScheme()) && intent.getData() != null) {
+            readDocument(intent.getData());
+            return;
+        }
         if (saved == null && Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             if (text != null && text.length() > 0 && text.length() <= 2000) {
@@ -127,6 +132,52 @@ public final class NoteActivity extends Activity {
         if (BuildConfig.PERSISTENT && saved == null && getDatabasePath("notebook.db").isFile()) {
             transact(null, 0);
         }
+    }
+
+    private void readDocument(android.net.Uri uri) {
+        busy = true;
+        buttons();
+        body.setEnabled(false);
+        state.setText(R.string.reading);
+        worker.execute(() -> {
+            try {
+                android.content.ContentResolver resolver = getContentResolver();
+                if (!"text/plain".equals(resolver.getType(uri))) throw new java.io.IOException();
+                byte[] bytes = new byte[8193];
+                int length = 0;
+                try (java.io.InputStream stream = resolver.openInputStream(uri)) {
+                    if (stream == null) throw new java.io.IOException();
+                    while (length < bytes.length) {
+                        int n = stream.read(bytes, length, bytes.length - length);
+                        if (n < 0) break;
+                        if (n == 0) throw new java.io.IOException();
+                        length += n;
+                    }
+                }
+                if (length == bytes.length) throw new java.io.IOException();
+                String raw = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                        .decode(java.nio.ByteBuffer.wrap(bytes, 0, length)).toString();
+                String text = raw.startsWith("\ufeff") ? raw.substring(1) : raw;
+                if (text.isEmpty() || text.length() > 2000 || text.indexOf(0) >= 0)
+                    throw new java.io.IOException();
+                runOnUiThread(() -> showDocument(text));
+            } catch (java.io.IOException | RuntimeException failure) {
+                runOnUiThread(() -> showDocument(null));
+            }
+        });
+    }
+
+    private void showDocument(String text) {
+        if (isFinishing() || isDestroyed()) return;
+        if (text != null) {
+            body.setText(text);
+            body.setSelection(body.length());
+        }
+        busy = false;
+        buttons();
+        body.setEnabled(true);
+        body.requestFocus();
+        state.setText(text == null ? R.string.invalid_file : R.string.imported);
     }
 
     private void buttons() {
