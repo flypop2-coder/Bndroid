@@ -148,6 +148,9 @@ def inspect(folder, *, pending_summary=None):
     if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", name) or not re.fullmatch("[0-9a-f]{64}", digest)
             or package["inputs"]["data/app/" + name + "/base.apk"] != digest):
         raise ValueError("invalid APK identity")
+    from android_entry import valid_receipt
+    if "entry_intent" in package and not valid_receipt(package["entry_intent"]):
+        raise ValueError("invalid entry receipt")
     entry = package["launcher"]
     if not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", entry):
         raise ValueError("invalid activity identity")
@@ -248,6 +251,8 @@ def inspect(folder, *, pending_summary=None):
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
+            if "entry_intent" in package:
+                checks.append("entry-" + package["entry_intent"]["kind"])
             if "aconfig" in package:
                 checks.append("Aconfig")
             if "APK_PACKAGE_ASSEMBLED " in text:
@@ -456,7 +461,7 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7, 8, 9)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7, 8, 9, 10)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
@@ -580,6 +585,17 @@ def inspect(folder, *, pending_summary=None):
                     checks.append("taps")
                 if any("type" in step for step in package["flow"]["steps"]):
                     checks.append("typed-input")
+            if package.get("entry_intent") and package.get("vcard"):
+                from android_contacts import card_capture, card_proof, card_screen
+                if card_capture(package):
+                    from android_preview import capture_pixels
+                    from linux_runtime_evidence import parse_marker
+                    end = parse_marker(text, "APK_PROCESS_END")
+                    closed = parse_marker(text, "APK_SCREEN_CLOSED")
+                    if (not end or not closed or not card_proof(text, end["pid"], closed)
+                            or not card_screen(capture_pixels(folder / "activity.png"))):
+                        raise ValueError("missing QuickContact record or detail screen")
+                    checks.append("contact-card")
             if package.get("contacts_demo"):
                 from android_contacts import TABS, proof as contacts_navigation
                 from linux_runtime_evidence import parse_marker
@@ -687,6 +703,7 @@ def inspect(folder, *, pending_summary=None):
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+                entry_intent=package.get("entry_intent"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),

@@ -99,6 +99,25 @@ The [SDK Contacts capture](../../docs/milestones/androidbox/APK_PREVIEW.md#origi
 also checks the default SMS package lookup when showing contact details.
 No SMS activity or messaging service is installed.
 
+## Launch requests
+
+[PackageStage](java/PackageStage.java) decodes a bounded launch request
+from the read-only session properties. It checks the request digest,
+the selected public, enabled and permission-free component in the
+default process, and the same parsed filter for DEFAULT and Android
+IntentFilter.match. [ActivityStage](java/ActivityStage.java) sends
+the explicit ACTION_VIEW, ACTION_SEND or ACTION_SEARCH with NEW_TASK
+in a platform LaunchActivityItem. The template for a subsequent
+same-app handoff excludes user extras. No new Binder endpoint or
+grant is involved. Plain MAIN launches retain their existing path.
+
+[Preview](preview/Preview.java) verifies the first Activity's actual
+Intent before calling the app's onCreate. Its marker includes the
+component, kind and digest. The host binds it to the application PID,
+the parser receipt and the interval between dispatch and the first
+frame. See the [launcher options](../../docs/milestones/androidbox/APK_PREVIEW.md#open-an-app-with-a-request)
+for limits and storage precautions.
+
 ## Package lifecycle
 
 The [APK binding profile](../../docs/milestones/androidbox/APK_BINDING.md)

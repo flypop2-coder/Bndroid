@@ -251,6 +251,10 @@ def apk_status(text, package, attached, client, exits):
             from android_flow import proof as flow_proof
             if not flow_proof(package, text, entries[1][0], closed):
                 return "missing-flow-proof"
+        if package.get("entry_intent") and package.get("vcard"):
+            from android_contacts import card_capture, card_proof
+            if card_capture(package) and not card_proof(text, entries[1][0], closed):
+                return "missing-contact-card"
         if package.get("contacts_demo"):
             from android_contacts import proof as contacts_navigation
             if not contacts_navigation(package, text, entries[1][0], closed):

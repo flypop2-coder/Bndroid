@@ -101,6 +101,15 @@ def capture(socket, artifacts, package, deadline):
                     raise RuntimeError("APK failed while waiting for its screen")
                 time.sleep(min(0.2, remaining))
         first = first_frame(grab, read, deadline)
+        if package.get("entry_intent") and package.get("vcard"):
+            from android_contacts import card_capture, card_screen
+            if card_capture(package):
+                until = min(deadline, time.monotonic() + 30)
+                while not card_screen(first):
+                    if time.monotonic() >= until:
+                        raise RuntimeError("The expected contact name, phone or email did not appear")
+                    time.sleep(0.5)
+                    first = first_frame(grab, read, until)
         if "flow" in package:
             from android_flow import play
             play(qmp, read, grab, deadline, package)

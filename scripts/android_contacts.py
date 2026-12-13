@@ -1,4 +1,5 @@
 """Foreground navigation of the signed Contacts APK from the local SDK."""
+import hashlib
 import re
 import time
 
@@ -6,6 +7,7 @@ from mobile_ui_qmp import key_press, tap
 
 PACKAGE = "com.google.android.contacts"
 COMPONENT = "com.android.contacts.activities.PeopleActivity"
+CARD_COMPONENT = "com.google.android.apps.contacts.quickcontact.QuickContactActivity"
 EXPECTED = "2b0d72b6af32a99074bf09e0c331c6179619b5aeb0e9d790dfec8734f1ddba22"
 SIGNER = "609c2be652b16855743e427399d3b05ff57a82b09709bbb1dc3a9890a6dad478"
 TABS = (("organize", 528), ("contacts", 190))
@@ -15,6 +17,54 @@ CLOSE_SEARCH = (48, 64)
 FIRST_ROW = (267, 375)
 EXAMPLE = dict(count=3, rows=9, sha256="0375d77b83c362d4ffa7f195768e9cbd4609da9b0f4c82d0a86ef924884876a0")
 KEYS = ("a", "d", "a", "backspace", "backspace", "backspace")
+
+
+def card_wire():
+    from android_entry import encode
+    return encode("view", "content://com.android.contacts/contacts/1", "vnd.android.cursor.item/contact")
+
+
+def card_capture(package):
+    from android_entry import receipt
+    return (package.get("package") == PACKAGE and package.get("launcher") == CARD_COMPONENT
+            and package.get("entry_intent") == receipt(card_wire())
+            and package.get("sha256") == EXPECTED and package.get("signer_sha256") == SIGNER
+            and package.get("screen") == "capture" and package.get("locale") == "zh-CN"
+            and package.get("temporary_contacts") == 1 and package.get("vcard") == EXAMPLE
+            and not any(package.get(k) for k in ("split_count", "flow", "contacts_demo")))
+
+
+# The same three text regions in the reviewed list-to-detail capture and
+# direct VIEW capture. Exclude icons, scrollbars and animated background.
+CARD_LABELS = (
+    (210, 565, 510, 643, "bc0cbde1ef2eadb2437c01cf5dd9c19c62bae10baf43ab65eba334fd587cea58"),
+    (135, 946, 414, 989, "577c94174ff97638bcbce7ebf9df145a223bb4f77d8a42c43909001621ef51ae"),
+    (135, 1092, 429, 1133, "96c07b402f69161b94fc9903d4df1213b26ffad9d6d7ab5697d881adbde4d4d5"),
+)
+
+
+def card_screen(pixels):
+    if len(pixels) != 720 * 1600 * 3:
+        return False
+    for left, top, right, bottom, expected in CARD_LABELS:
+        crop = b"".join(pixels[y * 2160 + left * 3:y * 2160 + right * 3] for y in range(top, bottom))
+        if hashlib.sha256(crop).hexdigest() != expected:
+            return False
+    return True
+
+
+def card_proof(text, pid, closed):
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message="
+    record = prefix + "PREVIEW_BOOK_RECORD table=entities rows=3"
+    before, found, after = text.partition(record + "\n")
+    # The display broker logs only the first three untouched frames.
+    # Later scanouts advance the acknowledged sequence in APK_SCREEN_CLOSED.
+    frames = re.findall(r"^APK_FRAME seq=(\d+) touches=0$", before, re.M)
+    return (bool(found) and prefix + "PREVIEW_INTENT kind=view " in before
+            and closed.get("touches") == "0" and closed.get("frames", "").isdigit()
+            and int(closed["frames"]) > max(map(int, frames), default=0)
+            and "APK_POINTER " not in text and "APK_ROLE_SMS user=0 installed=0" in
+            after.partition("APK_SCREEN_CLOSED ")[0].splitlines())
 
 
 def eligible(package):

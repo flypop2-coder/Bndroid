@@ -10,6 +10,7 @@
     <string name="restore">读回</string>
     <string name="count">%1$d / 2000</string>
     <string name="empty">尚未保存</string>
+    <string name="shared">已接收分享，点保存写入笔记</string>
     <string name="saved">已保存</string>
     <string name="saved_notice">第 %1$d 版已保存</string>
     <string name="restored">已读回</string>

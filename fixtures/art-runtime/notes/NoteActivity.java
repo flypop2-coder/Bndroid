@@ -113,7 +113,19 @@ public final class NoteActivity extends Activity {
         if (BuildConfig.CAPTURE) clips = new ClipCheck(body);
         if (BuildConfig.PERSISTENT) {
             ((TextView)findViewById(R.id.session)).setText(R.string.persisted);
-            if (getDatabasePath("notebook.db").isFile()) transact(null, 0);
+        }
+        Intent intent = getIntent();
+        if (saved == null && Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+            CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (text != null && text.length() > 0 && text.length() <= 2000) {
+                body.setText(text.toString());
+                body.setSelection(body.length());
+                state.setText(R.string.shared);
+                return;
+            }
+        }
+        if (BuildConfig.PERSISTENT && saved == null && getDatabasePath("notebook.db").isFile()) {
+            transact(null, 0);
         }
     }
 

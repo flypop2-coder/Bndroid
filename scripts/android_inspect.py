@@ -48,8 +48,8 @@ ERRORS = {
 }
 
 
-def components(xml, package, splits=()):
-    """List public, permission-free MAIN components in the default process."""
+def components(xml, package, splits=(), *, filters=None):
+    """List public, permission-free components in the default process."""
     roots = tree(xml)
     if len(roots) != 1 or roots[0][1] != "manifest":
         raise ValueError("无法读取 AndroidManifest.xml 中的组件。")
@@ -91,6 +91,10 @@ def components(xml, package, splits=()):
                 continue
             actions = {info.get("name") for _, t, info, _ in items if t == "action"}
             categories = {info.get("name") for _, t, info, _ in items if t == "category"}
+            if filters is not None:
+                from android_entry import declarations
+                if offered := declarations(items):
+                    filters.setdefault(name, []).extend(offered)
             if MAIN in actions:
                 entries[name] = entries.get(name, False) or LAUNCHER in categories
     return entries, list(dict.fromkeys(reasons))
@@ -115,7 +119,8 @@ def inspect_apk(path, env):
         raise ValueError("Android SDK 无法读取此包的清单，请检查 APK 是否完整。") from error
     except subprocess.SubprocessError as error:
         raise ValueError("Android SDK 未能在限定时间内完成签名或清单检查。") from error
-    entries, issues = components(xml, meta["package"], splits)
+    filters = {}
+    entries, issues = components(xml, meta["package"], splits, filters=filters)
     icons = re.findall(r"^launchable-activity: name='([^']+)'", badging, re.MULTILINE)
     # aapt2 badging can omit a launcher in a resource-qualified app.
     # Select only a unique, public MAIN+LAUNCHER filter from the verified
@@ -138,7 +143,7 @@ def inspect_apk(path, env):
     members.setdefault("install_sha256", digest)
     return dict(**meta, **sizes, **selected, dex=dex, native=len(libs), apk_sha256=digest, **members,
                 signers=sorted(signers), entries=entries, default=default, manifest_default=fallback,
-                permissions=permissions, issues=issues)
+                permissions=permissions, issues=issues, intent_filters=filters)
 
 
 def describe(info):
@@ -169,7 +174,11 @@ def describe(info):
         print("  " + name)
     if len(permissions) > 10:
         print(f"  另有 {len(permissions) - 10} 项")
-    print("临时会话没有外网、相机和持久化应用数据。")
+    print("默认使用临时磁盘，不开放外网和相机。")
+    for component, filters in info.get("intent_filters", {}).items():
+        choices = {"view": "--view", "send": "--share-text", "search": "--search"}
+        options = sorted({choices[kind] for kind, _ in filters})
+        print(f"  接收请求    {component}    {' '.join(options)}")
     for index, (name, icon) in enumerate(info["entries"].items(), 1):
         role = "默认图标" if name == info["default"] else "桌面图标" if icon else "公开 MAIN"
         print(f"  {index}  {role}    {name}")
@@ -177,7 +186,7 @@ def describe(info):
         for issue in info["issues"]:
             print("无法启动  " + issue)
     elif not info["entries"]:
-        print("未识别出公开 MAIN 入口。可用 --component 指定完整类名，由虚拟机核验。")
+        print("请选择上方列出的请求入口，最终由 Android 核验。" if info.get("intent_filters") else "未识别出可用的公开入口。")
     else:
         print("已通过本机检查，实际兼容性以虚拟机运行结果为准。")
 

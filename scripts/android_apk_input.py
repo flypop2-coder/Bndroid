@@ -367,7 +367,25 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             raise ValueError("Automatic tablet stroke requires the frozen SDK Paint Activity")
         info["paint_demo"] = True
     app = "data/app/" + info["package"]
+    if "BNDROID_APK_ENTRY" in os.environ:
+        from android_entry import receipt, select
+        from android_inspect import components
+        if (not local and not notes) or not info.get("screen") or any(
+                info.get(name + "_demo") for name in ("clock", "paint", "contacts")):
+            raise ValueError("此运行模式不支持自定义启动请求。")
+        wire = os.environ["BNDROID_APK_ENTRY"]
+        filters = {}
+        _, issues = components(xml, info["package"], splits, filters=filters)
+        if issues or select(filters, wire, info["launcher"]) != info["launcher"]:
+            raise ValueError("安装时未确认所选启动入口。")
+        info.pop("explicit_main", None)
+        intent = receipt(wire)
+    else:
+        intent = None
     props = "".join(f"{k}={v}\n" for k, v in info.items())
+    if intent:
+        info["entry_intent"] = intent
+        props += f"entry_wire={wire}\nentry_sha256={intent['sha256']}\n"
     if "BNDROID_APK_TCP" in os.environ:
         from android_tcp import pinned, routes
         if (not local or not info.get("screen") or info.get("temporary_contacts") or
@@ -394,10 +412,20 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
                 raise ValueError("Automatic Contacts search requires the example cards")
             info.update(contact_search=True, contact_detail=True)
             props += "contact_search=1\n"
+    if intent and contact_data:
+        from android_contacts import card_capture
+        if card_capture(info) and not members and "BNDROID_APK_FLOW" not in os.environ:
+            props += "contact_search=1\n"
     if members:
         info.update(metadata)
         props += f"split_count={len(members)}\ninstall_sha256={install}\n"
-    if "BNDROID_APK_FLOW" in os.environ:
+    if notes and intent and info["screen"] == "capture" and not os.environ.get("BNDROID_APK_PROFILE"):
+        from android_entry import notes_plan
+        from android_flow import encoded
+        plan = notes_plan(info, wire)
+        props += "flow=" + encoded(plan, info) + "\n"
+        info["flow"] = plan
+    elif "BNDROID_APK_FLOW" in os.environ:
         import json
         from android_flow import encoded, unique
         if not local:
@@ -439,7 +467,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         raise ValueError("Unexpected notebook entry point")
     info.update(installation_sizes(data, libraries, splits))
     info.update(selection)
-    info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes and not os.environ.get("BNDROID_APK_PROFILE"),
+    info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes and "entry_intent" not in info and not os.environ.get("BNDROID_APK_PROFILE"),
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

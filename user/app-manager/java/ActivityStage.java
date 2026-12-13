@@ -161,7 +161,7 @@ final class ActivityStage {
 
     static void write(IBinder manager, Parcel target, ActivityInfo[] installed, ActivityInfo info,
                       int code, boolean preview,
-                      boolean explicitMain, List<Integer> boundaries) throws Exception {
+                      boolean explicitMain, Intent entry, List<Integer> boundaries) throws Exception {
         Parcel req = Parcel.obtain(manager);
         Parcel reply = Parcel.obtain();
         try {
@@ -178,9 +178,14 @@ final class ActivityStage {
             Object transaction = type.getConstructor().newInstance();
             Method add = type.getMethod("addTransactionItem", Class.forName(TRANSACTIONS + "ClientTransactionItem"));
             ComponentName component = new ComponentName(info.packageName, info.name);
-            Intent intent = explicitMain ? new Intent(Intent.ACTION_MAIN).setComponent(component)
-                                         : Intent.makeMainActivity(component);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            Intent intent;
+            if (entry == null) {
+                intent = explicitMain ? new Intent(Intent.ACTION_MAIN).setComponent(component)
+                                      : Intent.makeMainActivity(component);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            } else {
+                intent = new Intent(entry).setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
             add.invoke(transaction, launch(token, controller, info, intent, 1));
             Object start = Class.forName(TRANSACTIONS + "StartActivityItem")
                     .getConstructor(IBinder.class, Class.forName("android.app.ActivityOptions$SceneTransitionInfo"))

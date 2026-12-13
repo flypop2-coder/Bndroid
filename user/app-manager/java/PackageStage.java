@@ -82,8 +82,38 @@ public final class PackageStage {
         app.splitPublicSourceDirs = paths.clone();
     }
 
+    private static Intent entryIntent(Properties spec) throws Exception {
+        if (!spec.containsKey("entry_wire")) {
+            require(!spec.containsKey("entry_sha256"), "missing entry payload");
+            return null;
+        }
+        String encoded = spec.getProperty("entry_wire");
+        require(spec.containsKey("screen") && !spec.containsKey("explicit_main")
+                && encoded.length() <= 11000, "bad entry mode");
+        byte[] raw = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
+        require(raw.length <= 8192 && hex(MessageDigest.getInstance("SHA-256").digest(raw))
+                .equals(spec.getProperty("entry_sha256")), "entry payload mismatch");
+        String[] fields = new String(raw, java.nio.charset.StandardCharsets.UTF_8).split("\0", -1);
+        require(fields.length == 3 && !fields[2].isEmpty(), "invalid entry fields");
+        String type = fields[1], value = fields[2];
+        if (fields[0].equals("view")) {
+            android.net.Uri uri = android.net.Uri.parse(value);
+            String scheme = uri.getScheme();
+            require(scheme != null && scheme.matches("[a-z][a-z0-9+.-]*")
+                    && !Arrays.asList("file", "intent", "javascript", "data", "android.resource").contains(scheme)
+                    && uri.getUserInfo() == null && (type.isEmpty() || type.matches(
+                        "[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}")), "invalid URI");
+            return new Intent(Intent.ACTION_VIEW).setDataAndType(uri, type.isEmpty() ? null : type);
+        }
+        require(type.isEmpty(), "unexpected MIME type");
+        if (fields[0].equals("send"))
+            return new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value);
+        require(fields[0].equals("search"), "unknown launch action");
+        return new Intent(Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, value);
+    }
+
     private static PackageInfo parse(Properties spec, File apk, List<IntentFilter> mainFilters,
-                                     java.util.Set<String> components, ActivityRoutes routes) throws Exception {
+                                     java.util.Set<String> components, ActivityRoutes routes, Intent entry) throws Exception {
         Class<?> parser = Class.forName("android.content.pm.PackageParser");
         int count = Integer.parseInt(spec.getProperty("split_count", "0"));
         require(count >= 0 && count <= 16, "split count");
@@ -123,13 +153,19 @@ public final class PackageStage {
                 IntentFilter filter = (IntentFilter) item;
                 routes.collect(info, filter);
                 if (!launcher.equals(info.name) || !info.enabled || !info.exported
-                        || info.permission != null || !name.equals(info.processName)
-                        || !filter.hasAction(Intent.ACTION_MAIN)) continue;
-                if (explicitMain || filter.hasCategory(Intent.CATEGORY_LAUNCHER)) launchable = true;
-                mainFilters.add(new IntentFilter(filter));
+                        || info.permission != null || !name.equals(info.processName)) continue;
+                if (entry != null && filter.hasCategory(Intent.CATEGORY_DEFAULT)
+                        && filter.match(entry.getAction(), entry.getType(), entry.getScheme(),
+                            entry.getData(), entry.getCategories(), TAG) >= 0)
+                    launchable = true;
+                if (filter.hasAction(Intent.ACTION_MAIN)) {
+                    if (entry == null && (explicitMain || filter.hasCategory(Intent.CATEGORY_LAUNCHER)))
+                        launchable = true;
+                    mainFilters.add(new IntentFilter(filter));
+                }
             }
         }
-        require(launchable, "missing enabled, exported, permission-free MAIN entry");
+        require(launchable, "no enabled, public, permission-free activity matches the requested intent");
 
         app.uid = Integer.parseInt(spec.getProperty("uid"));
         app.flags |= ApplicationInfo.FLAG_INSTALLED;
@@ -337,7 +373,7 @@ public final class PackageStage {
         }
     }
 
-    private static void publish(Properties spec, PackageInfo pkg, SessionCatalog catalog, FileDescriptor fd)
+    private static void publish(Properties spec, PackageInfo pkg, SessionCatalog catalog, FileDescriptor fd, Intent entry)
             throws Exception {
         IBinder manager = (IBinder) Class.forName("android.os.ServiceManager")
                 .getMethod("checkService", String.class).invoke(null, "bndroid.application");
@@ -375,6 +411,7 @@ public final class PackageStage {
                 writeItem(data, info);
             }
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
+            if (entry != null) preview.putString("entryDigest", spec.getProperty("entry_sha256"));
             if (catalog.contacts != null) {
                 for (ProviderInfo provider : providers) {
                     require(!provider.name.equals(catalog.contacts.name)
@@ -401,7 +438,7 @@ public final class PackageStage {
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
                 ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
-                        Boolean.parseBoolean(spec.getProperty("explicit_main")), boundaries);
+                        Boolean.parseBoolean(spec.getProperty("explicit_main")), entry, boundaries);
             }
             if (data.dataSize() > PART_BYTES) {
                 publishParts(manager, data, boundaries);
@@ -460,7 +497,8 @@ public final class PackageStage {
             List<IntentFilter> mainFilters = new ArrayList<>();
             java.util.Set<String> declared = new java.util.LinkedHashSet<>();
             ActivityRoutes routes = new ActivityRoutes();
-            PackageInfo pkg = parse(spec, apk, mainFilters, declared, routes);
+            Intent entry = entryIntent(spec);
+            PackageInfo pkg = parse(spec, apk, mainFilters, declared, routes, entry);
             Log.i(TAG, "Parsed " + pkg.packageName + " data_dir=" + pkg.applicationInfo.dataDir);
             Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
@@ -473,7 +511,7 @@ public final class PackageStage {
                 memory.getMethod("writeSystemFeaturesCache", int[].class).invoke(shared, versions);
                 FileDescriptor fd = (FileDescriptor) memory.getMethod("getReadOnlyFileDescriptor").invoke(shared);
                 try {
-                    publish(spec, pkg, catalog, fd);
+                    publish(spec, pkg, catalog, fd, entry);
                 } finally {
                     Os.close(fd);
                 }
@@ -481,6 +519,7 @@ public final class PackageStage {
             Log.i(TAG, "PACKAGE_STAGE_OK pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
+                    + (entry == null ? "" : " entry_intent=" + spec.getProperty("entry_sha256"))
                     + " aconfig=" + flags
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + (spec.containsKey("tcp_addresses") ? " network_routes=" + catalog.networkRoutes : "")

@@ -78,6 +78,13 @@ class ImportTests(unittest.TestCase):
                 self.assertNotIn("BNDROID_APK_VCARD", run.call_args.args[1])
                 demo.launch("directory")
                 self.assertEqual(run.call_args.args[1]["BNDROID_APK_VCARD_SHA256"], contacts.EXAMPLE["sha256"])
+                from android_entry import decode
+                demo.launch("directory", search="ada", capture=True)
+                self.assertEqual(run.call_args.args[0], "contact-query")
+                env = run.call_args.args[1]
+                self.assertEqual(decode(env["BNDROID_APK_ENTRY"]), ("search", "", "ada"))
+                self.assertEqual(env["BNDROID_APK_VCARD_SHA256"], contacts.EXAMPLE["sha256"])
+                self.assertNotIn("BNDROID_APK_CONTACT_SEARCH", env)
                 demo.launch("contacts", capture=True, vcard=path)
                 env = run.call_args.args[1]
                 self.assertNotIn("BNDROID_APK_CONTACT_SEARCH", env)

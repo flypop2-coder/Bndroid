@@ -12,7 +12,7 @@ usage() {
   echo "--native builds Counter with its arm64-v8a JNI library."
   echo "--notes opens a temporary notebook with physical and touch keyboard input. Defaults to --window."
   echo "--activity launches the declared MAIN/LAUNCHER through onStart."
-  echo "--component CLASS selects a fully qualified, public MAIN activity in a supplied APK."
+  echo "--component CLASS selects a fully qualified, public matching activity in a supplied APK."
   echo "--window opens a software preview. Click inside QEMU. Esc goes back. F12 finishes the session."
   echo "--capture saves guest screens and exercises Counter or Notes input headlessly."
   echo "BNDROID_ART_ACCEL=hvf selects Apple Silicon acceleration. Default is tcg."

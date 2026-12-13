@@ -2,6 +2,29 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Starting an APK with data — December 13, 2026
+
+The [launcher](docs/milestones/androidbox/APK_PREVIEW.md#open-an-app-with-a-request)
+accepts VIEW with a URI and optional MIME type, SEND with plain text
+and SEARCH with a query. It lists candidates in a verified installation,
+including feature APKs. Android checks the selected Activity's filter
+before dispatch. Preview verifies the received Intent at the first
+onCreate. The run receipt and history use the request kind and digest.
+
+[Three workflows](docs/milestones/androidbox/APK_MATRIX.md#launching-with-data)
+ran on Android 16 in HVF. Notebook v10 saved, cleared and restored
+a Chinese draft. The SDK's original Google Contacts APK displayed
+Ada Chen's details and opened a filtered search in separate sessions.
+All three runs closed cleanly with zero unsupported system calls,
+bad addresses and live native handles. Temporary disks were released.
+The 254 host tests passed, including filter isolation, payload limits,
+marker ordering, sparse frame reporting and SDK launcher options.
+
+This covers initial requests to one installed app. Cross-package
+dispatch, file grants and a system chooser remain open. The original
+Contacts app still reports missing Play Store services. XR flags
+are unavailable in all three runs.
+
 ## Android network discovery and socket selection — December 13, 2026
 
 An APK with INTERNET, ACCESS_NETWORK_STATE and at least one TCP mapping

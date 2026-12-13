@@ -53,7 +53,7 @@ final class Flow {
         Log.i(TAG, "PREVIEW_PLAN sha256=" + digest(wire));
     }
 
-    private static String digest(String value) {
+    static String digest(String value) {
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             StringBuilder result = new StringBuilder(64);
@@ -124,7 +124,7 @@ final class Flow {
         TextView value = (TextView)display;
         if (value.getTransformationMethod() instanceof PasswordTransformationMethod) return false;
         CharSequence text = value.getText();
-        return text != null && text.length() <= 512 && digest(text.toString()).equals(steps[completed - 1][2]);
+        return text != null && text.length() <= 2000 && digest(text.toString()).equals(steps[completed - 1][2]);
     }
 
     void presented(View root, int sequence, boolean obscured) {

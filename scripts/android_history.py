@@ -81,6 +81,7 @@ def index(rows, skipped):
             row.get("flow_sha256"), (row.get("aconfig") or {}).get("files_sha256"),
             (row.get("app_files") or {}).get("slot"),
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
+            json.dumps(row.get("entry_intent"), sort_keys=True),
             (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
@@ -112,6 +113,14 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if "entry-send" in checks:
+        return "分享文字与读回" if "flow" in checks and row.get("package") == "org.bndroid.notes" else "接收分享文字"
+    if "contact-card" in checks:
+        return "原版通讯录直达详情"
+    if "entry-view" in checks:
+        return "打开链接"
+    if "entry-search" in checks:
+        return "应用内搜索"
     if "Network.openConnection" in checks:
         return "系统网络回调与 HTTPS 跳转"
     if "HTTPS redirect" in checks:
@@ -154,6 +163,8 @@ def element(row, latest):
     color = "ok" if checked else "fail"
     brief = " · ".join([row["abi"], mode, f'版本 {row["version"]}'])
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
+    if entry := row.get("entry_intent"):
+        details += " · " + entry["kind"].upper() + " " + entry["sha256"][:12]
     if tcp := row.get("tcp"):
         for service in tcp.get("routes", [tcp]):
             policy = service["policy"]

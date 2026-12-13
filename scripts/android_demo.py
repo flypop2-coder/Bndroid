@@ -39,6 +39,7 @@ REVIEW_CASES = {
     "contacts": ("原版通讯录", "com.google.android.contacts", {"tabs", "organize", "temporary-contacts", "multipart"}),
 }
 HINTS = {
+    "contact-card": "通过系统 VIEW 请求直接打开虚构联系人 Ada Chen。只能查看，退出后清空。",
     "contacts": "使用临时空白通讯录，点击底部「整理」或「通讯录」切换。无网络和账号同步，退出后清空。",
     "paint": "在画布上按住鼠标拖动绘画。",
     "address": "填写姓名、电话和邮箱，或点「填入示例」。保存后点「详情」可复制电话和邮箱。剪贴板与名片退出后清空。",
@@ -140,6 +141,8 @@ def local_path(raw):
 
 def command(name, capture, apk=None, component=None):
     mode = "--capture" if capture else "--window"
+    if name in ("contact-card", "contact-query"):
+        return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", "contacts", "--" + name, mode]
     if name in ("paint", "clock", "contacts"):
         return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", name, mode]
     cmd = [ROOT / "scripts/run-android-apk.sh", mode]
@@ -151,13 +154,16 @@ def command(name, capture, apk=None, component=None):
 
 
 def run(name, env, capture=False, apk=None, component=None):
-    label = REVIEW_CASES[name][0] if name in REVIEW_CASES else ("留言板" if name == "relay" else "本地 APK")
+    labels = {"contact-card": "原版联系人详情", "contact-query": "原版通讯录搜索", "relay": "留言板"}
+    label = REVIEW_CASES[name][0] if name in REVIEW_CASES else labels.get(name, "本地 APK")
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     profile = env.get("BNDROID_APK_PROFILE")
     if profile:
         print(f"应用存档 · {profile}。仅正常退出并通过校验后保存，未加密。")
     if not capture:
-        if name == "contacts" and "BNDROID_APK_VCARD" in env:
+        if name == "contact-query":
+            print("搜索词已传给原版通讯录。点搜索结果可查看详情，按 Esc 返回。")
+        elif name == "contacts" and "BNDROID_APK_VCARD" in env:
             print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
         else:
             print(HINTS[name])
@@ -230,6 +236,25 @@ def run(name, env, capture=False, apk=None, component=None):
         spec = json.loads((folder / "summary.json").read_text())["package"]
         if not state or state["slot"] != profile_identity(spec, profile).hex():
             raise ValueError("无法核对本次存档。")
+    if "BNDROID_APK_ENTRY" in env:
+        from android_entry import receipt
+        expected = receipt(env["BNDROID_APK_ENTRY"])
+        row = inspect(folder)
+        if (not row or row.get("entry_intent") != expected or "entry-" + expected["kind"] not in row["checks"]):
+            raise ValueError("无法核实启动请求是否送达所选页面。")
+        print(f"已确认 {expected['kind'].upper()} 请求送达 {row['component']}。")
+        if capture and name == "contact-card":
+            if "contact-card" not in row["checks"]:
+                raise ValueError("未能确认联系人详情。")
+            print("已确认原版通讯录读取临时名片并显示详情。")
+        if capture and name == "notes" and not profile:
+            from android_entry import notes_plan
+            from android_flow import identity
+            plan = notes_plan(dict(package=row["package"], launcher=row["component"], sha256=row["sha256"]),
+                              env["BNDROID_APK_ENTRY"])
+            if row.get("flow_sha256") != identity(plan) or "flow" not in row["checks"]:
+                raise ValueError("未核实笔记的保存、清空和读回。")
+            print(f"已核对保存、清空和读回的分享原文  {(folder / 'step_03.png').as_uri()}")
     if capture:
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
         if name == "contacts":
@@ -330,7 +355,8 @@ def calculator(env, capture):
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
-           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None):
+           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
+           view=None, share_text=None, search=None, mime_type=None):
     if tcp is not None:
         if name != "apk" or temporary_contacts or vcard is not None:
             raise ValueError("--tcp 只供本地 APK 使用，不能同时启用临时通讯录。")
@@ -338,7 +364,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         raise ValueError("--vcard 仅适用于原版通讯录或本地 APK。")
     if name == "directory":
         from android_vcard import SAMPLE
-        name, vcard = "contacts", None if capture else SAMPLE
+        name, vcard = "contacts", None if capture and search is None else SAMPLE
     if temporary_contacts and name != "apk":
         raise ValueError("--temporary-contacts 仅适用于 --apk。")
     if flow is not None and (name != "apk" or not capture):
@@ -347,6 +373,19 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    requests = [(kind, value) for kind, value in (("view", view), ("send", share_text), ("search", search))
+                if value is not None]
+    if mime_type is not None and view is None:
+        raise ValueError("--mime-type 需要 --view。")
+    if requests:
+        from android_entry import encode
+        if len(requests) != 1 or not (name == "apk" or name == "notes" and share_text is not None
+                                      or name == "contacts" and search is not None):
+            raise ValueError("启动请求适用于本地 APK、随手记分享和通讯录搜索。")
+        if name == "notes" and len(share_text.encode("utf-16-le")) > 4000:
+            raise ValueError("随手记最多接收 2000 个 UTF-16 单元。")
+        env["BNDROID_APK_ENTRY"] = encode(*requests[0], mime_type)
+        print("请求将交给所选应用。命令历史、应用日志或截图可能保留内容，请勿输入敏感信息。")
     if profile is not None:
         from android_checkpoint import validate_name
         if name not in ("apk", "notes", "opencalc", "paint", "clock") or temporary_contacts or vcard is not None:
@@ -375,10 +414,17 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         info = inspect_apk(apk, env)
         describe(info)
         if name == "inspect":
-            if info["issues"] or not info["entries"]:
+            if info["issues"] or not (info["entries"] or info.get("intent_filters")):
                 raise ValueError("未找到可直接启动的入口。")
             return
-        component = choose(info, component, interactive)
+        if requests:
+            from android_entry import select
+            if info["issues"]:
+                raise ValueError("安装检查未通过。")
+            component = select(info["intent_filters"], env["BNDROID_APK_ENTRY"], component)
+            print("接收请求的页面  " + component)
+        else:
+            component = choose(info, component, interactive)
         if tcp is not None:
             if "android.permission.INTERNET" not in info["permissions"]:
                 raise ValueError("应用没有声明 INTERNET，无法启用 TCP 转发。")
@@ -406,7 +452,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             check_identity(plan, info["package"], component or info["default"], info["install_sha256"])
             env["BNDROID_APK_FLOW"] = json.dumps(plan, separators=(",", ":"))
             print(f"已核对安装包与操作脚本，共 {len(plan['steps'])} 步操作。")
-    preflight(env, name in ("paint", "clock", "contacts", "suite", "check"),
+    preflight(env, name in ("paint", "clock", "contacts", "contact-card", "suite", "check"),
               name in ("counter", "suite", "check"), relay=name == "relay")
     if name == "check":
         return
@@ -443,6 +489,11 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
 
 
 def run_demo(name, env, capture):
+    if name == "contact-card":
+        from android_contacts import card_wire
+        env = dict(env, BNDROID_APK_ENTRY=card_wire())
+    if name == "contacts" and "BNDROID_APK_ENTRY" in env:
+        return run("contact-query", env, capture=capture)
     if name == "contacts" and capture and "BNDROID_APK_VCARD" not in env:
         # The deterministic SDK capture uses only the published fictional cards.
         from android_vcard import SAMPLE, load
@@ -494,6 +545,10 @@ Bndroid  ·  Android 应用快速上手
   选 12 试用临时名片，可自行编辑或填入示例。保存后点「详情」，可复制电话和邮箱。
   选 13 打开原版空白通讯录。选 14 查看三张虚构名片，点击搜索框，输入 ada。
   退出搜索，点 Ada Chen 查看电话和邮箱，按 Esc 返回列表。当前无法拨号或发送消息。
+  也可以用 ./Bndroid.command --demo directory --search ada 直接打开搜索结果。
+  选 18 通过链接直达 Ada Chen 的详情。随手记接收文字可运行
+  ./Bndroid.command --demo notes --share-text '周六去图书馆'。
+  本地 APK 可选 --share-text 文字、--search 搜索词或 --view 链接 [--mime-type 类型]。
   使用自己的名片时运行 ./Bndroid.command --demo contacts --vcard 路径.vcf。
   --apk 也可搭配 --vcard，只向信任的应用提供数据。默认不导入名片，不读取本机通讯录。
   退出后清空，截图和应用日志可能包含联系人信息。
@@ -534,7 +589,7 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory", "saved-notes", "saved-apk", "relay"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory", "saved-notes", "saved-apk", "relay", "contact-card"]
     while True:
         print("\nBndroid  ·  Android 16 应用\n")
         print("  1  原版画板        鼠标绘画")
@@ -554,6 +609,7 @@ def menu():
         print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
         print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
         print(" 17  本地留言板      向临时 HTTPS 服务发送留言并读回")
+        print(" 18  联系人详情      用链接直接打开原版通讯录中的 Ada Chen")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -579,7 +635,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -598,12 +654,25 @@ def main():
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
-    parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
+    parser.add_argument("--component", help="指定 APK 中匹配启动请求的公开 Activity 全名")
+    entry = parser.add_mutually_exclusive_group()
+    entry.add_argument("--view", metavar="URI", help="将链接传给声明 VIEW 的页面")
+    entry.add_argument("--share-text", metavar="TEXT", help="向应用或随手记分享纯文本")
+    entry.add_argument("--search", metavar="QUERY", help="通过系统 SEARCH 操作传入搜索词")
+    parser.add_argument("--mime-type", metavar="TYPE", help="为 --view 指定 MIME 类型")
     parser.add_argument("--vcard", type=Path, metavar="FILE.vcf", help="向本次原版通讯录或受信 APK 导入临时名片")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    if args.view is not None and not args.apk:
+        parser.error("--view 需要 --apk")
+    if args.search is not None and not (args.apk or args.demo in ("directory", "contacts")):
+        parser.error("--search 需要 --apk、--demo directory 或 --demo contacts")
+    if args.share_text is not None and not (args.apk or args.demo == "notes"):
+        parser.error("--share-text 需要 --apk 或 --demo notes")
+    if args.mime_type is not None and args.view is None:
+        parser.error("--mime-type 需要 --view")
     if args.vcard is not None and not (args.apk or args.demo == "contacts"):
         parser.error("--vcard 需要 --apk 或 --demo contacts")
     if args.tcp is not None and not args.apk:
@@ -642,7 +711,8 @@ def main():
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
                    flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
                    temporary_contacts=args.temporary_contacts, with_address=args.with_address,
-                   with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp)
+                   with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
+                   view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type)
         else:
             menu()
     except ERRORS as error:

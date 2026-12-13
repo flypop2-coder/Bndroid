@@ -57,6 +57,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private SoftwareWindow window;
     private boolean pendingInput;
     private Flow flow;
+    private String entryDigest;
     private final PanelHost panels = new PanelHost();
     private final Keyboard keyboard = new Keyboard();
     private final ToastOverlay toasts = new ToastOverlay();
@@ -66,6 +67,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         super.onCreate(options);
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         grant = options.getBinder("surface");
+        entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("contacts"))
@@ -83,9 +85,40 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     @Override public void callActivityOnCreate(Activity activity, Bundle saved) {
+        if (entryDigest != null) {
+            verifyEntry(activity, entryDigest);
+            entryDigest = null;
+        }
         panels.install(activity);
         activity.registerActivityLifecycleCallbacks(this);
         super.callActivityOnCreate(activity, saved);
+    }
+
+    // Check what ActivityThread actually delivered, before application
+    // code can replace the Intent. Never print the text or URI here.
+    private static void verifyEntry(Activity activity, String expected) {
+        android.content.Intent intent = activity.getIntent();
+        String action = intent.getAction(), kind, value, mime = "";
+        if (android.content.Intent.ACTION_VIEW.equals(action)) {
+            kind = "view";
+            value = intent.getDataString();
+            if (intent.getType() != null) mime = intent.getType();
+        } else if (android.content.Intent.ACTION_SEND.equals(action) && "text/plain".equals(intent.getType())) {
+            kind = "send";
+            value = intent.getStringExtra(android.content.Intent.EXTRA_TEXT);
+        } else if (android.content.Intent.ACTION_SEARCH.equals(action)) {
+            kind = "search";
+            value = intent.getStringExtra(android.app.SearchManager.QUERY);
+        } else {
+            throw new IllegalStateException("Unexpected initial action");
+        }
+        if (value == null || !Flow.digest(kind + "\0" + mime + "\0" + value).equals(expected)
+                || intent.getComponent() == null || !activity.getPackageName().equals(intent.getComponent().getPackageName())
+                || intent.getFlags() != android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                || intent.getClipData() != null || intent.getSelector() != null)
+            throw new IllegalStateException("Initial Intent mismatch");
+        Log.i(TAG, "PREVIEW_INTENT kind=" + kind + " component=" + intent.getComponent().getClassName()
+                + " sha256=" + expected);
     }
 
     @Override public void onActivityPreResumed(Activity activity) {

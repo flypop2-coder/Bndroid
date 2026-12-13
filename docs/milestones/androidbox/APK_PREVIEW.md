@@ -44,7 +44,7 @@ probe and always releases generated disk images after a normal exit.
 Option 7 or `--inspect` uses the local SDK build tools to inspect an APK
 without compiling the system, booting a guest or executing app code. It
 shows the package, version, SDK levels, code and library counts, signer
-and APK hashes, permissions and public MAIN candidates. Inspection
+and APK hashes, permissions, public MAIN candidates and supported request types. Inspection
 checks the archive and signature. Only the guest can verify runtime
 compatibility. APK files may total 48 MiB. Declared uncompressed entries
 may total 128 MiB. The APKs plus extracted arm64 libraries may total 52 MiB.
@@ -110,6 +110,61 @@ The launcher checks the presence of build tools and SDK files. Actual
 builds still validate signatures, runtime sources and guest behavior.
 Run only one guest build at a time, including when using the lower-level
 commands below.
+
+## Open an app with a request
+
+Menu option 18 opens the SDK Contacts quick-contact Activity directly
+with a typed contact URI. It uses the three fictional vCards in the
+repository. No account, network or Mac address book is involved.
+Choose option 14 to start in the list instead.
+
+```sh
+./Bndroid.command --demo contact-card
+./Bndroid.command --demo directory --search ada
+./Bndroid.command --demo notes --share-text '周六去图书馆，带上借书证。'
+./Bndroid.command --inspect /path/to/trusted.apk
+./Bndroid.command --apk /path/to/trusted.apk --view 'example://item/123'
+./Bndroid.command --apk /path/to/trusted.apk --share-text 'Meeting at 2'
+./Bndroid.command --apk /path/to/trusted.apk --search 'ada'
+```
+
+Use `--demo contacts --vcard /path/to/contacts.vcf --search ada`
+to query your own temporary cards. With no imported cards,
+`--demo contacts --search ada` starts with an empty address book.
+A direct search skips the scripted list navigation in capture mode.
+
+The last three commands illustrate separate requests. Use an action
+and URI the installed app actually handles. A package can expose a
+matching Activity without a launcher icon. For multiple candidates add
+`--component` and the fully qualified name. Inspection filters candidates
+by action, DEFAULT category, type, scheme and authority. The guest
+checks the complete Android filter including path rules before launch.
+
+| Option | Initial Android Intent |
+| --- | --- |
+| `--share-text TEXT` | ACTION_SEND, text/plain, Intent.EXTRA_TEXT |
+| `--search QUERY` | ACTION_SEARCH, SearchManager.QUERY |
+| `--view URI` | ACTION_VIEW with data. Add `--mime-type TYPE` for typed data, including local contact records |
+
+The total UTF-8 request including its action name, separators and MIME
+type is limited to 8192 bytes. Use a lowercase scheme and concrete
+lowercase type. File, intent, data, javascript and android.resource
+schemes are excluded. This starts one installed app. It does not
+choose among apps, fetch URLs, import files, grant permissions to
+content providers or publish host services. The normal network and
+temporary contacts options still apply.
+
+The notebook accepts up to 2000 UTF-16 units. A share opens a draft.
+Press Save to add a version. With `--capture` and a temporary notebook,
+the launcher taps Save, Clear and Restore and checks the returned
+text against the original. A named profile skips these automatic taps.
+Profiles remain bound to their installation digest. A newer APK
+cannot reopen an earlier build's profile. Use a fresh profile name
+to keep the earlier records intact.
+
+History groups requests by action and payload digest. A digest is
+not encryption. Commands, guest files, logs, images and optional local
+profiles may reveal the input. Use only non-sensitive examples.
 
 ## Quick start
 

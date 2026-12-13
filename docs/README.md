@@ -7,6 +7,7 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Project overview](../README.md)
 - [Interactive demo and smoke checks](DEMO.md)
 - [Signed Android APKs, temporary disks and local app demos](milestones/androidbox/APK_PREVIEW.md)
+- [Start an APK with VIEW, SEND or SEARCH](milestones/androidbox/APK_PREVIEW.md#open-an-app-with-a-request)
 - [Package-directed Activity lookup, launch and results](milestones/androidbox/APK_PREVIEW.md#package-directed-activities)
 - [Reusing the foreground Activity with singleTop](milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity)
 - [Android 16 factory feature flags](milestones/androidbox/APK_BINDING.md#factory-feature-flags)

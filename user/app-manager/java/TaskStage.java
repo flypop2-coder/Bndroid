@@ -161,7 +161,9 @@ final class TaskStage {
         transaction(0, destroy);
         result(resume);
         newIntent(root.packageName, resume);
-        filter(target, new Intent(entry), false);
+        // The forwarded-entry template learns the extra slot using its
+        // own scalar sample. Never copy the caller's shared text into it.
+        filter(target, new Intent(entry).replaceExtras((android.os.Bundle)null), false);
         for (ActivityInfo info : targets) {
             // Keep the entire destination and both explicit Intent variants
             // in one handoff part, including their Binder object tables.

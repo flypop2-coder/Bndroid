@@ -64,6 +64,27 @@ writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
 and opens a record in its original UI. Neither reads the Mac address book.
 
+## Launching with data
+
+These [additional captures](APK_PREVIEW.md#open-an-app-with-a-request)
+use Android 16 and a fresh temporary disk for each launch. They run
+separately from the eight-app suite.
+
+| Request | App and workflow | Evidence |
+| --- | --- | --- |
+| SEND | Notebook v10 receives Chinese text via EXTRA_TEXT. Save the draft, clear the editor and restore the SQLite revision. | `check.skHY58` · four screens, three taps and three text checks |
+| VIEW | Google Contacts 3239333 opens a typed content URI in QuickContactActivity. | `check.mGZ8id` · three imported cards, one entity record, name, number and email regions matching the reviewed detail view |
+| SEARCH | The same signed Contacts APK opens PeopleActivity with the query `ada`. | `check.pU0LRE` · the search box contains the query and the only visible result is Ada Chen |
+
+The two Contacts captures use the same unmodified SDK APK and temporary
+provider. The direct launches require no injected taps or keystrokes to
+reach the result. The VIEW check compares the three label regions with
+the independently reviewed list-to-detail capture. The SEARCH result was
+reviewed visually. The built-in `--demo directory --search ada --capture`
+shortcut in `check.kDl9SU` produced the same PNG digest as the local APK command. Neither workflow covers calls, messaging, account
+sync or Play services. Generic entry checks establish Intent delivery. Each app's
+behavior after delivery needs its own verification.
+
 ## Foreground Activity reuse
 
 The [Counter v29 capture](APK_PREVIEW.md#reusing-the-foreground-activity)

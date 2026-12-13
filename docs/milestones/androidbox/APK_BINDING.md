@@ -396,7 +396,11 @@ rejects a supplied boot record.
   compares the current signer SHA-256 set with the host's verified set,
   and checks a matching enabled, exported, permission-free MAIN/LAUNCHER
   component. An explicit component can select an eligible MAIN Activity
-  without a LAUNCHER category. The parser and
+  without a LAUNCHER category. For a [launch request](APK_PREVIEW.md#open-an-app-with-a-request)
+  the parser instead requires a matching DEFAULT filter on the selected
+  Activity and runs Android's IntentFilter.match on the action, MIME type,
+  scheme and URI. No entry grants read or write permissions on a URI.
+  The parser and
   manager agree on the package, target SDK, version, launcher, UID and digest.
   Its DEX is absent from the target application's classpath.
 * The manager supplies the original platform split-permission metadata
@@ -864,7 +868,7 @@ these workloads. The CPU uses interpreter mode without a compiled boot image.
 ## Current limits
 
 Admission covers one signed application, one user, one default application
-process and one selected MAIN Activity. Providers that require a different
+process and one selected initial Activity. Providers that require a different
 process, shared-user installation, on-demand feature delivery, custom
 split class loaders, automatic variant selection and direct AAB
 input remain unsupported.

@@ -14,6 +14,28 @@ spec.loader.exec_module(sdk)
 class SdkTests(unittest.TestCase):
     @patch.object(sdk, "read_demo", return_value=b"demo")
     @patch.object(sdk.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
+    def test_original_contact_request_and_navigation_are_separate(self, run, read):
+        from android_entry import encode
+        import android_contacts as contacts
+        search = encode("search", "ada")
+        for option, target, wire in (("--contact-query", contacts.COMPONENT, search),
+                                     ("--contact-card", contacts.CARD_COMPONENT, contacts.card_wire())):
+            with patch("sys.argv", ["tool", "--app", "contacts", option, "--capture"]), \
+                    patch.dict("os.environ", BNDROID_APK_ENTRY=search, BNDROID_APK_SDK_CONTACTS="1",
+                               BNDROID_APK_CONTACT_SEARCH="1", BNDROID_APK_VCARD="file.vcf"):
+                self.assertEqual(sdk.main(), 0)
+            env = run.call_args.kwargs["env"]
+            self.assertNotIn("BNDROID_APK_SDK_CONTACTS", env)
+            self.assertNotIn("BNDROID_APK_CONTACT_SEARCH", env)
+            self.assertEqual(env["BNDROID_APK_ENTRY"], wire)
+            self.assertEqual(run.call_args.args[0][-2], target)
+            if option == "--contact-card":
+                self.assertEqual(env["BNDROID_APK_VCARD_SHA256"], contacts.EXAMPLE["sha256"])
+            else:
+                self.assertEqual(env["BNDROID_APK_VCARD"], "file.vcf")
+
+    @patch.object(sdk, "read_demo", return_value=b"demo")
+    @patch.object(sdk.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
     def test_contacts_requests_an_isolated_profile_only_for_its_own_guest(self, run, read):
         for mode in ("--window", "--capture"):
             with patch("sys.argv", ["tool", "--app", "contacts", mode]), \

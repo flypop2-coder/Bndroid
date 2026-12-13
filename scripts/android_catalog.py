@@ -496,7 +496,9 @@ def catalog_proof(text, package, *, before_frame=False):
             or not contacts_proof(text, stage, entries[1][0], package)
             or not loopback_proof(text, stage, entries[1][0], package)):
         return False
-    if not network_catalog_proof(text, stage, package):
+    from android_entry import profile as entry_proof
+    if (not network_catalog_proof(text, stage, package)
+            or not entry_proof(package, stage, text, entries[1][0], before_frame)):
         return False
     if any(stage.get(key) != package.get(key) for key in ("timezone", "locale")):
         return False
