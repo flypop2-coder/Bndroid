@@ -58,6 +58,12 @@ class FlagTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     config.entries("system", changed)
 
+    def test_duplicate_defaults_cannot_override_another_container(self):
+        data = {config.guest(c, m): value for c in config.CONTAINERS
+                for m, value in zip(config.MEMBERS, sample(c))}
+        with patch.object(config, "REQUIRED", set()), self.assertRaises(ValueError):
+            config.prepare(data)
+
     def test_guest_samples_and_provenance_are_bound_to_each_other(self):
         data, files = {}, {}
         required = sorted(config.REQUIRED)
@@ -68,19 +74,22 @@ class FlagTests(unittest.TestCase):
                 data[config.guest(container, member)] = value
                 files[path] = dict(source_path=path, sha256=hashlib.sha256(value).hexdigest(),
                                    source_image_sha256="a" * 64)
-        probe, facts = config.prepare(data)
+        factory = config.prepare(data)
+        probe, facts = factory.probe, factory.facts
+        self.assertIs(factory.defaults[required[0] + ".demo"], False)
+        self.assertIs(factory.defaults[required[1] + ".demo"], True)
         self.assertEqual(facts["flags"], len(config.CONTAINERS))
         self.assertTrue(probe.startswith(required[0].encode() + b"\tdemo\t0\n"))
         source = dict(files=files, services=dict(source_image_sha256="a" * 64), apk=dict(aconfig=facts))
         spec = "system/etc/bndroid-package.properties"
         data[spec] = b"locale=zh-CN\n"
         package = dict(inputs={spec: hashlib.sha256(data[spec]).hexdigest()})
-        config.install(data, package, source)
+        config.install(data, package, source, factory)
         self.assertEqual(package["inputs"][spec], hashlib.sha256(data[spec]).hexdigest())
         self.assertEqual(data[config.PROBE], probe)
         self.assertIn(b"aconfig_count=27\n", data[spec])
         with self.assertRaises(ValueError):
-            config.install(data, package, source)
+            config.install(data, package, source, factory)
         config.check_source(source, package)
         good = dict(aconfig=str(facts["samples"]) + "/" + facts["sample_sha256"])
         self.assertTrue(config.verified(good, package))

@@ -202,6 +202,25 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(any(p.get("device_grants") for p in profiles))
         self.assertFalse(any(t in (ime, tasks, devices) for p in profiles for _, t in p["service_grants"]))
 
+    def test_split_permissions_follow_factory_flags_in_platform_order(self):
+        def rule(name, other, flag=""):
+            attr = f' featureFlag="{flag}"' if flag else ""
+            return (f'<split-permission name="{name}"{attr} targetSdk="36">'
+                    f'<new-permission name="{other}"/></split-permission>')
+
+        def parcel(*rules, **defaults):
+            return split_permissions("<permissions>" + "".join(rules) + "</permissions>", defaults)
+
+        first = rule("one", "two")
+        onward = rule("two", "three", "sensors")
+        inverse = rule("three", "four", "!sensors")
+        missing = rule("one", "local", "!unknown")
+        self.assertEqual(parcel(first, onward, inverse, missing, sensors=True),
+                         parcel(first, rule("two", "three")))
+        self.assertEqual(parcel(first, onward, inverse, missing, sensors=False),
+                         parcel(first, rule("three", "four")))
+        self.assertEqual(parcel(first, onward, inverse, missing), parcel(first))
+
     def test_platform_split_permissions_preserve_utf16_padding_and_target(self):
         xml = """<permissions>
           <split-permission name="a"><new-permission name="bc"/></split-permission>

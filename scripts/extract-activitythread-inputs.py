@@ -111,7 +111,7 @@ def main():
             for path in APK_INPUTS:
                 pull(path)
             # Validate all tables together before switching the cache manifest.
-            _, flags = prepare({dest: pull(path).read_bytes() for path, dest in DESTINATIONS.items()})
+            flags = prepare({dest: pull(path).read_bytes() for path, dest in DESTINATIONS.items()}).facts
             payloads = dict(receipt.get("apk", {}).get("apex_payloads", {}))
             payloads.update({key: digest(path) for key, path in offline.apexes.items()})
             receipt["apk"] = dict(inputs=list(APK_INPUTS), source_image_sha256=source_hash,

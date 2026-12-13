@@ -102,6 +102,39 @@ override or OTA staging. The phone image has no `android.xr` package
 in these tables, so its missing-package warning remains visible. Device
 feature declarations and permission grants are separate.
 
+## Target SDK permission splits
+
+For each APK session, the runner uses the verified factory values to
+select the `split-permission` rules in the SDK's `platform.xml`. The
+manager supplies them to Android's manifest parser in their original
+order through `IPermissionManager.getSplitPermissions()`. Android
+applies a rule only below its target SDK threshold. The package service
+preserves the parser's `implicitPermissions` in the public
+`PackageInfo.REQUESTED_PERMISSION_IMPLICIT` bits. An explicit declaration
+stays explicit even if a split would also add it.
+
+On this image the replacement of body sensor permissions is enabled.
+The local network flag has no entry. An APK declaring only
+`BODY_SENSORS` and `INTERNET` therefore has the following behavior.
+
+| Target SDK | Implicit sensor declarations | Granted sensor permissions |
+| --- | --- | ---: |
+| 32 | `BODY_SENSORS_BACKGROUND`, `health.READ_HEART_RATE`, `health.READ_HEALTH_DATA_IN_BACKGROUND` | 0 |
+| 36 | None | 0 |
+
+The first row depends on a chain. Android adds background sensors below
+API 33, then uses both sensor declarations for the API 36 rules. No
+`ACCESS_LOCAL_NETWORK` permission is added in either case. Missing flags
+are skipped. Permission metadata alone gives no sensor access.
+
+Run `scripts/check-android-permission-splits.sh` to build the
+[two test APKs](../../../fixtures/art-runtime/permissions) and start
+each on a separate temporary disk. The same application class reads
+its own package record and checks all four denials through both
+`Context.checkSelfPermission` and `PackageManager.checkPermission`.
+The host checks the APK digest, application process ID, target version
+and normal launch evidence for each run.
+
 ## Configuration APKs
 
 Use a folder containing `base.apk` and up to 16 matching configuration or
@@ -366,10 +399,8 @@ rejects a supplied boot record.
   manager agree on the package, target SDK, version, launcher, UID and digest.
   Its DEX is absent from the target application's classpath.
 * The manager supplies the original platform split-permission metadata
-  through the permission service. The session still skips split
-  permission rules gated by a feature flag. Two BODY_SENSORS rules
-  in this SDK therefore remain outside the permission metadata even
-  though their factory flag is enabled. The parser uses the original AIDL proxy to
+  through the permission service, including [rules enabled by the
+  SDK image](#target-sdk-permission-splits). The parser uses the original AIDL proxy to
   serialize the bind request, including a read-only application shared
   memory descriptor populated with the session's device features.
   Binder duplicates that descriptor into the manager. The manager retains

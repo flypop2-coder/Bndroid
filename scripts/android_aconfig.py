@@ -2,6 +2,7 @@
 import hashlib
 import re
 import struct
+from typing import NamedTuple
 
 
 PLATFORM = ("system", "system_ext", "vendor", "product")
@@ -124,17 +125,25 @@ def input_digest(files):
     return digest.hexdigest()
 
 
+class FactoryFlags(NamedTuple):
+    defaults: dict
+    probe: bytes
+    facts: dict
+
+
 def prepare(inputs):
-    """Bind independent samples to the files Android will actually read."""
+    """Decode once for system policy and independent Android API samples."""
     samples = {}
-    total = 0
+    defaults = {}
     for container in CONTAINERS:
         values = entries(container, [inputs[guest(container, m)] for m in MEMBERS])
-        total += len(values)
         # Probe enabled and disabled values where present, plus packages
         # previously reported missing by the Framework during app startup.
         covered = set()
         for key, value in sorted(values.items()):
+            name = ".".join(key)
+            require(name not in defaults)
+            defaults[name] = bool(value)
             if value not in covered or key[0] in REQUIRED:
                 require(key not in samples)
                 samples[key] = value
@@ -143,14 +152,15 @@ def prepare(inputs):
     probe = "".join(f"{pkg}\t{flag}\t{v}\n" for (pkg, flag), v in sorted(samples.items())).encode("ascii")
     require(0 < len(probe) <= 65536)
     files = {p: {"sha256": hashlib.sha256(inputs[d]).hexdigest()} for p, d in DESTINATIONS.items()}
-    return probe, dict(files_sha256=input_digest(files), sample_sha256=hashlib.sha256(probe).hexdigest(),
-                       containers=len(CONTAINERS), flags=total, samples=len(samples))
+    facts = dict(files_sha256=input_digest(files), sample_sha256=hashlib.sha256(probe).hexdigest(),
+                 containers=len(CONTAINERS), flags=len(defaults), samples=len(samples))
+    return FactoryFlags(defaults, probe, facts)
 
 
-def install(inputs, package, provenance):
+def install(inputs, package, provenance, factory):
     """Attach the check to the verified system assembly, independently of APK admission."""
     properties = "system/etc/bndroid-package.properties"
-    probe, facts = prepare(inputs)
+    probe, facts = factory.probe, factory.facts
     require(facts == provenance["apk"].get("aconfig"))
     require(PROBE not in inputs and "aconfig" not in package)
     require(package["inputs"][properties] == hashlib.sha256(inputs[properties]).hexdigest())

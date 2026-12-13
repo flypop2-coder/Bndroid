@@ -90,7 +90,10 @@ It reads a bounded sample from the SDK through the public Android
 flag API. This runs once in the short-lived parser. The target app
 starts its own Framework on the same read-only tables. The host checks
 that both processes report the same flag packages from all 23 APEX
-modules before application attachment.
+modules before application attachment. The permission service uses the
+same defaults for [target SDK permission splits](../../docs/milestones/androidbox/APK_BINDING.md#target-sdk-permission-splits).
+The parser passes implicit declarations through to PackageInfo. The
+session grant checks remain separate.
 
 The version 22 handoff includes a verified [session catalog](java/SessionCatalog.java).
 For larger apps [PackageStage](java/PackageStage.java) splits the completed

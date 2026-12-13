@@ -20,7 +20,7 @@ else:
     from android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
 
 
-def split_permissions(xml):
+def split_permissions(xml, defaults=None):
     """Parcel typed-list body for IPermissionManager.getSplitPermissions."""
     def string(value):
         if not re.fullmatch(r"[A-Za-z0-9_.]{1,255}", value):
@@ -30,9 +30,15 @@ def split_permissions(xml):
 
     entries = []
     for rule in ET.fromstring(xml).findall("split-permission"):
-        # No optional permission feature flags are activated by this product.
-        if "featureFlag" in rule.attrib:
-            continue
+        # Preserve XML order for chained splits. Unknown flags cannot
+        # opt the application into a new permission, even when inverted.
+        flag = rule.get("featureFlag")
+        if flag is not None:
+            inverted = flag.startswith("!")
+            key = flag[1:] if inverted else flag
+            enabled = defaults.get(key) if defaults and key else None
+            if enabled is None or enabled == inverted:
+                continue
         children = [string(child.attrib["name"]) for child in rule.findall("new-permission")]
         threshold = int(rule.get("targetSdk", "10001"))
         if not children or not 0 < threshold <= 10001:
@@ -306,7 +312,7 @@ def verified_folder(source, tools):
     return data, libs, signers, badging, xml, splits
 
 
-def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
+def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defaults=None):
     sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
                or Path.home() / "Library/Android/sdk")
     tools = sdk / "build-tools/36.1.0"
@@ -399,7 +405,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
         app + "/base.apk": data,
         "system/p.dex": (work / "stage/dex/classes.dex").read_bytes(),
         "system/etc/bndroid-package.properties": props.encode("ascii"),
-        "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"]),
+        "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"], defaults),
     }
     if contact_data is not None:
         files[GUEST] = contact_data

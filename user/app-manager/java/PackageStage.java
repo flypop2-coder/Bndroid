@@ -161,6 +161,15 @@ public final class PackageStage {
                     && Arrays.equals(app.splitPublicSourceDirs, pkg.applicationInfo.splitPublicSourceDirs),
                     "incomplete installed splits");
         }
+        // The legacy generator drops implicitPermissions. Preserve the
+        // parser's decisions, including chained splits and explicit overrides.
+        if (pkg.requestedPermissions != null) {
+            HashSet<?> implicit = new HashSet<>((List<?>) type.getField("implicitPermissions").get(parsed));
+            for (int i = 0; i < pkg.requestedPermissions.length; ++i) {
+                if (implicit.contains(pkg.requestedPermissions[i]))
+                    pkg.requestedPermissionsFlags[i] |= PackageInfo.REQUESTED_PERMISSION_IMPLICIT;
+            }
+        }
         SplitStage.checkComponents(pkg, spec);
         require(pkg.activities != null, "no installed launchable activities for user 0");
         return pkg;

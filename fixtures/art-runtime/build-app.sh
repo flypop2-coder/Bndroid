@@ -32,6 +32,19 @@ align_and_sign() {
     --v4-signing-enabled false --out "$output" "$aligned"
 }
 
+if [[ "${1:-}" == --permissions ]]; then
+  SOURCE="$ROOT/fixtures/art-runtime/permissions"
+  mkdir -p "$OUT/classes" "$OUT/dex"
+  javac --release 8 -classpath "$ANDROID" -d "$OUT/classes" "$SOURCE/"*.java
+  "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/dex" "$OUT/classes/org/bndroid/permissions/"*.class
+  for target in 32 36; do
+    "$TOOLS/aapt2" link -I "$ANDROID" -o "$OUT/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
+      --min-sdk-version 28 --target-sdk-version "$target"
+    sign_app "$OUT" "$OUT/permissions-$target.apk"
+  done
+  exit 0
+fi
+
 if [[ "${1:-}" == --address ]]; then
   SOURCE="$ROOT/fixtures/art-runtime/address"
   mkdir -p "$OUT/generated" "$OUT/classes" "$OUT/dex"

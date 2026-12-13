@@ -11,7 +11,7 @@ import zipfile
 
 from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
 from android_apk_input import archive_capacity, include_apk
-from android_aconfig import DESTINATIONS, install as install_flags
+from android_aconfig import DESTINATIONS, install as install_flags, prepare as prepare_flags
 from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS,
                                      framework_inputs_complete, service_inputs_complete)
 
@@ -263,9 +263,10 @@ def main():
         del inputs["system/framework/bndroid-probe.dex"]
     directories = ["data", "data/dalvik-cache", "system/etc", "apex/com.android.tzdata"]
     if bind_apk:
+        factory = prepare_flags(inputs)
         package = include_apk(inputs, args.dex.parent, contract, properties["persist.sys.timezone"],
-                              properties["persist.sys.locale"])
-        install_flags(inputs, package, provenance)
+                              properties["persist.sys.locale"], defaults=factory.defaults)
+        install_flags(inputs, package, provenance, factory)
         # The application gets a process-owned temporary volume. No writable
         # paths or private package directories are published in the archive.
         directories += ["data/user/0", "data/user_de/0", "data/data"]

@@ -2,6 +2,23 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Target SDK permission splits — December 13, 2026
+
+The package manager now retains Android's implicit permission bits and
+supplies enabled platform splits in the original XML order. The
+[permission check](docs/milestones/androidbox/APK_BINDING.md#target-sdk-permission-splits)
+uses a separate pair of signed APKs with the same application code.
+
+- Target 32 in `check.lh619v` read three implicit sensor permissions.
+- Target 36 in `check.sVyIyb` read no implicit sensor permissions.
+- Both apps observed four denials through both permission APIs, no grant
+  bits and no implicit local network access. Each run reaped 17 workers,
+  left its base disk unchanged and finished with no unsupported calls,
+  bad addresses, open files or live anonymous mappings.
+
+All 211 host script tests passed. The earlier eight capture sessions
+predate this change.
+
 ## Factory Aconfig defaults in Android 16 — December 13, 2026
 
 The APK runner reads 2,722 boolean defaults from the SDK image. Four
