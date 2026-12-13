@@ -5,3 +5,6 @@ This product includes Bndroid Sans Raster font data derived from font software
 licensed under the SIL Open Font License, Version 1.1. See
 LICENSES/OFL-1.1-Bndroid-Sans-Raster.txt and LICENSES/OFL-1.1.txt for the font
 license text.
+
+The Bndroid preview contains Mandarin reading data generated using ICU 78.3
+(Han-Latin). Copyright © 2016-2025 Unicode, Inc. See LICENSES/Unicode-3.0.txt.

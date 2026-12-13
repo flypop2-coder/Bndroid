@@ -116,6 +116,11 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(four.count("<img "), 33)
             self.assertIn("../check.clock/elapsed.png", four)
             self.assertIn("持续走时", four)
+            records[1][1]["checks"].append("pinyin")
+            records[1][2]["pinyin.png"] = "9" * 64
+            chinese = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(chinese.count("<img "), 26)
+            self.assertLess(chinese.index("拼音选词"), chinese.index("输入「你好」"))
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

@@ -30,7 +30,7 @@ ALL_DEMOS = {**DEMOS, "clock": ("原版时钟", "com.google.android.deskclock", 
 HINTS = {
     "paint": "在画布上按住鼠标拖动绘画。",
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
-    "notes": "英文键盘输入，Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
+    "notes": "F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
     "apk": "仅限你信任的签名 APK 或配置包目录。依赖其他系统服务的应用可能无法启动。",
 }
@@ -268,7 +268,7 @@ def menu():
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
-        print("  2  随手记          键盘输入和历史版本")
+        print("  2  随手记          拼音输入和历史版本")
         print("  3  计数器          原生库、页面跳转和结果回传")
         print("  4  本地 APK        打开可信签名 APK 或含 base.apk 的文件夹")
         print("  5  统一验收        顺序运行前三项，保存截图和报告")

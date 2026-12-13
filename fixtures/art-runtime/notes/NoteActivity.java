@@ -157,7 +157,7 @@ public final class NoteActivity extends Activity {
         }
         state.setText(wrote ? R.string.saved : R.string.restored);
         if (BuildConfig.CAPTURE && row.text.contentEquals(body.getText())) {
-            String expected = number == 1 ? "Bndroid" : "Bndroid\n42";
+            String expected = number == 1 ? "Bndroid" : "Bndroid\n42你好";
             if (total > 2 || !expected.equals(row.text))
                 throw new IllegalStateException("Wrong notebook version");
             String action = wrote ? (total == 1 ? "FIRST" : "SAVED") :

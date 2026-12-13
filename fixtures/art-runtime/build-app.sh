@@ -37,7 +37,7 @@ if [[ "${1:-}" == --preview ]]; then
   mkdir -p "$OUT/preview/classes" "$OUT/preview/dex"
   "$TOOLS/aapt2" link -o "$OUT/preview/unsigned.apk" --manifest "$ROOT/user/app-manager/preview/AndroidManifest.xml" \
     -I "$ANDROID" --rename-instrumentation-target-package "$2"
-  javac --release 8 -classpath "$ANDROID" -d "$OUT/preview/classes" "$ROOT/user/app-manager/preview/"*.java
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/preview/classes" "$ROOT/user/app-manager/preview/"*.java
   "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/preview/dex" "$OUT/preview/classes/org/bndroid/preview/"*.class
   sign_app "$OUT/preview" "$OUT/preview.apk"
   exit 0

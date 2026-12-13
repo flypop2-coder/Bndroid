@@ -189,6 +189,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Provide foreground-only JobScheduler and ShortcutManager behavior. Decline submissions, report empty lists and verify namespace queries and cancellation.
 - [x] Verify explicit same-process service starts and bindings, repeated starts, stopSelfResult, shared and null Binder publications, rebind and session teardown.
 - [ ] Add process-independent alarm delivery, long-lived background policy, foreground services and cross-process service connections.
+- [x] Offer offline Mandarin Pinyin selection, paging and cancellation in ordinary Android text editors, with mixed Chinese and English clipboard and SQLite coverage.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
 - [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.

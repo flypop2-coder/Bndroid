@@ -178,13 +178,14 @@ def apk_status(text, package, attached, client, exits):
                 return "missing-window-metrics"
         ordered.extend([connected, "APK_FRAME seq=1 "])
         if package.get("notes_demo") and package["screen"] == "capture":
-            from android_notes import ACTIONS, CLIP_KEYS, KEYS, database_proof, editor_proof, toast_proof
+            from android_notes import ACTIONS, database_proof, editor_proof, entry_keys, toast_proof
             clipboard = int(package["version"]) >= 3
-            events = len(CLIP_KEYS if clipboard else KEYS)
+            pinyin = int(package["version"]) >= 6
+            events = len(entry_keys(clipboard, pinyin))
             keyboard = parse_marker(text, "APK_KEYBOARD")
             if (not keyboard or keyboard.get("display") != "0" or keyboard.get("events") != str(events)
                     or closed.get("touches") != str(len(ACTIONS)) or count != 0
-                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard)):
+                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard, pinyin)):
                 return "missing-keyboard-proof"
             if not database_proof(text, entries[1][0]):
                 return "missing-sqlite-io"
@@ -769,6 +770,8 @@ def main():
                "notes_keyboard_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
                "notes_clipboard_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 3
                                                 and status == "framework-apk-passed"),
+               "notes_pinyin_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 6
+                                              and status == "framework-apk-passed"),
                "notes_toast_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 4
                                             and status == "framework-apk-passed"),
                "notes_sqlite_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),

@@ -181,12 +181,14 @@ away. Each operation closes the database and a fresh connection reads the
 selected revision. F12 ends the session and releases the private files. Do not use
 the demo for sensitive information or notes that need to survive a reboot.
 
-In capture mode QEMU sends 22 keys and shortcuts. The first line is
+In capture mode QEMU sends 37 keys and shortcuts. The first line is
 copied, deleted and pasted. After a line break and a Backspace correction,
-the capture cuts both lines, pastes them, undoes the paste and redoes it.
+the capture opens Pinyin, cancels one spelling, types `nihao`, changes pages
+and selects 你好. It cuts both lines, pastes them, undoes the paste and redoes it.
 Six taps save the first line, save the completed two-line version, clear,
 restore and navigate in both directions. The
-host captures each stage and compares the two text regions without the
+host checks that the candidate strip is visible before selection, then
+compares Latin letters, digits and Chinese text separately without the
 blinking cursor. The capture build checks the full text of both versions
 after separate commits, rolled-back deletes and database reopens. It
 requires WAL mode and a successful SQLite integrity check. The kernel
@@ -206,7 +208,40 @@ password transformation and editability before copying or cutting. Its own
 undo history handles Ctrl+Z and Ctrl+Y. Navigation uses Android KeyEvents. The adapter checks focus before each keystroke and
 closes its connection on a change of editor, pause or teardown. App output and screenshot files can contain text.
 The broker reports counts and frame sequence numbers without raw key codes.
-There is no system IME, composition or locale-aware keyboard mapping.
+The preview provides local Pinyin composition. A system IME, on-screen
+keyboard, host input methods and automatic layout switching remain open.
+
+### Typing Chinese
+
+Focus a plain text field and press **F2** (Fn + F2 on some keyboards) or
+**Ctrl + Space** if the host forwards it. A 中 indicator appears. Type
+`nihao`, then press **Space** or **1** to enter 你好.
+
+| Key | While composing |
+| --- | --- |
+| 1–5 or click a candidate | Commit the selection and keep any remaining syllables |
+| Left / Right, minus / equals or click ‹ / › | Move between pages |
+| Backspace | Erase the last letter |
+| Enter | Insert the spelling as typed |
+| Esc | Discard pending letters before Android Back |
+| F2 | Discard pending letters and switch to the physical US layout |
+
+Use `v` for ü and an apostrophe for explicit syllable boundaries, as in
+`lv` and `xi'an`. Shift and Ctrl shortcuts interrupt composition. Tapping
+outside the strip cancels the spelling. Moving focus to another editor
+discards the input state. Password, URI, email and numeric fields are
+excluded. A candidate is sent through the editor's real Android
+InputConnection only on selection. Pending spelling stays in the preview
+and is visible in screenshots. The preview logs mode changes and selection
+events without the text.
+
+The [dictionary](../../../user/app-manager/preview/PinyinData.java) includes
+6,763 GB2312 characters and a short phrase list. It accepts up to 24
+letters and separators, without tones, adaptive ranking or network lookup.
+For uncommon words, select one syllable at a time. Normal builds consume
+the checked-in table. Maintainers can regenerate it with
+`python3 scripts/generate_pinyin.py` when ICU 78.3 uconv is available on
+PATH. See [Unicode-3.0](../../../LICENSES/Unicode-3.0.txt).
 
 ### Session clipboard
 

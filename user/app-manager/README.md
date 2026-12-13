@@ -147,6 +147,11 @@ provider handles. The preview separately admits one input method client
 on display 0. The client and fallback connection are released at teardown.
 The broker forwards physical keyboard input to the preview's focused
 editor. This local InputConnection is independent of a system IME.
+The [Pinyin strip](preview/PinyinBar.java) is opt-in for ordinary text
+fields. It keeps up to 24 letters and separators in the preview and
+commits the chosen text through that same connection. Loss of editor
+focus or Activity pause discards composition. The preview checks the
+live TextView transformation and input flags before displaying candidates.
 
 The preview also registers the platform `input` service. Only the admitted
 app can enumerate its two static devices, query keyboard capabilities and

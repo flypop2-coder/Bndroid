@@ -54,7 +54,7 @@ final class ClipCheck implements ClipboardManager.OnPrimaryClipChangedListener {
                 Log.i("bndroid-notes", "NOTE_CLIP_COPIED changes=1");
                 break;
             case 2:
-                requireText("Bndroid\n42");
+                requireText("Bndroid\n42你好");
                 if (body.length() != 0) throw new IllegalStateException("Cut did not clear the editor");
                 Log.i("bndroid-notes", "NOTE_CLIP_CUT changes=2");
                 break;

@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Offline Mandarin input in Android editors — December 13, 2026
+
+The [preview keyboard](user/app-manager/preview/Keyboard.java) offers
+[full Pinyin](docs/milestones/androidbox/APK_PREVIEW.md#typing-chinese)
+on a physical US keyboard. Its bounded candidate strip works locally on
+the software display. A system IME and touch keyboard remain open.
+
+The first screenshot comparison in check.FwVYBk assumed the digit baseline
+stayed fixed. Android moved it down nine pixels after Chinese font fallback.
+The revised check compares pending input to a frame taken just before F2
+and checks the final mixed text across editing and database operations.
+The v6 notebook capture check.RNzYKl verified cancellation, navigation
+through candidates, number-key selection, clipboard, undo, redo and two
+SQLite revisions. The guest presented 69 frames for 37 keyboard events
+and six taps. It reaped all 21 threads. The run saved 13 screenshots
+and the host suite passed 115 tests. Touch selection and the Ctrl + Space
+shortcut were outside this capture.
+
 ## Android ParcelFileDescriptor transports — December 13, 2026
 
 The [poll hub](kernel/src/linux_poll/local.rs) supports pipe2 and

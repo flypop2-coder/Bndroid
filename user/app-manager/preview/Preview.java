@@ -181,6 +181,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         try {
             root.draw(canvas);
             if (!panels.draw(canvas, this)) return;
+            keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
         } finally {
             canvas.setBitmap(null);
@@ -230,7 +231,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 if (scan == 1) {
                     // No predictive animation on the software display. Esc
                     // still reaches app overrides and the fragment back stack.
-                    if (value == 1 && !panels.back()) current.onBackPressed();
+                    if (value == 1 && !keyboard.back() && !panels.back()) current.onBackPressed();
                 } else {
                     keyboard.send(current, panels.keyboardWindow(), scan, meta, value == 2);
                 }
@@ -240,6 +241,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             int x = reply.readInt(), y = reply.readInt();
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
+            if (keyboard.touch(action, x, y)) return true;
             long now = SystemClock.uptimeMillis();
             if (action == MotionEvent.ACTION_DOWN) {
                 window.touchMode(true);
@@ -265,6 +267,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (surface == null) attach();
             if (window == null) activate();
             View root = current.getWindow().getDecorView();
+            boolean editorChanged = keyboard.refresh(current, panels.keyboardWindow());
             if (!switching && !pendingInput && input()) {
                 // Let View's main-thread click and invalidation callbacks
                 // run before publishing the frame for this input packet.
@@ -275,7 +278,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (current == null || current.isFinishing()) return;
             boolean overlayChanged = toasts.poll(grant);
             boolean panelChanged = panels.invalidated();
-            if (switching || pendingInput || overlayChanged || panelChanged || window.invalidated()) draw(root);
+            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || window.invalidated())
+                draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
         } catch (Exception error) {

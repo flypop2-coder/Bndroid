@@ -1,24 +1,29 @@
 import unittest
 
 from android_notes import (ACTIONS, CLIP_CLEARED, CLIP_COPIED, CLIP_CUT, CLIP_KEYS, CLIP_READY,
-                           DATABASE, KEYS, SPLIT, database_proof, editor_proof, text_lines, toast_proof,
-                           verify_text, verify_toast)
+                           CUT, DATABASE, PINYIN_KEYS, SPLIT, database_proof, editor_proof, entry_keys, text_lines, toast_proof,
+                           verify_pinyin, verify_text, verify_toast)
 
 
 class EditorProofTests(unittest.TestCase):
     def setUp(self):
         self.trace(False)
 
-    def trace(self, clipboard):
+    def trace(self, clipboard, pinyin=False):
         prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-notes message="
         self.log = prefix + CLIP_READY + "\n" if clipboard else ""
-        keys = CLIP_KEYS if clipboard else KEYS
+        keys = entry_keys(clipboard, pinyin)
+        preview = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PINYIN_"
+        ime = {len(CLIP_KEYS) - len(CUT): "MODE enabled=1", PINYIN_KEYS.index("esc"): "CANCEL",
+               PINYIN_KEYS.index("1"): "COMMIT", len(PINYIN_KEYS) - len(CUT) - 1: "MODE enabled=0"}
         self.frames = 1
         events = 0
         for n, (_, action, details) in enumerate(ACTIONS, 1):
             while events < (SPLIT if n == 1 else len(keys)):
                 if keys[events] in ("ctrl+c", "ctrl+x"):
                     self.log += prefix + (CLIP_COPIED if keys[events] == "ctrl+c" else CLIP_CUT) + "\n"
+                if pinyin and events in ime:
+                    self.log += preview + ime[events] + "\n"
                 events += 1
                 self.frames += 1
                 self.log += f"APK_KEY_FRAME seq={self.frames} events={events}\n"
@@ -53,6 +58,39 @@ class EditorProofTests(unittest.TestCase):
             row = next(line for line in self.log.splitlines(keepends=True) if marker in line)
             for replacement in ["", row * 2, row.replace("pid=42", "pid=43")]:
                 self.assertFalse(editor_proof(self.log.replace(row, replacement), "42", self.frames, True))
+
+    def test_pinyin_uses_only_its_editor_and_expected_events(self):
+        self.trace(True, True)
+        self.assertTrue(editor_proof(self.log, "42", self.frames, True, True))
+        self.assertFalse(editor_proof(self.log, "42", self.frames, True))
+        for line in self.log.splitlines(keepends=True):
+            if "PREVIEW_PINYIN_" in line:
+                for replacement in ("", line * 2, line.replace("pid=42", "pid=8"), line + "missing"):
+                    self.assertFalse(editor_proof(self.log.replace(line, replacement),
+                                                  "42", self.frames, True, True))
+        swapped = self.log.replace("COMMIT", "CANCEL")
+        self.assertFalse(editor_proof(swapped, "42", self.frames, True, True))
+
+    def test_chinese_region_is_blank_during_composition_and_round_trips_after_choice(self):
+        blank = bytes(720 * 1600 * 3)
+        with self.assertRaises(RuntimeError):
+            verify_pinyin(blank)
+        empty = text_lines(blank, True)
+        sample = bytearray(blank)
+        sample[350 * 2160 + 125 * 3] = 92
+        first = text_lines(sample, True)
+        sample[399 * 2160 + 112 * 3] = 66
+        composing = text_lines(sample, True)
+        sample[399 * 2160 + 112 * 3] = 0
+        sample[408 * 2160 + 112 * 3] = 66
+        sample[399 * 2160 + 147 * 3] = 95
+        full = text_lines(sample, True)
+        stages = dict(first=first, previous=first, digits=composing, pinyin=composing, saved=full, typed=full,
+                      cleared=empty, latest=full, restored=full, pasted=full, undone=empty, cut=empty)
+        verify_text(stages)
+        for key in ("typed", "digits", "pinyin", "restored", "pasted", "latest"):
+            with self.assertRaises(RuntimeError):
+                verify_text(dict(stages, **{key: full if key in ("pinyin", "digits") else composing}))
 
     def test_both_lines_must_change_and_restore_without_the_caret(self):
         screen = bytearray(720 * 1600 * 3)

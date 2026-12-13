@@ -12,6 +12,12 @@ CUT = ("ctrl+a", "ctrl+x", "ctrl+v", "ctrl+z", "ctrl+y")
 CLIP_KEYS = KEYS[:SPLIT] + COPY + KEYS[SPLIT:] + CUT
 CLIP_STEPS = {len(CLIP_KEYS) - 5: "typed", len(CLIP_KEYS) - 3: "cut",
               len(CLIP_KEYS) - 2: "pasted", len(CLIP_KEYS) - 1: "undone"}
+# Cancel one composition, then page out and back before committing the phrase.
+COMPOSE = ("f2", "n", "i", "x", "backspace", "esc", "n", "i", "h", "a", "o",
+           "right", "left", "1", "f2")
+PINYIN_KEYS = CLIP_KEYS[:-len(CUT)] + COMPOSE + CUT
+PINYIN_STEPS = {n + len(COMPOSE): label for n, label in CLIP_STEPS.items()}
+PINYIN_STEPS[len(PINYIN_KEYS) - len(CUT) - 2] = "pinyin"
 CLIP_READY = "NOTE_CLIP_READY unicode=1 html_rejected=1 empty=1"
 CLIP_COPIED = "NOTE_CLIP_COPIED changes=1"
 CLIP_CUT = "NOTE_CLIP_CUT changes=2"
@@ -25,12 +31,28 @@ ACTIONS = (("save", "first", " version=1 total=1"),
 DATABASE = "NOTE_SQLITE_OK wal=1 reopen=1 rollback=1 integrity=1 versions=2"
 
 
-def editor_proof(text, pid, frames, clipboard=False):
+def entry_keys(clipboard, pinyin):
+    return PINYIN_KEYS if pinyin else CLIP_KEYS if clipboard else KEYS
+
+
+def editor_proof(text, pid, frames, clipboard=False, pinyin=False):
     keys = list(re.finditer(r"^APK_KEY_FRAME seq=(\d+) events=(\d+)$", text, re.MULTILINE))
-    count = len(CLIP_KEYS if clipboard else KEYS)
+    count = len(entry_keys(clipboard, pinyin))
     if len(keys) != count or [int(k[2]) for k in keys] != list(range(1, count + 1)):
         return False
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-notes message="
+    if pinyin:
+        prefix_ime = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PINYIN_"
+        start = len(CLIP_KEYS) - len(CUT)
+        expected = ((0, "MODE enabled=1"), (COMPOSE.index("esc"), "CANCEL"),
+                    (COMPOSE.index("1"), "COMMIT"), (len(COMPOSE) - 1, "MODE enabled=0"))
+        markers = list(re.finditer(r"^ANDROID_LOG pid=\d+ .*?message=PREVIEW_PINYIN_.*$", text, re.MULTILINE))
+        if not clipboard or len(markers) != len(expected):
+            return False
+        for marker, (pos, action) in zip(markers, expected):
+            if (marker[0] != prefix_ime + action or
+                    not keys[start + pos - 1].start() < marker.start() < keys[start + pos].start()):
+                return False
     if clipboard:
         expected = [CLIP_READY, CLIP_COPIED, CLIP_CUT, CLIP_CLEARED]
         markers = list(re.finditer(r"^ANDROID_LOG pid=\d+ .*? tag=bndroid-notes message=NOTE_CLIP_.*$",
@@ -112,7 +134,7 @@ def database_proof(text, pid):
     return len(rows) == 1 and rows[0][0] == pid and int(rows[0][1]) > 0 and int(rows[0][2]) > 0
 
 
-def text_lines(pixels):
+def text_lines(pixels, pinyin=False):
     # The frozen 320 dpi notebook has a blinking caret immediately after
     # "42". Exclude its four columns, the action buttons and the status.
     if len(pixels) != 720 * 1600 * 3:
@@ -120,6 +142,9 @@ def text_lines(pixels):
     # Exclude the caret after the one-line first revision as well.
     first = b"".join(pixels[y*2160 + 80*3:y*2160 + 217*3] for y in range(323, 380))
     second = b"".join(pixels[y*2160 + 80*3:y*2160 + 123*3] for y in range(386, 435))
+    if pinyin:
+        hanzi = b"".join(pixels[y*2160 + 132*3:y*2160 + 199*3] for y in range(386, 435))
+        return first, second, hanzi
     return first, second
 
 
@@ -129,14 +154,35 @@ def verify_text(regions):
     if (any(regions[name] != typed for name in ("saved", "restored", "latest"))
             or any(a == b for a, b in zip(typed, regions["cleared"]))
             or previous != regions["first"] or previous[0] != typed[0]
-            or previous[1] != regions["cleared"][1]):
+            or previous[1:] != regions["cleared"][1:]):
         raise RuntimeError("Guest text regions do not match both saved notebook versions")
     if "cut" in regions and (regions["cut"] != regions["cleared"] or regions["undone"] != regions["cut"]
                              or regions["pasted"] != typed):
         raise RuntimeError("Guest clipboard, undo or redo did not match the editor")
+    if "pinyin" in regions:
+        # The CJK font raises the line height on commit. Compare preedit
+        # with the same ASCII-only layout, before F2 changed the overlay.
+        before = regions["digits"]
+        if (regions["pinyin"] != before or before[0] != typed[0]
+                or before[1] == previous[1] or before[2] != previous[2]):
+            raise RuntimeError("Uncommitted pinyin changed the notebook text")
 
 
-def edit(qmp, read, grab, deadline):
+def verify_pinyin(pixels):
+    # Teal panel, bright first candidate and dark glyphs inside its cell.
+    if len(pixels) != 720 * 1600 * 3:
+        raise ValueError("Unexpected pinyin framebuffer extent")
+
+    def count(x0, y0, x1, y1, rgb):
+        return sum(pixels[y*2160 + x0*3:y*2160 + x1*3].count(rgb) for y in range(y0, y1))
+
+    if (count(40, 1410, 680, 1470, bytes.fromhex("123e39")) < 28000
+            or count(40, 1484, 146, 1550, bytes.fromhex("a3f0ce")) < 4300
+            or count(70, 1496, 150, 1540, bytes.fromhex("123e39")) < 200):
+        raise RuntimeError("Missing pinyin candidate bar or first candidate")
+
+
+def edit(qmp, read, grab, deadline, pinyin=False):
     def wait(pattern, offset):
         limit = min(deadline, time.monotonic() + 12)
         while time.monotonic() < limit:
@@ -178,9 +224,10 @@ def edit(qmp, read, grab, deadline):
         pixels = grab(action)
         if touch == 2:
             verify_toast(visible, pixels)
-        regions[action] = text_lines(pixels)
+        regions[action] = text_lines(pixels, pinyin)
 
-    for count, key in enumerate(CLIP_KEYS, 1):
+    steps = PINYIN_STEPS if pinyin else CLIP_STEPS
+    for count, key in enumerate(entry_keys(True, pinyin), 1):
         if count == SPLIT + 1:
             click(1)
         offset = len(read())
@@ -192,9 +239,14 @@ def edit(qmp, read, grab, deadline):
         if key in ("ctrl+c", "ctrl+x"):
             step = CLIP_COPIED if key == "ctrl+c" else CLIP_CUT
             wait(prefix + "bndroid-notes message=" + step + "$", offset)
-        if count in CLIP_STEPS:
-            label = CLIP_STEPS[count]
-            regions[label] = text_lines(grab(label))
+        if pinyin and count == len(CLIP_KEYS) - len(CUT):
+            regions["digits"] = text_lines(grab("digits", save=False), True)
+        if count in steps:
+            label = steps[count]
+            pixels = grab(label)
+            if label == "pinyin":
+                verify_pinyin(pixels)
+            regions[label] = text_lines(pixels, pinyin)
     for touch in range(2, len(ACTIONS) + 1):
         click(touch)
     verify_text(regions)

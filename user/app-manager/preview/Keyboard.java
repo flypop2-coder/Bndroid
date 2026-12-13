@@ -1,6 +1,7 @@
 package org.bndroid.preview;
 
 import android.app.Activity;
+import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Log;
@@ -12,14 +13,16 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
-/** US keyboard on the software display. No host clipboard, dictionary or key logging. */
+/** Physical keyboard on the software display. No host clipboard or key logging. */
 final class Keyboard {
+    private final PinyinBar pinyin = new PinyinBar();
     private View owner;
     private InputConnection connection;
     private EditorInfo editor;
     private boolean reported;
 
     void close() {
+        pinyin.close();
         if (connection != null) connection.closeConnection();
         owner = null;
         connection = null;
@@ -70,6 +73,7 @@ final class Keyboard {
             case 52: return KeyEvent.KEYCODE_PERIOD;
             case 53: return KeyEvent.KEYCODE_SLASH;
             case 57: return KeyEvent.KEYCODE_SPACE;
+            case 60: return KeyEvent.KEYCODE_F2;
             case 102: return KeyEvent.KEYCODE_MOVE_HOME;
             case 103: return KeyEvent.KEYCODE_DPAD_UP;
             case 105: return KeyEvent.KEYCODE_DPAD_LEFT;
@@ -94,12 +98,37 @@ final class Keyboard {
         }
     }
 
+    private static boolean usable(View focus) {
+        return focus != null && focus.isAttachedToWindow() && focus.hasWindowFocus()
+                && focus.isEnabled() && focus.isShown() && focus.hasFocus();
+    }
+
+    boolean refresh(Activity activity, SoftwareWindow window) {
+        if (owner == null) return false;
+        boolean active = pinyin.active();
+        if (window == null || owner != window.focused(activity) || !usable(owner)) close();
+        else if (active && !PinyinBar.accepts(owner, editor.inputType)) pinyin.close();
+        return active && !pinyin.active();
+    }
+
+    boolean back() { return pinyin.cancel(); }
+
+    boolean touch(int action, int x, int y) {
+        return pinyin.touch(connection, action, x, y);
+    }
+
+    void draw(Canvas canvas, Activity activity, SoftwareWindow window) {
+        refresh(activity, window);
+        pinyin.draw(canvas, owner, window);
+    }
+
     void send(Activity activity, SoftwareWindow window, int scan, int modifiers, boolean repeat)
             throws ReflectiveOperationException {
         boolean shift = (modifiers & 1) != 0, ctrl = (modifiers & 2) != 0;
         boolean caps = (modifiers & 4) != 0;
         int code = keyCode(scan);
-        if (code == KeyEvent.KEYCODE_UNKNOWN) return;
+        if (code == KeyEvent.KEYCODE_UNKNOWN || window == null) return;
+        if (pinyin.active() && pinyin.key(connection, code, modifiers, repeat)) return;
         int direction = focusDirection(code, shift, ctrl);
         // The first navigation key out of touch mode can itself restore
         // default focus. Do not skip over that first focusable control.
@@ -109,8 +138,7 @@ final class Keyboard {
         }
         View focus = window.focused(activity);
         if (owner != focus) close();
-        if (focus == null || !focus.isAttachedToWindow() || !focus.hasWindowFocus()
-                || !focus.isEnabled() || !focus.isShown() || !focus.hasFocus()) {
+        if (!usable(focus)) {
             close();
             return;
         }
@@ -129,6 +157,8 @@ final class Keyboard {
                 | (caps ? KeyEvent.META_CAPS_LOCK_ON : 0);
         int value = map.get(code, meta);
         if (connection != null) {
+            if (!pinyin.active() && PinyinBar.accepts(focus, editor.inputType)
+                    && pinyin.key(connection, code, modifiers, repeat)) return;
             if (ctrl && !shift && code == KeyEvent.KEYCODE_A) {
                 connection.performContextMenuAction(android.R.id.selectAll);
                 return;
