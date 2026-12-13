@@ -89,7 +89,7 @@ Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All eight current demos give 69 images. Older
+unavailable on older runs. All eight current demos give 72 images. Older
 captures of Notebook v7 or the version 1 bill splitter have four fewer
 images per app.
 Replace the example directory names with the ones from your runs.
@@ -237,29 +237,66 @@ Each run opts into a new [temporary address book](#temporary-address-book).
 
 ```sh
 ./Bndroid.command --demo contacts
+./Bndroid.command --demo directory
+./Bndroid.command --demo contacts --vcard /path/to/example.vcf
 ./Bndroid.command --demo contacts --capture
 ```
 
-Allow time for the initial layout. The list shows 尚无联系人. Select
-整理 to see this device's options, then 通讯录 to return to the empty
-list. F12 ends the session. The [capture check](../../../scripts/android_contacts.py)
-waits for the content, sends both taps via the virtual tablet and
-checks the selected tabs, changed content, restored list and shutdown.
-It saves `activity.png`, `organize.png` and `contacts.png`.
+Allow time for the initial layout. Option 13 starts with 尚无联系人.
+Option 14 (`--demo directory`) opens the same app with
+[three fictional contacts](../../../fixtures/art-runtime/contacts.vcf).
+Select 整理 to see this device's options, then 通讯录 to return to the
+list. In option 14, click the search field and type `ada`. Ada Chen
+should be the only match. Press Backspace three times to clear the
+query. This leaves the search page open. F12 ends the session.
 
-The two tabs work offline with the frozen APK and screen geometry. The
-app logs missing Play Store and role services. The Google editor,
-settings, import, ringtones, login and sync have no passing workflow.
+The [capture check](../../../scripts/android_contacts.py) uses the three
+sample cards by default. It verifies the selected tabs, changed content
+and restored list in `activity.png`, `organize.png` and `contacts.png`.
+It then focuses the search field, types and clears `ada` using the
+virtual keyboard and saves `search.png`, `filtered.png` and `cleared.png`.
+The checks combine provider queries, input frames and the visible result
+areas for this APK and display size. With an explicit `--vcard`, capture
+runs only the two tab checks and skips the sample search.
+
+The app logs missing Play Store and role services. The Google editor,
+settings, in-app file picker, ringtones, login and sync have no passing workflow.
 Use option 12 to create, edit, find and delete a contact in the separate
-repository example. Its data never crosses into option 13.
+repository example. Its data never crosses into options 13 or 14.
+
+### Import selected vCards
+
+Use `--vcard /path/to/file.vcf` with `--demo contacts` or `--apk /path/to/trusted.apk`.
+This enables a temporary address book for that run. A local APK must
+declare READ_CONTACTS. The app can read the imported information, even
+when it has no write permission. Use fictional data for demos. The
+launcher never reads the host address book.
+
+The [reader](../../../scripts/android_vcard.py) accepts one regular UTF-8
+file of up to 512 KiB with complete vCard 3.0 or 4.0 records. Each
+requires one FN. It accepts up to eight plain TEL and eight EMAIL
+properties per card, including grouped labels, folded lines, typed
+values and simple `tel:` numbers. It ignores other fields, including
+photos and notes. It does not fetch URLs. Binary, quoted-printable,
+non-UTF-8 and malformed selected fields fail the import. The normalized
+payload must fit 96 KiB, 256 cards and 2,048 data rows.
+
+The guest rechecks the payload digest and [imports all rows](../../../user/app-manager/preview/ContactImport.java)
+in a SQLite transaction before the provider becomes available to the
+app. The launcher records counts and a SHA-256 digest. Temporary images
+are removed on exit. Screenshots and application logs can retain visible
+or logged contact details. Keep the local evidence private. The SDK
+app's own file picker and export functions are separate from this host
+import path.
 
 ## Temporary address book
 
 Menu option 12 opens [临时名片](../../../fixtures/art-runtime/address/CardActivity.java).
 Each launch gets an empty local address book. Type a name, phone and
 email or choose 填入示例. Press 保存名片 to store the three fields.
-Edit and save again, use 收藏 to mark the contact or 查询 to search
-by name. 删除 asks for confirmation. 取消删除 preserves the entry.
+Choose 修改示例 to change the sample name and phone number, or
+edit the fields yourself. Save again, use 收藏 to mark the contact
+or 查询 to search by name. 删除 asks for confirmation. 取消删除 preserves the entry.
 The UI edits one card and the provider can hold more.
 
 ```sh
@@ -285,7 +322,10 @@ and 2,048 data rows are available. Each batch accepts up to 128 operations.
 Android assigns back references within the batch and an error rolls back
 the entire transaction. Only committed changes send notifications.
 Supported paths include contact lists and IDs, raw contacts, data,
-name filters, filtered `_count` queries, exact telephone lookup, local directories and status.
+name filters, filtered `_count` queries, address book index extras,
+normalized phone lookup, local directories and status. The example
+checks the aggregate ID by number and rejects stale matches after
+editing and deleting the sample.
 Account sync, aggregation, photos, device profiles, remote directories
 and general ContactsProvider compatibility remain open.
 
@@ -685,8 +725,9 @@ reports private when the package names or screens are sensitive.
 
 The default view selects the newest receipt by local summary modification
 time for each installation digest, package, entry point, Framework build,
-locale, time zone, execution mode, temporary contacts profile and interaction
-script. SDK Contacts tab checks are grouped separately from a plain capture.
+locale, time zone, execution mode, temporary contacts profile, import
+digest and interaction script. SDK Contacts tab checks, sample searches
+and plain captures are grouped separately.
 Select all records to see earlier attempts. Filter by target API, mode, outcome or diagnostics. Diagnostics
 are counted separately for passing and failing runs. A warning alone does
 not establish a cause. Incomplete receipts and identified native termination

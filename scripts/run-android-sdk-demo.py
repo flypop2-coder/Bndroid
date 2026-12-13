@@ -72,6 +72,10 @@ def main():
         if args.app == "contacts":
             env["BNDROID_ANDROID_LOCALE"] = "zh-CN"
             env["BNDROID_APK_TEMPORARY_CONTACTS"] = "1"
+            if "BNDROID_APK_VCARD" in os.environ:
+                for key in ("BNDROID_APK_VCARD", "BNDROID_APK_VCARD_SHA256", "BNDROID_APK_CONTACT_SEARCH"):
+                    if key in os.environ:
+                        env[key] = os.environ[key]
             if args.capture:
                 env["BNDROID_APK_SETTLE_SECONDS"] = "24"
                 env["BNDROID_APK_SDK_CONTACTS"] = "1"

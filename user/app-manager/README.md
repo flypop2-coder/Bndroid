@@ -278,6 +278,19 @@ and transactional writes. Provider metadata, observer routing and write
 access are confined to this installation. The session logs grants and
 operation markers without recording field values in the adapter.
 
+The [vCard option](../../docs/milestones/androidbox/APK_PREVIEW.md#import-selected-vcards)
+feeds a checked, length-prefixed UTF-8 payload through the same temporary
+image as the signed application. The parser and preview recheck the digest.
+[ContactImport](preview/ContactImport.java) commits all initial rows in
+one transaction before the provider is visible to the app. Read-only apps
+can inspect those rows but their writes still require WRITE_CONTACTS.
+Directory and filter queries that combine personal and managed contacts
+return local data only. Work-profile-only endpoints have no rows. An
+address book index follows the cursor's selection, sort and limit.
+PhoneLookup reports the contact ID and data ID separately. On inserts
+and edits that omit a normalized number, the provider derives it from
+the phone field. This does not overwrite DATA4 on other MIME types.
+
 ## Content and time observers
 
 The [content endpoint](content.c) checks caller identity, user 0, target SDK

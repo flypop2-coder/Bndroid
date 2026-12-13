@@ -34,7 +34,7 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | --- | ---: | --- | --- | --- |
 | SDK Paint · `com.android.egg` | 12 | 36 / 36 | Launch PaintActivity, draw a continuous tablet stroke and check changed pixels across three regions. | Explicit public MAIN entry. Other Easter egg activities are untested. |
 | SDK Google Clock 7.5 · `com.google.android.deskclock` | 76002074 | 23 / 33 | Open the clock, start the stopwatch, observe time advance, pause, reset, visit the timer keypad and return to the clock. | Foreground only. Play Store and AppSearch were unavailable. Background alarms and sound are unverified. |
-| [SDK Google Contacts](APK_PREVIEW.md#original-sdk-contacts) · `com.google.android.contacts` | 3239333 | 29 / 36 | Load the empty address book, tap 整理, verify the device options and return to 通讯录. The restored list matches the initial capture. | Session-only contacts grant. Play Store and role service unavailable. Contact editing in this app, import and sync are unverified. |
+| [SDK Google Contacts](APK_PREVIEW.md#original-sdk-contacts) · `com.google.android.contacts` | 3239333 | 29 / 36 | Load three fictional vCards, open 整理, return to 通讯录, search for `ada` and clear the query. Only Ada Chen matches. | Temporary local provider. Play Store and role service unavailable. Google editing, file picker and sync remain unverified. |
 | [OpenCalc 3.2.1](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1) · `com.darkempire78.opencalculator` | 54 | 21 / 35 | Tap 6, ×, 7 and =. Check 42 in the live preview and in the committed result. | One pinned third-party release and one [calculator flow](../../../fixtures/art-runtime/opencalc.json). |
 
 ## Repository examples
@@ -44,7 +44,7 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | Notebook · `org.bndroid.notes` | 8 | 28 / 35 | Convert nihao to 你好, cut, paste, undo, redo, save and read two SQLite revisions. Check rollback, reopen, database integrity and denied socket access without INTERNET. Use 17 additional taps to enter and correct Latin text and digits, select 你好 by touch and dismiss the keyboard. |
 | Counter · `org.bndroid.counter` | 27 | 28 / 36 | Load JNI and assets, update views, open the picker [by action](APK_PREVIEW.md#package-directed-activities) and class, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
 | [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 2 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. Save, clear, switch to two people and restore the total and original headcount. |
-| [Contact card](APK_PREVIEW.md#temporary-address-book) · `org.bndroid.address` | 1 | 30 / 36 | Check a failed batch leaves the address book empty. Add a card, rename it, favorite it, search, cancel a deletion and then confirm. Verify four change notifications and an empty final list. |
+| [Contact card](APK_PREVIEW.md#temporary-address-book) · `org.bndroid.address` | 1 | 30 / 36 | Check a failed batch leaves the address book empty. Add a card, edit the name and number, verify the new and old number lookups, favorite it, search, cancel deletion and then confirm. Verify four change notifications and an empty final list. |
 
 The bill splitter exercises the signed APKS end to end. Host inspection
 of the version 1 members in a folder, APKS, XAPK and APKM produced the
@@ -52,10 +52,11 @@ same installation digest. Version 2 adds a service, provider and broadcast
 receiver in two different features. See the [archive limits](APK_BINDING.md#single-device-archives)
 before trying a different package.
 
-The gallery contains 69 images. The two contact workflows use separate
-empty databases. The repository example checks transactional writes,
-filtered counts and notifications. The SDK app checks navigation in its
-own unmodified UI. Neither reads the Mac address book.
+The gallery contains 72 images. The two contact workflows use separate
+databases. The repository example starts empty and checks transactional
+writes, filtered counts and notifications. The SDK app loads a small
+[example file](../../../fixtures/art-runtime/contacts.vcf) before startup
+and searches in its original UI. Neither reads the Mac address book.
 
 ## Additional packaging check
 
@@ -102,8 +103,7 @@ The guest selects the [archive capacity](APK_BINDING.md#configuration-apks)
 from its actual read-only image size. SDK Contacts uses the larger kernel
 and the other seven apps use the standard one. Both use a 1 MiB initial
 user stack and a verified 40 MiB ART heap ceiling for display sessions.
-The review combines the SDK Contacts navigation run with the seven
-other captures. A rerun creates new directories.
+The review combines two new contact runs with six earlier captures. A rerun creates new directories.
 APKs, disk images, screenshots and guest logs stay local.
 
 | Application | Local run | Install SHA-256 prefix | Locale | Screens | Guest seconds |
@@ -114,5 +114,5 @@ APKs, disk images, screenshots and guest logs stay local.
 | Clock | check.6n3A0K | 2aba6cf39d51 | zh-CN | 8 | 97.4 |
 | OpenCalc | check.XmvYij | 43b6befd1fec | zh-CN | 5 | 60.7 |
 | Bill splitter | check.sObGw8 | 1313f2d1f165 | zh-CN | 12 | 63.7 |
-| Contact card | check.XdKixl | 52d012b51e10 | zh-CN | 11 | 72.7 |
-| Google Contacts | check.Ziz0K3 | 2b0d72b6af32 | zh-CN | 3 | 105.7 |
+| Contact card | check.DxI6Vr | 4b18822d60ec | zh-CN | 11 | 73.9 |
+| Google Contacts | check.Fq0BhJ | 2b0d72b6af32 | zh-CN | 6 | 109.2 |

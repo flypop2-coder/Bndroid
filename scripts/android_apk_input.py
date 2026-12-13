@@ -362,6 +362,22 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
         info["paint_demo"] = True
     app = "data/app/" + info["package"]
     props = "".join(f"{k}={v}\n" for k, v in info.items())
+    contact_data = None
+    if "BNDROID_APK_VCARD" in os.environ:
+        from android_vcard import load, GUEST
+        if not info.get("temporary_contacts"):
+            raise ValueError("vCard import requires temporary contacts")
+        contact_data, facts = load(Path(os.environ["BNDROID_APK_VCARD"]))
+        if facts["sha256"] != os.environ.get("BNDROID_APK_VCARD_SHA256"):
+            raise ValueError("名片内容已变化，已取消本次导入。")
+        info["vcard"] = facts
+        props += "vcard_sha256=" + facts["sha256"] + "\n"
+        if os.environ.get("BNDROID_APK_CONTACT_SEARCH") == "1":
+            from android_contacts import EXAMPLE
+            if not info.get("contacts_demo") or facts != EXAMPLE:
+                raise ValueError("Automatic Contacts search requires the example cards")
+            info["contact_search"] = True
+            props += "contact_search=1\n"
     if members:
         info.update(metadata)
         props += f"split_count={len(members)}\ninstall_sha256={install}\n"
@@ -385,6 +401,8 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
         "system/etc/bndroid-package.properties": props.encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"]),
     }
+    if contact_data is not None:
+        files[GUEST] = contact_data
     if local and info.get("screen") == "capture" and not info.get("paint_demo"):
         from android_preview import settle_seconds
         info["settle_seconds"] = settle_seconds(os.environ.get("BNDROID_APK_SETTLE_SECONDS", 5))

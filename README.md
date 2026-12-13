@@ -10,8 +10,8 @@ The current system is a QEMU research prototype. General-purpose APK compatibili
 
 On a Mac with the [required local SDK and build tools](docs/milestones/androidbox/APK_BINDING.md#running-the-profile),
 double-click [Bndroid.command](Bndroid.command) for the Chinese launcher.
-Use option 13 for the SDK's original Google Contacts app, 12 to edit a
-contact card, 11 to split a bill or 4 to run a trusted local APK. Each guest uses a fresh temporary disk. F12 ends a session.
+Choose 14 to try the SDK's original Google Contacts app with sample data,
+12 to edit a contact card, 11 to split a bill or 4 to run a trusted local APK. Each guest uses a fresh temporary disk. F12 ends a session.
 The [APK guide](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)
 covers keyboard input, original SDK apps, capture and troubleshooting.
 See the [APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)
@@ -19,7 +19,7 @@ for tested versions, eight interactive workflows and known limitations.
 
 ```sh
 ./Bndroid.command --check
-./Bndroid.command --demo contacts
+./Bndroid.command --demo directory
 ./Bndroid.command --demo bill
 ./Bndroid.command --inspect /path/to/application.apk
 ./Bndroid.command --apk /path/to/application.apk
@@ -101,7 +101,7 @@ Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a 
 
 An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. Run all eight demos with `./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts`.
 
-Option 13 opens the [original SDK Contacts app](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts). Try the bottom tabs 通讯录 and 整理. No Google account or Play services are available. Each launch starts with a separate empty address book.
+Options 13 and 14 open the [original SDK Contacts app](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts). Option 13 starts empty. Option 14 loads three fictional contacts. The tabs 通讯录 and 整理 work without a Google account. For your own [vCard file](docs/milestones/androidbox/APK_PREVIEW.md#import-selected-vcards), run `./Bndroid.command --demo contacts --vcard /path/to/example.vcf`. The guest data is temporary. Screenshots and application logs may retain contact details.
 
 Use option 12 or `./Bndroid.command --demo address` to edit a [temporary contact card](docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book). A trusted local app can use an empty session-only address book with `--apk /path/to/app.apk --temporary-contacts`. The guest cannot read your Mac's contacts.
 

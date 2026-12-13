@@ -5,6 +5,9 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteQueryBuilder;
 import android.net.Uri;
+import android.os.Bundle;
+import android.telephony.PhoneNumberUtils;
+import android.util.Log;
 import android.provider.ContactsContract;
 import android.provider.ContactsContract.CommonDataKinds;
 import android.text.TextUtils;
@@ -35,6 +38,7 @@ final class ContactStore {
     final SQLiteDatabase db = SQLiteDatabase.create(null);
     private final Map<String, Map<String, String>> fields = new HashMap<>();
     private final long started = System.currentTimeMillis();
+    boolean traceSearch;
 
     ContactStore() {
         db.setForeignKeyConstraintsEnabled(true);
@@ -73,15 +77,21 @@ final class ContactStore {
                 "NULL AS account_name,NULL AS account_type,NULL AS data_set,NULL AS account_type_and_data_set," +
                 "sourceid,version,dirty,0 AS deleted,aggregation_mode,0 AS raw_contact_is_user_profile," +
                 "0 AS raw_contact_is_read_only,0 AS metadata_dirty,sync1,sync2,sync3,sync4 FROM identity_rows");
-        db.execSQL("CREATE VIEW contacts AS SELECT contact_id AS _id," + COMMON + " FROM identities");
+        db.execSQL("CREATE VIEW contacts AS SELECT contact_id AS _id," + COMMON +
+                ",display_name AS snippet FROM identities");
         db.execSQL("CREATE VIEW raw_contacts AS SELECT contact_id AS _id," + COMMON + "," + RAW + " FROM identities");
         db.execSQL("CREATE VIEW data AS SELECT i.*,c.*,i.data1 AS number,i.data4 AS normalized_number," +
-                "i.data1 AS address,i.data2 AS type,i.data3 AS label,NULL AS group_sourceid," +
+                "i.data1 AS address,i.data2 AS type,i.data3 AS label,NULL AS group_sourceid,i.data1 AS snippet," +
                 "0 AS is_read_only,0 AS carrier_presence,0 AS times_used,0 AS last_time_used," +
                 "NULL AS preferred_phone_account_component_name,NULL AS preferred_phone_account_id," +
                 "NULL AS mode,NULL AS chat_capability,NULL AS status,NULL AS status_ts," +
                 "NULL AS status_res_package,NULL AS status_label,NULL AS status_icon " +
                 "FROM items i JOIN identities c ON c.contact_id=i.raw_contact_id");
+        // PhoneLookup._ID is the aggregate ID, not the ID of the Data row.
+        db.execSQL("CREATE VIEW phone_lookup AS SELECT c.contact_id AS _id,c.*,i._id AS data_id," +
+                "i.data1 AS number,i.data4 AS normalized_number,i.data2 AS type,i.data3 AS label," +
+                "0 AS is_sip_number FROM items i JOIN identities c ON c.contact_id=i.raw_contact_id " +
+                "WHERE i.mimetype=" + literal(PHONE));
         db.execSQL("CREATE VIEW entities AS SELECT c.contact_id AS _id,c.*,i._id AS data_id,i.raw_contact_id," +
                 "i.mimetype,i.is_primary,i.is_super_primary,i.data_version,i.res_package," +
                 "i.data1,i.data2,i.data3,i.data4,i.data5,i.data6,i.data7,i.data8,i.data9,i.data10,i.data11," +
@@ -102,7 +112,7 @@ final class ContactStore {
                 "(SELECT count(*) FROM raw) AS summ_count,(SELECT count(*) FROM contacts WHERE has_phone_number) AS summ_phones");
         db.execSQL("CREATE VIEW deleted_contacts AS SELECT 0 AS _id,0 AS contact_id,0 AS contact_deleted_timestamp WHERE 0");
         db.execSQL("CREATE VIEW accounts AS SELECT 0 AS _id,NULL AS account_name,NULL AS account_type,NULL AS data_set WHERE 0");
-        for (String table : new String[]{"raw", "items", "contacts", "raw_contacts", "data", "entities",
+        for (String table : new String[]{"raw", "items", "contacts", "raw_contacts", "data", "phone_lookup", "entities",
                 "provider_status", "directories", "groups", "settings", "deleted_contacts", "accounts"}) {
             LinkedHashMap<String, String> columns = new LinkedHashMap<>();
             try (Cursor cursor = db.rawQuery("SELECT * FROM " + table + " LIMIT 0", null)) {
@@ -151,34 +161,65 @@ final class ContactStore {
     private static String filter(String value) {
         if (value.indexOf(0) >= 0) throw new IllegalArgumentException("Invalid contact search");
         String needle = literal(value.toLowerCase(java.util.Locale.ROOT));
+        String phone = normalized(value);
+        String digits = phone.isEmpty() ? "" : " OR (mimetype=" + literal(PHONE)
+                + " AND instr(data4," + literal(phone) + ")>0)";
         return "(instr(lower(display_name)," + needle + ")>0 OR contact_id IN " +
-                "(SELECT raw_contact_id FROM items WHERE instr(lower(data1)," + needle + ")>0))";
+                "(SELECT raw_contact_id FROM items WHERE instr(lower(data1)," + needle + ")>0" + digits + "))";
+    }
+
+    private static String normalized(String text) {
+        if (text == null || !text.matches("[+0-9 ().-]+")) return "";
+        String number = PhoneNumberUtils.normalizeNumber(text);
+        return number.equals("+") ? "" : number;
     }
 
     private static final class Target {
         String table;
         String where;
+        boolean filtering;
+        void search(String value) {
+            filtering = true;
+            add(filter(value));
+        }
         Target(String table) { this.table = table; }
         void add(String condition) {
             where = where == null ? condition : where + " AND " + condition;
         }
     }
 
-    private static Target queryTarget(Uri uri) {
+    private static boolean isFilter(String segment) {
+        return "filter".equals(segment) || "filter_enterprise".equals(segment);
+    }
+
+    private Target queryTarget(Uri uri) {
         List<String> p = path(uri);
         String base = p.get(0), second = p.size() > 1 ? p.get(1) : "";
         Target target = new Target(base);
         int n = p.size();
+        // The enterprise endpoints combine personal and managed data. Only
+        // the personal, user-0 directory exists in this guest.
         switch (base) {
+            case "contacts_corp":
+                target.table = "contacts";
+                target.add("0");
+                break;
             case "contacts":
-                if (second.equals("filter") && n <= 3) {
-                    if (n == 3) target.add(filter(p.get(2)));
+                if (second.equals("enterprise") && n == 2) break;
+                if (isFilter(second) && n <= 3) {
+                    if (n == 3) target.search(p.get(2));
                 } else if (second.equals("lookup") && (n == 3 || n == 4)) {
                     String key = p.get(2);
                     if (!key.matches("local-[1-9][0-9]{0,17}")) target.add("0");
                     else target.add("_id=" + id(key.substring(6)));
-                } else if (second.equals("strequent") && n == 2) {
+                } else if (second.equals("strequent") && (n == 2
+                        || ((n == 3 || n == 4) && p.get(2).equals("filter")))) {
                     target.add("starred=1");
+                    if (uri.getBooleanQueryParameter("strequent_phone_only", false))
+                        target.add("has_phone_number=1");
+                    if (n == 4) target.search(p.get(3));
+                } else if (second.equals("frequent") && n == 2) {
+                    target.add("0"); // No usage history in this profile.
                 } else if (n == 3 && ("data".equals(p.get(2)) || "entities".equals(p.get(2)))) {
                     target.table = p.get(2);
                     target.add("contact_id=" + id(second));
@@ -192,22 +233,34 @@ final class ContactStore {
                 } else if (n == 2) target.add("_id=" + id(second));
                 else if (n != 1) throw new IllegalArgumentException("Unsupported raw contact path");
                 break;
+            case "data_enterprise":
             case "data":
-                if (kind(second) != null) {
-                    target.add("mimetype=" + literal(kind(second)));
-                    if ((n == 3 || n == 4) && p.get(2).equals("filter")) {
-                        if (n == 4) target.add(filter(p.get(3)));
+                target.table = "data";
+                if (kind(second) != null || second.equals("contactables") || second.equals("callables")) {
+                    if (second.equals("contactables"))
+                        target.add("mimetype IN (" + literal(PHONE) + "," + literal(EMAIL) + ")");
+                    else if (second.equals("callables"))
+                        target.add("mimetype IN (" + literal(PHONE) + ","
+                                + literal(CommonDataKinds.SipAddress.CONTENT_ITEM_TYPE) + ")");
+                    else target.add("mimetype=" + literal(kind(second)));
+                    if ((n == 3 || n == 4) && isFilter(p.get(2))) {
+                        if (n == 4) target.search(p.get(3));
                     } else if (n == 3) target.add("_id=" + id(p.get(2)));
                     else if (n != 2) throw new IllegalArgumentException("Unsupported data path");
                 } else if (n == 2) target.add("_id=" + id(second));
                 else if (n != 1) throw new IllegalArgumentException("Unsupported data path");
                 break;
+            case "phone_lookup_enterprise":
             case "phone_lookup":
                 if (n != 2) throw new IllegalArgumentException("Missing phone");
-                target.table = "data";
-                target.add("mimetype=" + literal(PHONE));
-                target.add("data1=" + literal(second));
+                target.table = "phone_lookup";
+                String phone = normalized(second);
+                target.add(phone.isEmpty() ? "number=" + literal(second)
+                        : "(number=" + literal(second) + " OR normalized_number=" + literal(phone) + ")");
                 break;
+            case "raw_contact_entities_corp":
+                target.add("0");
+                // Fall through to the same projection, with no work rows.
             case "raw_contact_entities":
                 if (n != 1) throw new IllegalArgumentException("Unsupported raw entity path");
                 target.table = "entities";
@@ -218,14 +271,19 @@ final class ContactStore {
                 if (n == 2) target.add("_id=" + id(second));
                 else if (n != 1) throw new IllegalArgumentException("Unsupported group path");
                 break;
+            case "directories_enterprise":
             case "directories":
+                target.table = "directories";
                 if (n == 2) target.add("_id=" + ("0".equals(second) ? 0 : id(second)));
                 else if (n != 1) throw new IllegalArgumentException("Unsupported directory path");
                 break;
             case "provider_status": case "settings": case "deleted_contacts": case "accounts":
                 if (n != 1) throw new IllegalArgumentException("Unsupported provider path");
                 break;
-            default: throw new IllegalArgumentException("Unsupported address book table");
+            default:
+                if (traceSearch && base.matches("[a-z_]{1,48}"))
+                    Log.w("bndroid-preview", "PREVIEW_BOOK_UNSUPPORTED table=" + base);
+                throw new IllegalArgumentException("Unsupported address book table");
         }
         String directory = uri.getQueryParameter("directory");
         if (directory != null && !"0".equals(directory)) target.add("0");
@@ -236,6 +294,8 @@ final class ContactStore {
         Target target = queryTarget(uri);
         SQLiteQueryBuilder sql = builder(target.table);
         if (target.where != null) sql.appendWhere(target.where);
+        if (traceSearch && path(uri).get(0).equals("directories_enterprise"))
+            Log.i("bndroid-preview", "PREVIEW_BOOK_DIRECTORIES personal=1 managed=0");
         if (columns != null && columns.length > 128) throw new IllegalArgumentException("Projection too large");
         // _count is an aggregate only when explicitly requested. Including
         // it in the default projection would collapse normal contact lists.
@@ -247,7 +307,45 @@ final class ContactStore {
         if (order != null) order = order.replaceAll("(?i)COLLATE\\s+LOCALIZED\\b", "COLLATE NOCASE");
         String limit = uri.getQueryParameter("limit");
         if (limit != null && !limit.matches("[0-9]{1,4}")) throw new IllegalArgumentException("Invalid contact limit");
-        return sql.query(db, columns, selection, args, null, null, order, limit);
+        Cursor result = sql.query(db, columns, selection, args, null, null, order, limit);
+        try {
+            if (target.table.equals("contacts") && uri.getBooleanQueryParameter(
+                    ContactsContract.Contacts.EXTRA_ADDRESS_BOOK_INDEX, false)
+                    && (columns == null || !java.util.Arrays.asList(columns).contains("_count")))
+                setIndex(result, sql, selection, args, order, limit);
+            if (traceSearch) {
+                Log.i("bndroid-preview", "PREVIEW_BOOK_QUERY table=" + target.table
+                        + " filtered=" + (target.filtering ? 1 : 0) + " rows=" + result.getCount());
+            }
+            return result;
+        } catch (RuntimeException error) {
+            result.close();
+            throw error;
+        }
+    }
+
+    // Compute index sections with the same row order and restrictions, even if
+    // the caller omits the display name and label from its own projection.
+    private void setIndex(Cursor result, SQLiteQueryBuilder sql, String selection, String[] args,
+                          String order, String limit) {
+        String column = order != null && order.startsWith("sort_key_alt")
+                ? "phonebook_label_alt" : "phonebook_label";
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        int[] lengths = new int[256];
+        try (Cursor index = sql.query(db, new String[]{column}, selection, args, null, null, order, limit)) {
+            while (index.moveToNext()) {
+                String label = index.getString(0);
+                if (TextUtils.isEmpty(label) || !Character.isLetter(label.codePointAt(0))) label = "#";
+                if (labels.isEmpty() || !label.equals(labels.get(labels.size() - 1))) labels.add(label);
+                lengths[labels.size() - 1]++;
+            }
+        }
+        Bundle extras = new Bundle();
+        extras.putStringArray(ContactsContract.Contacts.EXTRA_ADDRESS_BOOK_INDEX_TITLES,
+                labels.toArray(new String[0]));
+        extras.putIntArray(ContactsContract.Contacts.EXTRA_ADDRESS_BOOK_INDEX_COUNTS,
+                java.util.Arrays.copyOf(lengths, labels.size()));
+        result.setExtras(extras);
     }
 
     private static void validate(ContentValues values) {
@@ -289,6 +387,8 @@ final class ContactStore {
         ContentValues row = writable(values, raw, true);
         if (!raw && (TextUtils.isEmpty(row.getAsString("mimetype")) || row.getAsLong("raw_contact_id") == null))
             throw new IllegalArgumentException("Missing contact or MIME type");
+        if (!raw && PHONE.equals(row.getAsString("mimetype")) && !row.containsKey("data4"))
+            row.put("data4", normalized(row.getAsString("data1")));
         long result = db.insertOrThrow(table, null, row);
         if (!raw) touch("SELECT raw_contact_id FROM items WHERE _id=" + result);
         return android.content.ContentUris.withAppendedId(uri, result);
@@ -318,6 +418,15 @@ final class ContactStore {
         String where = "_id IN (" + ids + ")";
         if (!raw) touch("SELECT raw_contact_id FROM items WHERE " + where);
         if (values == null) return db.delete(raw ? "raw" : "items", where, null);
-        return db.update(raw ? "raw" : "items", writable(values, raw, false), where, null);
+        ContentValues row = writable(values, raw, false);
+        int changed = db.update(raw ? "raw" : "items", row, where, null);
+        if (!raw && row.containsKey("data1") && !row.containsKey("data4")) {
+            // One selection can update different MIME types. Only Phone
+            // rows use DATA4 for the normalized number.
+            ContentValues number = new ContentValues();
+            number.put("data4", normalized(row.getAsString("data1")));
+            db.update("items", number, where + " AND mimetype=?", new String[]{PHONE});
+        }
+        return changed;
     }
 }

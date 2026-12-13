@@ -58,6 +58,13 @@ def gallery(captures):
         cases["address"] = ADDRESS
     if "contacts" in captures:
         cases["contacts"] = CONTACTS
+        if "vcard-import" in captures["contacts"][0]["checks"]:
+            steps = (("activity", "已导入名片"),) + CONTACTS[3][1:]
+            summary = "导入临时名片，切换到「整理」再返回"
+            if "contact-search" in captures["contacts"][0]["checks"]:
+                steps += (("search", "开始搜索"), ("filtered", "搜索 ada"), ("cleared", "清空搜索"))
+                summary = "导入三张示例名片，切换页面，再搜索联系人和清空搜索"
+            cases["contacts"] = (*CONTACTS[:2], summary, steps)
     for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
         if name == "notes" and "clipboard" in row["checks"]:
@@ -83,11 +90,12 @@ def gallery(captures):
             raise ValueError(f"{title} 截图集合不完整")
         run = escape(row["run"], quote=True)
         steps = []
+        featured = "activity" if name == "contacts" and "vcard-import" in row["checks"] else FEATURED[name]
         for index, (key, caption) in enumerate(scenes, 1):
             file = key + ".png"
             url = f"../{run}/{file}"
             ident = name + "-" + key
-            checked = "checked" if key == FEATURED[name] else ""
+            checked = "checked" if key == featured else ""
             steps.append(f"""
             <input type="radio" id="{ident}" name="{name}" {checked}>
             <label for="{ident}"><span>{index:02}</span>{caption}</label>

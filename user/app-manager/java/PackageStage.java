@@ -370,6 +370,14 @@ public final class PackageStage {
                 }
                 preview.putParcelable("contacts", catalog.contacts);
                 preview.putInt("contactGrants", catalog.contactGrants);
+                if (spec.containsKey("vcard_sha256")) {
+                    String digest = spec.getProperty("vcard_sha256");
+                    File dataFile = new File("/system/etc/bndroid-contacts.bin");
+                    require(dataFile.length() > 7 && dataFile.length() <= 96 * 1024
+                            && sha256(dataFile).equals(digest), "address book input mismatch");
+                    preview.putString("vcard", digest);
+                    preview.putBoolean("contactSearch", "1".equals(spec.getProperty("contact_search")));
+                }
             }
             if (preview != null && "capture".equals(spec.getProperty("screen")) && spec.containsKey("flow"))
                 preview.putString("flow", spec.getProperty("flow"));
@@ -436,6 +444,7 @@ public final class PackageStage {
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + " loopback=" + (catalog.loopback ? 1 : 0)
                     + " contact_grants=" + catalog.contactGrants
+                    + (spec.containsKey("vcard_sha256") ? " vcard=" + spec.getProperty("vcard_sha256") : "")
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)

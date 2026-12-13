@@ -2,6 +2,39 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Temporary vCards and Android contact search — December 13, 2026
+
+Menu option 14 opens the [SDK Contacts demo](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
+with three fictional names, numbers and email addresses. The separate
+[`--vcard` option](docs/milestones/androidbox/APK_PREVIEW.md#import-selected-vcards)
+accepts one selected file. Both paths use a temporary image, a verified
+payload and a single SQLite transaction before provider publication.
+The host address book is never opened.
+
+In `check.Fq0BhJ` the original APK read the three contacts after all nine
+data rows committed. Switching to 整理 and back restored a byte-identical
+list. The virtual keyboard typed `ada` and Ada Chen was the only match.
+Three Backspaces cleared the query, leaving the search page open. The
+[checks](scripts/android_contacts.py) correlate the personal directory,
+filtered row counts, six keyboard frames and visible result areas.
+The app logged missing Play Store and role services and a frame metrics
+listener warning at shutdown. All 66 worker threads exited.
+
+In `check.DxI6Vr` the separate [card example](fixtures/art-runtime/address/CardActivity.java)
+checked the aggregate ID returned by PhoneLookup, including an edit from
+a spaced number to a different formatted number. The old number stopped
+matching. Deletion removed the final match. All four changes delivered
+notifications, and all 22 workers exited.
+
+The [review](docs/milestones/androidbox/APK_MATRIX.md) combined those two
+new sessions with six previous captures on the same Android 16 Framework
+and launch policy. All eight released their temporary images. Together
+they produced 354 frames and 68 touch sequences and reaped 241 workers.
+The guests recorded zero unsupported calls and zero bad addresses across
+2,702,355 Linux calls. All 196 host tests passed. The gallery had 154
+valid links and all 72 image selectors worked at 430, 1050 and 1440 pixels.
+This covers the recorded interactions on one build. A4–A6 remain open.
+
 ## SDK Contacts and a temporary address book — December 13, 2026
 
 The [original SDK Contacts app](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
@@ -14,8 +47,8 @@ in this app have no verified workflow. The default permission profile
 still does not grant contacts access.
 
 The [temporary provider](user/app-manager/README.md#temporary-contact-permissions)
-uses the app's process and an in-memory Android SQLite database. Every
-launch starts empty. The package parser checks READ_CONTACTS,
+uses the app's process and an in-memory Android SQLite database. Without an import,
+each launch starts empty. The package parser checks READ_CONTACTS,
 WRITE_CONTACTS and GET_ACCOUNTS independently against signed declarations
 and the platform permission catalog. There is no host address book,
 external account or cross-process data source. In `check.XdKixl` the

@@ -71,7 +71,8 @@ def index(rows, skipped):
     for row in rows:
         identity = tuple(row[k] for k in ("package", "component", "install_sha256", "mode",
                                           "framework_sha256", "build", "locale", "timezone")) + (
-            row.get("flow_sha256"), row.get("temporary_contacts"), row.get("contacts_demo"))
+            row.get("flow_sha256"), row.get("temporary_contacts"), row.get("contacts_demo"),
+            (row.get("vcard") or {}).get("sha256"), row.get("contact_search"))
         if identity in groups:
             continue
         groups.add(identity)
@@ -100,6 +101,8 @@ def label(row):
         return "未通过"
     if "flow" in checks:
         return "点击与文字核对"
+    if {"contact-search", "vcard-import", "temporary-contacts"} <= checks:
+        return "名片导入与搜索"
     if {"tabs", "organize", "temporary-contacts"} <= checks:
         return "通讯录与整理"
     if {"tabs", "stopwatch"} <= checks:
@@ -124,6 +127,8 @@ def element(row, latest):
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
     if row.get("temporary_contacts"):
         details += " · 临时通讯录"
+        if row.get("vcard") and "vcard-import" in row["checks"]:
+            details += f"（导入 {int(row['vcard']['count'])} 张）"
     if row.get("flow_sha256"):
         details += " · 操作脚本 " + row["flow_sha256"][:12]
     notes = "".join(f"<li>{escape(g)}</li>" for g in row["gaps"])

@@ -386,10 +386,29 @@ def heap_proof(text, pid):
 def contacts_proof(text, stage, pid, package):
     grants = stage.get("contact_grants", "0")
     rows = [line for line in text.splitlines() if "message=PREVIEW_CONTACTS_READY " in line]
+    from android_vcard import GUEST, valid_facts
+    facts = package.get("vcard")
+    initial = 0
+    imported = [line for line in text.splitlines() if "message=PREVIEW_IMPORTED " in line]
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message="
+    if "contact_search" in package and (package["contact_search"] is not True or not package.get("contacts_demo")
+                                        or not facts):
+        return False
+    if "vcard" in package:
+        if (not valid_facts(facts)
+                or package.get("inputs", {}).get(GUEST) != facts["sha256"]
+                or stage.get("vcard") != facts["sha256"] or "temporary_contacts" not in package):
+            return False
+        initial = facts["count"]
+        wanted = prefix + f"PREVIEW_IMPORTED count={initial} rows={facts['rows']} sha256={facts['sha256']}"
+        if not (imported == [wanted] and 0 <= text.find("APK_BIND_SENT ") < text.find(wanted)
+                < text.find(prefix + "PREVIEW_CONTACTS_READY ")):
+            return False
+    elif imported or GUEST in package.get("inputs", {}) or "vcard" in stage:
+        return False
     if "temporary_contacts" not in package:
         return grants == "0" and not rows
-    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview "
-              f"message=PREVIEW_CONTACTS_READY grants={grants} initial=0")
+    marker = prefix + f"PREVIEW_CONTACTS_READY grants={grants} initial={initial}"
     return (type(package["temporary_contacts"]) is int and package["temporary_contacts"] == 1
             and package.get("screen") in ("capture", "window") and grants in ("1", "3", "5", "7")
             and rows == [marker] and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("APK_BOUND "))

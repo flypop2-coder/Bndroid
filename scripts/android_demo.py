@@ -143,7 +143,10 @@ def run(name, env, capture=False, apk=None, component=None):
     label = REVIEW_CASES[name][0] if name in REVIEW_CASES else "本地 APK"
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     if not capture:
-        print(HINTS[name])
+        if name == "contacts" and "BNDROID_APK_VCARD" in env:
+            print("可按姓名搜索临时名片。退出后清空，无网络和账户同步。")
+        else:
+            print(HINTS[name])
         print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。关闭后应用数据会清除。")
     print("首次构建可能需要几分钟。", flush=True)
     cmd = command(name, capture, apk, component)
@@ -203,8 +206,10 @@ def run(name, env, capture=False, apk=None, component=None):
     if capture:
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
         if name == "contacts":
-            validate_capture(folder)
+            _, row, _ = validate_capture(folder)
             print(f"已核对「整理」和返回后的通讯录。查看整理页  {(folder / 'organize.png').as_uri()}")
+            if "contact-search" in row["checks"]:
+                print(f"已核对单条搜索结果和清空后的搜索页。查看搜索结果  {(folder / 'filtered.png').as_uri()}")
         if name in ("apk", "opencalc", "bill", "address"):
             row = inspect(folder)
             if row and row.get("blocker"):
@@ -294,7 +299,12 @@ def calculator(env, capture):
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
-           temporary_contacts=False, with_address=False, with_contacts=False):
+           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None):
+    if vcard is not None and name not in ("contacts", "apk"):
+        raise ValueError("--vcard 仅适用于原版通讯录或本地 APK。")
+    if name == "directory":
+        from android_vcard import SAMPLE
+        name, vcard = "contacts", None if capture else SAMPLE
     if temporary_contacts and name != "apk":
         raise ValueError("--temporary-contacts 仅适用于 --apk。")
     if flow is not None and (name != "apk" or not capture):
@@ -303,6 +313,14 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if vcard is not None:
+        from android_vcard import load
+        path = Path(vcard).expanduser().absolute()
+        _, facts = load(path)
+        env["BNDROID_APK_VCARD"] = str(path)
+        env["BNDROID_APK_VCARD_SHA256"] = facts["sha256"]
+        temporary_contacts = name == "apk"
+        print(f"使用 {facts['count']} 张临时名片。仅传入姓名、电话和邮箱。应用可以读取这些信息，日志或截图可能留存。")
     if locale is not None:
         if name not in ("inspect", "apk") or locale not in ("en-US", "zh-CN"):
             raise ValueError("--locale 只适用于检查和运行本地应用。")
@@ -324,7 +342,8 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             if "android.permission.READ_CONTACTS" not in info["permissions"]:
                 raise ValueError("应用没有声明读取联系人权限，无法启用临时通讯录。")
             env["BNDROID_APK_TEMPORARY_CONTACTS"] = "1"
-            print("已选择空白临时通讯录。按清单允许读写临时联系人并查询空账户列表。退出后清空，无法访问本机通讯录。")
+            if vcard is None:
+                print("已选择空白临时通讯录。按清单允许读写临时联系人并查询空账户列表。退出后清空，无法访问本机通讯录。")
         component = choose(info, component, interactive)
         env["BNDROID_APK_SHA256"] = info["apk_sha256"]
         env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
@@ -370,6 +389,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
 
 
 def run_demo(name, env, capture):
+    if name == "contacts" and capture and "BNDROID_APK_VCARD" not in env:
+        # The deterministic SDK capture uses only the published fictional cards.
+        from android_vcard import SAMPLE, load
+        _, facts = load(SAMPLE)
+        env = dict(env, BNDROID_APK_VCARD=str(SAMPLE), BNDROID_APK_VCARD_SHA256=facts["sha256"],
+                   BNDROID_APK_CONTACT_SEARCH="1")
     if name == "opencalc":
         return calculator(env, capture)
     if name == "address":
@@ -408,7 +433,10 @@ Bndroid  ·  Android 应用快速上手
   选 11 打开「一起算」，输入 100，选 3 人，再输入 .02。点「暂存」，清空金额、
   改回 2 人，再点「取回」。仅保留本次会话中最后暂存的一份账单。
   选 12 试用临时名片，可自行编辑，也可填入虚构示例。仅使用本次会话的空白通讯录。
-  选 13 打开本机 SDK 的原版通讯录，可切换到「整理」再返回。两项演示的数据彼此独立。
+  选 13 打开原版空白通讯录。选 14 查看三张虚构名片，点击搜索框，输入 ada。
+  使用自己的名片时运行 ./Bndroid.command --demo contacts --vcard 路径.vcf。
+  --apk 也可搭配 --vcard，只向信任的应用提供数据。默认不导入名片，不读取本机通讯录。
+  退出后清空，截图和应用日志可能包含联系人信息。
   点击窗口使键盘生效。Esc 返回，F12 正常退出，部分键盘需同时按 Fn。
   Esc 依次取消拼写、收起触摸键盘、返回。交互窗口最长运行约十分钟。
 
@@ -438,7 +466,7 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory"]
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
@@ -454,6 +482,7 @@ def menu():
         print(" 11  一起算          输入账单金额和人数，按分平摊")
         print(" 12  临时名片        新建、编辑、查询、收藏和删除联系人")
         print(" 13  原版通讯录      本机 SDK 的通讯录，使用独立临时数据")
+        print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -477,7 +506,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=REVIEW_CASES, help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -494,10 +523,13 @@ def main():
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
     parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
+    parser.add_argument("--vcard", type=Path, metavar="FILE.vcf", help="向本次原版通讯录或受信 APK 导入临时名片")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    if args.vcard is not None and not (args.apk or args.demo == "contacts"):
+        parser.error("--vcard 需要 --apk 或 --demo contacts")
     if args.temporary_contacts and not args.apk:
         parser.error("--temporary-contacts 需要 --apk")
     if args.locale and not (args.apk or args.inspect):
@@ -530,7 +562,7 @@ def main():
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
                    flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
                    temporary_contacts=args.temporary_contacts, with_address=args.with_address,
-                   with_contacts=args.with_contacts)
+                   with_contacts=args.with_contacts, vcard=args.vcard)
         else:
             menu()
     except ERRORS as error:

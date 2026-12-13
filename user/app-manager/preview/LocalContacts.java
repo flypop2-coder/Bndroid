@@ -20,7 +20,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A new, empty contacts provider in the app process. Never exported or synced. */
+/** A new, session-local contacts provider in the app process. Never exported or synced. */
 public final class LocalContacts extends ContentProvider {
     private static final String TAG = "bndroid-preview";
     private final boolean writable;
@@ -31,7 +31,7 @@ public final class LocalContacts extends ContentProvider {
         this.writable = writable;
     }
 
-    static void install(Context context, ProviderInfo info, int grants) {
+    static void install(Context context, ProviderInfo info, int grants, String digest, boolean traceSearch) {
         if (info == null || !LocalContacts.class.getName().equals(info.name) || info.exported
                 || !ContactsContract.AUTHORITY.equals(info.authority) || info.applicationInfo.uid != Process.myUid()
                 || !context.getPackageName().equals(info.packageName) || (grants & 1) == 0 || (grants & ~7) != 0)
@@ -43,11 +43,14 @@ public final class LocalContacts extends ContentProvider {
                     != ((grants & (1 << i)) != 0))
                 throw new IllegalStateException("Inconsistent address book grants");
         }
+        int initial;
         try {
             // The real ContentResolver acquires this transport through the
             // current ActivityThread. No additional process or remote publication.
             LocalContacts local = new LocalContacts((grants & 2) != 0);
             local.attachInfo(context, info);
+            initial = ContactImport.load(local.store, digest);
+            local.store.traceSearch = traceSearch;
             Object transport = ContentProvider.class.getMethod("getIContentProvider").invoke(local);
             Class<?> holder = Class.forName("android.app.ContentProviderHolder");
             Object record = holder.getConstructor(ProviderInfo.class).newInstance(info);
@@ -63,7 +66,7 @@ public final class LocalContacts extends ContentProvider {
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("Could not install address book", failure);
         }
-        Log.i(TAG, "PREVIEW_CONTACTS_READY grants=" + grants + " initial=0");
+        Log.i(TAG, "PREVIEW_CONTACTS_READY grants=" + grants + " initial=" + initial);
     }
 
     @Override public boolean onCreate() {
@@ -79,6 +82,9 @@ public final class LocalContacts extends ContentProvider {
                     ? ContactsContract.Contacts.CONTENT_ITEM_TYPE : ContactsContract.Contacts.CONTENT_TYPE;
             case "raw_contacts": return item ? ContactsContract.RawContacts.CONTENT_ITEM_TYPE
                     : ContactsContract.RawContacts.CONTENT_TYPE;
+            case "phone_lookup": case "phone_lookup_enterprise":
+                return ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE;
+            case "data_enterprise":
             case "data":
                 if (path.size() > 1 && path.get(1).equals("phones"))
                     return ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE;

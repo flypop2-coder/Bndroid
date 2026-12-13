@@ -1,0 +1,148 @@
+"""Temporary contact imports and SDK search receipts."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import android_contacts as contacts
+import android_demo as demo
+import android_vcard as vcard
+from android_preview import capture_pixels, png
+from android_catalog import contacts_proof
+
+
+def card(text):
+    return ("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:" + text + "\r\nEND:VCARD\r\n").encode()
+
+
+class ImportTests(unittest.TestCase):
+    def test_folded_and_grouped_properties_and_types(self):
+        data, facts = vcard.pack(card("林\\,小\r\n 夏\r\nitem1.TEL;TYPE=home,voice:1234\r\n"
+                                      "TEL;TYPE=cell:tel:+12-34\r\nEMAIL;TYPE=work:a@example.org\r\n"
+                                      "URL:file:///never-open\r\nNOTE:private"))
+        self.assertEqual((facts["count"], facts["rows"]), (1, 4))
+        self.assertIn("林,小夏".encode(), data)
+        self.assertIn(b"\x02\x01\x00\x041234\x02\x00\x06+12-34\x01\x02", data)
+        self.assertNotIn(b"private", data)
+        self.assertNotIn(b"file:", data)
+        self.assertEqual(vcard.load(vcard.SAMPLE)[1], contacts.EXAMPLE)
+        self.assertEqual(vcard.pack(card("a"))[1], vcard.pack(card("a\r\nNOTE:private"))[1])
+
+    def test_malformed_file_never_returns_a_partial_batch(self):
+        for invalid in [card(""), card("x\r\nFN:y"), card("valid") + card("broken")[:-11],
+                        card("abc\r\nTEL:file://bad"), card("xyz\r\nEMAIL:mailto:abc@example.org"),
+                        card("test\r\nTEL;ENCODING=BASE64:123"), card("x" * 1025), b"\xff", b"\0",
+                        card("a") * 257, card("a" * 1024) * 97, card("x" + "\r\nTEL:12" * 9),
+                        card("x" + "\r\nTEL:12" * 8) * 250, card("bad\\nvalue")]:
+            with self.assertRaises(ValueError):
+                vcard.pack(invalid)
+
+    def test_escape_and_metadata_limits(self):
+        self.assertEqual(vcard.parse(card(r"test\\name"))[0]["FN"], r"test\name")
+        self.assertTrue(vcard.valid_facts(contacts.EXAMPLE))
+        for invalid in (None, [], dict(contacts.EXAMPLE, sha256=[]), dict(contacts.EXAMPLE, count=True),
+                        dict(contacts.EXAMPLE, count=257), dict(contacts.EXAMPLE, rows=52),
+                        dict(contacts.EXAMPLE, filename="private")):
+            self.assertFalse(vcard.valid_facts(invalid))
+
+    def test_custom_apk_requires_declared_read_permission(self):
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "local.apk"
+            apk.touch()
+            data = dict(permissions=["android.permission.WRITE_CONTACTS"], default="org.example.Main",
+                        entries={"org.example.Main": True}, issues=[], apk_sha256="b" * 64, install_sha256="b" * 64)
+            with patch.object(demo, "RUNS", Path(folder)), patch.object(demo, "inspect_apk", return_value=data), \
+                    patch.object(demo, "describe"), patch.object(demo, "preflight"), patch.object(demo, "run") as run:
+                with self.assertRaisesRegex(ValueError, "读取联系人"):
+                    demo.launch("apk", apk, vcard=vcard.SAMPLE)
+                run.assert_not_called()
+                data["permissions"] = ["android.permission.READ_CONTACTS"]
+                demo.launch("apk", apk, vcard=vcard.SAMPLE)
+                env = run.call_args.args[1]
+                self.assertEqual(env["BNDROID_APK_TEMPORARY_CONTACTS"], "1")
+                self.assertEqual(env["BNDROID_APK_VCARD_SHA256"], contacts.EXAMPLE["sha256"])
+                self.assertNotIn("BNDROID_APK_CONTACT_SEARCH", env)
+
+    def test_launcher_and_snapshot_scope(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "card file.vcf"
+            path.write_bytes(card("Example"))
+            link = path.with_name("copy.vcf")
+            link.symlink_to(path)
+            with self.assertRaises(ValueError):
+                vcard.load(link)
+            with patch.object(demo, "RUNS", Path(folder)), patch.object(demo, "preflight"), \
+                    patch.object(demo, "run") as run, patch.dict(os.environ, BNDROID_APK_VCARD="stale"):
+                demo.launch("contacts")
+                self.assertNotIn("BNDROID_APK_VCARD", run.call_args.args[1])
+                demo.launch("directory")
+                self.assertEqual(run.call_args.args[1]["BNDROID_APK_VCARD_SHA256"], contacts.EXAMPLE["sha256"])
+                demo.launch("contacts", capture=True, vcard=path)
+                env = run.call_args.args[1]
+                self.assertNotIn("BNDROID_APK_CONTACT_SEARCH", env)
+                self.assertEqual(env["BNDROID_APK_VCARD_SHA256"], vcard.load(path)[1]["sha256"])
+                demo.launch("contacts", capture=True)
+                self.assertEqual(run.call_args.args[1]["BNDROID_APK_CONTACT_SEARCH"], "1")
+                with self.assertRaises(ValueError):
+                    demo.launch("clock", vcard=path)
+
+    def test_receipt_links_stage_import_and_publication(self):
+        facts = contacts.EXAMPLE
+        sha = facts["sha256"]
+        package = dict(vcard=facts, temporary_contacts=1, screen="window", inputs={vcard.GUEST: sha})
+        stage = dict(vcard=sha, contact_grants="1")
+        tag = "ANDROID_LOG pid=4 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_"
+        rows = ["APK_BIND_SENT pid=4", tag + f"IMPORTED count=3 rows=9 sha256={sha}",
+                tag + "CONTACTS_READY grants=1 initial=3", "APK_BOUND pid=4"]
+        text = "\n".join(rows)
+        self.assertTrue(contacts_proof(text, stage, "4", package))
+        for key in ("temporary_contacts", "vcard", "inputs"):
+            self.assertFalse(contacts_proof(text, stage, "4", {k: v for k, v in package.items() if k != key}))
+        self.assertFalse(contacts_proof(text, dict(stage, vcard="0"*64), "4", package))
+        for invalid in (text.replace("initial=3", "initial=0"), text.replace("rows=9", "rows=8"),
+                        text + "\n" + rows[1], "\n".join([rows[0], rows[2], rows[1], rows[3]])):
+            self.assertFalse(contacts_proof(invalid, stage, "4", package))
+
+    def test_require_directory_query_input_and_filtered_results(self):
+        prefix = "ANDROID_LOG pid=4 buffer=0 priority=4 tag=bndroid-preview message="
+        query = prefix + "PREVIEW_BOOK_QUERY table=contacts filtered="
+        rows = [query + "0 rows=3", "APK_POINTER action=1 x=275 y=64",
+                prefix + "PREVIEW_BOOK_DIRECTORIES personal=1 managed=0",
+                prefix + "PREVIEW_EDITOR_CONNECTED display=0"]
+        for n in range(1, 7):
+            if n in (3, 6):
+                rows.append(query + ("1 rows=1" if n == 3 else "1 rows=3"))
+            rows.extend([f"APK_FRAME seq={n} touches=3", f"APK_KEY_FRAME seq={n} events={n}"])
+        rows.append("APK_KEYBOARD events=6 display=0")
+        text = "\n".join(rows)
+        self.assertTrue(contacts.search_proof(text, prefix))
+        for old, new in (("rows=1", "rows=10"), ("events=3", "events=4"), ("seq=4 touches=3", "seq=5 touches=3"),
+                         ("personal=1", "personal=0"), ("x=275", "x=270"), ("filtered=1 rows=3", "filtered=1 rows=2"),
+                         ("table=contacts filtered=1", "table=raw_contacts filtered=1"), ("display=0", "display=1")):
+            self.assertFalse(contacts.search_proof(text.replace(old, new), prefix), old)
+
+    def test_screen_content_and_bound_decode(self):
+        def screen(*boxes):
+            pixels = bytearray(b"\xff" * (720 * 1600 * 3))
+            for x, y, width, height in boxes:
+                for line in range(y, y + height):
+                    start = (line * 720 + x) * 3
+                    pixels[start:start + width*3] = bytes(width*3)
+            return pixels
+
+        first = screen(*((70, y, 20, 15) for y in (375, 550, 730)))
+        empty = screen((100, 40, 120, 15))
+        result = screen((100, 40, 55, 10), (70, 205, 20, 15), (184, 205, 100, 10))
+        self.assertTrue(contacts.search_screens(first, empty, result, empty))
+        self.assertFalse(contacts.search_screens(empty, empty, result, empty))
+        self.assertFalse(contacts.search_screens(first, empty, result, result))
+        self.assertFalse(contacts.search_screens(first, empty, empty, empty))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "capture.png"
+            path.write_bytes(png(result))
+            self.assertEqual(capture_pixels(path), result)
+            for invalid in (png(result)[:-1], png(result + bytes(2160)), png(b""), b"short"):
+                path.write_bytes(invalid)
+                with self.assertRaises(ValueError):
+                    capture_pixels(path)

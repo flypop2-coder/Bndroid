@@ -241,6 +241,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Add an [opt-in temporary address book](docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book) with manifest-based permission checks, transactional provider operations and observer delivery.
 - [x] Split large verified installation records across bounded Binder transactions and validate a three-part handoff for the original SDK Google Contacts APK.
 - [x] Run [original SDK Contacts](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts) with an empty temporary provider. Exercise the main list and Organize tab through the QEMU tablet.
+- [x] Import [temporary vCards](docs/milestones/androidbox/APK_PREVIEW.md#import-selected-vcards) transactionally and check search and clear in SDK Contacts with Android keyboard input.
+- [x] Check PhoneLookup aggregate IDs and removal of stale normalized numbers after edits and deletion.
 - [x] Record [eight Android 16 workflows](docs/milestones/androidbox/APK_MATRIX.md) with the same Framework and launch policy, two kernel archive capacities, package versions, target SDKs, tested actions and remaining blockers.
 - [ ] Expand the versioned compatibility matrix with additional unmodified APKs and reproduce the remaining gaps across device builds.
 

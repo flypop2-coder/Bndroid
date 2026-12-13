@@ -69,7 +69,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("contacts"))
             LocalContacts.install(getTargetContext(), options.getParcelable("contacts",
-                    android.content.pm.ProviderInfo.class), options.getInt("contactGrants"));
+                    android.content.pm.ProviderInfo.class), options.getInt("contactGrants"),
+                    options.getString("vcard"), options.getBoolean("contactSearch"));
         if (grant == null) throw new IllegalStateException("Missing preview capability");
     }
 

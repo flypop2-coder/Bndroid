@@ -31,6 +31,7 @@ import android.provider.ContactsContract.CommonDataKinds;
 import android.provider.ContactsContract.Contacts;
 import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.RawContacts;
+import android.telephony.PhoneNumberUtils;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Log;
@@ -57,6 +58,7 @@ public final class CardActivity extends Activity {
     private TextView person, status, avatar, sample, save, mark, find, remove, cancel;
     private long contact;
     private String pending;
+    private String savedNumber;
     private boolean favorite, confirming;
     private final ContentObserver observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
         @Override public void onChange(boolean self, Uri uri) {
@@ -195,7 +197,7 @@ public final class CardActivity extends Activity {
             action.setEnabled(allowed);
             action.setAlpha(allowed ? 1 : 0.4f);
         }
-        sample.setText(contact == 0 ? "填入示例" : "示例改名");
+        sample.setText(contact == 0 ? "填入示例" : "修改示例");
         save.setText(contact == 0 ? "保存名片" : "保存修改");
         mark.setText(favorite ? "取消收藏" : "收藏");
         remove.setText(confirming ? "确认" : "删除");
@@ -207,7 +209,11 @@ public final class CardActivity extends Activity {
             fields[0].setText("林夏");
             fields[1].setText("+1 202 555 0142");
             fields[2].setText("lin@example.org");
-        } else fields[0].setText("林小夏");
+        } else {
+            fields[0].setText("林小夏");
+            if ("+1 202 555 0142".contentEquals(fields[1].getText()))
+                fields[1].setText("+1 (202) 555-0117");
+        }
         status.setText("尚未保存");
     }
 
@@ -344,6 +350,18 @@ public final class CardActivity extends Activity {
                 null, null) != 1) throw new IllegalStateException("Delete failed");
     }
 
+    private void checkNumber(String number, boolean present) {
+        if (number == null || number.isEmpty() || number.equals("+")) return;
+        Uri lookup = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number));
+        try (Cursor matches = getContentResolver().query(lookup, new String[]{ContactsContract.PhoneLookup._ID,
+                ContactsContract.PhoneLookup.NORMALIZED_NUMBER}, null, null, null)) {
+            if (matches == null || matches.getCount() != (present ? 1 : 0)
+                    || (present && (!matches.moveToFirst() || matches.getLong(0) != contact
+                    || !number.equals(matches.getString(1)))))
+                throw new IllegalStateException("Incorrect number lookup");
+        }
+    }
+
     private void refresh(String event) {
         ContentResolver resolver = getContentResolver();
         try (Cursor list = resolver.query(Contacts.CONTENT_URI, new String[]{Contacts._ID, Contacts.DISPLAY_NAME,
@@ -360,6 +378,8 @@ public final class CardActivity extends Activity {
                 try (Cursor data = resolver.query(Data.CONTENT_URI, new String[]{Data._ID}, null, null, null)) {
                     if (data == null || data.getCount() != 0) throw new IllegalStateException("Orphaned data");
                 }
+                checkNumber(savedNumber, false);
+                savedNumber = null;
                 contact = 0;
                 favorite = false;
                 avatar.setText("＋");
@@ -389,6 +409,11 @@ public final class CardActivity extends Activity {
             if (!seen[0] || !seen[1] || !seen[2] || !name.contentEquals(fields[0].getText())
                     || list.getInt(3) != (fields[1].length() > 0 ? 1 : 0))
                 throw new IllegalStateException("Incomplete provider result");
+            String phone = fields[1].getText().toString();
+            String number = phone.matches("[+0-9 ().-]+") ? PhoneNumberUtils.normalizeNumber(phone) : "";
+            if (!number.equals(savedNumber)) checkNumber(savedNumber, false);
+            checkNumber(number, true);
+            savedNumber = number;
             avatar.setText(name.substring(0, name.offsetByCodePoints(0, 1)));
             person.setText(name);
             status.setText(event.equals("find") ? "已读回名片" : favorite ? "已收藏" : "已保存");

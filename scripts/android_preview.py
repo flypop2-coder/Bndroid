@@ -18,6 +18,25 @@ def png(pixels):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+def capture_pixels(path):
+    """Decode only our own single-IDAT, unfiltered RGB scanout format."""
+    maximum = (2160 + 1) * 1600
+    with path.open("rb") as source:
+        data = source.read(maximum + 8192)
+    try:
+        decoder = zlib.decompressobj()
+        rows = decoder.decompress(data[41:-16], maximum + 1)
+    except zlib.error as error:
+        raise ValueError("Invalid capture data") from error
+    template = png(b"")
+    if (not decoder.eof or decoder.unused_data or len(rows) != maximum or any(rows[::2161])
+            or data[:33] != template[:33] or data[37:41] != b"IDAT"
+            or int.from_bytes(data[33:37], "big") != len(data) - 57
+            or data[-12:] != template[-12:] or zlib.crc32(data[37:-16]) != int.from_bytes(data[-16:-12], "big")):
+        raise ValueError("Unexpected capture format")
+    return b"".join(rows[i + 1:i + 2161] for i in range(0, maximum, 2161))
+
+
 def settle_seconds(value):
     seconds = float(value)
     if not 0 <= seconds <= 60:

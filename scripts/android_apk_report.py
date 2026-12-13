@@ -8,6 +8,7 @@ import re
 import sys
 
 from android_catalog import catalog_proof
+from android_vcard import valid_facts
 
 
 # These are observations from the manager and display broker. Reaching
@@ -167,6 +168,10 @@ def inspect(folder):
     checks = []
     blocker = None
     sizes = {}
+    if "vcard" in package and (not package.get("temporary_contacts") or not valid_facts(package["vcard"])):
+        raise ValueError("invalid contact file profile")
+    if "contact_search" in package and (not package.get("contacts_demo") or package["contact_search"] is not True):
+        raise ValueError("invalid contact search profile")
     if "temporary_contacts" in package and (mode not in ("window", "capture")
             or type(package["temporary_contacts"]) is not int or package["temporary_contacts"] != 1
             or "signer_sha256" not in package):
@@ -222,6 +227,8 @@ def inspect(folder):
                 checks.append("heap-40m")
             if package.get("temporary_contacts"):
                 checks.append("temporary-contacts")
+                if "vcard" in package:
+                    checks.append("vcard-import")
             if "timezone" in package or "locale" in package:
                 if any(package.get(key) != root.get("boot_properties", {}).get("persist.sys." + key)
                        for key in ("timezone", "locale")):
@@ -524,6 +531,14 @@ def inspect(folder):
                     raise ValueError("missing Contacts navigation")
                 required.update(tab + ".png" for tab, _ in TABS)
                 checks.extend(["tabs", "organize"])
+                if package.get("contact_search"):
+                    required.update(("search.png", "filtered.png", "cleared.png"))
+                    from android_contacts import search_screens
+                    from android_preview import capture_pixels
+                    if not search_screens(*(capture_pixels(folder / (name + ".png"))
+                                            for name in ("activity", "search", "filtered", "cleared"))):
+                        raise ValueError("missing contact search result")
+                    checks.append("contact-search")
             if package.get("clock_demo"):
                 from android_clock import SCREENS, clock_proof
                 from linux_runtime_evidence import parse_marker
@@ -557,6 +572,7 @@ def inspect(folder):
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
+                vcard=package.get("vcard"), contact_search=package.get("contact_search"),
                 launch_policy_sha256=package.get("launch_policy_sha256"), storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),
