@@ -436,7 +436,7 @@ def completion_status(text, mode, package=None):
         return None
     expected = {
         "memory": "ART_MEMORY_OK low_64m=1 protections=1 holes=1 shared_threads=1 kernel_isolation=1\n",
-        "memfd": "ART_MEMFD_OK aliases=1 code=1 truncate=1 seals=1 lifetime=1 wx=1\n",
+        "memfd": "ART_MEMFD_OK aliases=1 code=1 truncate=1 seals=1 lifetime=1 wx=1 cow=1 usercopy=1 discard=1\n",
         "binder": "BINDER_CLIENT_OK identity=1 reply=1 oneway=3 death=1 interrupted=1 fd_reuse=1 readonly=1\n",
         "poll": "POLL_NATIVE_OK counter=1 semaphore=1 epoll=1 vectors=1 nested=1 lifetime=1 race=1 signals=1 timeout=1 pending_exit=1\n",
         "properties": "ART_PROPERTIES_OK bionic_reader=1 callback=1 enumerate=1 wait=1 immutable=1\n",
@@ -539,11 +539,16 @@ def completion_status(text, mode, package=None):
                        "BINDER_OBJECT_SERVER_OK export=2 callback=1 nested=2 per_node_oneway=1 refs=1"):
             if complete_lines(text, marker) != 1:
                 return "missing-binder-object-proof"
-        for marker in ("BINDER_FD_CLIENT_OK shared=1 offset=1 cloexec=1 truncate=1 regrow=1 seals=1 full=1 peer_exit=1 poll=1",
-                       "BINDER_FD_SERVER_OK accept=1 capture=1 full=1 copy_fault=1 cross_process_maps=1 poll=1"):
+        for marker in ("BINDER_FD_CLIENT_OK shared=1 offset=1 cloexec=1 truncate=1 regrow=1 seals=1 full=1 peer_exit=1 poll=1 cow=1",
+                       "BINDER_FD_SERVER_OK accept=1 capture=1 full=1 copy_fault=1 cross_process_maps=1 poll=1 cow=1"):
             if complete_lines(text, marker) != 1:
                 return "missing-binder-fd-proof"
         try:
+            paging = parse_marker(text, "LINUX_PAGING_OK")
+            if (not paging or int(paging.get("cow_usercopy", -1)) < 0
+                    or int(paging.get("cow", 0)) - int(paging["cow_usercopy"]) < 4
+                    or int(paging.get("discarded", 0)) < 2):
+                return "invalid-binder-cow-proof"
             binder = parse_marker(text, "LINUX_BINDER_OK")
             if not binder or any(binder.get(key) != "0" for key in ("connections", "transactions", "buffers", "nodes", "references", "call_frames", "pending_fds")):
                 return "invalid-binder-cleanup"
@@ -597,15 +602,23 @@ def completion_status(text, mode, package=None):
             return "invalid-binder-process-identity"
         try:
             signals = parse_marker(text, "LINUX_SIGNALS_OK")
-            if not signals or signals.get("pending") != "0" or signals.get("delivered") != "4" or signals.get("returned") != "4" or int(signals.get("interrupted", 0)) < 1 or int(threads["created"]) < 3:
+            if not signals or signals.get("pending") != "0" or signals.get("delivered") != "5" or signals.get("returned") != "5" or int(signals.get("interrupted", 0)) < 1 or int(threads["created"]) < 3:
                 return "invalid-binder-signal-proof"
         except ValueError:
             return "invalid-binder-signal-proof"
     if mode == "memfd":
         try:
             signals = parse_marker(text, "LINUX_SIGNALS_OK")
-            if not signals or signals.get("pending") != "0" or int(signals.get("delivered", 0)) != 6 or signals.get("returned") != signals.get("delivered"):
+            if not signals or signals.get("pending") != "0" or int(signals.get("delivered", 0)) != 8 or signals.get("returned") != signals.get("delivered"):
                 return "invalid-memfd-fault-proof"
+            paging = parse_marker(text, "LINUX_PAGING_OK")
+            # Per process: three direct COW stores (including an EOF
+            # regrowth and a sealed fd), two syscall writes and three drops.
+            copies = int((paging or {}).get("cow", 0))
+            via_kernel = int((paging or {}).get("cow_usercopy", 0))
+            if (via_kernel < 4 or copies - via_kernel < 6
+                    or int((paging or {}).get("discarded", 0)) < 6):
+                return "invalid-memfd-cow-proof"
             if not 16384 <= int(proof.get("peak_anonymous_pages", 0)) < 20000 or int(proof.get("reclaimed_anonymous_pages", 0)) < 32768:
                 return "invalid-memfd-backing-proof"
         except ValueError:
@@ -885,6 +898,7 @@ def main():
                "framework_service_client_verified": mode == "framework-client" and status == "framework-client-passed",
                "framework_frontend_verified": mode == "framework-help" and status == "framework-help-passed",
                "shared_memfd_verified": mode == "memfd" and status == "memfd-passed",
+               "private_memfd_verified": mode == "memfd" and status == "memfd-passed",
                "binder_transport_verified": mode == "binder" and status == "binder-passed",
                "binder": diagnostic_record(text, "LINUX_BINDER_OK"),
                "event_poll_verified": mode == "poll" and status == "poll-passed",

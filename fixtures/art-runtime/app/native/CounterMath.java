@@ -14,6 +14,7 @@ final class CounterMath {
     private static native long verify(int uid);
     private static native boolean readAsset(AssetManager assets);
     private static native boolean sharedCounter(String path);
+    private static native boolean privateCounter(String path);
 
     static void initialize(String directory, AssetManager assets, File files) throws IOException {
         System.loadLibrary("counter");
@@ -30,6 +31,9 @@ final class CounterMath {
             if (reader.length() != 4 || Integer.reverseBytes(reader.readInt()) != 42)
                 throw new IOException("Invalid file after unmapping shared counter");
         }
+        if (!privateCounter(counter.getAbsolutePath()))
+            throw new IOException("Private mapping of a read-only descriptor failed");
+        Log.i("bndroid-counter", "COUNTER_PRIVATE_FD_OK readonly=1 detached=1 discard=1 noexec=1");
         if (!counter.delete()) throw new IOException("Cannot remove shared counter");
         Log.i("bndroid-counter", "COUNTER_MMAP_OK bytes=4 aliases=2 closed=1 value=42");
         Log.i("bndroid-counter", "COUNTER_JNI_OK uid=" + Process.myUid()

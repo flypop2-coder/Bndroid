@@ -292,6 +292,8 @@ def inspect(folder):
                 checks.append("component queries")
             if int(package["version"]) >= 26 and mode == "capture":
                 checks.append("loopback IPv4/IPv6")
+            if int(package["version"]) >= 28:
+                checks.append("FileChannel COW")
             if int(package["version"]) >= 27:
                 checks.append("action queries")
                 if mode == "capture":

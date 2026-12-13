@@ -541,10 +541,12 @@ pub fn monitor() -> ! {
             let memory = aarch64::mmu::linux_memory_snapshot();
             #[cfg(feature = "art-runtime")]
             crate::kprintln!(
-                "LINUX_PAGING_OK discarded={} demand_zero={} demand_file={}",
+                "LINUX_PAGING_OK discarded={} demand_zero={} demand_file={} cow={} cow_usercopy={}",
                 memory.discarded_pages,
                 memory.demand_zero_pages,
-                memory.demand_file_pages
+                memory.demand_file_pages,
+                memory.cow_pages,
+                memory.cow_usercopy
             );
             #[cfg(feature = "bionic-dynamic-runtime")]
             crate::scheduler::linux_threads::evidence("LINUX_THREADS_FAILURE_CLEANUP");
@@ -618,10 +620,12 @@ pub fn monitor() -> ! {
             let memory = aarch64::mmu::linux_memory_snapshot();
             #[cfg(feature = "art-runtime")]
             crate::kprintln!(
-                "LINUX_PAGING_OK discarded={} demand_zero={} demand_file={}",
+                "LINUX_PAGING_OK discarded={} demand_zero={} demand_file={} cow={} cow_usercopy={}",
                 memory.discarded_pages,
                 memory.demand_zero_pages,
-                memory.demand_file_pages
+                memory.demand_file_pages,
+                memory.cow_pages,
+                memory.cow_usercopy
             );
             assert_eq!(memory.pages, 0);
             assert_eq!(memory.tables, 0);

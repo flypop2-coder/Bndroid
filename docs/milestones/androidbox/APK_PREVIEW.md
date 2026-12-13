@@ -917,9 +917,30 @@ the last byte. Counter JNI opens two aliases of a four-byte counter,
 closes the descriptor, increments through both mappings, unmaps them and
 verifies the value through a fresh Java reader. A truncate removes
 stale translations before freeing pages. A read-only descriptor cannot
-obtain write permission via mprotect. Copy-on-write mappings of these
-files, shared external storage and persistence across guest launches
-remain unavailable. There is no Android lock screen or data encryption here.
+obtain shared write permission via mprotect. Shared external storage
+and persistence across guest launches remain unavailable. There is no
+Android lock screen or data encryption here.
+
+### Private file mappings
+
+Android `FileChannel.MapMode.PRIVATE` and native `MAP_PRIVATE` views
+start by sharing the file pages. The first write to a page creates a
+private 4 KiB copy. The other pages can still see file changes.
+A write from a system call such as `pread` follows the same rule.
+Neither `msync` nor `MappedByteBuffer.force()` saves those edits.
+Use a shared writable mapping or an explicit write to save changes
+during the session. `MADV_DONTNEED` discards the affected copies and
+the next access reads the file again. Truncating the file removes
+complete pages past the new end from every view, including copies.
+
+Counter v28 opens two unaligned Java views across the same page
+boundary and verifies independent changes after close and unlink.
+Its JNI library maps a read-only descriptor, edits a private page,
+checks that the file still contains 42, then discards the edit.
+The kernel rejects shared writes on that descriptor and executable
+mappings of app data. See the [native checks](ART_MEMFD_0.md#private-file-mappings)
+for the physical page counters and signal tests. File remapping and
+process cloning remain outside this profile.
 
 The private volume implements POSIX process-owned byte range locks
 (F_GETLK, F_SETLK and F_SETLKW). One process owns the volume. Threads

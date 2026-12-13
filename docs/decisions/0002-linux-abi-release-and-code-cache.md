@@ -57,15 +57,17 @@ introduced by this decision. Compact frame ownership keeps a mapping record at
 
 The supported flags are CLOEXEC and ALLOW_SEALING. SEAL_SEAL, SEAL_SHRINK,
 SEAL_GROW, SEAL_WRITE and SEAL_FUTURE_WRITE are enforced. Existing mappings keep
-their mmap-time write entitlement; new read-only mappings after write sealing
-cannot gain write permission through mprotect. This follows the
+their mmap-time write entitlement. New read-only shared mappings after write
+sealing cannot gain write permission through mprotect. This follows the
 [kernel's sealing check](https://code.googlesource.com/linux/torvalds/linux/+/77dc55a978e69625f9718460012e5ef0172dc4de/include/linux/mm.h).
 
-Private memfd mappings return ENOSYS until copy-on-write semantics exist. Shared
-file remapping, shared MADV_DONTNEED, descriptor transfer between processes,
-general fork, huge pages, NOEXEC/EXEC memfd flags and a writable filesystem remain
-outside this increment. DONTFORK/DOFORK record mapping inheritance policy; they
-do not make fork available. Runtime objects remain scoped to their process group.
+The initial increment returned ENOSYS for private memfd mappings.
+[Per-page copy-on-write](../milestones/androidbox/ART_MEMFD_0.md#private-file-mappings)
+was added on December 13. A private writer needs a readable descriptor and
+cannot change the inode. Its views do not block SEAL_WRITE. Shared file
+remapping, shared MADV_DONTNEED, general fork, huge pages and NOEXEC/EXEC
+memfd flags remain outside this increment. DONTFORK/DOFORK record mapping
+inheritance policy. Runtime objects remain scoped to their process group.
 
 ## Acceptance
 

@@ -42,7 +42,7 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | App and package | Version code | Min / target SDK | Verified actions |
 | --- | ---: | --- | --- |
 | Notebook · `org.bndroid.notes` | 9 | 28 / 35 | Convert nihao to 你好, cut, paste, undo, redo, save and read two SQLite revisions. Check rollback, reopen, database integrity and denied socket access without INTERNET. Use 17 additional taps to enter and correct Latin text and digits, select 你好 by touch and dismiss the keyboard. [Search](APK_PREVIEW.md#find-a-saved-version) for `bnd` across two pages, then restore the first revision by ID. |
-| Counter · `org.bndroid.counter` | 27 | 28 / 36 | Load JNI and assets, update views, open the picker [by action](APK_PREVIEW.md#package-directed-activities) and class, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
+| Counter · `org.bndroid.counter` | 28 | 28 / 36 | Verify [private file views](APK_PREVIEW.md#private-file-mappings) from Java and JNI, load assets, update views, open the picker [by action](APK_PREVIEW.md#package-directed-activities) and class, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
 | [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 2 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. Save, clear, switch to two people and restore the total and original headcount. |
 | [Contact card](APK_PREVIEW.md#temporary-address-book) · `org.bndroid.address` | 2 | 30 / 36 | Check rollback, add and edit a card, verify number lookup, favorite it and search. Open a [detail Activity](APK_PREVIEW.md#local-content-addresses), copy phone and email, return, cancel deletion and then confirm. Check four notifications and an empty final list. |
 
@@ -95,24 +95,27 @@ IME, GPU, audio, background execution or physical-device support.
 | --- | --- |
 | SDK fingerprint | `google/sdk_gphone64_arm64/emu64a:16/BP41.250916.009.A1/14246511:user/release-keys` |
 | Framework SHA-256 | `d034b45d297fd6a113ed320ba39362e92acd93dcab2f9e49f14ce5cb2ebcd1d4` |
-| 320 MiB archive kernel SHA-256 | `9012e99a9498faa42fcbad0180bdc9964caaa3aff4ce1b64a252d0538faab9d3` |
-| 352 MiB archive kernel SHA-256 | `4ae71446de21593a16a6de36abf908a20f0ef72a510756320bfad37c218ad1e5` |
+| Counter, 320 MiB archive kernel SHA-256 | `b1784b8827818876bb01734fefabca2889a335128320cee1a797cd46ba2199a1` |
+| Earlier 320 MiB archive kernel SHA-256 | `9012e99a9498faa42fcbad0180bdc9964caaa3aff4ce1b64a252d0538faab9d3` |
+| 352 MiB archive kernel SHA-256 | `8b4c9de692558bf05942d3af83be78a395a6be4bf8021b169b9269fd174a8f55` |
 | Launch policy SHA-256 | `5e51eb45c9beba48a3750820159299c4afe11f2de3764b95e29253ae72b00bbe` |
 
 The guest selects the [archive capacity](APK_BINDING.md#configuration-apks)
-from its actual read-only image size. SDK Contacts uses the larger kernel
-and the other seven apps use the standard one. Both use a 1 MiB initial
-user stack and a verified 40 MiB ART heap ceiling for display sessions.
-The review combines new Notebook, Google Contacts and Clock runs with five earlier captures from the same Framework build. A rerun creates new directories.
+from its actual read-only image size. Google Contacts uses the larger
+image. All use a 1 MiB initial user stack and a verified 40 MiB ART heap
+ceiling for display sessions. The review combines new Counter and
+Google Contacts captures with six earlier captures from the same
+Framework build. Only the two new runs use kernels with copy-on-write
+support for mutable files. A rerun creates new directories.
 APKs, disk images, screenshots and guest logs stay local.
 
 | Application | Local run | Install SHA-256 prefix | Locale | Screens | Guest seconds |
 | --- | --- | --- | --- | ---: | ---: |
 | Paint | check.wPZmEN | c1a8d15e2ccd | en-US | 2 | 46.6 |
 | Notebook | check.qLbfsB | ddcf76514a50 | en-US | 20 | 97.7 |
-| Counter | check.jLZt6f | fd9427dc900a | en-US | 11 | 119.3 |
+| Counter | check.jFbVLV | 6c82b43c07ac | en-US | 11 | 133.9 |
 | Clock | check.n45OBi | 2aba6cf39d51 | zh-CN | 8 | 120.8 |
 | OpenCalc | check.XmvYij | 43b6befd1fec | zh-CN | 5 | 60.7 |
 | Bill splitter | check.sObGw8 | 1313f2d1f165 | zh-CN | 12 | 63.7 |
 | Contact card | check.duPMUX | d033b021ceaf | zh-CN | 15 | 86.5 |
-| Google Contacts | check.YnzXLN | 2b0d72b6af32 | zh-CN | 9 | 145.4 |
+| Google Contacts | check.o6C2KS | 2b0d72b6af32 | zh-CN | 9 | 154.6 |

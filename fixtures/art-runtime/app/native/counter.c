@@ -103,6 +103,39 @@ JNIEXPORT jboolean JNICALL Java_org_bndroid_counter_CounterMath_sharedCounter(JN
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+// FileChannel opens its PRIVATE views on writable channels. Exercise the
+// POSIX path separately with only read access to the original inode.
+JNIEXPORT jboolean JNICALL Java_org_bndroid_counter_CounterMath_privateCounter(JNIEnv *env, jclass type,
+                                                                              jstring path) {
+    (void)type;
+    const char *name = (*env)->GetStringUTFChars(env, path, NULL);
+    if (!name)
+        return JNI_FALSE;
+    int fd = open(name, O_RDONLY | O_CLOEXEC);
+    (*env)->ReleaseStringUTFChars(env, path, name);
+    if (fd < 0)
+        return JNI_FALSE;
+    const size_t size = sizeof(uint32_t);
+    volatile uint32_t *view = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    int ok = view != MAP_FAILED && *view == 42 &&
+             mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) == MAP_FAILED && errno == EACCES &&
+             mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, 0) == MAP_FAILED && errno == EACCES &&
+             mprotect((void *)view, size, PROT_READ | PROT_WRITE) == 0;
+    if (ok) {
+        *view = 77;
+        uint32_t original = 0;
+        ok = *view == 77 && pread(fd, &original, size, 0) == (ssize_t)size && original == 42 &&
+             mprotect((void *)view, size, PROT_READ | PROT_EXEC) == -1 && errno == EACCES;
+    }
+    if (close(fd) != 0)
+        ok = 0;
+    if (ok)
+        ok = madvise((void *)view, size, MADV_DONTNEED) == 0 && *view == 42;
+    if (view != MAP_FAILED && munmap((void *)view, size) != 0)
+        ok = 0;
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 // A relocated pointer in this very DSO. Cross-check its ELF program header
 // against the live VMA after the Android linker has finished relocations.
 static JavaVM **const relocated = &machine;

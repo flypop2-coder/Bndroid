@@ -1381,12 +1381,13 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
     let image_id = process.image_id;
     #[cfg(feature = "apk-runtime")]
     if image_id == UserImageId::LinuxApp && process.linux_profile == 2 {
-        let (locks, maps) = process.linux_files.private.io_counts();
+        let (locks, maps, private) = process.linux_files.private.io_counts();
         crate::kprintln!(
-            "APK_PRIVATE_IO pid={} locks={} shared_maps={}",
+            "APK_PRIVATE_IO pid={} locks={} shared_maps={} private_maps={}",
             id.raw(),
             locks,
-            maps
+            maps,
+            private
         );
         crate::kprintln!(
             "APK_PROCESS_END pid={} uid={} profile={} reason={} code={}",

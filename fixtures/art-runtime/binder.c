@@ -279,9 +279,9 @@ static void client(int fd) {
     command(control_fd,BC_RELEASE,&handle,4); command(control_fd,BC_DECREFS,&handle,4);
     char survived[16];CHECK(pread(survivor_fd,survived,15,0)==15 && memcmp(survived,"binder survives",15)==0);
     CHECK(memcmp(survivor_map,"binder survives",15)==0 && munmap((void *)survivor_map,4096)==0 && close(survivor_fd)==0);
-    CHECK(fd_faults==1 && binder_poll_wakes>0);
+    CHECK(fd_faults==2 && binder_poll_wakes>0);
     CHECK(munmap(pool,POOL_SIZE)==0 && close(control_fd)==0);stop_binder_poll();
-    puts("BINDER_FD_CLIENT_OK shared=1 offset=1 cloexec=1 truncate=1 regrow=1 seals=1 full=1 peer_exit=1 poll=1");
+    puts("BINDER_FD_CLIENT_OK shared=1 offset=1 cloexec=1 truncate=1 regrow=1 seals=1 full=1 peer_exit=1 poll=1 cow=1");
     puts("BINDER_CLIENT_OK identity=1 reply=1 oneway=3 death=1 interrupted=1 fd_reuse=1 readonly=1");
 }
 static void server(int fd) {

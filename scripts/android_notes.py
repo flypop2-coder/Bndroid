@@ -137,7 +137,7 @@ def verify_toast(visible, hidden):
 
 
 def database_proof(text, pid):
-    rows = re.findall(r"^APK_PRIVATE_IO pid=(\d+) locks=(\d+) shared_maps=(\d+)$", text, re.MULTILINE)
+    rows = re.findall(r"^APK_PRIVATE_IO pid=(\d+) locks=(\d+) shared_maps=(\d+)(?: private_maps=\d+)?$", text, re.MULTILINE)
     return len(rows) == 1 and rows[0][0] == pid and int(rows[0][1]) > 0 and int(rows[0][2]) > 0
 
 

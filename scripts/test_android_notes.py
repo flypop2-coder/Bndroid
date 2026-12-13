@@ -150,6 +150,8 @@ class EditorProofTests(unittest.TestCase):
     def test_database_needs_private_io_in_the_right_process(self):
         record = "APK_PRIVATE_IO pid=42 locks=12 shared_maps=1\n"
         self.assertTrue(database_proof(record, "42"))
+        self.assertTrue(database_proof(record.rstrip() + " private_maps=2\n", "42"))
+        self.assertFalse(database_proof(record.replace("shared_maps=1", "shared_maps=0 private_maps=1"), "42"))
         for log in ("", record * 2, record.replace("42", "43"), record.replace("locks=12", "locks=0"),
                     record.replace("maps=1", "maps=0"), record.replace("locks=12", "locks=-1")):
             self.assertFalse(database_proof(log, "42"))

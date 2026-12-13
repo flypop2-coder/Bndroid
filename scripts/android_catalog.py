@@ -74,10 +74,33 @@ def ndk_proof(text, pid):
 def shared_counter_proof(text, pid):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_MMAP_OK bytes=4 aliases=2 closed=1 value=42")
-    rows = re.findall(r"^APK_PRIVATE_IO pid=(\d+) locks=\d+ shared_maps=(\d+)$", text, re.MULTILINE)
+    rows = re.findall(r"^APK_PRIVATE_IO pid=(\d+) locks=\d+ shared_maps=(\d+)(?: private_maps=\d+)?$", text, re.MULTILINE)
     return (len(rows) == 1 and rows[0][0] == pid and int(rows[0][1]) >= 2
             and [s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_MMAP_" in s] == [marker]
             and 0 <= text.find("message=COUNTER_NDK_OK ") < text.find(marker) < text.find("message=COUNTER_JNI_OK "))
+
+
+def private_mapping_proof(text, pid, native):
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message="
+    markers = [prefix + "COUNTER_PRIVATE_MAP_OK views=2 unaligned=1 isolated=1 force=1 unlinked=1"]
+    if native:
+        markers.append(prefix + "COUNTER_PRIVATE_FD_OK readonly=1 detached=1 discard=1 noexec=1")
+    if [line for line in text.splitlines() if "tag=bndroid-counter message=COUNTER_PRIVATE_" in line] != markers:
+        return False
+    try:
+        io = parse_marker(text, "APK_PRIVATE_IO")
+        paging = parse_marker(text, "LINUX_PAGING_OK")
+        required = 3 if native else 2
+        if not io or not paging or io.get("pid") != pid or int(io.get("private_maps", 0)) < required:
+            return False
+        usercopy = int(paging.get("cow_usercopy", -1))
+        if usercopy < 0 or int(paging.get("cow", 0)) - usercopy < required:
+            return False
+    except ValueError:
+        return False
+    return (0 <= text.find("APK_BIND_SENT ") < text.find(markers[0])
+            and text.find(markers[-1]) < text.find(prefix + "COUNTER_APPLICATION_OK ")
+            < text.find("APK_PRIVATE_IO ") < text.find("LINUX_PAGING_OK "))
 
 
 def watch_proof(text, pid):
@@ -475,6 +498,8 @@ def catalog_proof(text, package, *, before_frame=False):
                 return False
     if package.get("counter_demo") and int(package["version"]) >= 4:
         app = log(1, "bndroid-counter", "COUNTER_APPLICATION_OK")
+        if int(package["version"]) >= 28 and not private_mapping_proof(text, entries[1][0], package.get("native_demo")):
+            return False
         if int(package["version"]) >= 27:
             from android_task import action_queries
             if not action_queries(text, entries[1][0], package.get("activity")):

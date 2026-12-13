@@ -1088,18 +1088,18 @@ fn mmap_file(args: [u64; 6]) -> Result<u64, i64> {
     }
     #[cfg(feature = "apk-runtime")]
     if let Target::Private { directory, .. } = opened.target() {
-        // Only shared mappings can alias the charged pages. No COW or
-        // executable mappings of package-owned mutable data.
+        // Private aliases detach on a write fault. Neither type of
+        // mapping may execute package-owned mutable data.
         if args[2] & 4 != 0 {
             return Err(13);
         }
-        if directory || args[3] & 3 != 1 {
+        if directory {
             return Err(19);
         }
         let address = process::with_current_linux_address_space(|space| {
             space.linux_mmap_memory(args, &opened)
         })?;
-        process::with_linux_files(|table| table.private.record_mapping());
+        process::with_linux_files(|table| table.private.record_mapping(args[3] & 3 == 1));
         return Ok(address);
     }
     #[cfg(feature = "art-runtime")]

@@ -21,6 +21,10 @@ static DISCARDED_PAGES: AtomicU64 = AtomicU64::new(0);
 static DEMAND_ZERO_PAGES: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "art-runtime")]
 static DEMAND_FILE_PAGES: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "art-runtime")]
+static COW_PAGES: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "art-runtime")]
+static COW_USERCOPY: AtomicU64 = AtomicU64::new(0);
 
 pub struct LinuxMemorySnapshot {
     pub pages: u64,
@@ -33,6 +37,10 @@ pub struct LinuxMemorySnapshot {
     pub demand_zero_pages: u64,
     #[cfg(feature = "art-runtime")]
     pub demand_file_pages: u64,
+    #[cfg(feature = "art-runtime")]
+    pub cow_pages: u64,
+    #[cfg(feature = "art-runtime")]
+    pub cow_usercopy: u64,
 }
 pub fn linux_memory_snapshot() -> LinuxMemorySnapshot {
     let (pages, peak_pages, reclaimed_pages) = linux_pages::snapshot();
@@ -47,6 +55,10 @@ pub fn linux_memory_snapshot() -> LinuxMemorySnapshot {
         demand_zero_pages: DEMAND_ZERO_PAGES.load(Ordering::Acquire),
         #[cfg(feature = "art-runtime")]
         demand_file_pages: DEMAND_FILE_PAGES.load(Ordering::Acquire),
+        #[cfg(feature = "art-runtime")]
+        cow_pages: COW_PAGES.load(Ordering::Acquire),
+        #[cfg(feature = "art-runtime")]
+        cow_usercopy: COW_USERCOPY.load(Ordering::Acquire),
     }
 }
 
@@ -78,7 +90,10 @@ impl Drop for Frame {
 struct Page {
     address: usize,
     frame: Frame,
+    // Logical permission for range checks. A clean private file page
+    // remains read-only in the MMU until the first permitted store.
     protection: Protection,
+    cow: bool,
 }
 const _: () = assert!(core::mem::size_of::<Page>() == 24);
 struct Table {
@@ -213,8 +228,8 @@ impl LinuxMappings {
         unsafe {
             invalidate_asid(asid);
         }
-        // Shared Page entries do not own physical frames. Drop their aliases
-        // before truncating the backing object's unique frame ownership.
+        // Withdraw all aliases and discard detached copies of whole
+        // pages past EOF before the backing frames can be released.
         self.pages.retain(|page| !remove(page));
         for region in &mut self.layout.regions {
             if let Some(file) = region.file.as_mut()
@@ -226,6 +241,60 @@ impl LinuxMappings {
                     + file.available.div_ceil(PAGE_SIZE as u64) * PAGE_SIZE as u64;
             }
         }
+    }
+
+    /// Break just one clean MAP_PRIVATE alias on an L3 write fault.
+    /// The retained file still owns the source frame. No VMA split, heap
+    /// growth or file lock is needed, including inside copy_to_user.
+    #[cfg(feature = "art-runtime")]
+    #[inline(never)]
+    fn copy_on_write(&mut self, asid: u8, address: usize, usercopy: bool) -> Result<bool, i64> {
+        let Ok(index) = self
+            .pages
+            .binary_search_by_key(&address, |page| page.address)
+        else {
+            return Ok(false);
+        };
+        let page = &self.pages[index];
+        if !page.cow || page.protection != Protection::ReadWrite {
+            return Ok(false);
+        }
+        let Some(region) = self.layout.region_at(address as u64) else {
+            return Ok(false);
+        };
+        if !region.private_memory()
+            || region.protection != Protection::ReadWrite
+            || address as u64 >= region.file_page_end
+        {
+            return Ok(false);
+        }
+        let leaf = self.leaf(address).ok_or(ENOMEM)?;
+        let _guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
+        assert_eq!(unsafe { ptr::read_volatile(leaf) }, page_descriptor(page));
+        // Allocation failure must leave the old mapping intact. IRQ masking
+        // serializes guest writes, truncations and unmaps on this CPU.
+        let copy = Frame::private(linux_pages::Page::allocate()?);
+        unsafe {
+            ptr::copy_nonoverlapping(
+                page.frame.start_address() as *const u8,
+                copy.start_address() as *mut u8,
+                PAGE_SIZE,
+            );
+            ptr::write_volatile(leaf, 0);
+            invalidate_asid(asid);
+        }
+        let page = &mut self.pages[index];
+        page.frame = copy;
+        page.cow = false;
+        unsafe {
+            ptr::write_volatile(leaf, page_descriptor(page));
+            invalidate_asid(asid);
+        }
+        COW_PAGES.fetch_add(1, Ordering::Relaxed);
+        if usercopy {
+            COW_USERCOPY.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(true)
     }
 
     #[cfg(feature = "art-runtime")]
@@ -273,7 +342,7 @@ impl LinuxMappings {
                 Err(EINVAL)
             };
         }
-        let end = self.layout.private_anonymous_range(address, length)?;
+        let end = self.layout.discardable_range(address, length)?;
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         for page in &self.pages {
             if address <= page.address as u64 && (page.address as u64) < end {
@@ -294,8 +363,8 @@ impl LinuxMappings {
         let range = self.resident_range(address as usize, end as usize);
         DISCARDED_PAGES.fetch_add(range.len() as u64, Ordering::Relaxed);
         drop(self.pages.drain(range));
-        // Keep the VMA's rights and private empty tables. A later permitted
-        // access repopulates a fresh zero page; PROT_NONE stays inaccessible.
+        // Keep the VMA and its rights. Future faults restore a zero page,
+        // immutable archive data or a clean view of the retained file.
         Ok(0)
     }
 
@@ -353,6 +422,7 @@ impl LinuxMappings {
             address,
             frame,
             protection,
+            cow: false,
         };
         unsafe {
             ptr::write_volatile(leaf, page_descriptor(&page));
@@ -665,6 +735,7 @@ impl LinuxMappings {
                     address,
                     frame,
                     protection: change.protection.unwrap(),
+                    cow: region.private_memory(),
                 });
             }
         }
@@ -893,6 +964,9 @@ fn page_descriptor(page: &Page) -> u64 {
     match page.protection {
         Protection::None => 0,
         Protection::Read => user_ro_nx_page_descriptor(page.frame.start_address()).unwrap(),
+        Protection::ReadWrite if page.cow => {
+            user_ro_nx_page_descriptor(page.frame.start_address()).unwrap()
+        }
         Protection::ReadWrite => user_rw_nx_page_descriptor(page.frame.start_address()).unwrap(),
         Protection::ReadExecute => user_ro_x_page_descriptor(page.frame.start_address()).unwrap(),
     }
@@ -978,19 +1052,18 @@ impl UserAddressSpace {
         if args[5] > i64::MAX as u64 || !args[5].is_multiple_of(PAGE_SIZE as u64) {
             return Err(EINVAL);
         }
-        // Private mutable-file mappings require copy-on-write, not independent
-        // eager snapshots. Leave them unsupported until that behavior exists.
-        if args[3] & 3 == 2 {
-            return Err(38);
-        }
-        if args[3] & 3 != 1 || args[3] & 0x20 != 0 {
+        if !matches!(args[3] & 3, 1 | 2) || args[3] & 0x20 != 0 {
             return Err(EINVAL);
         }
-        if args[2] & 2 != 0 && !opened.writable() {
-            return Err(EACCES);
-        }
-        if args[2] & 2 != 0 && !memory.may_write() {
-            return Err(1);
+        // Only a shared writer modifies the file. A private writable
+        // mapping needs a readable fd, even when the inode is sealed.
+        if args[3] & 3 == 1 && args[2] & 2 != 0 {
+            if !opened.writable() {
+                return Err(EACCES);
+            }
+            if !memory.may_write() {
+                return Err(1);
+            }
         }
         let mut change = self.linux.layout.map_with_backing(
             args[0],
@@ -1039,32 +1112,31 @@ impl UserAddressSpace {
     pub fn linux_demand_fault(&mut self, esr: u64, address: u64) -> bool {
         let class = (esr >> 26) & 63;
         if !matches!(class, 0x20 | 0x24 | 0x25)
-            || !(4..=7).contains(&(esr & 63))
             || esr & ((1 << 7) | (1 << 8) | (1 << 9) | (1 << 10)) != 0
         {
             return false;
         }
         let page = address as usize & !(PAGE_SIZE - 1);
+        let write = class != 0x20 && esr & (1 << 6) != 0;
+        match esr & 63 {
+            0x0f if write => {
+                return self
+                    .linux
+                    .copy_on_write(self.asid(), page, class == 0x25)
+                    .unwrap_or(false);
+            }
+            4..=7 => {}
+            _ => return false,
+        }
         if self
             .linux
-            .demand_memory(
-                &self.level_1,
-                self.asid(),
-                page,
-                class != 0x20 && esr & (1 << 6) != 0,
-                class == 0x20,
-            )
+            .demand_memory(&self.level_1, self.asid(), page, write, class == 0x20)
             .unwrap_or(false)
         {
             return true;
         }
         self.linux
-            .demand_private(
-                self.asid(),
-                page,
-                class != 0x20 && esr & (1 << 6) != 0,
-                class == 0x20,
-            )
+            .demand_private(self.asid(), page, write, class == 0x20)
             .unwrap_or(false)
     }
     #[cfg(feature = "art-runtime")]

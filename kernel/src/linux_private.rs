@@ -50,6 +50,7 @@ pub struct Volume {
     entries: Vec<Entry>,
     lock_updates: u64,
     shared_maps: u64,
+    private_maps: u64,
     move_cookie: u32,
 }
 
@@ -120,6 +121,7 @@ impl Volume {
             entries: Vec::new(),
             lock_updates: 0,
             shared_maps: 0,
+            private_maps: 0,
             move_cookie: 0,
         }
     }
@@ -291,11 +293,16 @@ impl Volume {
         Ok(self.entries[self.by_inode(inode)?].stat())
     }
 
-    pub fn record_mapping(&mut self) {
-        self.shared_maps = self.shared_maps.saturating_add(1);
+    pub fn record_mapping(&mut self, shared: bool) {
+        let count = if shared {
+            &mut self.shared_maps
+        } else {
+            &mut self.private_maps
+        };
+        *count = count.saturating_add(1);
     }
-    pub fn io_counts(&self) -> (u64, u64) {
-        (self.lock_updates, self.shared_maps)
+    pub fn io_counts(&self) -> (u64, u64, u64) {
+        (self.lock_updates, self.shared_maps, self.private_maps)
     }
 
     pub fn available(&mut self) -> (u64, usize) {

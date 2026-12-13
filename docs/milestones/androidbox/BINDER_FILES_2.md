@@ -50,8 +50,11 @@ Regrowth faults repopulate aliases from the same newly zeroed backing.
 F_SEAL_WRITE checks writable-capable shared mappings in every process, including
 read-only mappings that could later regain write access. Seal changes are visible
 through all transferred references. These operations run in the existing
-single-CPU, IRQ-masked runtime domain; no SMP or private-memory-file COW claim is
-made. Per-mapping write/execute restrictions remain unchanged.
+single-CPU, IRQ-masked runtime domain. The later [private mapping
+support](ART_MEMFD_0.md#private-file-mappings) also invalidates detached
+pages when another process truncates the file. A writable private
+mapping in either process allows F_SEAL_WRITE because its writes
+cannot change the file. Per-mapping execution restrictions still apply.
 
 ## Binder epoll integration
 
@@ -78,6 +81,18 @@ The ABI reference is the primary
 and [Binder driver](https://raw.githubusercontent.com/torvalds/linux/v6.6/drivers/android/binder.c).
 The repository implementation is original Rust; acquired Android binaries remain
 local and ignored.
+
+## Private views across Binder
+
+In `check.uovBe7` on December 13, 2026 both processes edited private
+pages of one transferred memfd. The server read the original bytes
+and updated the shared view. The client's detached first page kept
+its own byte. Server-side truncation caused SIGBUS on both client
+views of the second page. After regrowth the client saw zeros, then
+a new shared byte. It edited the private view again, the server
+sealed the file, and discard recovered the shared bytes. The kernel
+reported four private copies, two discarded pages, five returned
+signals and no outstanding mappings, descriptors or Binder objects.
 
 ## Combined verification
 

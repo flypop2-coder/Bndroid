@@ -66,7 +66,30 @@ int main(void) {
     CHECK(getrandom(rx, 1, 0) == -1 && errno == EFAULT);
     CHECK(mprotect(rx, page, PROT_READ|PROT_WRITE|PROT_EXEC) == -1 && errno == EACCES);
     CHECK(mmap(NULL, page, PROT_READ|PROT_WRITE|PROT_EXEC, MAP_SHARED, fd, 0) == MAP_FAILED && errno == EACCES);
-    CHECK(mmap(NULL, page, PROT_READ, MAP_PRIVATE, fd, 0) == MAP_FAILED && errno == ENOSYS);
+    // Writes through a clean file alias must remain visible up to the
+    // first private store. Separate private views detach independently.
+    unsigned char *copy = mmap(NULL, 3*page, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_POPULATE, fd, 0);
+    unsigned char *other = mmap(NULL, page, PROT_READ, MAP_PRIVATE, duplicate, page);
+    CHECK(copy != MAP_FAILED && other != MAP_FAILED && copy[page] == 0x58 && other[0] == 0x58);
+    CHECK(mprotect(other, page, PROT_READ|PROT_WRITE) == 0);
+    CHECK(pwrite(fd, "a", 1, page+1) == 1 && copy[page+1] == 'a' && other[1] == 'a');
+    copy[page+1] = 'b';
+    CHECK(mprotect(copy+page, page, PROT_READ) == 0 && getrandom(copy+page, 1, 0) == -1 && errno == EFAULT);
+    CHECK(mprotect(copy+page, page, PROT_READ|PROT_WRITE) == 0);
+    CHECK(pwrite(fd, "c", 1, page+1) == 1 && copy[page+1] == 'b' && other[1] == 'c');
+    // copy_to_user must retry the same checked store after privatizing a
+    // page. Ensure neither this read nor msync modifies the backing file.
+    CHECK(pread(fd, other, 5, 100) == 5 && memcmp(other, "hello", 5) == 0);
+    CHECK(msync(other, page, MS_SYNC) == 0 && rw[page] == 0x58 && rx[page+1] == 'c');
+    CHECK(madvise(other, page, MADV_DONTNEED) == 0 && other[0] == 0x58 && other[1] == 'c');
+    CHECK(munmap(other, page) == 0);
+    // Cross from a clean page into the already detached page. The second
+    // page must keep its earlier edit outside the destination range.
+    copy[page+9] = 0x9d;
+    CHECK(pread(fd, copy+page-2, 5, 100) == 5 && memcmp(copy+page-2, "hello", 5) == 0);
+    CHECK(copy[page+9] == 0x9d && rw[page-2] == 0 && rw[page] == 0x58 && rw[page+9] == 0);
+    CHECK(madvise(copy, page, MADV_DONTNEED) == 0 && copy[page-2] == 0);
+    CHECK(mmap(NULL, page, PROT_READ|PROT_WRITE|PROT_EXEC, MAP_PRIVATE, fd, 0) == MAP_FAILED && errno == EACCES);
     CHECK(ftruncate(fd, 129*1024*1024) == -1 && errno == EFBIG && rx[page] == 0x58);
     // Real generated AArch64 instructions: mov w0,#42; ret. User cache
     // maintenance operates on both aliases, as ART does for dual-view code.
@@ -96,7 +119,15 @@ int main(void) {
     fault_address = rx+page; fault_signal = SIGBUS; fault_code = BUS_ADRERR;
     __asm__ volatile("ldrb wzr, [%0]" :: "r"(rx+page) : "memory");
     CHECK(faults == 3);
+    // Truncate must also evict detached pages, even after mprotect splits.
+    fault_address = copy+page;
+    __asm__ volatile("ldrb wzr, [%0]" :: "r"(copy+page) : "memory");
+    CHECK(faults == 4 && pread(fd, copy+page, 1, 0) == -1 && errno == EFAULT);
     CHECK(ftruncate(fd, 3*page) == 0);
+    CHECK(copy[page+9] == 0 && copy[page] == 0);
+    copy[2*page] = 0x76; // first access after growth is a write
+    CHECK(rw[2*page] == 0 && copy[2*page] == 0x76);
+    CHECK(munmap(copy+page, page) == 0 && munmap(copy, page) == 0 && munmap(copy+2*page, page) == 0);
     // Growth repopulates old aliases on fault and keeps new data coherent.
     CHECK(rx[page] == 0 && rx[2*page] == 0);
     rw[2*page] = 0x79; CHECK(rx[2*page] == 0x79);
@@ -111,13 +142,20 @@ int main(void) {
     CHECK(sealed != MAP_FAILED && mprotect(sealed, page, PROT_READ|PROT_WRITE) == -1 && errno == EACCES);
     rw[101] = 0x7a; CHECK(sealed[101] == 0x7a && rx[101] == 0x7a);
     CHECK(munmap(rw, 3*page) == 0 && munmap(rx, 3*page) == 0);
-    CHECK(fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE|F_SEAL_SEAL) == 0);
+    // Private writers never hold a shared write right and therefore do
+    // not block F_SEAL_WRITE. Seals still apply to every shared alias.
+    unsigned char *isolated = mmap(NULL, page, PROT_READ|PROT_WRITE, MAP_PRIVATE, fd, 0);
+    CHECK(isolated != MAP_FAILED && fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE|F_SEAL_SEAL) == 0);
     CHECK(fcntl(duplicate, F_GET_SEALS) == 31);
     CHECK(fcntl(fd, F_ADD_SEALS, 0) == -1 && errno == EPERM);
     CHECK(close(fd) == 0 && close(duplicate) == 0);
     int reused = new_file("reused-descriptor", 0);
     CHECK(reused == fd && pwrite(reused, "other", 5, 101) == 5);
-    CHECK(sealed[101] == 0x7a && munmap(sealed, page) == 0);
+    CHECK(isolated[101] == 0x7a);
+    isolated[101] = 0x53;
+    CHECK(isolated[101] == 0x53 && sealed[101] == 0x7a && munmap(sealed, page) == 0);
+    CHECK(madvise(isolated, page, MADV_DONTNEED) == 0 && isolated[101] == 0x7a);
+    CHECK(munmap(isolated, page) == 0);
     CHECK(close(reused) == 0);
     int fixed = new_file("fixed", 0);
     CHECK(fixed >= 0 && fcntl(fixed, F_GET_SEALS) == F_SEAL_SEAL);
@@ -146,6 +184,6 @@ int main(void) {
     CHECK(close(cache) == 0 && data_read[17] == 0x5b);
     CHECK(munmap(code_write, half) == 0 && munmap(data_write, half) == 0);
     CHECK(((int (*)(void))code_read)() == 42 && munmap(data_read, 2*half) == 0);
-    puts("ART_MEMFD_OK aliases=1 code=1 truncate=1 seals=1 lifetime=1 wx=1");
+    puts("ART_MEMFD_OK aliases=1 code=1 truncate=1 seals=1 lifetime=1 wx=1 cow=1 usercopy=1 discard=1");
     return 0;
 }

@@ -6,6 +6,42 @@ The raw `target/` artifacts referenced here were subsequently lost during Cargo
 cleanup. [Framework JNI-0](FRAMEWORK_JNI_0.md) records recovery, fresh regression
 evidence and the new local storage policy; the results below are historical.
 
+## Private file mappings
+
+On December 13, 2026 the AArch64 runtime added per-page copy-on-write for
+memory files and [application data](APK_PREVIEW.md#private-file-mappings).
+A clean private mapping refers to the same physical pages as the file.
+The MMU permits reads and traps the first eligible write on each page.
+The handler allocates one accounted page, copies the bytes, invalidates
+the old translation and publishes the writable copy. The mapping still
+retains its file reference and original offset. The operation preserves
+the 24-byte mapping record and existing physical page limits.
+
+Only an actual write permission fault on a writable, clean private page
+can take this path. EL1 retries are restricted to validated user-copy
+instructions. A discard drops edits and restores the file view on demand.
+A shrink invalidates complete pages beyond EOF in all processes. Regrowth
+does not resurrect the old copies. A private mapping cannot modify a
+sealed file, block a write seal or make an application's data executable.
+Binder receive buffers and Android property areas keep their original
+read-only restrictions. Shared discard, file remapping, general fork and
+multi-CPU support remain open.
+
+With the local ART inputs available, run the native checks with
+
+```sh
+BNDROID_ART_MODE=memfd BNDROID_ART_ACCEL=hvf scripts/check-art-runtime.sh
+BNDROID_ART_MODE=binder BNDROID_ART_ACCEL=hvf scripts/check-art-runtime.sh
+```
+
+The HVF run `check.KRQIcX` completed two Bionic processes. The kernel
+reported 10 copies, including four from checked system call writes, six
+discarded pages and eight delivered and returned signals. The probe
+intentionally requests invalid buffers and read-only destinations.
+It counted eight bad addresses, no unsupported calls, 17,335 peak pages,
+35,230 reclaimed pages and zero live pages, tables or open descriptions.
+The disk base was unchanged. The earlier figures below are historical.
+
 ## Implemented behavior
 
 The ART personality supplies anonymous memory files, real shared physical views,

@@ -89,6 +89,21 @@ class EvidenceTests(unittest.TestCase):
                               ("closed=1", "closed=0"), ("value=42", "value=41")]:
             self.assertFalse(shared_counter_proof(proof.replace(before, after), "8"))
 
+    def test_filechannel_needs_real_detach_counts_for_the_bound_application(self):
+        from android_catalog import private_mapping_proof
+        app = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message="
+        jni = app + "COUNTER_PRIVATE_FD_OK readonly=1 detached=1 discard=1 noexec=1\n"
+        log = ("APK_BIND_SENT pid=4\n" + app +
+               "COUNTER_PRIVATE_MAP_OK views=2 unaligned=1 isolated=1 force=1 unlinked=1\n" + jni +
+               app + "COUNTER_APPLICATION_OK pid=4\nAPK_PRIVATE_IO pid=8 locks=0 shared_maps=2 private_maps=3\n"
+               "LINUX_PAGING_OK discarded=19 cow=4 cow_usercopy=1\n")
+        self.assertTrue(private_mapping_proof(log, "8", True))
+        self.assertTrue(private_mapping_proof(log.replace(jni, ""), "8", False))
+        for before, after in [(jni, ""), ("private_maps=3", "private_maps=2"), ("cow=4", "cow=3"),
+                              ("cow_usercopy=1", "cow_usercopy=-1"), ("IO pid=8", "IO pid=7"),
+                              ("force=1", "force=0"), ("noexec=1", "noexec=0"), ("cow=4", "cow=none")]:
+            self.assertFalse(private_mapping_proof(log.replace(before, after), "8", True), before)
+
     def test_asset_and_watch_proofs_require_guest_apis_and_kernel_release(self):
         from android_catalog import ndk_proof, watch_proof
         prefix = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message="
@@ -678,16 +693,19 @@ LINUX_PROCESS_EXIT pid=4294967301""")
         client = "BINDER_CLIENT_OK identity=1 reply=1 oneway=3 death=1 interrupted=1 fd_reuse=1 readonly=1\n"
         server = "BINDER_SERVER_OK identity=1 reply=1 oneway=3 receive_pool=1 readonly=1 domains=3\n"
         binder = "LINUX_BINDER_OK opened=5 closed=5 submitted=25 replied=14 oneway=6 failed=16 deaths=3 connections=0 transactions=0 buffers=0 nodes=0 references=0 call_frames=0 pending_fds=0 fds_submitted=11 fds_delivered=5 fd_install_failures=2 objects=8 reference_events=14 nested=2 max_depth=3 first_sender=4294967298 first_receiver=8589934594 flush_returns=1\n"
-        signals = "LINUX_SIGNALS_OK delivered=4 returned=4 interrupted=1 pending=0\n"
+        signals = "LINUX_SIGNALS_OK delivered=5 returned=5 interrupted=1 pending=0\n"
         objects = "BINDER_OBJECT_CLIENT_OK export=2 handles=2 roundtrip=1 malformed=3 deaths=2 refs=1\nBINDER_OBJECT_SERVER_OK export=2 callback=1 nested=2 per_node_oneway=1 refs=1\n"
-        fds = "BINDER_FD_CLIENT_OK shared=1 offset=1 cloexec=1 truncate=1 regrow=1 seals=1 full=1 peer_exit=1 poll=1\nBINDER_FD_SERVER_OK accept=1 capture=1 full=1 copy_fault=1 cross_process_maps=1 poll=1\n"
+        fds = "BINDER_FD_CLIENT_OK shared=1 offset=1 cloexec=1 truncate=1 regrow=1 seals=1 full=1 peer_exit=1 poll=1 cow=1\nBINDER_FD_SERVER_OK accept=1 capture=1 full=1 copy_fault=1 cross_process_maps=1 poll=1 cow=1\n"
         poll = "LINUX_POLL_OK external=5 external_delivered=2 epolls=4 eventfds=1 closed=10 live=0 watches=0\n"
-        log = client + server + objects + binder + fds + poll + signals + PROCESS.replace("created=2 reaped=2", "created=3 reaped=3") + PROOF
+        paging = "LINUX_PAGING_OK discarded=2 cow=4 cow_usercopy=0\n"
+        log = client + server + objects + binder + fds + paging + poll + signals + PROCESS.replace("created=2 reaped=2", "created=3 reaped=3") + PROOF
         self.assertEqual(completion_status(log, "binder"), "binder-passed")
         for old, new, expected in (("connections=0", "connections=1", "invalid-binder-cleanup"),
                                    ("replied=14", "replied=0", "missing-binder-transport-proof"),
                                    ("first_receiver=8589934594", "first_receiver=4294967298", "invalid-binder-process-identity"),
-                                   ("returned=4", "returned=2", "invalid-binder-signal-proof"),
+                                   ("returned=5", "returned=2", "invalid-binder-signal-proof"),
+                                   ("cow=4", "cow=3", "invalid-binder-cow-proof"),
+                                   ("discarded=2", "discarded=0", "invalid-binder-cow-proof"),
                                    ("submitted=25", "submitted=oops", "invalid-binder-record")):
             self.assertEqual(completion_status(log.replace(old,new), "binder"), expected)
         for old, new in (("nodes=0", "nodes=1"), ("references=0", "references=1")):
@@ -705,11 +723,15 @@ LINUX_PROCESS_EXIT pid=4294967301""")
         self.assertEqual(completion_status(log.replace(server,""), "binder"), "missing-binder-process-proof")
 
     def test_memfd_needs_both_processes_fault_returns_and_zero_live_resources(self):
-        marker = "ART_MEMFD_OK aliases=1 code=1 truncate=1 seals=1 lifetime=1 wx=1\n"
-        signals = "LINUX_SIGNALS_OK delivered=6 returned=6 interrupted=0 pending=0\n"
-        log = marker * 2 + signals + PROCESS + PROOF
+        marker = "ART_MEMFD_OK aliases=1 code=1 truncate=1 seals=1 lifetime=1 wx=1 cow=1 usercopy=1 discard=1\n"
+        signals = "LINUX_SIGNALS_OK delivered=8 returned=8 interrupted=0 pending=0\n"
+        paging = "LINUX_PAGING_OK discarded=6 cow=10 cow_usercopy=4\n"
+        log = marker * 2 + signals + paging + PROCESS + PROOF
+        for before, after in [(paging, ""), ("cow=10", "cow=9"), ("cow_usercopy=4", "cow_usercopy=3"),
+                              ("discarded=6", "discarded=5")]:
+            self.assertEqual(completion_status(log.replace(before, after), "memfd"), "invalid-memfd-cow-proof")
         self.assertEqual(completion_status(log, "memfd"), "memfd-passed")
-        for old, new in (("returned=6", "returned=5"), ("delivered=6", "delivered=0"), ("pending=0", "pending=1")):
+        for old, new in (("returned=8", "returned=7"), ("delivered=8", "delivered=0"), ("pending=0", "pending=1")):
             self.assertEqual(completion_status(log.replace(old, new), "memfd"), "invalid-memfd-fault-proof")
         self.assertNotEqual(completion_status(log.replace("wx=1", "wx=0"), "memfd"), "memfd-passed")
         for peak in ("1000", "40000"):

@@ -203,6 +203,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Offer offline Mandarin Pinyin selection, paging and cancellation in ordinary Android text editors, with mixed Chinese and English clipboard and SQLite coverage.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
+- [x] Implement [copy-on-write file mappings](docs/milestones/androidbox/APK_PREVIEW.md#private-file-mappings) for app data and memfd. Verify Java FileChannel views, JNI, system call writes, seals, discard, truncation and regrowth.
 - [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.
 - [x] Admit explicit same-package Activity launches, retain the stopped root, close a child with Android Back and restore the original window and count.
 - [x] Queue a same-process launch during onCreate, validate a forwarded MAIN Intent, destroy the finishing entry before replacing the root and distinguish an app closing before the first frame from a visible run.

@@ -57,6 +57,11 @@ static void files_client(int fd) {
     CHECK(fcntl(original[0],F_GETFD)==0 && ftruncate(original[0],8192)==0);
     unsigned char *mapped=mmap(NULL,8192,PROT_READ|PROT_WRITE,MAP_SHARED,original[0],0);CHECK(mapped!=MAP_FAILED);
     uint64_t magic=0x1122334455667788ULL;memcpy(mapped,&magic,8);mapped[4096]=0xaa;
+    // The server must see the file, never this client's private edits.
+    unsigned char *copy=mmap(NULL,8192,PROT_READ|PROT_WRITE,MAP_PRIVATE,original[0],0);
+    CHECK(copy!=MAP_FAILED && copy[0]==0x88 && copy[4096]==0xaa);
+    copy[0]=0x77;copy[4096]=0xcc;
+    CHECK(mapped[0]==0x88 && mapped[4096]==0xaa);
     CHECK(lseek(original[0],7,SEEK_SET)==7);
     send_files(fd,BC_TRANSACTION,0,70,TF_ACCEPT_FDS,original,2);
     CHECK(close(original[0])==0 && close(original[1])==0);
@@ -70,11 +75,21 @@ static void files_client(int fd) {
     struct stat info;CHECK(fstat(files[0],&info)==0 && info.st_size==4096);
     fd_fault_address=mapped+4096;
     __asm__ volatile("ldrb wzr, [%0]" :: "r"(fd_fault_address) : "memory");CHECK(fd_faults==1);
-    CHECK(pwrite(files[0],"Z",1,8207)==1 && mapped[4096]==0);mapped[4099]=0x5a;
+    // The peer's truncate removes the detached second page in this ASID
+    // while the first one stays private despite the shared writer.
+    CHECK(copy[0]==0x77);
+    fd_fault_address=copy+4096;
+    __asm__ volatile("ldrb wzr, [%0]" :: "r"(fd_fault_address) : "memory");CHECK(fd_faults==2);
+    CHECK(pwrite(files[0],"Z",1,8207)==1 && mapped[4096]==0 && copy[4096]==0);
+    mapped[4099]=0x5a;CHECK(copy[4099]==0x5a);
+    copy[4099]=0xcc;CHECK(mapped[4099]==0x5a);
     CHECK(munmap(mapped,8192)==0 && close(reused[0])==0 && close(reused[1])==0);
     send_files(fd,BC_TRANSACTION,0,71,0,NULL,0);response=receive(fd);CHECK(response.command==BR_REPLY);
     uint32_t rejecting=retain_object(fd,get_object(&response,0,1),1);release_buffer(fd,&response);
     CHECK(pwrite(files[0],"x",1,0)==-1 && errno==EPERM);
+    CHECK(copy[0]==0x77 && copy[4099]==0xcc);
+    CHECK(madvise(copy,8192,MADV_DONTNEED)==0 && copy[0]==0x99 && copy[4099]==0x5a);
+    CHECK(munmap(copy,8192)==0);
     CHECK(mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_SHARED,files[0],0)==MAP_FAILED && errno==EPERM);
     send_files(fd,BC_TRANSACTION,rejecting,71,0,files,1);CHECK(receive(fd).command==BR_FAILED_REPLY);
     int invalid=9999;send_files(fd,BC_TRANSACTION,0,71,0,&invalid,1);CHECK(receive(fd).command==BR_FAILED_REPLY);
@@ -99,7 +114,11 @@ static void files_server(int fd,const struct event *request) {
     start_binder_poll(fd);CHECK(lseek(files[0],0,SEEK_CUR)==7);
     unsigned char byte;CHECK(read(files[0],&byte,1)==1 && byte==0x11);
     unsigned char *mapped=mmap(NULL,8192,PROT_READ|PROT_WRITE,MAP_SHARED,files[0],0);CHECK(mapped!=MAP_FAILED);
-    CHECK(mapped[4096]==0xaa);mapped[0]=0x99;CHECK(munmap(mapped,8192)==0);
+    CHECK(mapped[0]==0x88 && mapped[4096]==0xaa);
+    unsigned char *local=mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE,files[0],0);
+    CHECK(local!=MAP_FAILED && local[0]==0x88);
+    mapped[0]=0x99;CHECK(local[0]==0x99);
+    local[0]=0x22;CHECK(mapped[0]==0x99 && munmap(mapped,8192)==0);
     // Only the other process has a writable-capable alias at this point.
     CHECK(fcntl(files[0],F_ADD_SEALS,F_SEAL_WRITE)==-1 && errno==EBUSY);
     CHECK(ftruncate(files[0],4096)==0);
@@ -108,7 +127,9 @@ static void files_server(int fd,const struct event *request) {
     send_files(fd,BC_REPLY,0,70,0,files,2);
     struct event next=receive(fd);CHECK(next.command==BR_TRANSACTION && next.transaction.code==71);
     CHECK(reader[4099]==0x5a && reader[8207]=='Z' && munmap((void *)reader,12288)==0);
-    CHECK(fcntl(files[0],F_ADD_SEALS,F_SEAL_WRITE|F_SEAL_SEAL)==0);release_buffer(fd,&next);
+    // Private views in both processes do not obstruct sealing.
+    CHECK(fcntl(files[0],F_ADD_SEALS,F_SEAL_WRITE|F_SEAL_SEAL)==0);
+    CHECK(local[0]==0x22 && munmap(local,4096)==0);release_buffer(fd,&next);
     struct flat_binder_object rejecting=local_object(SERVER_PTR+0x200,1);rejecting.flags=0;
     transmit_objects(fd,BC_REPLY,0,71,0,&rejecting,1);
     next=receive(fd);CHECK(next.command==BR_TRANSACTION && next.transaction.code==72);release_buffer(fd,&next);
@@ -130,5 +151,5 @@ static void files_server(int fd,const struct event *request) {
     int survivor=memory_file();CHECK(pwrite(survivor,"binder survives",15,0)==15);
     send_files(fd,BC_REPLY,0,78,0,&survivor,1);
     CHECK(close(survivor)==0 && close(files[0])==0 && close(files[1])==0 && binder_poll_wakes>0);
-    puts("BINDER_FD_SERVER_OK accept=1 capture=1 full=1 copy_fault=1 cross_process_maps=1 poll=1");
+    puts("BINDER_FD_SERVER_OK accept=1 capture=1 full=1 copy_fault=1 cross_process_maps=1 poll=1 cow=1");
 }

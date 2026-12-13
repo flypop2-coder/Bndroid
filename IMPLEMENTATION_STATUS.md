@@ -2,6 +2,37 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Copy-on-write for Android file mappings — December 13, 2026
+
+Android applications can now request [private views of mutable
+files](docs/milestones/androidbox/APK_PREVIEW.md#private-file-mappings).
+The AArch64 fault handler copies a page on its first permitted write.
+Read-only descriptors and sealed memfds support private edits. Device
+receive buffers keep their original restrictions. Discard, truncation
+and process exit release the affected pages.
+
+- The [memfd run](docs/milestones/androidbox/ART_MEMFD_0.md#private-file-mappings)
+  `check.KRQIcX` counted ten copies, four from system calls. The
+  [Binder run](docs/milestones/androidbox/BINDER_FILES_2.md#private-views-across-binder)
+  `check.uovBe7` counted four copies across two processes. The two probes
+  deliberately submitted invalid buffers and handled expected signals.
+  Both completed with zero live pages, tables and file descriptions.
+- Counter v28 in `check.jFbVLV` exercised two unaligned Java views and
+  one JNI private view. The kernel counted three private views, three
+  copies and two shared views. All ten taps and four results passed.
+- Original Google Contacts in `check.o6C2KS` completed search, detail
+  and Back with 641 lock updates and seven shared mappings. It made no
+  private mapping requests. Both new APK runs reported zero unsupported
+  calls and zero bad addresses. Android still logged missing Aconfig
+  storage on this image. System feature flag loading remains incomplete.
+
+The [matrix](docs/milestones/androidbox/APK_MATRIX.md) in `suite.yfkzbm1o`
+combines those two new captures with six earlier ones. All 82 screenshot
+hashes matched, all 255 worker threads were reaped and every base disk
+was unchanged. The review includes three kernel images across two archive
+capacities. Host checks passed for 496 kernel tests with apk-runtime,
+202 script tests, Rust formatting and kernel library Clippy.
+
 ## AppSearch, original Contacts details and notebook history — December 13, 2026
 
 Opening a record in the SDK Google Contacts app originally crashed when

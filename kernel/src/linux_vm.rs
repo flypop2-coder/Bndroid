@@ -139,6 +139,12 @@ impl Change {
 }
 
 impl Region {
+    /// A clean private view borrows the mutable file page read-only. This
+    /// survives mprotect changes until the first write to that specific page.
+    pub fn private_memory(&self) -> bool {
+        !self.shared && self.file.is_some_and(|f| f.memory)
+    }
+
     /// A partial final page is zero-filled by the frame allocator. A whole
     /// page beyond EOF must remain absent, even after a protection change.
     pub fn file_fault_bytes(&self, address: u64) -> Option<&'static [u8]> {
@@ -190,8 +196,9 @@ impl Layout {
     }
 
     /// Preflight the complete discard before any resident page is released.
-    /// Shared/file-backed objects need their own backing-store semantics.
-    pub fn private_anonymous_range(&self, address: u64, length: u64) -> Result<u64, i64> {
+    /// A private memory file can fault back to the retained file page.
+    /// Eager archive mappings cannot reconstruct discarded bytes here.
+    pub fn discardable_range(&self, address: u64, length: u64) -> Result<u64, i64> {
         let end = checked_range(address, rounded_length(length)?)?;
         let mut cursor = address;
         for region in &self.regions {
@@ -201,7 +208,9 @@ impl Layout {
             if region.start > cursor {
                 return Err(ENOMEM);
             }
-            if region.file_backed || region.shared {
+            if region.shared
+                || (region.file_backed && !region.private_memory() && region.deferred.is_none())
+            {
                 return Err(38);
             }
             cursor = region.end;
@@ -236,10 +245,9 @@ impl Layout {
         const NOREPLACE: u64 = 0x100000;
         const HINTS: u64 = 0x4000 | 0x20000; // NORESERVE, STACK
         const POPULATE: u64 = 0x8000;
-        // Immutable APK verification windows and shared, charged memory
-        // files both have eager page installation up to their rounded EOF.
-        // An anonymous mapping has no file pages to prepopulate here.
-        let hints = if file_bytes.is_some_and(|f| !f.memory || flags & 3 == 1) {
+        // MAP_POPULATE installs all available file pages. A private
+        // mutable view starts with read-only aliases even for PROT_WRITE.
+        let hints = if file_bytes.is_some() {
             HINTS | POPULATE
         } else {
             HINTS
@@ -692,7 +700,9 @@ mod tests {
         let longer = map(PAGE * 2, 3, 0x8021).unwrap();
         assert_eq!(longer.layout.regions[0].file_page_end, longer.start + PAGE);
         assert_eq!(map(4, 5, 0x8021).err(), Some(EACCES));
-        assert_eq!(map(4, 3, 0x8022).err(), Some(EINVAL));
+        let private = map(4, 3, 0x8022).unwrap();
+        assert!(private.layout.regions[0].private_memory());
+        assert!(!region.private_memory());
         assert_eq!(map(4, 3, 0x18021).err(), Some(EINVAL));
     }
 
@@ -739,6 +749,53 @@ mod tests {
         assert_eq!(split.protect(start, PAGE * 3, 5).err(), Some(EACCES));
         assert!(split.protect(start, PAGE * 3, 3).is_ok());
     }
+    #[test]
+    #[cfg(feature = "art-runtime")]
+    fn private_immutable_permissions_and_discard_survive_file_splits() {
+        let backing = FileBacking {
+            memory: true,
+            offset: PAGE,
+            may_write: false,
+            may_execute: false,
+            ..file(PAGE * 2)
+        };
+        let initial = Layout::default();
+        let mapped = initial
+            .map_with_backing(0, PAGE * 3, 3, 0x8022, PAGE, Some(backing))
+            .unwrap();
+        let start = mapped.start;
+        let split = mapped.layout.protect(start + PAGE, PAGE, 1).unwrap().layout;
+        assert_eq!(split.regions.len(), 3);
+        for region in &split.regions {
+            assert!(region.private_memory());
+            assert_eq!(region.file_origin, start);
+            assert_eq!(region.file_page_end, start + PAGE * 2);
+            assert_eq!(region.file, Some(backing));
+        }
+        assert_eq!(
+            split.discardable_range(start, PAGE * 3),
+            Ok(start + PAGE * 3)
+        );
+        assert!(split.protect(start, PAGE * 3, 3).is_ok());
+        assert_eq!(split.protect(start, PAGE, 5).err(), Some(EACCES));
+        let shared = split
+            .map_with_backing(start + PAGE, PAGE, 1, 0x31, PAGE, Some(backing))
+            .unwrap();
+        assert_eq!(shared.layout.discardable_range(start, PAGE * 3), Err(38));
+        assert_eq!(
+            shared.layout.protect(start, PAGE * 3, 3).err(),
+            Some(EACCES)
+        );
+        assert!(shared.layout.region_at(start).unwrap().private_memory());
+        assert!(
+            !shared
+                .layout
+                .region_at(start + PAGE)
+                .unwrap()
+                .private_memory()
+        );
+    }
+
     #[test]
     #[cfg(feature = "art-runtime")]
     fn memfd_mapping_rights_and_inheritance_survive_splits() {
@@ -788,28 +845,22 @@ mod tests {
         let start = layout.start;
         let guarded = layout.layout.protect(start + PAGE, PAGE, 0).unwrap().layout;
         assert_eq!(
-            guarded.private_anonymous_range(start, PAGE * 3),
+            guarded.discardable_range(start, PAGE * 3),
             Ok(start + PAGE * 3)
         );
         let hole = guarded.unmap(start + PAGE, PAGE).unwrap().layout;
-        assert_eq!(hole.private_anonymous_range(start, PAGE * 3), Err(ENOMEM));
-        assert_eq!(hole.private_anonymous_range(start + 1, PAGE), Err(EINVAL));
-        assert_eq!(hole.private_anonymous_range(start, u64::MAX), Err(ENOMEM));
+        assert_eq!(hole.discardable_range(start, PAGE * 3), Err(ENOMEM));
+        assert_eq!(hole.discardable_range(start + 1, PAGE), Err(EINVAL));
+        assert_eq!(hole.discardable_range(start, u64::MAX), Err(ENOMEM));
         #[cfg(feature = "art-runtime")]
         {
             let shared = Layout::default().map(0, PAGE, 3, 0x21, 0).unwrap();
-            assert_eq!(
-                shared.layout.private_anonymous_range(shared.start, PAGE),
-                Err(38)
-            );
+            assert_eq!(shared.layout.discardable_range(shared.start, PAGE), Err(38));
         }
         let file = Layout::default()
             .map_with_backing(0, PAGE, 1, 0x22, 0, Some(file(PAGE)))
             .unwrap();
-        assert_eq!(
-            file.layout.private_anonymous_range(file.start, PAGE),
-            Err(38)
-        );
+        assert_eq!(file.layout.discardable_range(file.start, PAGE), Err(38));
     }
     #[test]
     fn region_limit_failure_preserves_existing_mappings_and_recovers_after_unmap() {

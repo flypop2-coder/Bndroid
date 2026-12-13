@@ -48,7 +48,8 @@ malformed-transfer rollback and two additional death subscriptions. The verifier
 also requires zero live nodes, handle references and synchronous call frames.
 `binder_transport_verified` covers these bounded native transport operations.
 The FD phase also transfers actual memfd/eventfd descriptions, checks shared
-offsets and CLOEXEC, shrinks/regrows foreign mappings, enforces cross-process
+offsets and CLOEXEC, shrinks and regrows foreign shared and private mappings,
+verifies isolated edits on both sides of a Binder transaction, enforces cross-process
 seals, exhausts both recipient tables, retries a failed blocking receive and
 retains a file after peer exit. Nested epoll drives nonblocking Binder reads.
 SG/FD-array transfer, ServiceManager and app permission/capability policy remain
@@ -87,16 +88,18 @@ for offline input preparation.
 
 The root includes verified global/ART linker namespace policy and canonical Bionic aliases; it no longer uses a global diagnostic library search path. The memory probe also covers process snapshots/accounting, stack guards, large reads, shared read-only files, anonymous remapping and the bounded Android log endpoint.
 
-The memory probe now checks actual anonymous discard/RSS reduction, user/kernel demand-zero faults, retained protections and process/thread CPU clocks across sleep and thread reaping. Shared/file discard and a general demand-paged mapping policy remain unsupported. The managed workload retains a 16 MiB Java heap and performs 64 MiB allocation turnover per generation; this is a measured integration workload, not a broad app-memory guarantee.
+The memory probe now checks actual anonymous discard/RSS reduction, user/kernel demand-zero faults, retained protections and process/thread CPU clocks across sleep and thread reaping. Discard also covers private mutable files and deferred private archive pages. Shared discard and general file remapping remain unsupported. The managed workload retains a 16 MiB Java heap and performs 64 MiB allocation turnover per generation; this is a measured integration workload, not a broad app-memory guarantee.
 
 The `memfd` gate checks real shared physical backing, positional/shared-offset I/O,
 descriptor reuse, mapped lifetime after close, truncate/SIGBUS and zero growth,
 write/grow/shrink/future-write seals, and generated AArch64 code through separate
-RW/NX and R/X aliases. Each generation must return from three deliberate faults:
-a write to RX, execution from RW, and a load beyond truncated EOF. All six signal
-frames and all process resources must be reclaimed. `shared_memfd_verified` is
-independent of managed Java and Framework acceptance. Single RWX mappings remain
-forbidden; private memfd mappings require future COW work and return ENOSYS.
+RW/NX and R/X aliases. Each generation must return from four deliberate faults.
+These cover a write to RX, execution from RW and loads from shared and detached
+private pages beyond truncated EOF. All eight signal frames and all process
+resources must be reclaimed. The kernel must count copies on both application
+stores and system calls. The private views also check discard and writes after
+sealing and descriptor reuse. See [the memfd checks](../../docs/milestones/androidbox/ART_MEMFD_0.md#private-file-mappings).
+Single RWX mappings remain forbidden.
 [ADR 0002](../../docs/decisions/0002-linux-abi-release-and-code-cache.md) explains
 the partial ABI release string, code publication model and unchanged memory bounds.
 

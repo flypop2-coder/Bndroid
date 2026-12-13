@@ -26,6 +26,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -251,6 +254,37 @@ public final class CounterApplication extends Application {
         if (!deleteFile("start") || stored.exists()) throw new IOException("Stale private file");
     }
 
+    private void verifyPrivateMapping() throws IOException {
+        File path = new File(getFilesDir(), "history.bin");
+        MappedByteBuffer edit, comparison;
+        try (RandomAccessFile file = new RandomAccessFile(path, "rw")) {
+            file.setLength(8192);
+            file.seek(4095);
+            file.write(new byte[] {23, 42});
+            FileChannel channel = file.getChannel();
+            // An unaligned view straddles a hardware page. The first store
+            // must detach exactly one page from the writer and second view.
+            edit = channel.map(FileChannel.MapMode.PRIVATE, 4093, 6);
+            comparison = channel.map(FileChannel.MapMode.PRIVATE, 4095, 2);
+            if (edit.get(2) != 23 || edit.get(3) != 42 || comparison.get(0) != 23)
+                throw new IOException("Missing private file contents");
+            edit.put(2, (byte) 73);
+            file.seek(4095);
+            file.write(new byte[] {24, 43});
+            if (edit.get(2) != 73 || edit.get(3) != 43 || comparison.get(0) != 24 || comparison.get(1) != 43)
+                throw new IOException("Private pages were not detached independently");
+            edit.force();
+            file.seek(4095);
+            if (file.read() != 24 || file.read() != 43)
+                throw new IOException("Private edit changed the original");
+        }
+        if (!path.delete()) throw new IOException("Cannot unlink mapped file");
+        comparison.put(1, (byte) 55);
+        if (edit.get(3) != 43 || edit.get(2) != 73 || comparison.get(1) != 55)
+            throw new IOException("File mapping lost after close and unlink");
+        Log.i("bndroid-counter", "COUNTER_PRIVATE_MAP_OK views=2 unaligned=1 isolated=1 force=1 unlinked=1");
+    }
+
     private void verifyPreferences() throws IOException {
         SharedPreferences prefs = getSharedPreferences("session", MODE_PRIVATE);
         if (!prefs.getAll().isEmpty()
@@ -296,6 +330,7 @@ public final class CounterApplication extends Application {
             int features = verifyPolicy(pkg);
             verifyProvider();
             verifyFiles();
+            verifyPrivateMapping();
             verifyPreferences();
             CounterMath.initialize(info.nativeLibraryDir, getAssets(), getFilesDir());
             if (BuildConfig.SPLIT) {
