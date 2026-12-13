@@ -11,8 +11,8 @@ The runner saves its receipts, screenshots and logs in a local
 Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
 it from a terminal. Type `?` or run `./Bndroid.command --guide` to read
 the Chinese walkthrough offline. Its menu opens the SDK Paint Activity,
-SDK Clock, SQLite notebook, JNI Counter, OpenCalc or a trusted local APK. You can drag an APK
-path or a [folder with base.apk and its configuration APKs](APK_BINDING.md#configuration-apks)
+SDK Clock, SQLite notebook, JNI Counter, OpenCalc, 一起算 or a trusted local APK. You can drag an APK
+path or a [folder of base, feature and configuration APKs](APK_BINDING.md#configuration-apks)
 into the terminal after choosing option 4. The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
 `BNDROID_ART_ACCEL` to override this choice. The menu disables the crash
@@ -24,6 +24,7 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --demo notes
 ./Bndroid.command --demo counter
 ./Bndroid.command --demo clock
+./Bndroid.command --demo bill
 ./Bndroid.command --inspect /path/to/trusted.apk
 ./Bndroid.command --apk /path/to/trusted.apk --capture
 ./Bndroid.command --suite
@@ -69,9 +70,10 @@ Framework build for all three. It prints a local `index.html` with 26
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
-Add `--with-clock` for SDK Clock and `--with-opencalc` for the locally
-supplied calculator. Use `--review` with the three existing capture
-directories and optionally Clock and OpenCalc, in any order, to
+Add `--with-clock` for SDK Clock, `--with-opencalc` for the locally
+supplied calculator or `--with-bill` for the [four-APK bill splitter](APK_BINDING.md#install-time-feature-modules).
+Use `--review` with the three existing capture directories and any
+combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 Replace the example directory names with the ones from your runs.
 
@@ -132,7 +134,7 @@ ten minutes. Closing QEMU directly interrupts the cleanup checks.
 | `--component CLASS` | Select an exported, permission-free MAIN entry by its fully qualified name. Defaults to --activity if no mode was given |
 | `--native` | Use the Counter build containing `libcounter.so` with any mode |
 
-Pass a signed APK or a folder with base.apk and its configurations in place of `--native` to try a
+Pass a signed APK or a folder with base.apk and its matching splits in place of `--native` to try a
 different app. The original file is never rewritten. With no path, the
 runner builds a Java Counter by default. The two Counter variants differ in
 how they compute an increment.

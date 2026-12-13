@@ -187,7 +187,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Read signed APK assets through the public NDK AssetManager and verify file changes, renames and cleanup through Android FileObserver on the temporary volume.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [x] Admit a directory of signed base and configuration APKs and verify language and density resources plus an arm64 library loaded from three splits.
-- [ ] Extend split support to verified feature modules, code dependencies and device-specific bundle selection.
+- [x] Support [install-time code modules](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), dependency and configuration validation, isolated class loaders and a feature-owned MAIN Activity.
+- [ ] Extend split support to device-specific bundle selection, feature services, receivers, providers and on-demand module lifecycle.
 - [x] Inspect local APK identity, code, permissions and launcher candidates before boot and check the selected digest again at build time.
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
 - [x] Admit same-process exported provider metadata without cross-app access. Support session ContentObserver callbacks, dynamic action-only receiver registration and TextClock attachment.

@@ -57,8 +57,8 @@ Use only trusted local applications on this experimental kernel.
 
 ## Configuration APKs
 
-Use a folder containing `base.apk` and up to 16 matching resource or
-arm64 library APKs. Put only the APKs for one installation in that folder.
+Use a folder containing `base.apk` and up to 16 matching configuration or
+[feature APKs](#install-time-feature-modules) in total. Put only the APKs for one installation in that folder.
 The files must be regular files directly in the folder. Names other than
 `base.apk` are arbitrary. The runner reads each split name from its own
 binary manifest. Supply the required configurations for US English,
@@ -75,16 +75,17 @@ is 128 MiB. APKs and extracted native libraries together must fit in 52 MiB.
 The final immutable archive includes runtime files and padding. It selects
 the 320 MiB profile if it fits or the 352 MiB profile for larger APK sessions.
 Both profiles keep the same guest RAM and application page limits. The host
-checks matching package names, versions, signer sets and unique `config.*`
-names. It rejects extra DEX files in configuration APKs, duplicate libraries,
-extra components and symlink members. Each inspected file has a SHA-256
+checks matching package names, versions, signer sets and unique split
+names. Base configurations use the `config.*` prefix. The host rejects DEX
+files and extra components in configuration APKs, duplicate libraries
+and symlink members. Each inspected file has a SHA-256
 digest. A separate digest covers the base digest and ordered split names
 and hashes. The launcher rechecks both before boot.
 
-Android PackageParser reads the installed directory, checks the split
-paths, order and absence of executable DEX flags, and verifies the
-signatures of the complete package. ActivityThread receives the split
-resource paths. The app sees the original resource qualifiers and the
+Android PackageParser reads the installed directory and verifies the
+signatures of the complete package. The staging process checks the split
+paths, order and absence of executable DEX flags on configuration APKs.
+ActivityThread receives the split resource paths. The app sees the original resource qualifiers and the
 guest uses the verified arm64 library directory. The offline report
 checks the base, split records and guest's computed installation digest.
 
@@ -103,6 +104,69 @@ supplies `libcounter.so`. The fixture checks these resources, package
 metadata and its JNI function during startup. A successful run writes
 `COUNTER_SPLIT_OK` to the session log. As with other local APKs, capture
 saves the first screen and sends no automatic taps.
+
+## Install-time feature modules
+
+The same folder can contain signed install-time features. Use
+`./Bndroid.command --inspect /path/to/folder` to see the ordered
+modules, dependencies, total DEX count and launcher candidates. Option
+4 can find a public MAIN Activity declared in a feature even when the
+base has no launcher. To select an entry explicitly, use
+`--apk /path/to/folder --component org.example.FeatureActivity`.
+The Android guest decides whether that entry is eligible.
+
+The [host reader](../../../scripts/android_splits.py) requires a base
+with standard DEX, ordinary files with matching versions and current
+signers, unique split names, and no duplicate arm64 libraries. Features
+must declare `android:isFeatureSplit="true"`. Supported feature names
+start with a letter and have up to 64 ASCII letters, digits and underscores.
+A feature may depend on one other feature through `uses-split`.
+A configuration named `feature.config.qualifier` must target that feature
+through `configForSplit`. Missing targets, cycles, configurations used as
+parents and DEX in code-free modules are rejected. Code modules require
+`classes.dex` and consecutive secondary DEX names. Feature application
+children are limited to activities, aliases and metadata. Their components
+remain subject to the normal process, permission and entry rules.
+
+[SplitStage](../../../user/app-manager/java/SplitStage.java) compares
+Android's PackageLite dependencies, parsed package, DEX flags, installed
+paths and module digests before binding. The installation digest for
+feature sets includes each name, hash, type and parent and the base's
+isolation mode. Sets containing only base configurations retain the
+previous digest format. The Framework supplies its own class loaders
+and resource paths. No module is installed after Application startup.
+
+### Reproduce the isolated loader example
+
+Run `./Bndroid.command --demo bill --capture` or choose option 11
+to use the keypad yourself. The [source](../../../fixtures/art-runtime/bill)
+builds four APKs signed with the repository test certificate. No SDK
+or application binary is added to the repository.
+
+| APK | Parent | Function |
+| --- | --- | --- |
+| base.apk | none | Application, resource IDs and isolated loading policy |
+| amount.apk | base | Integer-cent keypad and division |
+| bill.apk | amount | Exported MAIN Activity and interactive UI |
+| zh.apk | bill | Chinese title in the feature's configuration assets |
+
+The base fails startup if it can resolve either feature class. The
+Activity checks the two parent class loaders and reads the configuration
+asset. Seven tablet presses check ¥100.00 split between two, a one-cent
+remainder with three people, and ¥100.02 split evenly between three.
+Use `--suite --with-bill` to include these operations in the gallery.
+The keypad accepts up to six whole digits, two fractional digits and
+2–99 people. Clear preserves the group size.
+
+To examine the individual inputs, use a fresh local build directory.
+
+```sh
+mkdir -p target
+work=$(mktemp -d "$PWD/target/bill.XXXXXX")
+BNDROID_ART_PROBE_DIR="$work" bash fixtures/art-runtime/build-app.sh --bill
+./Bndroid.command --inspect "$work/packages"
+./Bndroid.command --apk "$work/packages"
+```
 
 ## Reusable APK kernel
 
@@ -372,8 +436,9 @@ these workloads. The CPU uses interpreter mode without a compiled boot image.
 
 Admission covers one signed application, one user, one default application
 process and one selected MAIN Activity. Providers that require a different
-process, shared-user installation, dynamic feature modules, separate
-DEX splits and direct bundle archives remain unsupported.
+process, shared-user installation, on-demand feature delivery, custom
+split class loaders, automatic variant selection and direct bundle
+archives remain unsupported.
 Guest archive and catalog limits still apply. Native-library
 extraction is limited to arm64. Package queries expose the installed record
 and selected launcher, with a fixed set of metadata fields. Arbitrary query

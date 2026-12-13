@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import android_demo as demo
-from android_gallery import CLOCK, OPENCALC, SCENES, gallery
+from android_gallery import BILL, CLOCK, OPENCALC, SCENES, gallery
 
 
 class DemoTests(unittest.TestCase):
@@ -157,6 +157,14 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(five.count("<img "), 38)
             self.assertIn("5 项通过", five)
             self.assertIn("../check.calculator/step_04.png", five)
+            bill = self.root / "check.bill"
+            bill_row = dict(row, package=demo.REVIEW_CASES["bill"][1], run=bill.name, checks=["flow"])
+            bill_shots = {key + ".png": "f" * 64 for key, _ in BILL[-1]}
+            with patch.object(demo, "validate_capture", side_effect=[*mixed, ("bill", bill_row, bill_shots)]):
+                six = demo.report([*folders, clock, calc, bill]).read_text()
+            self.assertEqual(six.count("<img "), 46)
+            self.assertIn("6 项通过", six)
+            self.assertIn("../check.bill/step_07.png", six)
             records[1][1]["checks"].append("pinyin")
             records[1][2]["pinyin.png"] = "9" * 64
             chinese = gallery({key: (row, shots) for key, row, shots in records})

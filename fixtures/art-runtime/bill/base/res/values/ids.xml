@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="amount"/>
+    <item type="id" name="result"/>
+    <item type="id" name="shares"/>
+    <item type="id" name="count"/>
+    <item type="id" name="less"/>
+    <item type="id" name="more"/>
+    <item type="id" name="clear"/>
+    <item type="id" name="dot"/>
+    <item type="id" name="delete"/>
+    <item type="id" name="digit0"/>
+    <item type="id" name="digit1"/>
+    <item type="id" name="digit2"/>
+    <item type="id" name="digit3"/>
+    <item type="id" name="digit4"/>
+    <item type="id" name="digit5"/>
+    <item type="id" name="digit6"/>
+    <item type="id" name="digit7"/>
+    <item type="id" name="digit8"/>
+    <item type="id" name="digit9"/>
+</resources>

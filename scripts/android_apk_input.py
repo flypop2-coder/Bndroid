@@ -1,4 +1,4 @@
-"""Bounded single-APK admission for the temporary Framework rootfs."""
+"""Admission of local Android packages for the temporary Framework rootfs."""
 import hashlib
 import io
 import os
@@ -11,6 +11,12 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+
+# The archive capacity check imports this file as scripts.android_apk_input.
+if __package__:
+    from .android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
+else:
+    from android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
 
 
 def split_permissions(xml):
@@ -45,42 +51,7 @@ MAX_UNPACKED = 128 * MIB
 MAX_INSTALLED = 52 * MIB
 STANDARD_ROOTFS = 320 * MIB
 LARGE_ROOTFS = 352 * MIB
-MAX_SPLITS = 16
-ANDROID = "http://schemas.android.com/apk/res/android:"
 COMPONENT = r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+"
-
-
-def tree(dump):
-    """Read the element structure from the pinned aapt2 xmltree format.
-
-    This is an advisory index. Only the guest PackageParser admits launches.
-    Ignore raw display labels and resolve no resource references on the host.
-    """
-    stack, roots = [], []
-    for line in dump.splitlines():
-        entry = re.fullmatch(r"( *)E: ([\w.-]+)(?: \(line=\d+\))?", line)
-        if entry:
-            level = len(entry[1])
-            while stack and stack[-1][0] >= level:
-                stack.pop()
-            node = (level, entry[2], {}, [])
-            if stack:
-                stack[-1][3].append(node)
-            else:
-                roots.append(node)
-            stack.append(node)
-        elif stack and line.lstrip().startswith("A: "):
-            name, sep, raw = line.lstrip()[3:].partition("=")
-            if name.startswith(ANDROID):
-                name = name[len(ANDROID):]
-            elif name not in ("split", "package", "configForSplit"):
-                continue
-            if not sep:
-                continue
-            key = name.partition("(")[0]
-            string = re.fullmatch(r'"([^"]*)"(?: \(Raw: .*\))?', raw)
-            stack[-1][2][key] = string[1] if string else raw
-    return roots
 
 
 def component_name(name):
@@ -134,7 +105,7 @@ def archive_capacity(size, *, framework, apk):
 
 def installation_sizes(data, libraries, splits):
     """Account from the verified snapshots, never reopen caller paths."""
-    blobs = [data] + [blob for _, blob in splits]
+    blobs = [data] + [s.data for s in splits]
     packed = sum(map(len, blobs))
     native = sum(map(len, libraries.values()))
     unpacked = 0
@@ -172,11 +143,10 @@ def inspect_archive(data):
         return extract_libraries(archive)
 
 
-def extract_libraries(archive, configuration=False):
+def extract_libraries(archive, split=False):
     names = archive.namelist()
-    if configuration and any(name.lower().endswith(".dex") for name in names):
-        raise ValueError("Executable split APK")
-    if archive.testzip() or (not configuration and
+    # Split DEX policy depends on the signed binary manifest below.
+    if archive.testzip() or (not split and
             ("classes.dex" not in names or not archive.read("classes.dex").startswith(b"dex\n"))):
         raise ValueError("Corrupt APK or missing standard DEX")
     libs = [name for name in names if name.startswith("lib/") and name.endswith(".so")]
@@ -236,7 +206,7 @@ def current_signers(report):
     return [current[k] for k in sorted(current)]
 
 
-def verified_apk(source, tools, discover=False, *, configuration=False, minimum=None, budget=None):
+def verified_apk(source, tools, discover=False, *, split=False, minimum=None, budget=None):
     """Verify an immutable snapshot. Never use SDK tool output as a shell command."""
     # Folder members must be ordinary files within the supplied directory.
     with open(source, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
@@ -263,8 +233,8 @@ def verified_apk(source, tools, discover=False, *, configuration=False, minimum=
                 raise ValueError("Uncompressed APK exceeds the session budget")
             if budget[2] < 0:
                 raise ValueError("APK and extracted libraries exceed the session budget")
-            if configuration or "classes.dex" in archive.namelist():
-                libraries = extract_libraries(archive, configuration)
+            if split or "classes.dex" in archive.namelist():
+                libraries = extract_libraries(archive, split)
             else:
                 libraries = None
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error) as error:
@@ -274,19 +244,19 @@ def verified_apk(source, tools, discover=False, *, configuration=False, minimum=
     with tempfile.TemporaryDirectory(prefix="bndroid-apk-") as temporary:
         snapshot = Path(temporary) / "base.apk"
         snapshot.write_bytes(data)
-        # A configuration APK may omit uses-sdk. It runs under the base
+        # A split APK may omit uses-sdk. It runs under the base
         # APK's minimum SDK, including the required signature schemes.
-        sdk = ["--min-sdk-version", str(minimum)] if configuration else []
+        sdk = ["--min-sdk-version", str(minimum)] if split else []
         signature = subprocess.run([tools / "apksigner", "verify", "--verbose", "--print-certs", *sdk, snapshot],
                                    capture_output=True, text=True, timeout=60)
         if signature.returncode:
             raise ValueError("APK signature verification failed")
         badging = ""
-        if not configuration:
+        if not split:
             badging = subprocess.run([tools / "aapt2", "dump", "badging", snapshot], check=True,
                                      capture_output=True, text=True, timeout=30).stdout
         xml = ""
-        if discover or configuration:
+        if discover or split:
             xml = subprocess.run([tools / "aapt2", "dump", "xmltree", "--file", "AndroidManifest.xml", snapshot],
                                  capture_output=True, text=True, timeout=30, check=True).stdout
     if re.search(r"^package: .* split='", badging, re.MULTILINE):
@@ -297,30 +267,8 @@ def verified_apk(source, tools, discover=False, *, configuration=False, minimum=
     return data, libraries, certificates, badging, xml
 
 
-def configuration_name(xml, base):
-    roots = tree(xml)
-    if len(roots) != 1 or roots[0][1] != "manifest":
-        raise ValueError("Invalid split manifest")
-    _, _, attrs, children = roots[0]
-    name = attrs.get("split", "")
-    # aapt2 prints integer attributes as decimal or hexadecimal.
-    version = attrs.get("versionCode", "")
-    if (attrs.get("package") != base["package"] or not re.fullmatch(r"(?:0x[0-9a-fA-F]+|[0-9]+)", version)
-            or int(version, 16 if version.startswith("0x") else 10) != base["version"]):
-        raise ValueError("Mismatched split identity")
-    if (not re.fullmatch(r"config\.[A-Za-z0-9_]{1,96}", name)
-            or attrs.get("isFeatureSplit", "false") != "false"
-            or attrs.get("configForSplit") or attrs.get("versionCodeMajor", "0") != "0"
-            or any(node[1] not in {"uses-sdk", "application"} for node in children)):
-        raise ValueError("Invalid split manifest")
-    apps = [node for node in children if node[1] == "application"]
-    if len(apps) != 1 or apps[0][2].get("hasCode") != "false" or apps[0][3]:
-        raise ValueError("Executable split APK")
-    return name
-
-
 def verified_package(source, tools, discover=False):
-    """Resolve a monolithic APK or a flat base.apk + configuration directory."""
+    """Read each file from the same snapshot used for its SDK signature check."""
     if not source.is_dir():
         return (*verified_apk(source, tools, discover), [])
     paths = []
@@ -335,31 +283,23 @@ def verified_package(source, tools, discover=False):
         raise ValueError("Missing base APK")
     paths.remove(base_path)
     budget = [MAX_APK_BYTES, MAX_UNPACKED, MAX_INSTALLED]
-    data, libs, signers, badging, xml = verified_apk(base_path, tools, discover, budget=budget)
+    data, libs, signers, badging, xml = verified_apk(base_path, tools, discover or bool(paths), budget=budget)
     base = package_metadata(badging)
     members = {}
     for path in sorted(paths):
         blob, native, certs, _, manifest_xml = verified_apk(
-            path, tools, configuration=True, minimum=base["minimum"], budget=budget)
+            path, tools, split=True, minimum=base["minimum"], budget=budget)
         if sorted(certs) != sorted(signers):
             raise ValueError("Mismatched split signers")
-        name = configuration_name(manifest_xml, base)
+        name, kind, parent = split_manifest(manifest_xml, base)
+        check_dex(blob, kind)
         if name in members or native.keys() & libs.keys():
             raise ValueError("Duplicate split or native library")
-        members[name] = blob
+        members[name] = Split(name, blob, kind, parent, manifest_xml)
         libs.update(native)
-    return data, libs, signers, badging, xml, sorted(members.items())
-
-
-def split_records(splits):
-    return [dict(name=name, sha256=hashlib.sha256(content).hexdigest()) for name, content in splits]
-
-
-def install_digest(base_digest, records):
-    if not records:
-        return base_digest
-    manifest = base_digest + "\n" + "".join(f"{item['name']}={item['sha256']}\n" for item in records)
-    return hashlib.sha256(manifest.encode("ascii")).hexdigest()
+    splits = [members[name] for name in sorted(members)]
+    split_metadata(hashlib.sha256(data).hexdigest(), xml, splits)
+    return data, libs, signers, badging, xml, splits
 
 
 def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
@@ -371,18 +311,17 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
     if notes and (local or os.environ.get("BNDROID_APK_NATIVE") == "1"):
         raise ValueError("Select one local APK, Notes or Counter")
     source = Path(local).expanduser() if local else work / ("notes.apk" if notes else "counter.apk")
-    data, libraries, certificates, badging, _, splits = verified_package(source, tools)
+    data, libraries, certificates, badging, xml, splits = verified_package(source, tools)
     checksum = hashlib.sha256(data).hexdigest()
     expected = os.environ.get("BNDROID_APK_SHA256")
     if expected is not None and checksum != expected:
         raise ValueError("APK changed after inspection")
     info = manifest(badging, os.environ.get("BNDROID_APK_COMPONENT"))
-    members = split_records(splits)
-    install = install_digest(checksum, members)
+    metadata = split_metadata(checksum, xml, splits)
+    members = metadata.get("split_apks") or metadata.get("configuration_splits", [])
+    install = metadata.get("install_sha256", checksum)
     if os.environ.get("BNDROID_APK_SET_SHA256", install) != install:
         raise ValueError("APK set changed after inspection")
-    if members:
-        info.update(split_count=len(members), install_sha256=install)
     info["signer_sha256"] = ",".join(sorted(certificates))
     info.update(sha256=checksum, native=str(bool(libraries)).lower(), timezone=timezone, locale=locale,
                 bind=contract["transactions"]["APPLICATION_BIND"])
@@ -406,6 +345,9 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
         info["paint_demo"] = True
     app = "data/app/" + info["package"]
     props = "".join(f"{k}={v}\n" for k, v in info.items())
+    if members:
+        info.update(metadata)
+        props += f"split_count={len(members)}\ninstall_sha256={install}\n"
     if "BNDROID_APK_FLOW" in os.environ:
         import json
         from android_flow import encoded, unique
@@ -414,7 +356,11 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
         plan = json.loads(os.environ["BNDROID_APK_FLOW"], object_pairs_hook=unique)
         props += "flow=" + encoded(plan, info) + "\n"
         info["flow"] = plan
+    if "split_apks" in metadata:
+        props += f"isolated_splits={int(metadata['isolated_splits'])}\n"
     for index, record in enumerate(members):
+        if "kind" in record:
+            props += f"split.{index}.kind={record['kind']}\nsplit.{index}.parent={record['parent']}\n"
         props += f"split.{index}.name={record['name']}\nsplit.{index}.sha256={record['sha256']}\n"
     files = {
         app + "/base.apk": data,
@@ -425,10 +371,8 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
     if local and info.get("screen") == "capture" and not info.get("paint_demo"):
         from android_preview import settle_seconds
         info["settle_seconds"] = settle_seconds(os.environ.get("BNDROID_APK_SETTLE_SECONDS", 5))
-    if members:
-        info["configuration_splits"] = members
-        for i, (_, content) in enumerate(splits):
-            files[f"{app}/split_{i}.apk"] = content
+    for i, member in enumerate(splits):
+        files[f"{app}/split_{i}.apk"] = member.data
     if info.get("screen"):
         if info["package"] == "org.bndroid.preview":
             raise ValueError("APK name collides with the preview adapter")

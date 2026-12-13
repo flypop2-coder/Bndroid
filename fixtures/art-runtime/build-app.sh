@@ -32,6 +32,11 @@ align_and_sign() {
     --v4-signing-enabled false --out "$output" "$aligned"
 }
 
+if [[ "${1:-}" == --bill ]]; then
+  source "$ROOT/fixtures/art-runtime/bill/build.sh"
+  exit 0
+fi
+
 # Called only after admission, using the name from the verified APK snapshot.
 if [[ "${1:-}" == --preview ]]; then
   mkdir -p "$OUT/preview/classes" "$OUT/preview/dex"

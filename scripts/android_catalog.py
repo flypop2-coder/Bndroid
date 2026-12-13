@@ -5,27 +5,45 @@ from linux_runtime_evidence import parse_marker
 
 
 def split_proof(stage, package):
-    from android_apk_input import MAX_SPLITS, install_digest
-    records = package.get("configuration_splits")
+    from android_splits import MAX_SPLITS, check_graph, install_digest, valid_name
+    modules = "split_apks" in package
+    records = package.get("split_apks" if modules else "configuration_splits")
+    isolated = package.get("isolated_splits")
+    if modules:
+        if (type(isolated) is not bool or stage.get("isolated") != str(int(isolated))
+                or "configuration_splits" in package):
+            return False
+    elif "isolated_splits" in package or "isolated" in stage or "modules" in stage:
+        return False
     if records is None:
         return not any(k in stage for k in ("install", "splits")) and not any(
-            k in package for k in ("install_sha256", "split_count")) and not any(
+            k in package for k in ("install_sha256", "split_count", "configuration_splits", "split_apks")) and not any(
                 key.startswith("data/app/") and key.endswith(".apk") and not key.endswith("/base.apk")
                 for key in package.get("inputs", {}))
     if (not isinstance(records, list) or not 1 <= len(records) <= MAX_SPLITS
-            or package.get("split_count") != len(records) or stage.get("splits") != str(len(records))):
+            or type(package.get("split_count")) is not int or package["split_count"] != len(records)
+            or stage.get("splits") != str(len(records))):
         return False
     last = ""
     expected = {f"data/app/{package['package']}/base.apk": package["sha256"]}
+    keys = {"name", "sha256", "kind", "parent"} if modules else {"name", "sha256"}
     for i, item in enumerate(records):
-        if (not isinstance(item, dict) or set(item) != {"name", "sha256"}
-                or not isinstance(item["name"], str) or not isinstance(item["sha256"], str)
-                or not re.fullmatch(r"config\.[A-Za-z0-9_]{1,96}", item["name"]) or item["name"] <= last
+        if (not isinstance(item, dict) or set(item) != keys
+                or not valid_name(item["name"], item.get("kind", "config"), item.get("parent", ""))
+                or item["name"] <= last or not isinstance(item["sha256"], str)
                 or not re.fullmatch("[a-f0-9]{64}", item["sha256"])):
             return False
         last = item["name"]
         expected[f"data/app/{package['package']}/split_{i}.apk"] = item["sha256"]
-    digest = install_digest(package["sha256"], records)
+    if modules:
+        count = sum(item["kind"] != "config" for item in records)
+        if not count or stage.get("modules") != str(count):
+            return False
+        try:
+            check_graph(records)
+        except ValueError:
+            return False
+    digest = install_digest(package["sha256"], records, isolated)
     return (digest == package.get("install_sha256") == stage.get("install")
             and expected == {k: v for k, v in package["inputs"].items()
                              if k.startswith("data/app/") and k.endswith(".apk")})

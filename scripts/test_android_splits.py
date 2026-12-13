@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from android_apk_input import (ANDROID, configuration_name, include_apk, install_digest, split_records,
-                               verified_package)
+from android_apk_input import include_apk, verified_package
+from android_splits import ANDROID, Split, install_digest, split_manifest, split_records
 from android_catalog import split_proof
 from android_demo import local_path
 from android_inspect import inspect_apk
@@ -77,12 +77,12 @@ class ConfigTests(unittest.TestCase):
 
     def test_split_manifest_policy(self):
         base = dict(package="org.demo", version=8)
-        self.assertEqual(configuration_name(CONFIG, base), "config.en")
+        self.assertEqual(split_manifest(CONFIG, base), ("config.en", "config", ""))
         for old, new in [("org.demo", "org.other"), ("=8", "=9"), ("config.en", "../name"),
                          ("config.en", "feature"), ("=false", "=true"), ("hasCode", "unused"),
                          ("  E: manifest", "  E: permission")]:
             with self.assertRaises(ValueError):
-                configuration_name(CONFIG.replace(old, new), base)
+                split_manifest(CONFIG.replace(old, new), base)
 
     def test_duplicate_signer_executable_and_unbounded_input_rejected(self):
         with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
@@ -112,7 +112,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_offline_verification_rejects_extra_missing_or_changed_splits(self):
         digest = hashlib.sha256(b"base").hexdigest()
-        configs = split_records([("config.en", b"a"), ("config.xhdpi", b"b")])
+        configs = split_records([Split("config.en", b"a"), Split("config.xhdpi", b"b")])
         install = install_digest(digest, configs)
         inputs = {"data/app/org.demo/base.apk": digest}
         for i, cfg in enumerate(configs):

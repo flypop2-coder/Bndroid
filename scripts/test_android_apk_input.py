@@ -82,15 +82,16 @@ class PackageTests(unittest.TestCase):
 
     def test_install_budgets_count_configuration_and_extracted_libraries(self):
         from android_apk_input import installation_sizes
+        from android_splits import Split
         first = archive()
         second = archive(("assets/text", b"12345"))
-        info = installation_sizes(first, {"x": b"abc"}, [("config.en", second)])
+        info = installation_sizes(first, {"x": b"abc"}, [Split("config.en", second)])
         self.assertEqual(info["installed_bytes"], len(first) + len(second) + 3)
         self.assertEqual(info["unpacked_bytes"], 2 * (8 + 8) + 5)
         for setting, maximum in (("MAX_INSTALLED", info["installed_bytes"] - 1),
                                  ("MAX_APK_BYTES", info["size"] - 1), ("MAX_UNPACKED", 36)):
             with patch("android_apk_input." + setting, maximum), self.assertRaises(ValueError):
-                installation_sizes(first, {"x": b"abc"}, [("config.en", second)])
+                installation_sizes(first, {"x": b"abc"}, [Split("config.en", second)])
 
     def test_archive_bounds_and_native_abi(self):
         self.assertEqual(inspect_archive(archive()), {})

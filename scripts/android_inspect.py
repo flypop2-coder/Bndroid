@@ -6,9 +6,9 @@ import re
 import subprocess
 import zipfile
 
-from android_apk_input import (ANDROID, MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, MIB, component_name,
-                               install_digest, installation_sizes, package_metadata,
-                               split_records, tree, verified_package)
+from android_apk_input import (MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, MIB, component_name,
+                               installation_sizes, package_metadata, verified_package)
+from android_splits import ANDROID, DEX, manifest_root, split_metadata, tree
 
 MAIN = "android.intent.action.MAIN"
 LAUNCHER = "android.intent.category.LAUNCHER"
@@ -17,14 +17,16 @@ ERRORS = {
     "APK and extracted libraries exceed the session budget": f"安装包和提取的 arm64 库合计超出 {MAX_INSTALLED // MIB} MiB。",
     "Uncompressed APK exceeds the session budget": f"APK 解压后合计超出 {MAX_UNPACKED // MIB} MiB。",
     "Unreadable APK archive": "文件损坏、已加密或使用了不支持的压缩格式。",
-    "Split APK requires the full application": "这是配置包。请提供包含 base.apk 和配套配置包的文件夹。",
-    "Invalid APK member": "请选择普通 APK 文件。每组最多 16 个配置包，目录中的 APK 不能是符号链接。",
+    "Split APK requires the full application": "这是分包。请提供包含 base.apk 和配套分包的文件夹。",
+    "Invalid APK member": "请选择普通 APK 文件。每组最多 16 个分包，目录中的 APK 不能是符号链接。",
     "Missing base APK": "文件夹中缺少 base.apk。",
-    "Mismatched split identity": "配置包与基础包的包名或版本号不同。",
-    "Mismatched split signers": "配置包与基础包的签名证书不同。",
-    "Duplicate split or native library": "配置包名称或 arm64 原生库重复。",
-    "Invalid split manifest": "仅支持应用本身的 config.* 配置包，暂不支持动态功能模块。",
-    "Executable split APK": "配置包中含额外代码或组件，暂不支持动态功能模块。",
+    "Mismatched split identity": "分包与基础包的包名或版本号不同。",
+    "Mismatched split signers": "分包与基础包的签名证书不同。",
+    "Duplicate split or native library": "分包名称或 arm64 原生库重复。",
+    "Invalid split manifest": "分包清单不受支持。请使用完整的安装时功能模块和匹配的配置包。",
+    "Invalid split dependency": "分包依赖缺失、类型不匹配或存在循环。请放入整组模块后重试。",
+    "Invalid feature DEX": "功能模块中缺少有效的 classes.dex，或后续 DEX 编号不连续。",
+    "Executable split APK": "配置包或无代码模块中包含额外代码或组件。",
     "Missing DEX/manifest, duplicate entries or oversized APK": "APK 缺少主 DEX 或清单，含重复条目，或解压后过大。",
     "Noncanonical APK entry": "APK 内含不规范路径。",
     "Corrupt APK or missing standard DEX": "APK 校验失败或主 DEX 格式不正确。",
@@ -38,7 +40,7 @@ ERRORS = {
 }
 
 
-def components(xml, package):
+def components(xml, package, splits=()):
     """List public, permission-free MAIN components in the default process."""
     roots = tree(xml)
     if len(roots) != 1 or roots[0][1] != "manifest":
@@ -51,6 +53,12 @@ def components(xml, package):
         raise ValueError("清单中的应用已停用或未包含可执行代码。")
     if app.get("process", package) != package:
         raise ValueError("此 APK 改写了默认应用进程。当前仅支持默认进程。")
+    # A base can have no launcher. A feature may supply the public MAIN
+    # entry and inherits the base application's process and permission.
+    for member in splits:
+        if member.kind != "config":
+            _, nodes = manifest_root(member.manifest)
+            children.extend(next(n[3] for n in nodes if n[1] == "application"))
     entries = {}
     reasons = []
     for _, kind, attrs, nested in children:
@@ -95,7 +103,7 @@ def inspect_apk(path, env):
         raise ValueError("Android SDK 无法读取此包的清单，请检查 APK 是否完整。") from error
     except subprocess.SubprocessError as error:
         raise ValueError("Android SDK 未能在限定时间内完成签名或清单检查。") from error
-    entries, issues = components(xml, meta["package"])
+    entries, issues = components(xml, meta["package"], splits)
     icons = re.findall(r"^launchable-activity: name='([^']+)'", badging, re.MULTILINE)
     # aapt2 badging can omit a launcher in a resource-qualified app.
     # Select only a unique, public MAIN+LAUNCHER filter from the verified
@@ -110,13 +118,15 @@ def inspect_apk(path, env):
     if any(len(f"data/app/{meta['package']}/lib/arm64/{lib}") > 100 for lib in libs):
         issues.append("原生库的安装路径超出当前文件系统的长度限制。")
     permissions = sorted(set(re.findall(r"^uses-permission: name='([A-Za-z0-9_.]{1,255})'", badging, re.M)))
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        dex = sum(bool(re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name)) for name in archive.namelist())
-    records = split_records(splits)
+    dex = 0
+    for blob in [data] + [s.data for s in splits if s.kind == "code"]:
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            dex += sum(bool(re.fullmatch(DEX, name)) for name in archive.namelist())
     digest = hashlib.sha256(data).hexdigest()
-    return dict(**meta, **sizes, dex=dex,
-                native=len(libs), apk_sha256=digest, configuration_splits=records,
-                install_sha256=install_digest(digest, records),
+    members = split_metadata(digest, xml, splits)
+    members.setdefault("configuration_splits", [])
+    members.setdefault("install_sha256", digest)
+    return dict(**meta, **sizes, dex=dex, native=len(libs), apk_sha256=digest, **members,
                 signers=sorted(signers), entries=entries, default=default, manifest_default=fallback,
                 permissions=permissions, issues=issues)
 
@@ -128,10 +138,15 @@ def describe(info):
     print(f"解压后共 {info['unpacked_bytes'] / MIB:.2f} MiB。提取的原生库占 {info['native_bytes'] / MIB:.2f} MiB，"
           f"加上安装包共 {info['installed_bytes'] / MIB:.2f} MiB。")
     print("APK SHA-256   " + info["apk_sha256"])
-    if info.get("configuration_splits"):
-        print(f"配置包        {len(info['configuration_splits'])} 个，与基础包同版本、同签名")
-        for item in info["configuration_splits"]:
-            print(f"  {item['name']}  {item['sha256']}")
+    splits = info.get("split_apks") or info.get("configuration_splits")
+    if splits:
+        print(f"分包          {len(splits)} 个，与基础包同版本、同签名")
+        if "isolated_splits" in info:
+            print("类加载        " + ("模块隔离" if info["isolated_splits"] else "共享"))
+        kinds = {"config": "配置", "code": "代码", "resources": "资源"}
+        for item in splits:
+            label = kinds[item.get("kind", "config")]
+            print(f"  {label}  {item['name']} → {item.get('parent') or 'base'}  {item['sha256']}")
         print("整组 SHA-256  " + info["install_sha256"])
     for signer in info["signers"]:
         print("证书 SHA-256  " + signer)

@@ -18,7 +18,10 @@ CLOCK = ("原版时钟", "Android 16 SDK", "查看本地时间，开始、暂停
 OPENCALC = ("OpenCalc", "原版 APK 3.2.1", "输入 6 × 7，核对预览值，按等号后确认结果为 42",
             (("activity", "打开计算器"), ("step_01", "输入 6"), ("step_02", "选择乘号"),
              ("step_03", "预览结果"), ("step_04", "确认 42")))
-FEATURED = {"opencalc": "step_04", "paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
+BILL = ("一起算", "独立模块", "将 100 元分给 3 人，再多加两分，每人正好 33.34 元",
+        (("activity", "打开账单"), ("step_01", "输入 1"), ("step_02", "输入 10"), ("step_03", "两人平分"),
+         ("step_04", "三人分摊"), ("step_05", "输入小数点"), ("step_06", "输入角"), ("step_07", "三人平分")))
+FEATURED = {"bill": "step_04", "opencalc": "step_04", "paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
 
 
 def gallery(captures):
@@ -28,6 +31,8 @@ def gallery(captures):
         cases["clock"] = CLOCK
     if "opencalc" in captures:
         cases["opencalc"] = OPENCALC
+    if "bill" in captures:
+        cases["bill"] = BILL
     for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
         if name == "notes" and "clipboard" in row["checks"]:
@@ -69,7 +74,7 @@ def gallery(captures):
           <fieldset><legend>{title}的操作步骤</legend>{''.join(steps)}</fieldset>
           <footer>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
         </article>""")
-    columns = len(cards)
+    columns = 3 if len(cards) == 6 else len(cards)
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

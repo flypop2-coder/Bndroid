@@ -37,13 +37,14 @@ import java.util.Properties;
 public final class PackageStage {
     private static final String TAG = "bndroid-package";
     private static Locale sessionLocale;
+    private static String splitProof = "";
     static final String CONTROL = "org.bndroid.core.IApplicationControl";
 
     private static void require(boolean condition, String problem) {
         if (!condition) throw new IllegalStateException(problem);
     }
 
-    private static String sha256(File apk) throws Exception {
+    static String sha256(File apk) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (FileInputStream input = new FileInputStream(apk)) {
             byte[] buffer = new byte[32768];
@@ -71,17 +72,7 @@ public final class PackageStage {
                 && flags != null && flags.length == count && paths != null && paths.length == count,
                 "unexpected cluster layout");
         StringBuilder receipt = new StringBuilder(spec.getProperty("sha256")).append('\n');
-        for (int i = 0; i < count; i++) {
-            String key = "split." + i;
-            String name = app.splitNames[i];
-            File file = new File(base.getParentFile(), "split_" + i + ".apk");
-            require(name.matches("config\\.[A-Za-z0-9_]{1,96}") && name.equals(spec.getProperty(key + ".name"))
-                    && file.getPath().equals(paths[i]) && (flags[i] & ApplicationInfo.FLAG_HAS_CODE) == 0,
-                    "unsupported configuration split");
-            String hash = sha256(file);
-            require(hash.equals(spec.getProperty(key + ".sha256")), "split digest mismatch");
-            receipt.append(name).append('=').append(hash).append('\n');
-        }
+        splitProof = SplitStage.verify(base.getParentFile(), app, paths, flags, spec, receipt);
         String digest = hex(MessageDigest.getInstance("SHA-256").digest(receipt.toString().getBytes("US-ASCII")));
         require(digest.equals(spec.getProperty("install_sha256")), "package set digest mismatch");
         app.splitSourceDirs = paths.clone();
@@ -390,7 +381,7 @@ public final class PackageStage {
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)
                     + " timezone=" + zone + " locale=" + sessionLocale.toLanguageTag()
                     + (spec.containsKey("split_count") ? " splits=" + pkg.splitNames.length
-                            + " install=" + spec.getProperty("install_sha256") : ""));
+                            + " install=" + spec.getProperty("install_sha256") + splitProof : ""));
         } catch (Exception | Error failure) {
             Log.e(TAG, "Package preparation failed", failure);
             throw failure;

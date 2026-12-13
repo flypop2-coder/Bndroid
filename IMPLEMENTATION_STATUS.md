@@ -2,6 +2,34 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Install-time feature APKs — December 13, 2026
+
+The [bill splitter](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
+ran its Activity from a code split targeting API 34. The base declared
+isolated loading and had no launcher. Android PackageParser verified
+four APKs, including two features with a parent dependency and a
+feature-specific asset configuration. The base loader could not
+resolve the feature classes. The screen verified its class loader,
+the parent calculation loader, the base loader and the Chinese title.
+The run check.9TdwuO completed seven tablet presses, eight captures and 16
+frames. ¥100 divided three ways produced ¥33.34, ¥33.33 and ¥33.33.
+¥100.02 then divided evenly. The signed configuration-only Counter v25
+(check.ycaLft) rechecked English and xhdpi resources and arm64 JNI on
+the same kernel. The two HVF guests executed 589,049 Linux calls
+without unsupported calls or bad addresses. They reaped all 47
+workers and released their temporary disks.
+
+A module import initially failed in the runner's separate capacity
+check before QEMU. The repaired import has a repository-root regression
+test. All 159 host tests in the scripts suite passed, including missing
+and cyclic dependencies, signature mismatch, DEX rejection, altered
+receipts and amount limits. Offline review suite.iq52rrj0 combined
+check.9TdwuO with the five prior captures listed below. It verified
+47 images and 102 links. All steps worked at 430, 1050 and 1440 px.
+History review covered 127 local sessions in 54 groups and 565 links.
+The evidence covers install-time features on the frozen Android 16
+image, with no on-demand delivery or automatic bundle selection.
+
 ## Reusable APK kernel — December 13, 2026
 
 Two fresh HVF sessions ran different packages with the [same compiled

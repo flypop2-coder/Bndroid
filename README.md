@@ -74,6 +74,8 @@ Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a 
 
 An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. The five-app capture command is `./Bndroid.command --suite --with-clock --with-opencalc`.
 
+Use option 11 or `./Bndroid.command --demo bill` for [一起算](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), a local bill splitter built from four signed APKs. Enter 100, change the group to three people and enter .02. The amount per person updates to ¥33.34. Add `--capture` for seven automated presses, or add `--with-bill` to a suite.
+
 Sessions with matching launch policies can [reuse the same kernel](docs/milestones/androidbox/APK_BINDING.md#reusable-apk-kernel) when switching APKs. Each run uses a fresh temporary disk. App-private files and [package-scoped emulated storage](docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files) share an 8 MiB budget for the session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 
 ```sh
@@ -92,7 +94,7 @@ To type into an Android EditText, run the [temporary notebook](docs/milestones/a
 
     BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --notes
 
-With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a trusted local APK or a [folder of base.apk and matching configuration APKs](docs/milestones/androidbox/APK_BINDING.md#configuration-apks). The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
+With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a trusted local APK or a [folder of base.apk and matching feature and configuration APKs](docs/milestones/androidbox/APK_BINDING.md#configuration-apks). The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 
 For the underlying kernel boot checks:
 

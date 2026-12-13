@@ -105,6 +105,14 @@ Normal window sessions do not construct a script observer. Activity display
 preferences are stored per current token. This always-on virtual display
 has no host wake, lock or unlock capability.
 
+[SplitStage](java/SplitStage.java) checks the original package parser's
+ordered split paths, DEX flags, feature dependencies, configuration
+parents and isolation policy against the host receipt. The original
+Framework resolves the class loaders and assets for each Activity.
+[Install-time features](../../docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
+may supply the launcher or a same-package Activity. The session does
+not accept feature services, receivers or providers.
+
 The installed catalog includes Framework-encoded StorageVolume and
 VolumeInfo records for one primary emulated volume. The application
 can discover its [temporary directories](../../docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files)

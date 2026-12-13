@@ -187,7 +187,7 @@ def inspect(folder):
             raise ValueError("a pass lacks binding or disk proof")
         checks.append("bind")
         policy = package["counter_demo"] and int(package["version"]) >= 4
-        if "signer_sha256" in package or policy or "configuration_splits" in package:
+        if "signer_sha256" in package or policy or "configuration_splits" in package or "split_apks" in package:
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
@@ -196,8 +196,12 @@ def inspect(folder):
                        for key in ("timezone", "locale")):
                     raise ValueError("different boot time zone or locale")
                 checks.append("region")
-            if package.get("configuration_splits"):
+            if package.get("configuration_splits") or package.get("split_apks"):
                 checks.append(f"splits={package['split_count']}")
+            if package.get("split_apks"):
+                checks.append("isolated-modules" if package["isolated_splits"] else "shared-modules")
+                if any(module["kind"] == "code" for module in package["split_apks"]):
+                    checks.append("feature-dex")
         elif summary.get("apk_signers_verified"):
             raise ValueError("unexpected signer evidence")
         if policy:
@@ -494,6 +498,7 @@ def inspect(folder):
                 launch_policy_sha256=package.get("launch_policy_sha256"), storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),
+                split_apks=package.get("split_apks", []), isolated_splits=package.get("isolated_splits"),
                 minimum=int(package["minimum"]), target=int(package["target"]),
                 abi="arm64-v8a" if package["native"] == "true" else "DEX", mode=mode,
                 framework_sha256=contract, build=root["source"]["source"]["build_fingerprint"],

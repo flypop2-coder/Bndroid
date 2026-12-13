@@ -30,14 +30,19 @@ DEMOS = {
 # The first three demos keep their original menu positions and can still
 # be reviewed together from archived receipts.
 ALL_DEMOS = {**DEMOS, "clock": ("原版时钟", "com.google.android.deskclock", {"tabs", "stopwatch"})}
-REVIEW_CASES = {**ALL_DEMOS, "opencalc": ("OpenCalc", "com.darkempire78.opencalculator", {"flow", "text", "taps"})}
+REVIEW_CASES = {
+    **ALL_DEMOS,
+    "opencalc": ("OpenCalc", "com.darkempire78.opencalculator", {"flow", "text", "taps"}),
+    "bill": ("一起算", "org.bndroid.bill", {"flow", "text", "taps", "isolated-modules", "feature-dex"}),
+}
 HINTS = {
     "paint": "在画布上按住鼠标拖动绘画。",
+    "bill": "输入金额后用加减号调人数。试试 100 元分给 3 人，再输入小数 .02。",
     "opencalc": "点击数字和运算符进行计算，例如 6 × 7 =。计算历史仅在这次会话有效。",
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
     "notes": "F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
-    "apk": "仅限你信任的签名 APK 或配置包目录。依赖其他系统服务的应用可能无法启动。",
+    "apk": "仅限你信任的签名 APK 或分包目录。依赖其他系统服务的应用可能无法启动。",
 }
 
 
@@ -111,7 +116,7 @@ def local_path(raw):
     if path.is_dir() and (path / "base.apk").is_file():
         return path.resolve()
     if path.suffix.lower() in (".apks", ".aab", ".xapk", ".apkm"):
-        raise ValueError("不支持直接打开此格式。请选择单文件 APK 或包含 base.apk 和匹配配置包的目录。")
+        raise ValueError("不支持直接打开此格式。请选择单文件 APK 或包含 base.apk 和配套分包的目录。")
     if not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() != ".apk":
         raise ValueError("找不到可读取的 APK 文件或含 base.apk 的目录。")
     return path.resolve()
@@ -122,7 +127,7 @@ def command(name, capture, apk=None, component=None):
     if name in ("paint", "clock"):
         return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", name, mode]
     cmd = [ROOT / "scripts/run-android-apk.sh", mode]
-    if name in ("apk", "opencalc"):
+    if name in ("apk", "opencalc", "bill"):
         if component:
             cmd += ["--component", component]
         return cmd + ["--", local_path(apk)]
@@ -192,7 +197,7 @@ def run(name, env, capture=False, apk=None, component=None):
         raise ValueError(f"{explanation}  {failure}\n运行日志  {folder / 'serial.log'}")
     if capture:
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
-        if name in ("apk", "opencalc"):
+        if name in ("apk", "opencalc", "bill"):
             row = inspect(folder)
             if row and row.get("blocker"):
                 raise ValueError(f"首屏要求 {row['blocker']}，应用无法继续。临时磁盘已释放。")
@@ -223,6 +228,9 @@ def validate_capture(folder):
                 or summary["package"].get("signer_sha256") != CALC_CERT):
             raise ValueError("OpenCalc 版本、签名或操作记录不匹配。")
     text = (folder / "serial.log").read_text(errors="replace")
+    if name == "bill":
+        from android_bill import verify
+        verify(row, summary, text)
     if (summary.get("capture_error") or summary.get("full_android_apps") is not False
             or completion_status(text, "framework-apk", summary["package"]) != "framework-apk-passed"):
         raise ValueError(f"{folder.name} 运行日志与结果不符合验收要求")
@@ -266,7 +274,7 @@ def calculator(env, capture):
     info = inspect_apk(CALC_APK, env)
     plan = load_flow(CALC_FLOW)
     check_identity(plan, info["package"], info["default"], info["install_sha256"])
-    if info["issues"] or info["signers"] != [CALC_CERT] or info["configuration_splits"]:
+    if info["issues"] or info["signers"] != [CALC_CERT] or info["configuration_splits"] or info.get("split_apks"):
         raise ValueError("OpenCalc 的签名或安装信息不匹配。")
     env = dict(env, BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"])
     env.setdefault("BNDROID_ANDROID_LOCALE", "zh-CN")
@@ -276,7 +284,7 @@ def calculator(env, capture):
 
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
-           with_clock=False, flow=None, with_opencalc=False):
+           with_clock=False, flow=None, with_opencalc=False, with_bill=False):
     if flow is not None and (name != "apk" or not capture):
         raise ValueError("--flow 需要 --apk 和 --capture")
     if name == "history":
@@ -319,19 +327,33 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             cases = list(ALL_DEMOS if with_clock else DEMOS)
             if with_opencalc:
                 cases.append("opencalc")
+            if with_bill:
+                cases.append("bill")
             for case in cases:
                 try:
-                    folder = calculator(env, True) if case == "opencalc" else run(case, env, capture=True)
+                    folder = run_demo(case, env, True)
                     folders.append(folder)
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
                     failed.append(REVIEW_CASES[case][0] + "  " + str(error))
             if failed:
                 raise ValueError("以下演示未通过\n" + "\n".join(failed))
             report(folders)
-        elif name == "opencalc":
-            calculator(env, capture)
-        else:
+        elif name == "apk":
             run(name, env, capture, apk, component)
+        else:
+            run_demo(name, env, capture)
+
+
+def run_demo(name, env, capture):
+    if name == "opencalc":
+        return calculator(env, capture)
+    if name == "bill":
+        import android_bill
+        folder = android_bill.launch(ROOT, env, capture, run)
+        if capture:
+            validate_capture(folder)
+        return folder
+    return run(name, env, capture=capture)
 
 
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
@@ -351,12 +373,13 @@ Bndroid  ·  Android 应用快速上手
   选 1 用鼠标按住并拖动绘画。选 2 点编辑框，按 F2，输入 nihao，再按空格选词。
   选 8 打开时钟，切到秒表后可开始、暂停或清零。退出后不会触发闹钟。
   选 10 打开本机原版 OpenCalc 3.2.1。按 6 × 7 = 可看到 42。
+  选 11 打开「一起算」，用加减号调节人数。输入 100，选 3 人，再输入 .02。
   点击窗口使键盘生效。Esc 返回，F12 正常退出，部分键盘需同时按 Fn。
   在拼音输入时，第一次 Esc 只取消候选。交互窗口最长运行约十分钟。
 
 运行自己的 APK
   只使用可信签名应用。选 7 查看签名、大小、权限和入口，选 4 运行。
-  将单个 APK 或含 base.apk 和匹配配置包的文件夹拖到终端，再按回车。
+  将单个 APK 或含 base.apk 和配套分包的文件夹拖到终端，再按回车。
   当前适合离线应用。联网、相机、GPU 图形和 Google Play 服务尚不可用。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
@@ -364,8 +387,8 @@ Bndroid  ·  Android 应用快速上手
   应用文件和数据库仅在本次会话可用。每个应用有 8 MiB 临时存储。
   按 F12 退出会清理临时磁盘。截图和日志保留在 .bndroid/art-runtime/，请避免输入敏感内容。
   选 9 查看本机历史和未通过的原因。选 5 统一验收前三项，会依次启动三次虚拟机。
-  要连同时钟和计算器一起验收，在项目目录运行以下命令。
-    ./Bndroid.command --suite --with-clock --with-opencalc
+  要连同时钟、计算器和分账应用一起验收，在项目目录运行以下命令。
+    ./Bndroid.command --suite --with-clock --with-opencalc --with-bill
 
   本地 APK 截图可指定 --settle 12 等待内容加载，或 --flow 文件名.json 逐步操作。
   只查看本说明不会启动虚拟机。""")
@@ -375,7 +398,7 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill"]
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
@@ -388,6 +411,7 @@ def menu():
         print("  8  原版时钟        本机 SDK 的时钟应用，限前台演示")
         print("  9  兼容性记录      离线复核运行结果和接口诊断")
         print(" 10  OpenCalc        第三方离线计算器" + ("" if CALC_APK.is_file() else "（需要本地 APK）"))
+        print(" 11  一起算          输入账单金额和人数，按分平摊")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -401,7 +425,7 @@ def menu():
             continue
         try:
             name = options[int(choice) - 1]
-            apk = local_path(input("将 APK 或配置包文件夹拖到这里并按回车  ")) if name in ("apk", "inspect") else None
+            apk = local_path(input("将 APK 或分包文件夹拖到这里并按回车  ")) if name in ("apk", "inspect") else None
             launch(name, apk, interactive=True)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
@@ -412,13 +436,14 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
     group.add_argument("--demo", choices=REVIEW_CASES, help="运行本地演示")
-    group.add_argument("--apk", type=Path, help="运行本地签名 APK 或含 base.apk 的配置包目录")
+    group.add_argument("--apk", type=Path, help="运行本地签名 APK 或含 base.apk 的分包目录")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
-    group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加时钟和计算器")
+    group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器和分账")
     group.add_argument("--history", action="store_true", help="从已有记录生成本机兼容性报告，不启动虚拟机")
-    group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至五份现有记录，不启动虚拟机")
+    group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至六份现有记录，不启动虚拟机")
     parser.add_argument("--with-opencalc", action="store_true", help="统一验收时加入原版 OpenCalc 3.2.1")
+    parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本点击控件、核对文字并逐步截图")
@@ -429,6 +454,8 @@ def main():
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
     if args.flow is not None and not (args.apk and args.capture):
         parser.error("--flow 需要 --apk 和 --capture")
+    if args.with_bill and not args.suite:
+        parser.error("--with-bill 需要 --suite")
     if args.with_opencalc and not args.suite:
         parser.error("--with-opencalc 需要 --suite")
     if args.with_clock and not args.suite:
@@ -447,7 +474,7 @@ def main():
         elif args.check or args.suite or args.demo or args.apk:
             name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
-                   flow=args.flow, with_opencalc=args.with_opencalc)
+                   flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill)
         else:
             menu()
     except ERRORS as error:
