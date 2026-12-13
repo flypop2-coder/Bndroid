@@ -108,17 +108,20 @@ final class ProfileCheck {
         PackageManager manager = context.getPackageManager();
         Intent page = new Intent(context, DetailsActivity.class);
         ComponentName activity = page.getComponent();
+        Intent route = new Intent(DetailsActivity.ACTION).setPackage(context.getPackageName());
         if (manager.getComponentEnabledSetting(activity) != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
             throw new IllegalStateException("Unexpected initial override");
         manager.setComponentEnabledSetting(activity, PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP);
         if (manager.getComponentEnabledSetting(activity) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                || manager.resolveActivity(route, 0) != null
+                || manager.resolveActivity(route, PackageManager.MATCH_DISABLED_COMPONENTS) == null
                 || manager.resolveActivity(page, 0) != null
                 || manager.resolveActivity(page, PackageManager.MATCH_DISABLED_COMPONENTS) == null)
             throw new IllegalStateException("Component override was ignored");
         manager.setComponentEnabledSetting(activity, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
                 PackageManager.DONT_KILL_APP);
-        if (manager.resolveActivity(page, 0) == null)
+        if (manager.resolveActivity(page, 0) == null || manager.resolveActivity(route, 0) == null)
             throw new IllegalStateException("Default component not restored");
         try {
             manager.setComponentEnabledSetting(new ComponentName(context.getPackageName(), "org.example.Unknown"),

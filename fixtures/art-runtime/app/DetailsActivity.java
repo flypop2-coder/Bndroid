@@ -12,6 +12,7 @@ import java.io.IOException;
 
 /** An internal page launched by an ordinary explicit Android Intent. */
 public final class DetailsActivity extends Activity {
+    static final String ACTION = "org.bndroid.counter.DETAILS";
     private static final int PICK_STEP = 71;
     private int step = 1;
     private long session;
@@ -39,8 +40,10 @@ public final class DetailsActivity extends Activity {
             findViewById(R.id.steps).setOnClickListener(v -> {
                 if (selecting) return;
                 selecting = true;
-                startActivityForResult(new Intent(this, StepActivity.class)
-                        .putExtra("count", value).putExtra("session", session), PICK_STEP);
+                Intent pick = step == 1 ? new Intent(StepActivity.ACTION).setPackage(getPackageName())
+                        : new Intent(this, StepActivity.class);
+                startActivityForResult(pick.putExtra("routed", step == 1).putExtra("count", value)
+                        .putExtra("session", session), PICK_STEP);
             });
             findViewById(R.id.apply).setOnClickListener(v -> {
                 setResult(RESULT_OK, new Intent().putExtra("updated", StepActivity.add(value, step))

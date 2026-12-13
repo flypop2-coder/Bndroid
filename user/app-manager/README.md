@@ -85,7 +85,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 20 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 21 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -110,8 +110,8 @@ ordered split paths, DEX flags, feature dependencies, configuration
 parents and isolation policy against the host receipt. The original
 Framework resolves the class loaders and assets for each Activity.
 [Install-time features](../../docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
-may supply the launcher or a same-package Activity. The session does
-not accept feature services, receivers or providers.
+may supply the launcher, same-package Activities, services, receivers
+and providers within the admitted process.
 
 The installed catalog includes Framework-encoded StorageVolume and
 VolumeInfo records for one primary emulated volume. The application
@@ -123,7 +123,7 @@ package roots. The mount service cannot write on a caller’s behalf.
 from the attached application. The parser supplies an additional list of
 eligible ServiceInfo indices, Android's compatibility record and exact
 typed Intent templates. Service declarations with separate processes,
-component permissions, feature splits or special execution flags other
+component permissions or special execution flags other
 than FLAG_STOP_WITH_TASK remain outside that list. The manager checks
 the calling application, user, declared component and optional Activity
 token before issuing transactions on IApplicationThread.
@@ -408,6 +408,17 @@ Each record includes a Framework-serialized explicit Intent, ActivityInfo
 and a launch transaction. The manager validates the caller, package, foreground
 token and entire Intent before accepting a start. It returns Android's
 class-not-found result to an invalid destination.
+
+For a [package-directed action](java/ActivityRoutes.java), the parser
+matches default filters using the platform's IntentFilter before selecting
+eligible targets. A second matching Activity invalidates the action.
+Each admitted row holds three Android encodings, for PackageManager lookup,
+start and explicit delivery. Only a verified scalar Bundle can move from
+the start template into the delivery template. The action and package
+survive delivery, and Android receives the resolved ComponentName.
+The manager links the row to an existing task destination and checks the
+current component state at every start. The startup exception for a nested
+MAIN Intent applies only to a direct component call.
 
 Each visit gets a fresh child token. One foreground task admits the root
 and up to seven more Activities. The Rust owner enforces one transition at

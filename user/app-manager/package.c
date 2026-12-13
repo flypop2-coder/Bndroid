@@ -108,6 +108,12 @@ static void close_catalog(struct session_catalog *c) {
         AParcel_delete(c->network_request);
     for (int32_t i = 0; i < MAX_RESOLUTIONS; ++i) {
         struct intent_resolution *entry = &c->resolution[i];
+        if (entry->route) {
+            close_filter(&entry->route->query);
+            close_filter(&entry->route->launch);
+            close_filter(&entry->route->delivery);
+            free(entry->route);
+        }
         if (entry->query)
             AParcel_delete(entry->query);
         if (entry->single)
@@ -384,16 +390,30 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
     if (!OK(AParcel_readInt32(in, &c->resolution_count)) || c->resolution_count < 1 ||
         c->resolution_count > MAX_RESOLUTIONS)
         return false;
+    int routes = 0;
     for (int32_t i = 0; i < c->resolution_count; ++i) {
         struct intent_resolution *entry = &c->resolution[i];
         if (!OK(AParcel_readInt32(in, &entry->kind)) || entry->kind < RES_ACTIVITY ||
-            entry->kind > RES_PROVIDER || !read_string(in, &name) ||
+            entry->kind > RES_ACTION || !read_string(in, &name) ||
             (entry->component_index = component_index(c, name.text)) < 0 ||
             !OK(AParcel_readInt32(in, &entry->matches_default)) ||
-            (entry->matches_default != 0 && entry->matches_default != 1) || !take_item(in, &entry->query) ||
-            ((entry->kind == RES_ACTIVITY || entry->kind == RES_SERVICE) &&
-             !take_item(in, &entry->single)) ||
-            !take_item(in, &entry->list))
+            (entry->matches_default != 0 && entry->matches_default != 1))
+            return false;
+        if (entry->kind == RES_ACTION) {
+            if (++routes > MAX_ACTIVITY_ROUTES || !entry->matches_default)
+                return false;
+            entry->kind = RES_ACTIVITY;
+            entry->route = calloc(1, sizeof(*entry->route));
+            if (!entry->route || !take_filter(&entry->route->query, in))
+                return false;
+        } else if (!take_item(in, &entry->query)) {
+            return false;
+        }
+        if (((entry->kind == RES_ACTIVITY || entry->kind == RES_SERVICE) &&
+             !take_item(in, &entry->single)) || !take_item(in, &entry->list))
+            return false;
+        if (entry->route && (!take_filter(&entry->route->launch, in) ||
+                             !take_filter(&entry->route->delivery, in)))
             return false;
     }
     if (!take_item(in, &c->packages) || !take_item(in, &c->applications) || !take_item(in, &c->source) ||
@@ -480,6 +500,28 @@ static bool take_filter(struct task_filter *f, const AParcel *in) {
            f->extra_at <= AParcel_getDataSize(f->sample) - f->extra_length;
 }
 
+// Resolution metadata cannot authorize a task. Link it to an independently
+// admitted destination in the verified package, before publishing the catalog.
+static bool link_routes(struct package *pkg) {
+    struct session_catalog *c = &pkg->catalog;
+    for (int i = 0; i < c->resolution_count; ++i) {
+        struct intent_resolution *entry = &c->resolution[i];
+        if (!entry->route)
+            continue;
+        const char *name = c->components[entry->component_index].name;
+        for (int j = 0; j < pkg->tasks.count; ++j) {
+            struct task_target *target = &pkg->tasks.targets[j];
+            if (!strcmp(target->name, name)) {
+                entry->route->target = target;
+                break;
+            }
+        }
+        if (!entry->route->target)
+            return false;
+    }
+    return true;
+}
+
 static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
     int32_t count;
     if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > MAX_TASK_TARGETS)
@@ -560,7 +602,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 20 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 21 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -576,7 +618,8 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
           !take_item(in, &next.stable) || !take_item(in, &next.settings) || !take_item(in, &next.scale) ||
           !take_item(in, &next.launch))) ||
         (pkg->screen && (!take_item(in, &next.pause) || !take_item(in, &next.stop) ||
-                         !take_item(in, &next.destroy) || !take_tasks(&next.tasks, in))) ||
+                         !take_item(in, &next.destroy) || !take_tasks(&next.tasks, in) ||
+                         !link_routes(&next))) ||
         !END(in)) {
         package_close(&next);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -794,16 +837,23 @@ done:
     return success;
 }
 
-static bool read_intent(const struct task_filter *filter, const AParcel *in, AParcel **output) {
+// When resolving a package-directed action, retain only validated scalar
+// extras. Android supplies the entire destination Intent around that slot.
+// A query has no output and can never forward its arguments to the target.
+static bool match_intent(const struct task_filter *filter, const AParcel *in,
+                         const struct task_filter *delivery, AParcel **output) {
     int32_t start = AParcel_getDataPosition(in);
     if (flat_item_matches(in, filter->plain)) {
+        if (!output)
+            return true;
         AParcel *copy = AParcel_create();
-        if (copy && OK(append(filter->plain, copy))) {
+        if (copy && OK(append(delivery->plain, copy))) {
             *output = copy;
             return true;
         }
         if (copy)
             AParcel_delete(copy);
+        AParcel_setDataPosition(in, start);
         return false;
     }
 
@@ -824,19 +874,36 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
     if (!sample)
         return false;
     uint8_t *data = sample + size;
-    AParcel *item = AParcel_create();
-    valid = item && OK(AParcel_marshal(filter->sample, sample, 0, size)) &&
+    valid = OK(AParcel_marshal(filter->sample, sample, 0, size)) &&
             flat_bytes(in, start, length, data) && !memcmp(data, sample, before) &&
             !memcmp(data + before + extra, sample + size - after, after) &&
-            bndroid_app_extras(data + before, (size_t)extra) &&
-            OK(AParcel_unmarshal(item, data, (size_t)length)) &&
-            OK(AParcel_setDataPosition(in, start + length));
+            bndroid_app_extras(data + before, (size_t)extra);
+    AParcel *item = NULL;
+    if (valid && output) {
+        item = AParcel_create();
+        if (filter == delivery) {
+            valid = item && OK(AParcel_unmarshal(item, data, (size_t)length));
+        } else {
+            int32_t end = delivery->extra_at + delivery->extra_length;
+            int32_t rest = AParcel_getDataSize(delivery->sample) - end;
+            valid = item && OK(AParcel_appendFrom(delivery->sample, item, 0, delivery->extra_at)) &&
+                    OK(AParcel_appendFrom(in, item, start + before, extra)) &&
+                    (!rest || OK(AParcel_appendFrom(delivery->sample, item, end, rest)));
+        }
+    }
     free(sample);
-    if (valid)
-        *output = item;
-    else if (item)
+    if (valid && OK(AParcel_setDataPosition(in, start + length))) {
+        if (output)
+            *output = item;
+        return true;
+    }
+    if (item)
         AParcel_delete(item);
-    return valid;
+    return false;
+}
+
+static bool read_intent(const struct task_filter *filter, const AParcel *in, AParcel **output) {
+    return match_intent(filter, in, filter, output);
 }
 
 // Typed Intent prefix in the frozen Framework. Vary only the action and
@@ -986,13 +1053,23 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
     if (!package_application_thread(app, in) || !matches(in, pkg->name) ||
         !OK(AParcel_readInt32(in, &tag)) || tag != -1)
         return false;
-    for (int32_t i = 0; i < pkg->tasks.count; ++i) {
-        struct task_target *target = &pkg->tasks.targets[i];
-        AParcel *intent = NULL;
+    int32_t start = AParcel_getDataPosition(in);
+    int32_t direct = pkg->tasks.count;
+    for (int32_t i = 0; i < direct + pkg->catalog.resolution_count; ++i) {
+        const struct activity_route *route = i < direct ? NULL : pkg->catalog.resolution[i - direct].route;
+        if (i >= direct && (!route || !route->target))
+            continue;
+        struct task_target *target = route ? route->target : &pkg->tasks.targets[i];
         if (disabled(&pkg->catalog, target->name))
             continue;
+        if (!OK(AParcel_setDataPosition(in, start)))
+            return false;
+        AParcel *intent = NULL;
         bool nested = false;
-        if (!read_intent(&target->filter, in, &intent)) {
+        if (route) {
+            if (!match_intent(&route->launch, in, &route->delivery, &intent))
+                continue;
+        } else if (!read_intent(&target->filter, in, &intent)) {
             if (!startup || !startup_intent(&target->filter, &pkg->tasks.entry, in, &intent))
                 continue;
             nested = true;
@@ -1005,6 +1082,8 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
             AParcel_delete(intent);
             return false;
         }
+        if (route)
+            printf("APK_ACTION_START result=%d\n", request >= 0);
         *call =
             (struct task_call){.target = target, .request = request, .intent = intent, .nested = nested};
         return true;
@@ -1251,14 +1330,24 @@ static binder_status_t resolve_intent(struct session_catalog *catalog, transacti
                    : code == PM_QUERY_PROVIDERS                              ? RES_PROVIDER
                                                                              : RES_ACTIVITY;
     const int32_t footer = 4 + 8 + 4; // null resolvedType, flags, userId
-    int32_t size = AParcel_getDataSize(in) - AParcel_getDataPosition(in);
+    int32_t start = AParcel_getDataPosition(in);
+    int32_t size = AParcel_getDataSize(in) - start;
     if (size <= footer || size > 65536)
         return STATUS_BAD_VALUE;
     for (int32_t i = 0; i < catalog->resolution_count; ++i) {
         struct intent_resolution *entry = &catalog->resolution[i];
-        if (entry->kind != kind || size - footer != AParcel_getDataSize(entry->query) ||
-            !flat_item_matches(in, entry->query))
+        if (entry->kind != kind)
             continue;
+        if (!OK(AParcel_setDataPosition(in, start)))
+            return STATUS_BAD_VALUE;
+        if (entry->route) {
+            if (!match_intent(&entry->route->query, in, NULL, NULL) ||
+                AParcel_getDataPosition(in) - start != size - footer)
+                continue;
+        } else if (size - footer != AParcel_getDataSize(entry->query) ||
+                   !flat_item_matches(in, entry->query)) {
+            continue;
+        }
         int32_t type, user;
         int64_t flags;
         if (!OK(AParcel_readInt32(in, &type)) || !OK(AParcel_readInt64(in, &flags)) ||
@@ -1268,6 +1357,9 @@ static binder_status_t resolve_intent(struct session_catalog *catalog, transacti
             (!(flags & 0x200) && catalog->components[entry->component_index].state == 2))
             break;
         TRY(platform_status(out, EX_NONE));
+        if (entry->route)
+            printf("APK_ACTION_QUERY single=%d disabled=%d\n", single,
+                   catalog->components[entry->component_index].state == 2);
         if (kind != RES_ACTIVITY)
             printf("APK_RESOLVED_COMPONENT kind=%d single=%d\n", kind, single);
         return append(single ? entry->single : entry->list, out);

@@ -20,6 +20,34 @@ def entry_proof(text, pid, sequence):
         < text.find("APK_ACTIVITY_RESUMED ") < text.find("APK_ACTIVITY_STARTED "))
 
 
+def action_queries(text, pid, activity):
+    """Two PackageManager lookups, with the app's own negative checks and a live override."""
+    app = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+    single = "APK_ACTION_QUERY single=1 disabled=0"
+    expected = [single, "APK_ACTION_QUERY single=0 disabled=0", app + "ROUTE_QUERY matched=1 rejected=8"]
+    if activity:
+        expected += ["APK_COMPONENT_SET state=2", "APK_ACTION_QUERY single=1 disabled=1",
+                     "APK_COMPONENT_SET state=0", single]
+    rows = [line for line in text.splitlines() if line.startswith(("APK_ACTION_QUERY ", "APK_COMPONENT_SET "))
+            or "message=COUNTER_ROUTE_QUERY " in line]
+    return (rows == expected and 0 <= text.find("APK_BIND_SENT ") < text.find(single)
+            < text.find(expected[2]) < text.find(app + "APPLICATION_OK ")
+            and (not activity or text.find(app + "APPLICATION_OK ") < text.find(expected[3])
+                 < text.rfind(single) < text.find(app + "PROFILE_OK ")))
+
+
+def action_visits(text, pid, sequence):
+    """Only the first of the two visits to StepActivity resolves by action."""
+    app = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+    task = f"APK_TASK_OPEN seq={sequence} visit="
+    step = app + "STEP_OPEN count=1 caller=details"
+    records = [line for line in text.splitlines() if line.startswith(("APK_ACTION_START ", "APK_TASK_OPEN "))
+               or "message=COUNTER_ROUTE_DELIVERED " in line or "message=COUNTER_STEP_OPEN " in line]
+    return records == [task + "1", task + "2", "APK_ACTION_START result=1", task + "3",
+                       app + "ROUTE_DELIVERED action=1", step, task + "4",
+                       app + "ROUTE_DELIVERED action=0", step]
+
+
 def counter_taps(version):
     return 10 if version >= 11 else 8 if version >= 7 else 5 if version >= 3 else 3
 
@@ -72,7 +100,9 @@ def navigation_proof(text, pid, sequence, frames, version=2):
     rejected = f"APK_TASK_REJECTED seq={sequence}"
     checked = app + "TARGETS_CHECKED"
     back = f"APK_ACTIVITY_BACK seq={sequence}"
-    count = 4 if results else 2
+    count = 10 if version >= 27 else 4 if results else 2
+    if version >= 27 and not action_visits(text, pid, sequence):
+        return False
     if (lines.count(checked) != 1 or lines.count(back) != 1 or lines.count(rejected) != count
             or any(i > lines.index(checked) for i, line in enumerate(lines) if line == rejected)):
         return False

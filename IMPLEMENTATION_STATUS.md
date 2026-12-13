@@ -2,6 +2,32 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Package-directed Activity starts — December 13, 2026
+
+The [version 21 handoff](user/app-manager/README.md#same-package-navigation)
+links unique DEFAULT action matches to the existing same-package task
+catalog. The platform parser supplies separate query, start and resolved
+delivery templates. The manager validates the Android caller, component
+state, complete request and scalar extras before sending an explicit
+Intent to the child. Only a package-directed action with no data, MIME
+type, supplied category or launch flags is eligible.
+
+[Counter v27](docs/milestones/androidbox/APK_PREVIEW.md#package-directed-activities)
+ran in check.r5wyHr for 124.6 guest seconds. The first attempt in
+check.rOa7Dj checked ResolveInfo.isDefault, which this platform omits
+from its Parcel. The corrected fixture checks CATEGORY_DEFAULT on both
+returned filters. Eight invalid queries produced no match. Disabling
+the details page removed it from ordinary resolution. Restoring it
+enabled navigation. Ten invalid starts left the parent interactive.
+The real picker returned 5 on an action start, then cancelled on a
+class start. The parent retained 5 and returned the new count of 6.
+The session recorded 47 frames, saved 11 screenshots, released its disk
+and reaped all 29 workers. All 177 host script tests passed.
+
+The [offline review](docs/milestones/androidbox/APK_MATRIX.md) reused
+the other five sessions. It verified 55 PNG digests and all 118 local
+links. The six records had matching kernel and Android Framework hashes.
+
 ## Android editor touch input — December 13, 2026
 
 The [touch keyboard](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard)

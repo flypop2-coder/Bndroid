@@ -97,7 +97,14 @@ public class MainActivity extends Activity {
                     new Intent().setClassName(this, getPackageName() + ".AbsentActivity"),
                     new Intent().setClassName("org.example.absent", "org.example.absent.AbsentActivity"),
                     new Intent(this, DetailsActivity.class).putExtra("nested", new Bundle()),
-                    new Intent(this, DetailsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)}) {
+                    new Intent(this, DetailsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    new Intent(StepActivity.ACTION),
+                    new Intent(StepActivity.ACTION).setPackage(getPackageName() + ".other"),
+                    new Intent(getPackageName() + ".AMBIGUOUS").setPackage(getPackageName()),
+                    new Intent(getPackageName() + ".NO_DEFAULT").setPackage(getPackageName()),
+                    new Intent(StepActivity.ACTION).setPackage(getPackageName()).putExtra("nested", new Bundle()),
+                    new Intent(StepActivity.ACTION).setPackage(getPackageName())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)}) {
                 try {
                     startActivity(bad);
                     throw new IllegalStateException("Invalid navigation unexpectedly succeeded");

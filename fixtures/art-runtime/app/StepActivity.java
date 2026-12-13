@@ -9,6 +9,8 @@ import android.widget.TextView;
 
 /** Preview an adjustment. Only the caller can commit it to the Counter. */
 public final class StepActivity extends Activity {
+    static final String ACTION = "org.bndroid.counter.PICK_STEP";
+
     static boolean valid(int step) {
         return step == 1 || step == 5 || step == 10;
     }
@@ -28,6 +30,12 @@ public final class StepActivity extends Activity {
                 || !new ComponentName(this, DetailsActivity.class).equals(getCallingActivity())
                 || !intent.hasExtra("count") || session <= 0)
             throw new IllegalStateException("Invalid step request");
+        boolean routed = intent.getBooleanExtra("routed", false);
+        if (!intent.hasExtra("routed") || intent.getFlags() != 0 || intent.getData() != null
+                || (routed ? !ACTION.equals(intent.getAction()) || !getPackageName().equals(intent.getPackage())
+                        : intent.getAction() != null || intent.getPackage() != null))
+            throw new IllegalStateException("Wrong Activity route");
+        Log.i("bndroid-counter", "COUNTER_ROUTE_DELIVERED action=" + (routed ? 1 : 0));
         int count = intent.getIntExtra("count", 0);
         setContentView(R.layout.steps);
         findViewById(R.id.time).addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {

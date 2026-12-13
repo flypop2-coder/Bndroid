@@ -86,6 +86,28 @@ public final class CounterApplication extends Application {
                 || result == null || !DetailsActivity.class.getName().equals(result.activityInfo.name)
                 || pm.resolveActivity(new Intent(Intent.ACTION_VIEW), 0) != null)
             throw new IllegalStateException("Unexpected Activity resolution");
+        Intent route = new Intent(StepActivity.ACTION).setPackage(name);
+        int flags = PackageManager.MATCH_DEFAULT_ONLY | PackageManager.GET_RESOLVED_FILTER;
+        ResolveInfo match = pm.resolveActivity(new Intent(route).putExtra("count", 7), flags);
+        java.util.List<ResolveInfo> options = pm.queryIntentActivities(route, flags);
+        // Android 16 does not parcel ResolveInfo.isDefault. Check the actual
+        // filter returned with GET_RESOLVED_FILTER for both query methods.
+        if (match == null || !StepActivity.class.getName().equals(match.activityInfo.name)
+                || match.filter == null || !match.filter.hasAction(StepActivity.ACTION)
+                || !match.filter.hasCategory(Intent.CATEGORY_DEFAULT)
+                || options.size() != 1 || !match.activityInfo.name.equals(options.get(0).activityInfo.name)
+                || options.get(0).filter == null || !options.get(0).filter.hasCategory(Intent.CATEGORY_DEFAULT))
+            throw new IllegalStateException("Missing default step filter");
+        if (pm.resolveActivity(new Intent(StepActivity.ACTION), 0) != null
+                || pm.resolveActivity(new Intent(route).setPackage(name + ".other"), 0) != null
+                || pm.resolveActivity(new Intent(route).addCategory(Intent.CATEGORY_BROWSABLE), 0) != null
+                || pm.resolveActivity(new Intent(route).setData(android.net.Uri.parse("bndroid:other")), 0) != null
+                || pm.resolveActivity(new Intent(name + ".NO_DEFAULT").setPackage(name), flags) != null
+                || pm.resolveActivity(new Intent(name + ".DATA_ONLY").setPackage(name), flags) != null
+                || pm.resolveActivity(new Intent(name + ".AMBIGUOUS").setPackage(name), flags) != null
+                || pm.resolveService(route, flags) != null)
+            throw new IllegalStateException("Unexpected Activity match for a rejected query");
+        Log.i("bndroid-counter", "COUNTER_ROUTE_QUERY matched=1 rejected=8");
         Intent service = new Intent(this, CountService.class);
         Intent receiver = new Intent(this, ReminderReceiver.class);
         Intent provider = new Intent(this, StartupProvider.class);

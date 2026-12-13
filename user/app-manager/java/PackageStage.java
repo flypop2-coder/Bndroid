@@ -80,7 +80,7 @@ public final class PackageStage {
     }
 
     private static PackageInfo parse(Properties spec, File apk, List<IntentFilter> mainFilters,
-                                     java.util.Set<String> components) throws Exception {
+                                     java.util.Set<String> components, ActivityRoutes routes) throws Exception {
         Class<?> parser = Class.forName("android.content.pm.PackageParser");
         int count = Integer.parseInt(spec.getProperty("split_count", "0"));
         require(count >= 0 && count <= 16, "split count");
@@ -116,11 +116,12 @@ public final class PackageStage {
         Class<?> component = Class.forName("android.content.pm.PackageParser$Component");
         for (Object activity : (List<?>) type.getField("activities").get(parsed)) {
             ActivityInfo info = (ActivityInfo) activity.getClass().getField("info").get(activity);
-            if (!launcher.equals(info.name) || !info.enabled || !info.exported
-                    || info.permission != null || !name.equals(info.processName)) continue;
             for (Object item : (List<?>) component.getField("intents").get(activity)) {
                 IntentFilter filter = (IntentFilter) item;
-                if (!filter.hasAction(Intent.ACTION_MAIN)) continue;
+                routes.collect(info, filter);
+                if (!launcher.equals(info.name) || !info.enabled || !info.exported
+                        || info.permission != null || !name.equals(info.processName)
+                        || !filter.hasAction(Intent.ACTION_MAIN)) continue;
                 if (explicitMain || filter.hasCategory(Intent.CATEGORY_LAUNCHER)) launchable = true;
                 mainFilters.add(new IntentFilter(filter));
             }
@@ -297,7 +298,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(20);
+            data.writeInt(21);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -356,11 +357,12 @@ public final class PackageStage {
             Log.i(TAG, "Parsing " + apk);
             List<IntentFilter> mainFilters = new ArrayList<>();
             java.util.Set<String> declared = new java.util.LinkedHashSet<>();
-            PackageInfo pkg = parse(spec, apk, mainFilters, declared);
+            ActivityRoutes routes = new ActivityRoutes();
+            PackageInfo pkg = parse(spec, apk, mainFilters, declared, routes);
             Log.i(TAG, "Parsed " + pkg.packageName + " data_dir=" + pkg.applicationInfo.dataDir);
             Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
-                    spec.getProperty("signer_sha256"), mainFilters, declared);
+                    spec.getProperty("signer_sha256"), mainFilters, declared, routes);
             Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
             Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");

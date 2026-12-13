@@ -40,7 +40,7 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | App and package | Version code | Min / target SDK | Verified actions |
 | --- | ---: | --- | --- |
 | Notebook · `org.bndroid.notes` | 8 | 28 / 35 | Convert nihao to 你好, cut, paste, undo, redo, save and read two SQLite revisions. Check rollback, reopen, database integrity and denied socket access without INTERNET. Use 17 additional taps to enter and correct Latin text and digits, select 你好 by touch and dismiss the keyboard. |
-| Counter · `org.bndroid.counter` | 26 | 28 / 36 | Load JNI and assets, update views, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
+| Counter · `org.bndroid.counter` | 27 | 28 / 36 | Load JNI and assets, update views, open the picker [by action](APK_PREVIEW.md#package-directed-activities) and class, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
 | [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 2 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. Save, clear, switch to two people and restore the total and original headcount. |
 
 The bill splitter exercises the signed APKS end to end. Host inspection
@@ -89,9 +89,9 @@ IME, GPU, audio, background execution or physical-device support.
 | Kernel SHA-256 | `9888567d26394a6bb2fbb861993b4a9fd002d342db3f25a42912621ac445b595` |
 | Launch policy SHA-256 | `271fb1581795313664ddfaeb1a9c60897f2aa472dba4aceb17fc9571479afd9a` |
 
-Paint, Counter, Clock and OpenCalc come from the six-app suite at
-commit `f19f5bf`. The offline review combines these with fresh sessions
-for Notebook v8 and the version 2 bill splitter. The kernel and Framework
+Paint, Clock and OpenCalc come from the six-app suite at commit
+`f19f5bf`. Offline review combines these with newer sessions for
+Notebook v8, Counter v27 and the version 2 bill splitter. The kernel and Framework
 match across all six runs. The user-space adapters evolved between runs.
 A rerun creates new directories.
 APKs, disk images, screenshots and guest logs stay local.
@@ -100,7 +100,7 @@ APKs, disk images, screenshots and guest logs stay local.
 | --- | --- | --- | --- | ---: | ---: |
 | Paint | check.xEBDZu | c1a8d15e2ccd | en-US | 2 | 67.0 |
 | Notebook | check.DRlRey | 011bb9338297 | en-US | 17 | 86.3 |
-| Counter | check.iphdsO | 45a92b35ac80 | en-US | 11 | 196.7 |
+| Counter | check.r5wyHr | fd9427dc900a | en-US | 11 | 124.6 |
 | Clock | check.So3oN8 | 2aba6cf39d51 | zh-CN | 8 | 158.4 |
 | OpenCalc | check.wvKyOH | 43b6befd1fec | zh-CN | 5 | 74.5 |
 | Bill splitter | check.8lcrdW | 1313f2d1f165 | zh-CN | 12 | 64.2 |

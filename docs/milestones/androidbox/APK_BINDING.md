@@ -368,6 +368,12 @@ For discovery the parser matches the selected public MAIN Activity against
 the actual INFO and LAUNCHER filters. It serializes the resulting implicit
 queries with and without a package name, plus plain explicit Intents for the
 root and up to 24 eligible private or public same-process destinations.
+A [package-directed action](APK_PREVIEW.md#package-directed-activities)
+can also resolve to a single eligible Activity. The parser checks the
+default filters on every declared Activity for a no-data match, including
+aliases and ineligible destinations when checking ambiguity. It retains
+at most 16 action records within 64 KiB. More than 256 distinct candidate
+actions disable this optional lookup for the entire package.
 The same catalog accepts plain explicit service, receiver and provider
 Intents for enabled components in the same process. It stores a maximum
 of 16 per kind within a shared 96 KiB budget, in provider, service and

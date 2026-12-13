@@ -163,13 +163,42 @@ the first visit and keeps 1 on screen. The second visit opens the picker,
 chooses 5, opens the picker again and cancels. The details screen retains
 the step of 5 and returns 6 to the root through onActivityResult. Capture
 checks both parent windows, the count region, private file readback,
-request codes, lifecycle order and four rejected requests. At 6 it opens
+request codes, lifecycle order and ten rejected requests. At 6 it opens
 the reset PopupWindow, uses Back to retain the count, opens it again and
 confirms by touching a control in the separate decor tree.
 Screenshots come from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
+
+## Package-directed activities
+
+The [step picker](../../../fixtures/art-runtime/app/StepActivity.java)
+in Counter v27 is private. Its caller can open it by action without
+knowing the class name. The [manifest](../../../fixtures/art-runtime/app/AndroidManifest.xml)
+declares the action in a filter with the DEFAULT category.
+
+```java
+Intent pick = new Intent("org.bndroid.counter.PICK_STEP").setPackage(getPackageName());
+pick.putExtra("count", value).putExtra("session", session).putExtra("routed", true);
+startActivityForResult(pick, 71);
+```
+
+In `./Bndroid.command --demo counter`, tap 加一, 查看详情, 选择增量
+and 5. The first picker opens by action. Open the picker again and press
+Esc. The second call uses the class directly. The previous choice of 5
+stays selected. Tap 加 5 并返回 to see 6 on the parent page.
+
+The package must be the caller's own. The parser uses Android's filter
+matching for an action with no data, MIME type or supplied categories.
+The action must be unique among default handlers and use an ASCII
+letter followed by up to 254 letters, digits, dots, underscores, dollar
+signs or hyphens. MAIN retains its separate launcher rules. The target
+must already be eligible for explicit navigation. Resolution and list
+queries use the same record as startup. Scalar extras, result codes
+and the immediate caller's identity survive the round trip. A disabled
+component can appear with MATCH_DISABLED_COMPONENTS but cannot start.
+There is no resolver UI, cross-app dispatch or URI routing.
 
 ## Application panels
 
@@ -657,11 +686,13 @@ and builds, so review it before sharing.
   for an eligible target in its own package. The manager admits up to seven
   nested visits from 24 enabled, standard, same-process destinations.
   Private targets are available to their own app. Aliases, required
-  permissions, flags and implicit resolution are outside this path.
+  permissions, launch flags and unscoped implicit starts remain unsupported.
+  A [package-directed action](#package-directed-activities) can select
+  a unique declared default handler.
   Each caller stops and keeps its View tree. On child destruction the
   immediate caller restarts and receives focus again.
 * `startActivityForResult` supports a nonnegative request code and a
-  component-only launch. A child can use `setResult` with a code and
+  component or package-directed start. A child can use `setResult` with a code and
   an optional data Intent containing only extras. The immediate caller
   receives `onActivityResult` before resume. Launch and result extras
   accept up to 32 scalar values in 16 KiB, including strings, booleans,

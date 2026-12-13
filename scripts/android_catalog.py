@@ -422,6 +422,10 @@ def catalog_proof(text, package, *, before_frame=False):
                 return False
     if package.get("counter_demo") and int(package["version"]) >= 4:
         app = log(1, "bndroid-counter", "COUNTER_APPLICATION_OK")
+        if int(package["version"]) >= 27:
+            from android_task import action_queries
+            if not action_queries(text, entries[1][0], package.get("activity")):
+                return False
         if int(package["version"]) >= 25 and (app.get("components") != "1" or not component_query_proof(text)):
             return False
         if (app.get("uid") != str(package["uid"])

@@ -41,6 +41,15 @@ final class TaskStage {
         Intent sample = new Intent(plain).putExtra("bndroid.template", 0x519ac47b);
         prepare.invoke(plain, external);
         prepare.invoke(sample, external);
+        encode(target, plain, sample);
+    }
+
+    // PackageManager queries do not call Intent.prepareToLeaveProcess.
+    static void queryFilter(Parcel target, Intent query) {
+        encode(target, query, new Intent(query).putExtra("bndroid.template", 0x519ac47b));
+    }
+
+    private static void encode(Parcel target, Intent plain, Intent sample) {
         Parcel intent = Parcel.obtain(), extras = Parcel.obtain();
         try {
             intent.writeTypedObject(sample, 0);

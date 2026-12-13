@@ -54,11 +54,17 @@ struct named_item {
     char name[512];
     AParcel *info;
 };
-enum { RES_ACTIVITY, RES_SERVICE, RES_RECEIVER, RES_PROVIDER };
-#define MAX_RESOLUTIONS (MAX_TASK_TARGETS + 5 + 3 * 16)
+enum { RES_ACTIVITY, RES_SERVICE, RES_RECEIVER, RES_PROVIDER, RES_ACTION };
+#define MAX_ACTIVITY_ROUTES 16
+#define MAX_RESOLUTIONS (MAX_TASK_TARGETS + 5 + 3 * 16 + MAX_ACTIVITY_ROUTES)
+struct activity_route {
+    struct task_filter query, launch, delivery;
+    struct task_target *target;
+};
 struct intent_resolution {
     int32_t kind, matches_default, component_index;
     AParcel *query, *single, *list;
+    struct activity_route *route;
 };
 struct service_target {
     const struct named_item *installed;

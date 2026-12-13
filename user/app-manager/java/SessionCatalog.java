@@ -45,13 +45,15 @@ final class SessionCatalog {
     final String signers;
     boolean networkState, loopback, wakeLock, syncSettings, syncStats;
     private final Set<String> components;
+    private final ActivityRoutes routes;
     private final Signature[] history;
     private final boolean screen;
     private final List<IntentFilter> mainFilters;
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
 
     SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters,
-                   Set<String> declared) throws Exception {
+                   Set<String> declared, ActivityRoutes routes) throws Exception {
+        this.routes = routes;
         components = declared;
         this.mainFilters = mainFilters;
         this.screen = screen;
@@ -159,8 +161,10 @@ final class SessionCatalog {
     }
 
     private static final int ACTIVITY = 0, SERVICE = 1, RECEIVER = 2, PROVIDER = 3;
-    private static void resolution(Parcel data, Intent query, int kind, ComponentInfo component,
-                                   IntentFilter filter) throws Exception {
+    static final int ACTION = 4;
+
+    static void resolution(Parcel data, Intent query, int kind, ComponentInfo component,
+                           IntentFilter filter) throws Exception {
         ResolveInfo result = new ResolveInfo();
         if (kind == PROVIDER) result.providerInfo = (ProviderInfo)component;
         else if (kind == SERVICE) result.serviceInfo = (ServiceInfo)component;
@@ -174,8 +178,9 @@ final class SessionCatalog {
         data.writeInt(kind);
         data.writeString(component.name);
         data.writeInt(filter == null || result.isDefault ? 1 : 0);
-        PackageStage.writeItem(data, query);
-        if (kind == ACTIVITY || kind == SERVICE) PackageStage.writeItem(data, result);
+        if (kind == ACTION) TaskStage.queryFilter(data, query);
+        else PackageStage.writeItem(data, query);
+        if (kind == ACTIVITY || kind == SERVICE || kind == ACTION) PackageStage.writeItem(data, result);
         writeList(data, Collections.singletonList(result));
     }
 
@@ -209,6 +214,7 @@ final class SessionCatalog {
         data.writeInt(0);
         int count = 0;
         List<ActivityInfo> visible = TaskStage.destinations(pkg.activities, launcher);
+        count += routes.write(data, visible);
         visible.add(launcher);
         for (ActivityInfo activity : visible) {
             Intent query = new Intent().setComponent(new ComponentName(pkg.packageName, activity.name));

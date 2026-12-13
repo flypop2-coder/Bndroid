@@ -265,6 +265,10 @@ def inspect(folder):
                 checks.append("component queries")
             if int(package["version"]) >= 26 and mode == "capture":
                 checks.append("loopback IPv4/IPv6")
+            if int(package["version"]) >= 27:
+                checks.append("action queries")
+                if mode == "capture":
+                    checks.append("action launch")
             if int(package["version"]) >= 24 and package.get("screen"):
                 from android_task import entry_proof
                 from linux_runtime_evidence import parse_marker

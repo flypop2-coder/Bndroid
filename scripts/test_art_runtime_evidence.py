@@ -124,6 +124,30 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(status(log + "APK_FRAME seq=1 touches=0\n"), "invalid-before-frame")
         self.assertEqual(status(log.replace("app_pid=4", "app_pid=3")), "invalid-before-frame")
 
+    def test_package_actions_require_a_live_match_and_both_child_visits(self):
+        from android_task import action_queries, action_visits
+        app = "ANDROID_LOG pid=88 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+        query = "APK_ACTION_QUERY single=1 disabled=0"
+        lookup = ["APK_BIND_SENT pid=4", query, "APK_ACTION_QUERY single=0 disabled=0",
+                  app + "ROUTE_QUERY matched=1 rejected=8", app + "APPLICATION_OK components=1",
+                  "APK_COMPONENT_SET state=2", "APK_ACTION_QUERY single=1 disabled=1",
+                  "APK_COMPONENT_SET state=0", query, app + "PROFILE_OK components=1"]
+        task = "APK_TASK_OPEN seq=4 visit="
+        step = app + "STEP_OPEN count=1 caller=details"
+        visits = [task + "1", task + "2", "APK_ACTION_START result=1", task + "3",
+                  app + "ROUTE_DELIVERED action=1", step, task + "4", app + "ROUTE_DELIVERED action=0", step]
+        self.assertTrue(action_queries("\n".join(lookup[:5]), "88", False))
+        self.assertFalse(action_queries("\n".join(lookup[:5]), "88", True))
+        for rows, proof, flag in ((lookup, action_queries, True), (visits, action_visits, "4")):
+            trace = "\n".join(rows)
+            self.assertTrue(proof(trace, "88", flag))
+            self.assertFalse(proof(trace, "89", flag))
+            for i, line in enumerate(rows):
+                self.assertFalse(proof("\n".join(rows[:i] + rows[i+1:]), "88", flag), line)
+        self.assertFalse(action_visits("\n".join(visits).replace("result=1", "result=0"), "88", "4"))
+        self.assertFalse(action_visits("\n".join(visits), "88", "1"))
+        self.assertFalse(action_queries("\n".join(lookup).replace("disabled=1", "disabled=0"), "88", True))
+
     def test_entry_handoff_requires_original_destruction_before_replacement(self):
         from android_task import entry_proof
         app = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_ENTRY_"
