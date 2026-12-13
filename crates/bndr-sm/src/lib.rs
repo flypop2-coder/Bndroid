@@ -14,6 +14,7 @@ pub mod android_clip;
 pub mod android_content;
 pub mod android_extras;
 mod android_parcel;
+pub mod android_service;
 pub mod application_lifecycle;
 pub mod health;
 pub mod maintenance_authorization;

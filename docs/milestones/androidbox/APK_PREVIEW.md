@@ -239,6 +239,24 @@ It checks both callback pairs against the displayed frames, compares the
 second toast with the clean editor and saves `toast.png`. The gallery
 also accepts older 19-image runs that predate the overlay.
 
+## Local Android services
+
+In a foreground window or capture, an app can start, stop and bind an
+ordinary Service from its own package and process. Use an explicit
+component Intent with optional scalar extras. Bind with BIND_AUTO_CREATE
+or bind an already started service. Each instance accepts eight distinct
+ServiceConnection objects. New connections share the published Binder.
+Only the first Intent supplies onBind arguments. Services end within the
+temporary session, including any that return START_STICKY.
+
+The JNI Counter tests repeated starts, an outdated stopSelfResult, a
+stop followed by an immediate restart, shared Binder reads, onRebind and
+onNullBinding. One service stays active during navigation. The manager
+waits for its onDestroy callback before finishing the root Activity. A
+foreign component and the permission-protected JobService are declined.
+Foreground-service requests, special execution flags, action resolution,
+cross-process binding and persistent work remain unsupported.
+
 ## Original Android 16 SDK Paint demo
 
 The local SDK image contains a signed application with several public

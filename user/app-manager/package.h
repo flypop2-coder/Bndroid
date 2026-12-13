@@ -58,10 +58,17 @@ struct intent_resolution {
     int32_t matches_default;
     AParcel *query, *single, *list;
 };
+struct service_target {
+    const struct named_item *installed;
+    struct task_filter filter;
+};
 struct session_catalog {
     bool network_state, wake_lock;
     int32_t service_count;
     struct named_item *services;
+    int32_t local_service_count;
+    struct service_target *local_services;
+    AParcel *compatibility;
     int32_t track_default, request_id_at;
     AParcel *network_request;
     int32_t resolution_count;
@@ -110,6 +117,8 @@ binder_status_t package_report_optimization(AIBinder *application, const AParcel
 binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
                                          const AParcel *in, AParcel *out);
 bool package_application_thread(AIBinder *app, const AParcel *in);
+const struct named_item *package_service_intent(const struct session_catalog *catalog, const AParcel *in,
+                                                AParcel **intent);
 bool package_has_authority(const struct package *pkg, const char *authority);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);

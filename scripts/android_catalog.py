@@ -46,6 +46,61 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def service_proof(text, pid):
+    # Interleaving between Binder endpoints varies. Check each instance,
+    # including its own acknowledgements and the order of the root shutdown.
+    names = ["", "$Session", "$Session", "$BoundOnly"]
+    rows = [[] for _ in names]
+    callbacks, bindings = [], []
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+    for line in text.splitlines():
+        if line.startswith(("APK_SERVICE_", "APK_BINDING_")):
+            match = re.fullmatch(r"APK_(SERVICE|BINDING)_(\w+) slot=([0-3])(.*)", line)
+            if not match:
+                return False
+            group, action, slot, details = match.groups()
+            rows[int(slot)].append(action + details if group == "SERVICE" else "CLIENT_" + action + details)
+        elif "tag=bndroid-counter message=COUNTER_SERVICE_" in line:
+            callbacks.append(line)
+        elif "tag=bndroid-counter message=COUNTER_BINDING_" in line:
+            bindings.append(line)
+    create = "CREATE name=org.bndroid.counter.CountService"
+    start = "START id=1"
+    stop = "STOP id=-1"
+    created = "DONE kind=0 id=0 result=0"
+    started = "DONE kind=1 id=1 result=2"
+    unbound = "DONE kind=4 id=0 result=0"
+    destroyed = "DONE kind=2 id=0 result=0"
+    # A synchronous stop or publication can reach the manager before an
+    # earlier one-way completion. Validate the two streams separately.
+    actions = [[v for v in row if not v.startswith("DONE ")] for row in rows]
+    done = [[v for v in row if v.startswith("DONE ")] for row in rows]
+    if actions != [
+            [create, start, "START id=2", "STOP id=2"],
+            [create + names[1], start, stop],
+            [create + names[2], start, "CLIENT_BIND rebind=0", "CLIENT_PUBLISHED",
+             "CLIENT_CONNECTED client=0 null=0", "CLIENT_CONNECTED client=1 null=0",
+             "CLIENT_UNBIND", "CLIENT_FINISHED", "CLIENT_BIND rebind=1",
+             "CLIENT_CONNECTED client=0 null=0", "CLIENT_UNBIND", stop],
+            [create + names[3], "CLIENT_BIND rebind=0", "CLIENT_PUBLISHED",
+             "CLIENT_CONNECTED client=0 null=1", "CLIENT_UNBIND", stop]]:
+        return False
+    if done != [[created, started, "DONE kind=1 id=2 result=2", destroyed],
+                [created, started, destroyed],
+                [created, started, "DONE kind=3 id=0 result=0", unbound, destroyed],
+                [created, unbound, destroyed]]:
+        return False
+    return (callbacks == [
+                prefix + f"SERVICE_STOPPED instance={instance} starts={starts} count=0"
+                for instance, starts in ((2, 1), (1, 2), (3, 1))]
+            and sorted(bindings) == [prefix + "BINDING_OK reads=3 shared=1", prefix + "BINDING_RELEASED null=1"]
+            and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find("APK_SERVICE_CREATE ")
+            < text.find(callbacks[0]) < text.find(callbacks[1]) < text.find("APK_ACTIVITY_FINISH ")
+            < text.find("APK_SERVICE_STOP slot=2 ") < text.find(callbacks[2])
+            < text.find("APK_SERVICE_DONE slot=2 kind=2 ") < text.find("APK_ACTIVITY_PAUSED ")
+            and all(text.find(line) < text.find("APK_ACTIVITY_FINISH ") for line in bindings))
+
+
 def channel_proof(text, pid):
     expected = ["APK_CHANNELS_SAVED count=2 total=2", "APK_NOTIFICATION_BLOCKED id=91",
                 "APK_CHANNELS_REMOVED total=1", "APK_CHANNELS_REMOVED total=0",
@@ -163,6 +218,9 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 14 and package.get("screen") == "capture"
+                and not service_proof(text, entries[1][0])):
+            return False
         if (int(package["version"]) >= 13 and package.get("screen") == "capture"
                 and not channel_proof(text, entries[1][0])):
             return False

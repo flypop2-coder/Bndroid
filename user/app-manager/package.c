@@ -118,6 +118,11 @@ static void close_catalog(struct session_catalog *c) {
         if (c->services[i].info)
             AParcel_delete(c->services[i].info);
     free(c->services);
+    for (int i = 0; i < c->local_service_count; ++i)
+        close_filter(&c->local_services[i].filter);
+    free(c->local_services);
+    if (c->compatibility)
+        AParcel_delete(c->compatibility);
 }
 
 void package_close(struct package *pkg) {
@@ -212,11 +217,38 @@ static bool take_named_items(const AParcel *in, int32_t limit, struct named_item
     return true;
 }
 
+static bool take_filter(struct task_filter *f, const AParcel *in);
+
+static bool take_local_services(struct session_catalog *c, const AParcel *in, bool screen) {
+    int32_t count;
+    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > c->service_count)
+        return false;
+    if (!count)
+        return true;
+    if (!screen || !take_item(in, &c->compatibility))
+        return false;
+    c->local_services = calloc((size_t)count, sizeof(*c->local_services));
+    if (!c->local_services)
+        return false;
+    c->local_service_count = count;
+    int32_t previous = -1;
+    for (int i = 0; i < count; ++i) {
+        int32_t index;
+        struct service_target *service = &c->local_services[i];
+        if (!OK(AParcel_readInt32(in, &index)) || index <= previous || index >= c->service_count ||
+            !take_filter(&service->filter, in))
+            return false;
+        previous = index;
+        service->installed = &c->services[index];
+    }
+    return true;
+}
+
 static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
     struct string name;
     int32_t granted;
     if (!OK(AParcel_readBool(in, &c->wake_lock)) ||
-        !take_named_items(in, 64, &c->services, &c->service_count))
+        !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen))
         return false;
     if (!OK(AParcel_readInt32(in, &granted)) || (granted != 0 && granted != 1))
         return false;
@@ -400,7 +432,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 12 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 13 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -598,6 +630,16 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
     else if (item)
         AParcel_delete(item);
     return valid;
+}
+
+const struct named_item *package_service_intent(const struct session_catalog *c, const AParcel *in,
+                                                AParcel **intent) {
+    for (int i = 0; i < c->local_service_count; ++i) {
+        const struct service_target *target = &c->local_services[i];
+        if (read_intent(&target->filter, in, intent))
+            return target->installed;
+    }
+    return NULL;
 }
 
 void package_release_call(struct task_call *call) {

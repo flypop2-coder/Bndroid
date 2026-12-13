@@ -48,6 +48,7 @@ def run(*arguments, crash=False):
                 or not result["counter_results_verified"] or not result["counter_stack_verified"]
                 or not result["counter_power_verified"] or not result["counter_panel_verified"]
                 or not result["counter_background_verified"] or not result["counter_channels_verified"]
+                or not result["counter_services_verified"]
                 or not result["counter_observers_verified"] or not result["counter_alarm_verified"]
                 or set(shots) != {"activity.png", "increment.png", "details.png", "returned.png", "steps.png",
                                   "chosen.png", "kept.png", "updated.png", "confirm.png", "retained.png", "reset.png"}

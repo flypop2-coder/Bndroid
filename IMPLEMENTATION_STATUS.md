@@ -2,6 +2,32 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Local Android started and bound services — December 13, 2026
+
+The [application manager](user/app-manager/services.c) schedules
+Service creation, start commands, binding, publication, rebind, unbind
+and destruction on the original Android application thread. A separate
+[Rust lifecycle](crates/bndr-sm/src/android_service.rs) guards each
+instance. The process must match the verified package and user. Only
+explicit local components and scalar extras are supported. Background
+work across launches, foreground notifications, isolated and remote
+services remain open.
+
+JNI Counter v14 in check.iWjwYi handled four service instances. Two
+consecutive starts used the same instance. The old start ID could not
+stop the newer request. A stopped component restarted with a fresh
+token. Two clients shared a Binder, then reconnected after onRebind.
+The check also covered onNullBinding and the final onDestroy before
+the root Activity paused. The run recorded 48 frames, 11 captures, ten
+taps, ten key events, 322,088 Linux calls, 22 reaped threads, no failed
+Binder transactions and no unsupported syscalls or bad addresses.
+
+The host checks passed 119 service manager tests, 106 Python tests and
+service manager Clippy with warnings denied. The unmodified SDK Clock
+in check.rJot4m also completed all six taps and the stopwatch checks in
+49 frames, with all 38 threads reaped. Offline review combined these
+two runs with the existing Paint and Notes captures (33 images).
+
 ## Android application panels and local time — December 13, 2026
 
 The [software panel host](user/app-manager/preview/PanelHost.java) supports

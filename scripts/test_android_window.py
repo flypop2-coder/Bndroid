@@ -48,6 +48,53 @@ class WindowTests(unittest.TestCase):
                 settle_seconds(value)
         self.assertEqual(settle_seconds("0.25"), 0.25)
 
+    def test_started_services_require_matching_callbacks_and_session_drain(self):
+        from android_catalog import service_proof
+        events = ["APK_ACTIVITY_SENT pid=42"]
+        for index in range(3):
+            name = "org.bndroid.counter.CountService" + ("$Session" if index else "")
+            events.extend([f"APK_SERVICE_CREATE slot={index} name={name}", f"APK_SERVICE_START slot={index} id=1"])
+            if index == 0:
+                events.append("APK_SERVICE_START slot=0 id=2")
+            if index == 1:
+                events.append("APK_SERVICE_STOP slot=1 id=-1")
+        events.extend(["APK_BINDING_BIND slot=2 rebind=0",
+                       "APK_SERVICE_CREATE slot=3 name=org.bndroid.counter.CountService$BoundOnly",
+                       "APK_BINDING_BIND slot=3 rebind=0"])
+
+        def destroyed(index):
+            return [prefix("42", "counter") + f"COUNTER_SERVICE_STOPPED instance={index+1} starts={1 if index else 2} count=0",
+                    f"APK_SERVICE_DONE slot={index} kind=2 id=0 result=0"]
+        for index in range(3):
+            events.extend([f"APK_SERVICE_DONE slot={index} kind=0 id=0 result=0",
+                           f"APK_SERVICE_DONE slot={index} kind=1 id=1 result=2"])
+            if index == 0:
+                events.extend(["APK_SERVICE_STOP slot=0 id=2", "APK_SERVICE_DONE slot=0 kind=1 id=2 result=2"])
+            if index == 1:
+                events.extend(destroyed(1))
+        events.extend(destroyed(0) + [
+            "APK_BINDING_PUBLISHED slot=2", "APK_BINDING_CONNECTED slot=2 client=0 null=0",
+            "APK_BINDING_CONNECTED slot=2 client=1 null=0", "APK_BINDING_UNBIND slot=2",
+            "APK_BINDING_FINISHED slot=2", "APK_BINDING_BIND slot=2 rebind=1",
+            "APK_SERVICE_DONE slot=2 kind=3 id=0 result=0", "APK_BINDING_CONNECTED slot=2 client=0 null=0",
+            "APK_BINDING_UNBIND slot=2", prefix("42", "counter") + "COUNTER_BINDING_OK reads=3 shared=1",
+            "APK_SERVICE_DONE slot=2 kind=4 id=0 result=0", "APK_SERVICE_DONE slot=3 kind=0 id=0 result=0",
+            "APK_BINDING_PUBLISHED slot=3", "APK_BINDING_CONNECTED slot=3 client=0 null=1",
+            "APK_BINDING_UNBIND slot=3", "APK_SERVICE_DONE slot=3 kind=4 id=0 result=0",
+            "APK_SERVICE_STOP slot=3 id=-1", prefix("42", "counter") + "COUNTER_BINDING_RELEASED null=1",
+            "APK_SERVICE_DONE slot=3 kind=2 id=0 result=0",
+            "APK_ACTIVITY_FINISH uid=10000", "APK_SERVICE_STOP slot=2 id=-1"]
+                      + destroyed(2) + ["APK_ACTIVITY_PAUSED uid=10000"])
+        log = "\n".join(events)
+        self.assertTrue(service_proof(log, "42"))
+        for old, new in (("pid=42 buffer", "pid=99 buffer"), ("slot=0 id=2", "slot=0 id=1"),
+                         ("instance=2", "instance=1"), ("kind=2", "kind=0"), ("result=2", "result=4"),
+                         ("rebind=1", "rebind=0"), ("client=1", "client=0"), ("reads=3", "reads=1"),
+                         ("null=1", "null=0"),
+                         ("APK_ACTIVITY_PAUSED", "APK_ACTIVITY_FINISH"), ("count=0", "count=7")):
+            self.assertFalse(service_proof(log.replace(old, new, 1), "42"))
+        self.assertFalse(service_proof(log + "\nAPK_SERVICE_REJECTED slot=1", "42"))
+
     def test_notification_channels_need_readback_blocked_post_and_removal(self):
         from android_catalog import channel_proof
         log = ("APK_ACTIVITY_SENT seq=1\nAPK_CHANNELS_SAVED count=2 total=2\n"

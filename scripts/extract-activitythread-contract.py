@@ -24,6 +24,24 @@ SIGNATURES = {
 # renamed methods, changed signatures or transaction-code drift in the stubs.
 for interface, methods in {
     "android/app/IActivityManager": {
+        "bindService": ("ACTIVITY_BIND_SERVICE",
+            "(Landroid/app/IApplicationThread;Landroid/os/IBinder;Landroid/content/Intent;Ljava/lang/String;"
+            "Landroid/app/IServiceConnection;JLjava/lang/String;I)I"),
+        "bindServiceInstance": ("ACTIVITY_BIND_INSTANCE",
+            "(Landroid/app/IApplicationThread;Landroid/os/IBinder;Landroid/content/Intent;Ljava/lang/String;"
+            "Landroid/app/IServiceConnection;JLjava/lang/String;Ljava/lang/String;I)I"),
+        "unbindService": ("ACTIVITY_UNBIND_SERVICE", "(Landroid/app/IServiceConnection;)Z"),
+        "publishService": ("ACTIVITY_PUBLISH_SERVICE", "(Landroid/os/IBinder;Landroid/os/IBinder;Landroid/os/IBinder;)V"),
+        "unbindFinished": ("ACTIVITY_UNBIND_FINISHED", "(Landroid/os/IBinder;Landroid/os/IBinder;)V"),
+        "peekService": ("ACTIVITY_PEEK_SERVICE",
+            "(Landroid/content/Intent;Ljava/lang/String;Ljava/lang/String;)Landroid/os/IBinder;"),
+        "startService": ("ACTIVITY_START_SERVICE",
+            "(Landroid/app/IApplicationThread;Landroid/content/Intent;Ljava/lang/String;Z"
+            "Ljava/lang/String;Ljava/lang/String;I)Landroid/content/ComponentName;"),
+        "stopService": ("ACTIVITY_STOP_SERVICE",
+            "(Landroid/app/IApplicationThread;Landroid/content/Intent;Ljava/lang/String;I)I"),
+        "stopServiceToken": ("ACTIVITY_STOP_TOKEN", "(Landroid/content/ComponentName;Landroid/os/IBinder;I)Z"),
+        "serviceDoneExecuting": ("ACTIVITY_SERVICE_DONE", "(Landroid/os/IBinder;III)V"),
         "getIntentSenderWithFeature": ("ACTIVITY_SENDER",
             "(ILjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/String;I"
             "[Landroid/content/Intent;[Ljava/lang/String;ILandroid/os/Bundle;I)Landroid/content/IIntentSender;"),
@@ -42,7 +60,19 @@ for interface, methods in {
         "reportOptimizationInfo": ("ACTIVITY_OPTIMIZATION", "(Landroid/os/IBinder;Ljava/lang/String;Ljava/lang/String;)V"),
         "finishAttachApplication": ("ACTIVITY_FINISH_ATTACH", "(JJ)V"),
     },
+    "android/app/IServiceConnection": {
+        "connected": ("CONNECTION_CONNECTED",
+            "(Landroid/content/ComponentName;Landroid/os/IBinder;Landroid/app/IBinderSession;Z)V"),
+    },
     "android/app/IApplicationThread": {
+        "scheduleBindService": ("APPLICATION_BIND_SERVICE",
+            "(Landroid/os/IBinder;Landroid/os/IBinder;Landroid/content/Intent;ZIJ)V"),
+        "scheduleUnbindService": ("APPLICATION_UNBIND_SERVICE",
+            "(Landroid/os/IBinder;Landroid/os/IBinder;Landroid/content/Intent;)V"),
+        "scheduleCreateService": ("APPLICATION_CREATE_SERVICE",
+            "(Landroid/os/IBinder;Landroid/content/pm/ServiceInfo;Landroid/content/res/CompatibilityInfo;I)V"),
+        "scheduleServiceArgs": ("APPLICATION_SERVICE_ARGS", "(Landroid/os/IBinder;Landroid/content/pm/ParceledListSlice;)V"),
+        "scheduleStopService": ("APPLICATION_STOP_SERVICE", "(Landroid/os/IBinder;)V"),
         "scheduleRegisteredReceiver": ("APPLICATION_RECEIVER", "(Landroid/content/IIntentReceiver;Landroid/content/Intent;ILjava/lang/String;Landroid/os/Bundle;ZZZIIILjava/lang/String;)V"),
         "scheduleTransaction": ("APPLICATION_TRANSACTION", "(Landroid/app/servertransaction/ClientTransaction;)V"),
         "bindApplication": ("APPLICATION_BIND",

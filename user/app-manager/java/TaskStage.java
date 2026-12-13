@@ -36,7 +36,7 @@ final class TaskStage {
 
     // The extra-bearing variant can also set platform extended flags. Learn
     // its exact prefix and suffix from this build, including redirect policy.
-    private void filter(Intent plain, boolean external) throws Exception {
+    static void filter(Parcel target, Intent plain, boolean external) throws Exception {
         Method prepare = Intent.class.getMethod("prepareToLeaveProcess", boolean.class);
         Intent sample = new Intent(plain).putExtra("bndroid.template", 0x519ac47b);
         prepare.invoke(plain, external);
@@ -105,7 +105,7 @@ final class TaskStage {
                 .newInstance(token, Collections.singletonList(record));
         // Skip the typed object's presence and null mResultWho words.
         transaction(size(record) - 8, delivery, resume);
-        filter(new Intent(), true);
+        filter(target, new Intent(), true);
     }
 
     static List<ActivityInfo> destinations(ActivityInfo[] installed, ActivityInfo root) {
@@ -141,7 +141,7 @@ final class TaskStage {
             Intent intent = new Intent().setComponent(new ComponentName(info.packageName, info.name));
             target.writeString(info.name);
             PackageStage.writeItem(target, info);
-            filter(intent, false);
+            filter(target, intent, false);
             Object launch = ActivityStage.launch(token, controller, info, intent, 2);
             transaction(size(intent, ActivityStage.softwareInfo(info)), launch, start, resume);
         }

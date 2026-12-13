@@ -111,6 +111,11 @@ public final class PackageStage {
             if (info.processName == null) info.processName = app.processName;
         }
 
+        for (Object service : (List<?>) type.getField("services").get(parsed)) {
+            android.content.pm.ServiceInfo info =
+                    (android.content.pm.ServiceInfo) service.getClass().getField("info").get(service);
+            if (info.processName == null) info.processName = app.processName;
+        }
         boolean explicitMain = Boolean.parseBoolean(spec.getProperty("explicit_main"));
         boolean launchable = false;
         Class<?> component = Class.forName("android.content.pm.PackageParser$Component");
@@ -211,6 +216,12 @@ public final class PackageStage {
         return c;
     }
 
+    static Parcelable compatibility(ApplicationInfo app, Configuration config) throws Exception {
+        return (Parcelable)Class.forName("android.content.res.CompatibilityInfo")
+                .getConstructor(ApplicationInfo.class, int.class, int.class, boolean.class)
+                .newInstance(app, config.screenLayout, config.smallestScreenWidthDp, false);
+    }
+
     static void writeItem(Parcel target, Parcelable value) {
         int size = target.dataPosition();
         target.writeInt(0);
@@ -262,9 +273,7 @@ public final class PackageStage {
                     Bundle preview) throws Exception {
             binding = true;
             Configuration config = configuration();
-            Object compat = Class.forName("android.content.res.CompatibilityInfo")
-                    .getConstructor(ApplicationInfo.class, int.class, int.class, boolean.class)
-                    .newInstance(app, config.screenLayout, config.smallestScreenWidthDp, false);
+            Object compat = compatibility(app, config);
             Object providers = Class.forName("android.content.pm.ProviderInfoList")
                     .getMethod("fromList", List.class).invoke(null, installed);
             Bundle settings = new Bundle();
@@ -293,7 +302,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(12);
+            data.writeInt(13);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.counter" android:versionCode="13" android:versionName="13.0">
+    package="org.bndroid.counter" android:versionCode="14" android:versionName="14.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <!-- Verify asynchronous denial in the offline guest. No camera access. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -16,6 +16,9 @@
         </provider>
         <service android:name=".PowerCheck$SampleJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="true" />
+        <service android:name=".CountService" android:exported="false"/>
+        <service android:name=".CountService$Session" android:exported="false"/>
+        <service android:name=".CountService$BoundOnly" android:exported="false"/>
         <activity android:name=".StepActivity" android:exported="false"/>
         <activity android:name=".DetailsActivity" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true">

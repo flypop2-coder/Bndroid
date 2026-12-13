@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.content.res.Resources;
@@ -34,12 +35,14 @@ final class SessionCatalog {
     final String signers;
     boolean networkState, wakeLock;
     private final Signature[] history;
+    private final boolean screen;
     private final List<IntentFilter> mainFilters;
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
 
     SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters)
             throws Exception {
         this.mainFilters = mainFilters;
+        this.screen = screen;
         if (screen) {
             for (String name : new String[] {PackageManager.FEATURE_TOUCHSCREEN,
                     PackageManager.FEATURE_FAKETOUCH, PackageManager.FEATURE_SCREEN_PORTRAIT}) {
@@ -220,6 +223,33 @@ final class SessionCatalog {
         }
     }
 
+    // Metadata visibility does not grant startup rights. Only ordinary
+    // services that use this exact app process may receive a lifecycle.
+    private void writeLocalServices(Parcel data, PackageInfo pkg) throws Exception {
+        List<Integer> local = new ArrayList<>();
+        if (screen && pkg.services != null) {
+            for (int i = 0; i < pkg.services.length; ++i) {
+                ServiceInfo service = pkg.services[i];
+                if (service.enabled && service.permission == null && service.splitName == null
+                        && service.name != null && service.name.length() <= 255
+                        && pkg.packageName.equals(service.packageName)
+                        && pkg.applicationInfo.processName.equals(service.processName)
+                        && pkg.applicationInfo.uid == service.applicationInfo.uid
+                        && (service.flags & ~ServiceInfo.FLAG_STOP_WITH_TASK) == 0) {
+                    local.add(i);
+                }
+            }
+        }
+        data.writeInt(local.size());
+        if (local.isEmpty()) return;
+        PackageStage.writeItem(data, PackageStage.compatibility(pkg.applicationInfo, PackageStage.configuration()));
+        for (int index : local) {
+            data.writeInt(index);
+            Intent intent = new Intent().setComponent(new ComponentName(pkg.packageName, pkg.services[index].name));
+            TaskStage.filter(data, intent, false);
+        }
+    }
+
     void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
         data.writeInt(wakeLock ? 1 : 0);
         if (pkg.services != null && pkg.services.length > 64)
@@ -231,6 +261,7 @@ final class SessionCatalog {
                 PackageStage.writeItem(data, service);
             }
         }
+        writeLocalServices(data, pkg);
         data.writeInt(networkState ? 1 : 0);
         if (networkState) writeDefaultRequest(data);
         writeResolutions(data, pkg, launcher);

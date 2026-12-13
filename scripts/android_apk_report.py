@@ -154,6 +154,16 @@ def inspect(folder):
         alarms = observers and int(package["version"]) >= 9
         power = alarms and int(package["version"]) >= 10
         panel = power and int(package["version"]) >= 11
+        started_services = panel and int(package["version"]) >= 14
+        if started_services != (summary.get("counter_services_verified") is True):
+            raise ValueError("inconsistent started service receipt")
+        if started_services:
+            from android_catalog import service_proof
+            from linux_runtime_evidence import parse_marker
+            process = parse_marker(text, "APK_PROCESS_END")
+            if not process or not service_proof(text, process["pid"]):
+                raise ValueError("missing started or bound service lifecycle")
+            checks.extend(["started-services", "bound-services"])
         if (panel and int(package["version"]) >= 13) != (summary.get("counter_channels_verified") is True):
             raise ValueError("inconsistent notification channel receipt")
         if panel and int(package["version"]) >= 13:

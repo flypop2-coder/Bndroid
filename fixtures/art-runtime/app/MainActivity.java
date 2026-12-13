@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
         ContentCheck.start(this);
         PowerCheck.verify(this);
         AlarmCheck.start(this);
+        CountService.verify(this);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {

@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 12 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 13 handoff includes an immutable [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -92,6 +92,25 @@ The catalog also holds plain same-package Activity resolutions and the
 selected launcher’s matching MAIN queries. The same portrait and single-touch
 features populate both the application shared memory and Binder service.
 See [package queries](../../docs/milestones/androidbox/APK_BINDING.md#session-package-queries).
+
+[Local Android services](services.c) handle explicit starts and bindings
+from the attached application. The parser supplies an additional list of
+eligible ServiceInfo indices, Android's compatibility record and exact
+typed Intent templates. Service declarations with separate processes,
+component permissions, feature splits or special execution flags other
+than FLAG_STOP_WITH_TASK remain outside that list. The manager checks
+the calling application, user, declared component and optional Activity
+token before issuing transactions on IApplicationThread.
+
+The [lifecycle owner](../../crates/bndr-sm/src/android_service.rs) tracks
+eight live instances with up to 32 pending starts and eight connections
+per instance. Repeated starts have ordered IDs. Clients share one published
+Binder per explicit component, including null publications. The first bind
+supplies the Intent. The last unbind may request onRebind. Stop requests
+retain bound instances until the final client leaves. On root finish,
+the manager drains service destruction acknowledgements before scheduling
+the final Activity pause. There is no foreground-service notification,
+isolated service, restart after process death or cross-app connection.
 
 [Offline services](offline.c) serve AppOps, legacy identifier denial,
 TrafficStats and ConnectivityManager in a guest with no network adapter.

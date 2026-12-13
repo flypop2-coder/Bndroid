@@ -6,6 +6,7 @@
 #include "notification.h"
 #include "content.h"
 #include "receivers.h"
+#include "services.h"
 #include "alarms.h"
 #include <time.h>
 #include "activitythread-contract.h"
@@ -36,6 +37,8 @@ struct manager {
     struct notification notification;
     struct content content;
     struct receivers receivers;
+    struct service_book services;
+    bool pause_pending;
     struct alarms alarms;
     int64_t elapsed, uptime;
     AIBinder *application, *callback;
@@ -106,10 +109,10 @@ static void died(void *cookie) {
         return;
     }
     m->dead = true;
-    if (state[0] != (m->pkg.screen            ? APP_FINISHED
-                     : m->pkg.launch_activity ? APP_STARTED
-                     : m->pkg.name            ? 6
-                                              : 3)) {
+    if (!services_empty(&m->services) || state[0] != (m->pkg.screen            ? APP_FINISHED
+                                                      : m->pkg.launch_activity ? APP_STARTED
+                                                      : m->pkg.name            ? 6
+                                                                               : 3)) {
         fprintf(stderr, "APPLICATION_DIED_EARLY phase=%" PRIu64 "\n", state[0]);
         m->failed = true;
         return;
@@ -224,6 +227,23 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
             return platform_status(out, EX_SECURITY);
         return receivers_update(&m->receivers, &m->pkg, m->application, code, in, out);
     }
+    if (m->pkg.screen && services_handles(code)) {
+        bool callback = code == ACTIVITY_SERVICE_DONE;
+        if (!app_caller(m, callback))
+            return callback ? STATUS_PERMISSION_DENIED : platform_status(out, EX_SECURITY);
+        AIBinder *tokens[MAX_VISITS + 1] = {m->token};
+        for (uint32_t i = 0; i < m->depth; ++i)
+            tokens[i + 1] = m->stack[i].token;
+        binder_status_t status = services_query(&m->services, tokens, m->depth + 1, code, in, out);
+        if (m->services.failed)
+            m->failed = true;
+        if (callback && m->pause_pending && status == STATUS_OK && services_empty(&m->services)) {
+            m->pause_pending = false;
+            if (package_schedule(&m->pkg.pause, m->application) != STATUS_OK)
+                m->failed = true;
+        }
+        return m->failed ? STATUS_FAILED_TRANSACTION : status;
+    }
     if (code == ACTIVITY_SENDER && m->pkg.name) {
         struct name owner;
         int32_t type;
@@ -300,6 +320,8 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
         return platform_status(out, admitted == 1 ? EX_SECURITY : EX_ILLEGAL_STATE);
     }
     m->application = application;
+    m->services.app = application;
+    m->services.pkg = &m->pkg;
     if (m->pkg.name) {
         m->elapsed = millis(CLOCK_BOOTTIME);
         m->uptime = millis(CLOCK_MONOTONIC);
@@ -682,15 +704,21 @@ static binder_status_t request_back(struct manager *m, const AParcel *in) {
 static binder_status_t advance_finish(struct manager *m, uint32_t event, AParcel *out) {
     uint32_t pid, uid, profile;
     bool sync = event == FINISH_REQUEST || event == FINISH_PAUSED;
-    if (!m->pkg.screen || !peer(m, &pid, &uid, &profile) || (event == FINISH_REQUEST && !m->resumed) ||
+    if (!m->pkg.screen || m->pause_pending || !peer(m, &pid, &uid, &profile) ||
+        (event == FINISH_REQUEST && !m->resumed) ||
         bndroid_app_finish_activity(pid, uid, profile, m->sequence, (uintptr_t)m->token, event) != 0) {
         fprintf(stderr, "APK_FINISH_DENIED event=%u\n", event);
         return sync ? platform_status(out, EX_ILLEGAL_STATE) : STATUS_INVALID_OPERATION;
     }
     static const char *names[] = {NULL, "FINISH", "PAUSED", "STOPPED", "DESTROYED"};
     printf("APK_ACTIVITY_%s uid=%u seq=%" PRIu64 " caller_pid=%u\n", names[event], uid, m->sequence, pid);
-    if (event == FINISH_REQUEST)
+    if (event == FINISH_REQUEST) {
         m->resumed = false;
+        // Keep polling: onDestroy can call back into this same manager.
+        if (!services_finish(&m->services))
+            m->failed = true;
+        m->pause_pending = !services_empty(&m->services);
+    }
     if (event == FINISH_DESTROYED) {
         if (__system_property_set(APPLICATION_READY, "finished") != 0)
             m->failed = true;
@@ -698,7 +726,7 @@ static binder_status_t advance_finish(struct manager *m, uint32_t event, AParcel
         AParcel **next = event == FINISH_REQUEST  ? &m->pkg.pause
                          : event == FINISH_PAUSED ? &m->pkg.stop
                                                   : &m->pkg.destroy;
-        if (package_schedule(next, m->application) != STATUS_OK)
+        if (!m->pause_pending && package_schedule(next, m->application) != STATUS_OK)
             m->failed = true;
     }
     if (m->failed)
@@ -1198,6 +1226,12 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
 static bool start_activity_services(struct manager *m) {
     m->touch_mode = true;
     if (m->pkg.screen) {
+        m->services.token_type =
+            AIBinder_Class_define("org.bndroid.core.IServiceToken", create, destroy, unused);
+        m->services.connection_type =
+            AIBinder_Class_define("android.app.IServiceConnection", create, destroy, unused);
+        if (!m->services.token_type || !m->services.connection_type)
+            return false;
         m->finish_type =
             AIBinder_Class_define("android.app.IRequestFinishCallback", create, destroy, unused);
         m->input = endpoint(m, "android.hardware.input.IInputManager", input_transaction);
@@ -1349,6 +1383,7 @@ int main(int argc, char **argv) {
     if (permission)
         AIBinder_decStrong(permission);
     alarms_close(&m.alarms);
+    services_close(&m.services);
     receivers_close(&m.receivers);
     content_close(&m.content);
     notification_close(&m.notification);

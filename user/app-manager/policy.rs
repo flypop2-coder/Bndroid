@@ -10,6 +10,8 @@ mod android_content;
 mod android_extras;
 #[path = "../../crates/bndr-sm/src/android_parcel.rs"]
 mod android_parcel;
+#[path = "../../crates/bndr-sm/src/android_service.rs"]
+mod android_service;
 #[path = "../../crates/bndr-sm/src/application_lifecycle.rs"]
 mod lifecycle;
 use core::{
@@ -17,6 +19,59 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 use lifecycle::{Application, Error, FinishEvent, LaunchPermit, Peer, Phase, TaskEvent};
+
+// The polling manager owns each record and makes calls sequentially.
+// The C side initializes storage to zero and never mutates its fields.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_start(service: *mut android_service::Service) -> i32 {
+    unsafe { &mut *service }.start().unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_stop(
+    service: *mut android_service::Service,
+    id: i32,
+) -> i32 {
+    unsafe { &mut *service }.stop(id) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_bind(
+    service: *mut android_service::Service,
+    auto_create: bool,
+) -> i32 {
+    unsafe { &mut *service }.bind(auto_create) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_unbind(service: *mut android_service::Service) -> i32 {
+    unsafe { &mut *service }.unbind() as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_publish(service: *mut android_service::Service) -> i32 {
+    unsafe { &mut *service }.publish() as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_unbound(service: *mut android_service::Service) -> i32 {
+    unsafe { &mut *service }.unbound(true) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_finish(service: *mut android_service::Service) -> i32 {
+    unsafe { &mut *service }.finish() as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_service_done(
+    service: *mut android_service::Service,
+    kind: i32,
+    id: i32,
+    result: i32,
+) -> i32 {
+    unsafe { &mut *service }.done(kind, id, result) as i32
+}
 
 struct Store {
     locked: AtomicBool,

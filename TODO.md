@@ -185,7 +185,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Admit same-process exported provider metadata without cross-app access. Support session ContentObserver callbacks, dynamic action-only receiver registration and TextClock attachment.
 - [x] Deliver a one-shot elapsed alarm to the main Looper after cancellation and replacement. Check partial wake-lock ownership, thermal status callbacks, package-local process queries and foreground HandlerThread priority.
 - [x] Provide foreground-only JobScheduler and ShortcutManager behavior. Decline submissions, report empty lists and verify namespace queries and cancellation.
-- [ ] Add process-independent alarm delivery, long-lived background policy and Android Service lifecycle support.
+- [x] Verify explicit same-process service starts and bindings, repeated starts, stopSelfResult, shared and null Binder publications, rebind and session teardown.
+- [ ] Add process-independent alarm delivery, long-lived background policy, foreground services and cross-process service connections.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
 - [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.
