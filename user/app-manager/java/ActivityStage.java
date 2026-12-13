@@ -219,7 +219,7 @@ final class ActivityStage {
                     new PackageStage.ThreadWriter(target, code).schedule(step);
                 }
                 new TaskStage(token, controller, target, code).write(
-                        installed, info, start, resume, pause, stop, destroy);
+                        installed, info, intent, start, resume, pause, stop, destroy);
             }
         } finally {
             reply.recycle();

@@ -19,7 +19,7 @@ import java.io.DataOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 
-public final class MainActivity extends Activity {
+public class MainActivity extends Activity {
     private int count;
     private boolean visiting, received;
     private boolean permissionPending, requesting;
@@ -30,6 +30,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // A routing Activity may finish before ever receiving a window.
+        // The application-only profile has no screen or navigation service.
+        if (getClass() == MainActivity.class && getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+            Intent source = getIntent().putExtra("forwarded", true);
+            startActivity(new Intent(this, CounterActivity.class)
+                    .putExtra("original", source).putExtra("self", true));
+            finish();
+            if (!isFinishing()) throw new IllegalStateException("Launcher finish rejected");
+            return;
+        }
         if (shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA))
             throw new IllegalStateException("Unexpected previous permission decision");
         setContentView(R.layout.main);
@@ -54,6 +64,12 @@ public final class MainActivity extends Activity {
         PowerCheck.verify(this);
         AlarmCheck.start(this);
         CountService.verify(this);
+    }
+
+    @Override protected void onDestroy() {
+        if (getClass() == MainActivity.class && isFinishing() && label == null)
+            Log.i("bndroid-counter", "COUNTER_ENTRY_DESTROYED");
+        super.onDestroy();
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
@@ -120,6 +136,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         if (request == 41 && !permissionPending) {
             permissionPending = true;
             requesting = true;
@@ -135,6 +152,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        if (isFinishing()) return;
         if (label == null || !label.getText().toString().equals(getString(R.string.value, count)))
             throw new IllegalStateException("Missing counter view");
         if (!visiting) Log.i("bndroid-counter", "COUNTER_ACTIVITY_OK package=" + getPackageName()

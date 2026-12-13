@@ -198,6 +198,17 @@ class ReportTests(unittest.TestCase):
                 runtime_progress(bad)
         self.assertEqual(runtime_progress(log + "APK_FRAME seq=1 touches=0\n")["stage"], "frame")
 
+    def test_before_frame_progress_requires_a_launch_and_both_close_records(self):
+        log = ("APK_REGISTERED package=org.example\nAPK_BIND_SENT pid=4\n"
+               "APK_BOUND pid=4\nAPK_ACTIVITY_SENT launcher=private\n")
+        closed = "APK_BEFORE_FRAME pid=5 app_pid=4 attached=0\n"
+        destroyed = "APK_ACTIVITY_DESTROYED uid=10000 seq=1 caller_pid=0\n"
+        self.assertIsNone(runtime_progress(closed + destroyed)["stage"])
+        for first, last in ((closed, destroyed), (destroyed, closed)):
+            self.assertEqual(runtime_progress(log + first)["stage"], "launching")
+            self.assertEqual(runtime_progress(log + first + last)["stage"], "before-frame")
+        self.assertEqual(runtime_progress(log + "APK_FRAME seq=1 touches=0\n" + closed + destroyed)["stage"], "frame")
+
     def test_thread_capacity_and_legacy_clone_diagnostics(self):
         line = "LINUX_THREAD_POOL capacity=96 peak=96 exhausted="
         self.assertEqual(gaps(line + "0\n"), [])

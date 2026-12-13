@@ -78,6 +78,7 @@ pub struct Application {
     binding: Option<Binding>,
     phase: Phase,
     activity: Option<(u64, u64)>,
+    redirected: bool,
     visits: [u64; MAX_VISITS],
     depth: usize,
     expected: TaskEvent,
@@ -96,6 +97,7 @@ impl Application {
             binding: None,
             phase: Phase::Vacant,
             activity: None,
+            redirected: false,
             visits: [0; MAX_VISITS],
             depth: 0,
             expected: TaskEvent::Open,
@@ -119,6 +121,7 @@ impl Application {
         self.permit = Some(permit);
         self.binding = None;
         self.activity = None;
+        self.redirected = false;
         self.visits.fill(0);
         self.depth = 0;
         self.expected = TaskEvent::Open;
@@ -239,6 +242,37 @@ impl Application {
         }
         self.activity = Some((token, callback));
         self.phase = Phase::StartingActivity;
+        Ok(())
+    }
+
+    /// The launching root may hand off once, before its first resume.
+    /// Switch both capabilities so its queued callback cannot publish
+    /// readiness for the replacement. Only the supervisor creates tokens.
+    pub fn redirect(
+        &mut self,
+        peer: Peer,
+        sequence: u64,
+        previous: u64,
+        token: u64,
+        callback: u64,
+    ) -> Result<(), Error> {
+        let binding = self.binding.ok_or(Error::InvalidState)?;
+        if binding.peer != peer {
+            return Err(Error::PermissionDenied);
+        }
+        if self.phase != Phase::StartingActivity || self.redirected {
+            return Err(Error::InvalidState);
+        }
+        let (root, old_callback) = self.activity.ok_or(Error::InvalidState)?;
+        if previous != root || self.permit.is_none_or(|p| p.sequence != sequence) {
+            return Err(Error::Stale);
+        }
+        let reserved = [0, root, old_callback, binding.callback, binding.endpoint];
+        if token == callback || reserved.contains(&token) || reserved.contains(&callback) {
+            return Err(Error::InvalidArgument);
+        }
+        self.activity = Some((token, callback));
+        self.redirected = true;
         Ok(())
     }
 
@@ -374,6 +408,15 @@ impl Application {
             _ => return Err(Error::InvalidState),
         };
         Ok(())
+    }
+
+    /// A destroyed task does not imply a dead process. A worker may still
+    /// synchronously read the installed package while the app drains.
+    pub fn finishing_reader(&self, peer: Peer, sequence: u64) -> bool {
+        self.phase == Phase::Finished
+            && peer.pid != 0
+            && self.permit.is_some_and(|p| p.sequence == sequence)
+            && self.binding.is_some_and(|b| b.peer == peer)
     }
 
     /// The adapter retains the endpoint and captures its launch sequence in
@@ -527,6 +570,43 @@ mod tests {
             app.died(7, 101).unwrap();
             assert_eq!(app.started(APP, 7, 301, 401), Err(Error::InvalidState));
         }
+    }
+
+    #[test]
+    fn replacement_root_invalidates_the_old_start_and_finish_authority() {
+        let mut app = Application::new();
+        app.authorize_launch(PERMIT).unwrap();
+        app.attach(APP, 7, 101, 201).unwrap();
+        app.acknowledge(APP, 7, 201).unwrap();
+        app.begin_bind(7, 101).unwrap();
+        app.finish_bind(APP, 7, 42).unwrap();
+        app.launch(7, 101, 301, 401).unwrap();
+        assert_eq!(
+            app.redirect(Peer { pid: 0, ..APP }, 7, 301, 302, 402),
+            Err(Error::PermissionDenied)
+        );
+        assert_eq!(app.redirect(APP, 8, 301, 302, 402), Err(Error::Stale));
+        assert_eq!(app.redirect(APP, 7, 302, 302, 402), Err(Error::Stale));
+        for bad in [0, 101, 201, 301, 401, 402] {
+            assert_eq!(
+                app.redirect(APP, 7, 301, bad, 402),
+                Err(Error::InvalidArgument)
+            );
+        }
+        app.redirect(APP, 7, 301, 302, 402).unwrap();
+        assert_eq!(
+            app.redirect(APP, 7, 302, 303, 403),
+            Err(Error::InvalidState)
+        );
+        assert_eq!(app.started(APP, 7, 301, 401), Err(Error::Stale));
+        assert_eq!(app.started(APP, 7, 302, 401), Err(Error::Stale));
+        app.started(Peer { pid: 0, ..APP }, 7, 302, 402).unwrap();
+        assert_eq!(
+            app.finish_activity(APP, 7, 301, FinishEvent::Request),
+            Err(Error::Stale)
+        );
+        app.finish_activity(APP, 7, 302, FinishEvent::Request)
+            .unwrap();
     }
 
     fn started_application() -> Application {
@@ -699,6 +779,27 @@ mod tests {
         (FinishEvent::Stopped, Phase::Destroying),
         (FinishEvent::Destroyed, Phase::Finished),
     ];
+
+    #[test]
+    fn finishing_metadata_reads_require_the_live_process_and_launch() {
+        let mut app = started_application();
+        for (event, _) in FINISH {
+            assert!(!app.finishing_reader(APP, 7));
+            app.finish_activity(APP, 7, 301, event).unwrap();
+        }
+        assert!(app.finishing_reader(APP, 7));
+        assert!(!app.finishing_reader(APP, 8));
+        for other in [
+            Peer { pid: 0, ..APP },
+            Peer { pid: 5, ..APP },
+            Peer { uid: 10001, ..APP },
+            Peer { profile: 3, ..APP },
+        ] {
+            assert!(!app.finishing_reader(other, 7));
+        }
+        app.died(7, 101).unwrap();
+        assert!(!app.finishing_reader(APP, 7));
+    }
 
     #[test]
     fn finish_accepts_each_report_once_for_the_attached_owner_in_order() {

@@ -72,6 +72,40 @@ class EvidenceTests(unittest.TestCase):
                               ("watch_reads=7", "watch_reads=6"), ("live=0", "live=1"), ("move=2", "move=1")]:
             self.assertFalse(watch_proof(record.replace(before, after), "8"))
 
+    def test_no_frame_requires_an_actually_finished_owner_and_never_passes(self):
+        from art_runtime_evidence import before_frame_status
+        log = ("APK_ACTIVITY_FINISH uid=10000 seq=1 caller_pid=4\n"
+               "APK_ACTIVITY_PAUSED uid=10000 seq=1 caller_pid=4\n"
+               "APK_ACTIVITY_STOPPED uid=10000 seq=1 caller_pid=0\n"
+               "APK_ACTIVITY_DESTROYED uid=10000 seq=1 caller_pid=0\n"
+               "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=8 profile=1\n"
+               "APK_BEFORE_FRAME pid=5 app_pid=4 attached=0\n"
+               "APK_LIFECYCLE_COMPLETE pid=5 app_pid=4 seq=1\n")
+        def status(text, phase="9"):
+            return before_frame_status(text, dict(pid="4", uid="10000", seq="1"), dict(pid="5"), dict(phase=phase))
+        for phase in ("8", "9", "10", "11", "12"):
+            self.assertEqual(status(log, phase), "apk-closed-before-frame")
+        self.assertEqual(status(log, "7"), "invalid-before-frame")
+        for line in log.splitlines():
+            self.assertNotEqual(status(log.replace(line, "")), "apk-closed-before-frame")
+        self.assertEqual(status(log + "APK_FRAME seq=1 touches=0\n"), "invalid-before-frame")
+        self.assertEqual(status(log.replace("app_pid=4", "app_pid=3")), "invalid-before-frame")
+
+    def test_entry_handoff_requires_original_destruction_before_replacement(self):
+        from android_task import entry_proof
+        app = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_ENTRY_"
+        log = "\n".join(["APK_ACTIVITY_SENT seq=1", "APK_ENTRY_QUEUED seq=1 nested=1 result=0",
+                         "APK_ENTRY_FINISH seq=1", "APK_ENTRY_SKIPPED_RESUME seq=1",
+                         "APK_ENTRY_DESTROY_REQUEST seq=1", app + "DESTROYED",
+                         "APK_ENTRY_DESTROYED seq=1", "APK_ENTRY_REPLACED seq=1 component=org.bndroid.counter.CounterActivity",
+                         app + "READY original=1 root=1", "message=COUNTER_ACTIVITY_OK pid=4",
+                         "APK_ACTIVITY_RESUMED seq=1", "APK_ACTIVITY_STARTED seq=1"])
+        self.assertTrue(entry_proof(log, "8", "1"))
+        for line in log.splitlines():
+            self.assertFalse(entry_proof(log.replace(line, ""), "8", "1"))
+        self.assertFalse(entry_proof(log.replace("result=0", "result=1"), "8", "1"))
+        self.assertFalse(entry_proof(log, "4", "1"))
+
     def test_metadata_changes_are_bounded_and_reset_to_default(self):
         from android_catalog import metadata_proof
         log = ("APK_APPLICATION_NIGHT requested=1 night=0\nAPK_PROVIDER_METADATA default=0 hosts=0\n"
@@ -366,6 +400,14 @@ APK_ACTIVITY_DESTROYED uid=10000 seq=1 caller_pid=0
 LINUX_PROPERTY_SET name=bndroid.application.ready bytes=8 profile=1
 APK_LIFECYCLE_COMPLETE pid=5 app_pid=4 seq=1
 LINUX_PROCESS_EXIT pid=4294967301""")
+        early = (preview[:preview.index("APK_INPUT_CLIENT ")] +
+                 preview[preview.index("APK_ACTIVITY_FINISH "):].replace(
+                     "APK_SCREEN_CLOSED pid=5 app_pid=4 frames=9 touches=3",
+                     "APK_BEFORE_FRAME pid=5 app_pid=4 attached=0"))
+        early = early.replace("phase=8", "phase=9")
+        self.assertEqual(completion_status(early, "framework-apk", screen), "apk-closed-before-frame")
+        self.assertEqual(completion_status(early.replace("live_file_descriptions=0", "live_file_descriptions=1"),
+                                           "framework-apk", screen), "invalid-cleanup-proof")
         preview = preview.replace("fds_submitted=2 fds_delivered=2", "fds_submitted=3 fds_delivered=3")
         self.assertEqual(completion_status(preview, "framework-apk", screen), success)
         hardware = dict(screen, input_devices=True)

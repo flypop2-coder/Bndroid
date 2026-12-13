@@ -26,7 +26,7 @@ public final class DetailsActivity extends Activity {
         session = request.getLongExtra("session", -1);
         String title = request.getStringExtra("title");
         if (!getPackageName().equals(getCallingPackage())
-                || !new ComponentName(this, MainActivity.class).equals(getCallingActivity())
+                || !new ComponentName(this, CounterActivity.class).equals(getCallingActivity())
                 || session <= 0 || !request.getBooleanExtra("canEdit", false)
                 || !getString(R.string.heading).equals(title))
             throw new IllegalStateException("Unexpected task caller or extras");
@@ -77,7 +77,7 @@ public final class DetailsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (!selecting) return;
-        if (!returned || isTaskRoot() || !new ComponentName(this, MainActivity.class).equals(getCallingActivity()))
+        if (!returned || isTaskRoot() || !new ComponentName(this, CounterActivity.class).equals(getCallingActivity()))
             throw new IllegalStateException("Wrong parent after step selection");
         selecting = returned = false;
         Log.i("bndroid-counter", "COUNTER_DETAILS_RESUMED step=" + step);

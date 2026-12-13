@@ -78,6 +78,7 @@ static void close_tasks(struct task_catalog *tasks) {
     }
     free(tasks->targets);
     close_filter(&tasks->reply);
+    close_filter(&tasks->entry);
     AParcel *items[] = {tasks->cover.data,        tasks->stop.data,        tasks->resume.data,
                         tasks->delivery.data,     tasks->child_pause.data, tasks->child_stop.data,
                         tasks->child_destroy.data};
@@ -483,7 +484,8 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
     if (!take_step(in, &tasks->cover, 1) || !take_step(in, &tasks->stop, 1) ||
         !take_step(in, &tasks->resume, 1) || !take_step(in, &tasks->child_pause, 1) ||
         !take_step(in, &tasks->child_stop, 1) || !take_step(in, &tasks->child_destroy, 1) ||
-        !take_step(in, &tasks->delivery, 2) || !take_filter(&tasks->reply, in))
+        !take_step(in, &tasks->delivery, 2) || !take_filter(&tasks->reply, in) ||
+        !take_filter(&tasks->entry, in))
         return false;
     tasks->targets = calloc((size_t)count, sizeof(*tasks->targets));
     if (!tasks->targets)
@@ -553,7 +555,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 17 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 18 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -708,6 +710,85 @@ static bool same_binder(const AParcel *in, AIBinder *expected) {
     return same;
 }
 
+// At startup the only supported Parcelable is the verified entry
+// Intent. Android 16 also writes a creator-token directory for nested
+// keys. Accept one ordinary extra, no creator binder, no arrays or lists.
+// Each accepted field is either emitted by the trusted parser or checked
+// against the object-free Bundle. Never forward foreign Binder objects.
+static bool startup_intent(const struct task_filter *filter, const struct task_filter *entry,
+                           const AParcel *in, AParcel **output) {
+    int32_t start = AParcel_getDataPosition(in), before = filter->extra_at;
+    int32_t n = AParcel_getDataSize(entry->sample), size = AParcel_getDataSize(filter->sample);
+    int32_t map = 0, available = AParcel_getDataSize(in) - start;
+    if (start < 0 || before > available - 4 || before > 16384 || n > 16384 ||
+        !OK(AParcel_setDataPosition(in, start + before)))
+        return false;
+    bool success = false;
+    int stage = 0;
+    AParcel *body = NULL;
+    AIBinder *creator = NULL;
+    uint8_t *bytes = NULL;
+    if (!OK(AParcel_readInt32(in, &map)) || map <= 0 || map > 16384 - 12 || (map & 3) ||
+        map + 12 > available - before)
+        goto done;
+    int32_t extra = map + 12, total = before + extra;
+    bytes = malloc((size_t)total + before + n);
+    uint8_t key[128];
+    if (!bytes || !flat_bytes(in, start, total, bytes) ||
+        !flat_bytes(filter->sample, 0, before, bytes + total) || memcmp(bytes, bytes + total, before) ||
+        !flat_bytes(entry->sample, 0, n, bytes + total + before))
+        goto done;
+    stage = 1;
+    size_t length = bndroid_startup_extra(bytes + before, (size_t)extra, bytes + total + before, (size_t)n,
+                                          (size_t)entry->extra_at,
+                                          (size_t)(entry->extra_at + entry->extra_length), key);
+    if (!length || length > sizeof(key) || !OK(AParcel_setDataPosition(in, start + total)) ||
+        !integer(in, 0)) // no original Intent
+        goto done;
+    stage = 2;
+    int32_t suffix = size - before - filter->extra_length;
+    if (suffix == 8) {
+        // With preventIntentRedirect, the second word is followed by
+        // the single-key directory and a null creator token.
+        if (!integer(in, 1) || !OK(AParcel_readStrongBinder(in, &creator)) || creator || !integer(in, 1) ||
+            !integer(in, 1) || !integer(in, (int32_t)length))
+            goto done;
+        uint8_t word[132] = {0}, expected[132] = {0};
+        memcpy(expected, key, length);
+        int32_t offset = AParcel_getDataPosition(in), padded = (int32_t)((length + 4) & ~(size_t)3);
+        if (!flat_bytes(in, offset, padded, word) || memcmp(expected, word, (size_t)padded) ||
+            !OK(AParcel_setDataPosition(in, offset + padded)) || !integer(in, 0))
+            goto done;
+    } else if (suffix != 4) {
+        goto done;
+    }
+    stage = 3;
+    int32_t end = AParcel_getDataPosition(in);
+    body = AParcel_create();
+    if (!body || !OK(AParcel_appendFrom(in, body, start, end - start)))
+        goto done;
+    // Ensure the entire range, including the null token and directory,
+    // can be marshalled without any object table entries.
+    int32_t tail = end - start - total;
+    uint8_t tail_bytes[256];
+    if (tail < 4 || (size_t)tail > sizeof(tail_bytes) || !flat_bytes(in, start + total, tail, tail_bytes))
+        goto done;
+    *output = body;
+    success = true;
+done:
+    if (creator)
+        AIBinder_decStrong(creator);
+    free(bytes);
+    if (!success) {
+        if (stage)
+            printf("APK_STARTUP_EXTRA_REJECTED step=%d\n", stage);
+        if (body)
+            AParcel_delete(body);
+        AParcel_setDataPosition(in, start);
+    }
+    return success;
+}
+
 static bool read_intent(const struct task_filter *filter, const AParcel *in, AParcel **output) {
     int32_t start = AParcel_getDataPosition(in);
     if (flat_item_matches(in, filter->plain)) {
@@ -850,9 +931,9 @@ binder_status_t package_step(const struct task_template *step, AIBinder *thread,
     if (!step || !step->data || !root || !token || step->slots < 1 || step->slots > 3)
         return STATUS_BAD_VALUE;
     if (step->slots == 3 &&
-        (token == root || !call->target || step != &call->target->launch || !call->intent))
+        (token == root || !call || !call->target || step != &call->target->launch || !call->intent))
         return STATUS_BAD_VALUE;
-    if (step->slots == 2 && (!call->result || call->request < 0))
+    if (step->slots == 2 && (!call || !call->result || call->request < 0))
         return STATUS_BAD_VALUE;
     AParcel *body = AParcel_create();
     if (!body)
@@ -895,7 +976,7 @@ done:
 }
 
 bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, const AParcel *in,
-                         struct task_call *call) {
+                         bool startup, struct task_call *call) {
     int32_t tag, type, who, request, flags, profiler, options;
     if (!package_application_thread(app, in) || !matches(in, pkg->name) ||
         !OK(AParcel_readInt32(in, &tag)) || tag != -1)
@@ -903,8 +984,14 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
     for (int32_t i = 0; i < pkg->tasks.count; ++i) {
         struct task_target *target = &pkg->tasks.targets[i];
         AParcel *intent = NULL;
-        if (disabled(&pkg->catalog, target->name) || !read_intent(&target->filter, in, &intent))
+        if (disabled(&pkg->catalog, target->name))
             continue;
+        bool nested = false;
+        if (!read_intent(&target->filter, in, &intent)) {
+            if (!startup || !startup_intent(&target->filter, &pkg->tasks.entry, in, &intent))
+                continue;
+            nested = true;
+        }
         if (!OK(AParcel_readInt32(in, &type)) || type != -1 || !same_binder(in, caller) ||
             !OK(AParcel_readInt32(in, &who)) || who != -1 || !OK(AParcel_readInt32(in, &request)) ||
             request < -1 || !OK(AParcel_readInt32(in, &flags)) || flags != 0 ||
@@ -913,7 +1000,8 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
             AParcel_delete(intent);
             return false;
         }
-        *call = (struct task_call){.target = target, .request = request, .intent = intent};
+        *call =
+            (struct task_call){.target = target, .request = request, .intent = intent, .nested = nested};
         return true;
     }
     return false;

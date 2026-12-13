@@ -2,6 +2,28 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android launch handoff and process teardown — December 13, 2026
+
+[Counter v24](fixtures/art-runtime/app/MainActivity.java) check.OeAmQw
+forwarded a MAIN Intent during onCreate and finished the launcher. The
+Framework destroyed the launcher and started CounterActivity with a
+new token. The replacement verified its task root and original component,
+then received results through four nested visits. The run presented
+48 frames, accepted ten taps and ten key events, executed 330,614 Linux
+calls and reaped all 27 workers.
+
+Original Google Contacts check.5qCirJ reached its own permission Activity
+through the same handoff. The Framework reported no requestable permissions.
+The app finished before drawing a frame. Its final package lookup happened
+after Activity destruction and succeeded while the original process was
+still alive. An earlier check.3G3lG7 had thrown a SecurityException here.
+All 39 workers were reaped. This is an unsuccessful launch with no
+screenshot or Contacts functionality. Both runs recorded zero unsupported
+calls, zero bad addresses and an unchanged temporary disk.
+Host checks included 127 service tests, 139 script tests and service Clippy.
+Rechecking existing Paint, Notebook, Counter and Clock evidence verified
+34 images in the combined local report.
+
 ## Shared counters and native descriptor waits — December 13, 2026
 
 [Counter v23](fixtures/art-runtime/app/native/counter.c) check.8F8VRw

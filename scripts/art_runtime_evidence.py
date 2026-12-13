@@ -47,6 +47,28 @@ def apk_failure(text):
     return "apk-" + reason
 
 
+def before_frame_status(text, attached, client, control):
+    """Validate an app-initiated close separately from visible runs."""
+    early = parse_marker(text, "APK_BEFORE_FRAME")
+    if not early:
+        return None
+    if (early.get("pid") != client["pid"] or early.get("app_pid") != attached["pid"]
+            or early.get("attached") not in ("0", "1") or control.get("phase") not in {"8", "9", "10", "11", "12"}
+            or re.search(r"^(APK_FRAME |APK_SCREEN_CLOSED |APK_FINISH_DENIED |APK_SESSION_FAILED )", text, re.MULTILINE)
+            or "message=PREVIEW_EXCEPTION " in text):
+        return "invalid-before-frame"
+    phases = []
+    for stage, pid in (("FINISH", attached["pid"]), ("PAUSED", attached["pid"]), ("STOPPED", "0"), ("DESTROYED", "0")):
+        phases.append(f"APK_ACTIVITY_{stage} uid={attached['uid']} seq={attached['seq']} caller_pid={pid}")
+    phases.append("LINUX_PROPERTY_SET name=bndroid.application.ready bytes=8 profile=1")
+    phases.append(f"APK_LIFECYCLE_COMPLETE pid={client['pid']} app_pid={attached['pid']} seq={attached['seq']}")
+    if (any(complete_lines(text, stage) != 1 for stage in phases)
+            or any(text.index(a) >= text.index(b) for a, b in zip(phases, phases[1:]))
+            or not text.index(phases[0]) < text.index("APK_BEFORE_FRAME ") < text.index(phases[-1])):
+        return "invalid-before-frame"
+    return "apk-closed-before-frame"
+
+
 def apk_status(text, package, attached, client, exits):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION", text, re.MULTILINE):
         return "apk-runtime-crash"
@@ -58,6 +80,9 @@ def apk_status(text, package, attached, client, exits):
     control = parse_marker(text, "APK_CONTROL_OK")
     if not (package and registered and sent and bound and control):
         return "missing-apk-proof"
+    early = before_frame_status(text, attached, client, control) if package.get("screen") else None
+    if early == "invalid-before-frame":
+        return early
     if any(registered.get(k) != str(package[k]) for k in ("package", "sha256", "launcher", "target", "version", "uid")):
         return "invalid-apk-registration"
     stage = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-package message=(PACKAGE_STAGE_OK .*)\n", text, re.MULTILINE)
@@ -69,7 +94,7 @@ def apk_status(text, package, attached, client, exits):
             or proof.get("uid") != "1003" or any(proof.get(k) != registered[k] for k in ("pid", "package", "sha256"))):
         return "invalid-package-stage"
     if ("signer_sha256" in package or "configuration_splits" in package or (package.get("counter_demo") and int(package["version"]) >= 4)):
-        if not catalog_proof(text, package):
+        if not catalog_proof(text, package, before_frame=bool(early)):
             return "invalid-apk-catalog"
     shutdown = f"ANDROID_LOG pid={owner} buffer=0 priority=3 tag=AndroidRuntime message=Shutting down VM"
     if (len(re.findall("^" + re.escape(shutdown) + r" *\n", text, re.MULTILINE)) != 1
@@ -81,7 +106,8 @@ def apk_status(text, package, attached, client, exits):
             or int(bound.get("on_create_ns", "0")) <= 0):
         return "invalid-apk-bind"
     if (control.get("pid") != client["pid"] or control.get("app_pid") != attached["pid"]
-            or control.get("phase") != ("8" if package.get("activity") else "6") or control.get("unauthorized_finish") != "1"):
+            or (not early and control.get("phase") != ("8" if package.get("activity") else "6"))
+            or control.get("unauthorized_finish") != "1"):
         return "invalid-apk-controller"
     ready = "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=4 profile=1"
     if complete_lines(text, ready) != 1:
@@ -143,12 +169,16 @@ def apk_status(text, package, attached, client, exits):
                     f"message=COUNTER_ACTIVITY_OK package={package['package']} pid={attached['pid']} layout=1 started=1")
             if complete_lines(text, line) != 1:
                 return "missing-counter-activity"
+            if package.get("screen") and int(package["version"]) >= 24:
+                from android_task import entry_proof
+                if not entry_proof(text, entries[1][0], attached["seq"]):
+                    return "missing-entry-handoff"
             ordered.append(line)
         if package.get("screen"):
             ordered.append("APK_ACTIVITY_RESUMED ")
         ordered.append("APK_ACTIVITY_STARTED ")
     ordered.extend([ready, "APK_CONTROL_OK ", "ACTIVITY_THREAD_CLIENT_OK "])
-    if package.get("screen"):
+    if package.get("screen") and not early:
         resumed = parse_marker(text, "APK_ACTIVITY_RESUMED")
         closed = parse_marker(text, "APK_SCREEN_CLOSED")
         if (not resumed or not closed or resumed.get("launcher") != package["launcher"]
@@ -253,7 +283,7 @@ def apk_status(text, package, attached, client, exits):
     positions = [text.index(marker) for marker in ordered]
     if positions != sorted(positions):
         return "invalid-apk-order"
-    fds = 3 if package.get("screen") else 2
+    fds = 3 if package.get("screen") and not early else 2
     binder = parse_marker(text, "LINUX_BINDER_OK")
     if (not binder or any(int(binder.get(key, 0)) < minimum for key, minimum in
             (("opened", 5), ("oneway", 3), ("submitted", 20), ("replied", 16),
@@ -603,6 +633,8 @@ def completion_status(text, mode, package=None):
                 return "invalid-memory-proof"
         except (KeyError, ValueError):
             return "invalid-memory-proof"
+    if mode == "framework-apk" and package.get("screen") and re.search(r"^APK_BEFORE_FRAME ", text, re.MULTILINE):
+        return "apk-closed-before-frame"
     return mode + "-passed"
 
 
@@ -735,7 +767,7 @@ def main():
     unchanged = hashlib.sha256(disk.read_bytes()).hexdigest() == original_hash
     if capture and not screenshots and status == mode + "-passed":
         status = "capture-failed"
-    if not unchanged and status == mode + "-passed":
+    if not unchanged and status in (mode + "-passed", "apk-closed-before-frame"):
         status = "disk-modified"
     summary = {"status": status, "elapsed_seconds": round(time.monotonic() - started, 3),
                "acceleration": os.environ.get("BNDROID_ART_ACCEL", "tcg"), "mode": mode, "full_android_apps": False, "disk_unchanged": unchanged,

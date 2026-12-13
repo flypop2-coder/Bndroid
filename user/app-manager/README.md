@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 17 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 18 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -376,7 +376,7 @@ posting, policy access or custom Toast window is provided.
 ## Same-package navigation
 
 In preview mode the manager also registers `activity_task`. The parser
-records up to 12 enabled, standard, non-alias Activities in the same
+records up to 24 enabled, standard, non-alias Activities in the same
 package, UID and process. Targets requiring a permission are excluded.
 Each record includes a Framework-serialized explicit Intent, ActivityInfo
 and a launch transaction. The manager validates the caller, package, foreground
@@ -407,5 +407,25 @@ checks the map length, magic, ordered unique keys, scalar types, UTF-16
 strings, padding and trailing nested-Intent flag before the manager
 copies data. It consumes at most 16 KiB and 32 entries. Untrusted code
 cannot supply transaction types or choose a result recipient.
-Options, nested objects, multiple tasks and background execution
-remain open.
+At initial launch, the application may start one same-process destination
+before its first resume. The adapter retains the request until the main
+Looper replies. If the launcher also finishes in onCreate without a result
+recipient, the supervisor replaces the original token and callback.
+The old Looper reply can only schedule the old Activity's destruction.
+Its destroy acknowledgment starts the destination. Only the replacement's
+resume and new Looper reply may publish readiness. All later task steps
+substitute the live root token into the original verified templates.
+
+This startup request can include a single Parcelable of the exact class
+android.content.Intent under a printable ASCII key. Its action, component,
+flags and all fields outside its flat scalar extras must match the
+Framework-encoded MAIN entry. The outer creator-token directory, when
+enabled, must describe that one key with no creator binder. Other
+Parcelables, recursive Intents, URI grants, options, separate tasks and
+background execution remain outside this path.
+
+After the final destroy acknowledgment, the same live PID, UID, profile
+and launch sequence retain synchronous package, component and permission
+checks while the supervisor reaps the process. A dead process, a one-way
+sender or a stale launch cannot use that exception. It does not admit
+new starts, permission grants or changes to the component catalog.

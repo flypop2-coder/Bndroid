@@ -2,6 +2,24 @@
 import re
 
 
+def entry_proof(text, pid, sequence):
+    app = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_ENTRY_"
+    records = [line for line in text.splitlines()
+               if line.startswith("APK_ENTRY_") or "tag=bndroid-counter message=COUNTER_ENTRY_" in line]
+    return (records == [
+        f"APK_ENTRY_QUEUED seq={sequence} nested=1 result=0",
+        f"APK_ENTRY_FINISH seq={sequence}",
+        f"APK_ENTRY_SKIPPED_RESUME seq={sequence}",
+        f"APK_ENTRY_DESTROY_REQUEST seq={sequence}",
+        app + "DESTROYED",
+        f"APK_ENTRY_DESTROYED seq={sequence}",
+        f"APK_ENTRY_REPLACED seq={sequence} component=org.bndroid.counter.CounterActivity",
+        app + "READY original=1 root=1",
+    ] and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(records[0])
+        < text.find(records[-1]) < text.find("message=COUNTER_ACTIVITY_OK ")
+        < text.find("APK_ACTIVITY_RESUMED ") < text.find("APK_ACTIVITY_STARTED "))
+
+
 def counter_taps(version):
     return 10 if version >= 11 else 8 if version >= 7 else 5 if version >= 3 else 3
 

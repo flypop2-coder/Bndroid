@@ -40,9 +40,9 @@ def collect(directory):
             row = inspect(path)
             if not row:
                 raise ValueError("missing APK receipt")
-            if row["status"] == PASS:
+            if row["status"] in (PASS, "apk-closed-before-frame"):
                 replay = completion_status(log, "framework-apk", receipt["package"])
-                if replay != PASS or receipt.get("capture_error") or receipt.get("full_android_apps") is not False:
+                if replay != row["status"] or receipt.get("capture_error") or receipt.get("full_android_apps") is not False:
                     raise ValueError("incomplete guest run")
             stamp = datetime.fromtimestamp(summary.stat().st_mtime, timezone.utc)
             row["recorded"] = stamp.isoformat(timespec="microseconds")
@@ -91,6 +91,8 @@ def label(row):
     checks = set(row["checks"])
     if row.get("blocker"):
         return "依赖受阻"
+    if row["status"] == "apk-closed-before-frame":
+        return "首屏前退出"
     if row["status"] != PASS:
         return "未通过"
     if {"tabs", "stopwatch"} <= checks:

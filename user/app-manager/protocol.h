@@ -15,6 +15,8 @@
 
 // Internal native-owner ABI; Android callers cannot reach these entry points.
 bool bndroid_app_extras(const uint8_t *data, size_t size);
+size_t bndroid_startup_extra(const uint8_t *data, size_t size, const uint8_t *sample, size_t length,
+                             size_t offset, size_t tail, uint8_t key[128]);
 bool bndroid_absent_broadcast(const char *package, const uint8_t *data, size_t size, const uint8_t *plain,
                               size_t length);
 bool bndroid_broadcast_action(const char *package, const uint8_t *data, size_t size);
@@ -28,16 +30,26 @@ int32_t bndroid_app_finish_bind(uint32_t pid, uint32_t uid, uint32_t profile, ui
 int32_t bndroid_app_launch(uint64_t sequence, uint64_t endpoint, uint64_t token, uint64_t callback);
 int32_t bndroid_app_started(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence, uint64_t token,
                             uint64_t callback);
-enum { APP_STARTED = 8, APP_DESTROYING = 11, APP_FINISHED = 12 };
+int32_t bndroid_app_redirect(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
+                             uint64_t previous, uint64_t token, uint64_t callback);
+enum { APP_STARTING = 7, APP_STARTED = 8, APP_DESTROYING = 11, APP_FINISHED = 12 };
 enum {
-   TASK_OPEN = 1, TASK_PARENT_PAUSED, TASK_PARENT_STOPPED, TASK_CHILD_RESUMED,
-   TASK_CLOSE, TASK_CHILD_PAUSED, TASK_CHILD_STOPPED, TASK_CHILD_DESTROYED, TASK_PARENT_RESUMED
+    TASK_OPEN = 1,
+    TASK_PARENT_PAUSED,
+    TASK_PARENT_STOPPED,
+    TASK_CHILD_RESUMED,
+    TASK_CLOSE,
+    TASK_CHILD_PAUSED,
+    TASK_CHILD_STOPPED,
+    TASK_CHILD_DESTROYED,
+    TASK_PARENT_RESUMED
 };
 int32_t bndroid_app_task_event(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
-                              uint64_t caller, uint64_t child, uint32_t event);
+                               uint64_t caller, uint64_t child, uint32_t event);
 enum { FINISH_REQUEST = 1, FINISH_PAUSED, FINISH_STOPPED, FINISH_DESTROYED };
 int32_t bndroid_app_finish_activity(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
-                                     uint64_t token, uint32_t event);
+                                    uint64_t token, uint32_t event);
 int32_t bndroid_app_death(uint64_t sequence, uint64_t endpoint);
+bool bndroid_app_finishing_reader(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence);
 int32_t bndroid_app_snapshot(uint64_t output[5]);
 #endif

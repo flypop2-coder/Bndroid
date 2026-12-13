@@ -200,6 +200,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
 - [x] Exercise Android SQLite WAL transactions, rollback, reopen and version navigation with single-process byte range locks and shared non-executable private file mappings.
 - [x] Admit explicit same-package Activity launches, retain the stopped root, close a child with Android Back and restore the original window and count.
+- [x] Queue a same-process launch during onCreate, validate a forwarded MAIN Intent, destroy the finishing entry before replacing the root and distinguish an app closing before the first frame from a visible run.
 - [x] Pass bounded scalar Intent extras to the child, verify caller identity and deliver both cancellation and a successful Activity result to the originating root.
 - [x] Resolve the selected icon through its installed MAIN filters and query plain explicit same-package destinations without granting launch authority.
 - [x] Keep a bounded stack of stopped Activities, deliver results to the immediate caller and restore keyboard focus, selection and state on return.

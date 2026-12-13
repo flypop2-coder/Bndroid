@@ -82,13 +82,15 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     @Override public void onActivityPreResumed(Activity activity) {
         Stopped previous = parked.peek();
-        if (previous != null && previous.activity == activity) previous.window.resumeClient(activity);
+        if (previous != null && previous.activity == activity && previous.window != null)
+            previous.window.resumeClient(activity);
     }
 
     @Override public void onActivityPostResumed(Activity activity) {
         // ActivityThread is responsible for the real resume transition.
         // The exclusive software display has no SurfaceFlinger window.
         activity.setVisible(false);
+        if (activity.isFinishing()) return;
         if (rootActivity == null) rootActivity = activity;
         if (current != null && current != activity)
             throw new IllegalStateException("Overlapping foreground activities");
@@ -137,8 +139,11 @@ public final class Preview extends Instrumentation implements Application.Activi
         restoring = !parked.isEmpty() && parked.peek().activity == current;
         if (restoring) {
             window = parked.pop().window;
-            window.update(current.getWindow().getAttributes());
-            window.focus(true);
+            if (window == null) window = new SoftwareWindow(current, width, height);
+            else {
+                window.update(current.getWindow().getAttributes());
+                window.focus(true);
+            }
             Log.i(TAG, "PREVIEW_PARENT_RESTORED");
         } else {
             window = new SoftwareWindow(current, width, height);
@@ -358,7 +363,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, activity == rootActivity ? "PREVIEW_PAUSED" : "PREVIEW_CHILD_PAUSED");
         } else {
             try {
-                window.focus(false);
+                if (window != null) window.focus(false);
             } catch (ReflectiveOperationException error) {
                 throw new IllegalStateException("Parent focus loss failed", error);
             }
@@ -370,7 +375,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (activity.isFinishing()) {
             Log.i(TAG, activity == rootActivity ? "PREVIEW_STOPPED" : "PREVIEW_CHILD_STOPPED");
         } else {
-            if (window == null) throw new IllegalStateException("Missing parent window");
+            // A startup visit may cover the caller before its first draw.
             parked.push(new Stopped(activity, window));
             window = null;
             current = null;

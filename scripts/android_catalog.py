@@ -304,7 +304,7 @@ def alarm_proof(text, pid):
             < text.find(expected[-1]) < text.find("APK_SCREEN_CLOSED "))
 
 
-def catalog_proof(text, package):
+def catalog_proof(text, package, *, before_frame=False):
     signers = package.get("certificates")
     if (not isinstance(signers, list) or not 1 <= len(signers) <= 16
             or any(not isinstance(s, str) or not re.fullmatch("[a-f0-9]{64}", s) for s in signers)
@@ -338,7 +338,7 @@ def catalog_proof(text, package):
         return False
     if any(stage.get(key) != package.get(key) for key in ("timezone", "locale")):
         return False
-    if "timezone" in package and package.get("screen"):
+    if "timezone" in package and package.get("screen") and not before_frame:
         region = (f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-preview "
                   f"message=PREVIEW_REGION timezone={package['timezone']} locale={package['locale']}")
         if text.splitlines().count(region) != 1:

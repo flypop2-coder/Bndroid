@@ -172,6 +172,27 @@ pub extern "C" fn bndroid_app_launch(
     status(with(|app| app.launch(sequence, endpoint, token, callback)))
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_redirect(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+    previous: u64,
+    token: u64,
+    callback: u64,
+) -> i32 {
+    status(with(|app| {
+        app.redirect(
+            Peer { pid, uid, profile },
+            sequence,
+            previous,
+            token,
+            callback,
+        )
+    }))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn bndroid_app_started(
     pid: u32,
     uid: u32,
@@ -230,6 +251,15 @@ pub extern "C" fn bndroid_app_finish_activity(
     status(with(|app| {
         app.finish_activity(Peer { pid, uid, profile }, sequence, token, event)
     }))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn bndroid_app_finishing_reader(
+    pid: u32,
+    uid: u32,
+    profile: u32,
+    sequence: u64,
+) -> bool {
+    with(|app| app.finishing_reader(Peer { pid, uid, profile }, sequence))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn bndroid_app_death(sequence: u64, endpoint: u64) -> i32 {
@@ -340,6 +370,48 @@ pub unsafe extern "C" fn bndroid_app_extras(data: *const u8, size: usize) -> boo
     }
     // The adapter holds the isolated flat bytes for this call only.
     android_extras::valid(unsafe { core::slice::from_raw_parts(data, size) })
+}
+
+/// Return the unique nested key as ASCII for the Android String8
+/// creator-token directory. The C adapter owns all three extents.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_startup_extra(
+    data: *const u8,
+    size: usize,
+    sample: *const u8,
+    length: usize,
+    offset: usize,
+    tail: usize,
+    key: *mut u8,
+) -> usize {
+    if data.is_null()
+        || sample.is_null()
+        || key.is_null()
+        || size > android_extras::MAX_BYTES
+        || length > android_extras::MAX_BYTES
+        || offset <= 4
+        || offset >= tail
+        || tail >= length
+    {
+        return 0;
+    }
+    let input = unsafe { core::slice::from_raw_parts(data, size) };
+    let template = unsafe { core::slice::from_raw_parts(sample, length) };
+    let Some(name) = android_extras::startup(input, &template[4..offset], &template[tail..]) else {
+        return 0;
+    };
+    if name.len() > 256 {
+        return 0;
+    }
+    for (i, unit) in android_parcel::units(name).enumerate() {
+        if !(0x20..=0x7e).contains(&unit) {
+            return 0;
+        }
+        unsafe {
+            key.add(i).write(unit as u8);
+        }
+    }
+    name.len() / 2
 }
 
 // The adapter passes one isolated, object-free request and writable

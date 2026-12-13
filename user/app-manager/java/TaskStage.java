@@ -117,12 +117,12 @@ final class TaskStage {
                     || !root.packageName.equals(info.packageName) || !root.processName.equals(info.processName)
                     || info.name == null || info.name.length() > 255) continue;
             targets.add(info);
-            if (targets.size() == 12) break;
+            if (targets.size() == 24) break;
         }
         return targets;
     }
 
-    void write(ActivityInfo[] installed, ActivityInfo root, Object start, Object resume,
+    void write(ActivityInfo[] installed, ActivityInfo root, Intent entry, Object start, Object resume,
                Object pause, Object stop, Object destroy) throws Exception {
         List<ActivityInfo> targets = destinations(installed, root);
         target.writeInt(targets.size());
@@ -137,6 +137,7 @@ final class TaskStage {
         transaction(0, stop);
         transaction(0, destroy);
         result(resume);
+        filter(target, new Intent(entry), false);
         for (ActivityInfo info : targets) {
             Intent intent = new Intent().setComponent(new ComponentName(info.packageName, info.name));
             target.writeString(info.name);

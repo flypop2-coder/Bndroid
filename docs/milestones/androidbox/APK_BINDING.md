@@ -172,7 +172,7 @@ The demo also checks both matching and incorrect certificate inputs.
 For discovery the parser matches the selected public MAIN Activity against
 the actual INFO and LAUNCHER filters. It serializes the resulting implicit
 queries with and without a package name, plus plain explicit Intents for the
-root and up to 12 eligible private or public same-process destinations.
+root and up to 24 eligible private or public same-process destinations.
 The native manager checks the complete typed query and MATCH_DEFAULT_ONLY.
 Unsupported selectors, data, other packages and nonzero users yield no match.
 Discovery does not widen the task manager's separate launch policy.

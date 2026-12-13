@@ -8,6 +8,7 @@
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
+#include <sys/system_properties.h>
 #include <time.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -60,6 +61,26 @@ static void status(AParcel *reply, binder_exception_t expected) {
     CHECK(AStatus_getExceptionCode(value) == expected);
     AStatus_delete(value);
 }
+static bool preview_ready(bool final_only) {
+    char value[PROP_VALUE_MAX];
+    int length = __system_property_get(APPLICATION_READY, value);
+    return (length == 8 && !strcmp(value, "finished")) ||
+           (!final_only && length == 4 && !strcmp(value, "true"));
+}
+
+// A foreground app can finish between publishing its initial readiness
+// and the controller's first query. Never miss a completed launch.
+static bool wait_for_preview(void) {
+    struct timespec start, now;
+    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+        return false;
+    do {
+        if (preview_ready(false))
+            return true;
+        usleep(50000);
+    } while (clock_gettime(CLOCK_MONOTONIC, &now) == 0 && now.tv_sec - start.tv_sec < 300);
+    return false;
+}
 #include "preview.h"
 
 int main(int argc, char **argv) {
@@ -97,7 +118,7 @@ int main(int argc, char **argv) {
     }
     AIBinder_decStrong(fake);
     AIBinder_decStrong(activity);
-    CHECK(platform_wait_property(APPLICATION_READY, "true", apk ? 300000 : 180000));
+    CHECK(preview ? wait_for_preview() : platform_wait_property(APPLICATION_READY, "true", apk ? 300000 : 180000));
     AIBinder *control = discover(&api, APPLICATION_SERVICE, APPLICATION_DESCRIPTOR);
     CHECK(AIBinder_prepareTransaction(control, &request) == STATUS_OK &&
           AParcel_writeInt32(request, 1) == STATUS_OK);
@@ -107,9 +128,8 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < 5; ++i)
         CHECK(AParcel_readUint64(reply, &state[i]) == STATUS_OK);
     CHECK(AParcel_getDataPosition(reply) == AParcel_getDataSize(reply));
-    CHECK(state[0] == (start ? 8
-                       : apk ? 6
-                             : 3) &&
+    bool closing = preview && state[0] > APP_STARTED && state[0] <= APP_FINISHED;
+    CHECK((closing || state[0] == (start ? APP_STARTED : apk ? 6 : 3)) &&
           state[1] > 0 && state[1] != (uint64_t)getpid() && state[2] == 10000 && state[3] == 2 &&
           state[4] == 1);
     if (apk)

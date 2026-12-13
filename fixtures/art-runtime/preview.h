@@ -158,7 +158,7 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
         return STATUS_OK;
     }
     if (code == 4) {
-        if (sequence != s->sequence || sequence == 0)
+        if (sequence != s->sequence)
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
         s->closed = true;
         return platform_status(out, EX_NONE);
@@ -183,6 +183,10 @@ static void serve_surface(struct surface *s) {
     CHECK(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
     time_t closing = 0;
     while (!s->closed) {
+        // Before attachment, an app can leave on a permission result
+        // without ever obtaining a surface to release.
+        if (!s->attached && preview_ready(true))
+            break;
         struct pollfd p = {.fd = s->poll_fd, .events = POLLIN};
         int n = poll(&p, 1, 50);
         if (n < 0 && errno == EINTR)
@@ -197,11 +201,14 @@ static void serve_surface(struct surface *s) {
             closing = now.tv_sec + 15;
         CHECK(!closing || now.tv_sec < closing);
     }
-    CHECK(s->attached && s->sequence > 0);
+    CHECK(!s->sequence || (s->attached && s->closed));
     if (s->key_events)
         printf("APK_KEYBOARD events=%u display=0\n", s->key_events);
-    printf("APK_SCREEN_CLOSED pid=%d app_pid=%d frames=%d touches=%u\n", getpid(), s->pid, s->sequence,
-           s->touches);
+    if (!s->sequence)
+        printf("APK_BEFORE_FRAME pid=%d app_pid=%d attached=%d\n", getpid(), s->pid, s->attached);
+    else
+        printf("APK_SCREEN_CLOSED pid=%d app_pid=%d frames=%d touches=%u\n", getpid(), s->pid, s->sequence,
+               s->touches);
     AIBinder_decStrong(s->service);
     CHECK(close(s->fd) == 0);
 }

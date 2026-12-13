@@ -446,6 +446,14 @@ threads and any requests rejected at the limit, when the guest records them.
 A request to start an Activity can appear before the first frame. Failed runs
 retain these observations and never receive a verified feature label.
 
+If an application finishes before presenting a frame, the controller
+can still wait for all four lifecycle acknowledgments and process cleanup.
+History labels this outcome 首屏前退出 (`apk-closed-before-frame`).
+The command exits unsuccessfully and does not count a visible launch.
+A runtime crash takes precedence. When the Framework reports that none
+of the requested permissions could be requested, the launcher shows
+that observation separately. It grants no additional permissions.
+
 An app can draw a blocking message and exit cleanly. The report keeps the
 runtime result separate from reviewed blockers. A blocker requires an exact
 match on the install digest, component and verified capture digest. The
@@ -536,7 +544,7 @@ and builds, so review it before sharing.
   Their acknowledgements must match the running app, task and launch.
 * A foreground Activity can call `startActivity(new Intent(this, Page.class))`
   for an eligible target in its own package. The manager admits up to seven
-  nested visits from 12 enabled, standard, same-process destinations.
+  nested visits from 24 enabled, standard, same-process destinations.
   Private targets are available to their own app. Aliases, required
   permissions, flags and implicit resolution are outside this path.
   Each caller stops and keeps its View tree. On child destruction the
@@ -549,6 +557,12 @@ and builds, so review it before sharing.
   int, long, float and double. Keys have at most 128 UTF-16 code units,
   strings 4096. Nested Bundles, parcelables, descriptors, URI grants,
   and cross-package dispatch are excluded.
+* A launcher can explicitly start a same-package Activity in onCreate
+  and finish before it has a window. This one-time handoff allows a copy
+  of the original MAIN Intent with scalar extras. The manager confirms
+  the original Activity's destruction before starting the new root.
+  The [task policy](../../../user/app-manager/README.md#same-package-navigation)
+  keeps subsequent starts and result recipients tied to live tokens.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
   input channels, multitouch, system IME, multiple tasks,
   background execution, general services and networking remain open.

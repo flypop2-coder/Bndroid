@@ -1,6 +1,7 @@
 //! Validator for the flat Android 16 Bundle carried by a single-task Intent.
-//! Only scalar wire values are admitted. The native adapter first isolates
-//! the parcel with Binder's object-free marshaller.
+//! Most calls accept only scalar wire values. At initial Activity launch
+//! the manager may also allow one embedded copy of the installed entry
+//! intent. All inputs are isolated with Binder's object-free marshaller.
 use crate::android_parcel::{Cursor, units};
 
 const MAX_KEYS: usize = 32;
@@ -10,16 +11,30 @@ const BUNDLE_MAGIC: i32 = 0x4c44_4e42;
 /// Check an entire nonempty Java Bundle including its length, magic and
 /// trailing hasIntent bit. Null and empty Bundles have separate encodings.
 pub fn valid(bytes: &[u8]) -> bool {
-    bytes.len() <= MAX_BYTES && validate(Cursor(bytes)).is_some()
+    bytes.len() <= MAX_BYTES && validate(Cursor(bytes), None).is_some()
 }
 
-fn validate(mut input: Cursor<'_>) -> Option<()> {
+/// Only a startup call can carry an embedded Intent. The trusted template
+/// comes from the verified launcher's Framework encoding, excluding its
+/// typed-object presence word. No nested objects, grants or extra flags.
+pub fn startup<'a>(bytes: &'a [u8], prefix: &[u8], suffix: &[u8]) -> Option<&'a [u8]> {
+    if bytes.len() > MAX_BYTES || prefix.is_empty() || suffix.is_empty() {
+        return None;
+    }
+    validate(Cursor(bytes), Some((prefix, suffix)))?
+}
+
+fn validate<'a>(
+    mut input: Cursor<'a>,
+    template: Option<(&[u8], &[u8])>,
+) -> Option<Option<&'a [u8]>> {
     let size = usize::try_from(input.word()?).ok()?;
     if input.word()? != BUNDLE_MAGIC || size % 4 != 0 {
         return None;
     }
     let mut map = Cursor(input.take(size)?);
-    if input.word()? != 0 || !input.0.is_empty() {
+    let has_intent = input.word()?;
+    if has_intent != i32::from(template.is_some()) || !input.0.is_empty() {
         return None;
     }
     let count = usize::try_from(map.word()?).ok()?;
@@ -28,6 +43,7 @@ fn validate(mut input: Cursor<'_>) -> Option<()> {
     }
     let mut keys: [&[u8]; MAX_KEYS] = [&[]; MAX_KEYS];
     let mut previous_hash = i32::MIN;
+    let mut nested = None;
     for i in 0..count {
         let key = map.string(128)?;
         if key.is_empty() || keys[..i].contains(&key) {
@@ -51,11 +67,24 @@ fn validate(mut input: Cursor<'_>) -> Option<()> {
             6 | 8 => {
                 map.take(8)?;
             } // Long, Double
+            4 if nested.is_none() => {
+                let (prefix, suffix) = template?;
+                let length = usize::try_from(map.word()?).ok()?;
+                let mut item = Cursor(map.take(length)?);
+                if !units(item.string(64)?).eq("android.content.Intent".encode_utf16()) {
+                    return None;
+                }
+                let extras = item.0.strip_prefix(prefix)?.strip_suffix(suffix)?;
+                if extras != (-1i32).to_le_bytes() && !valid(extras) {
+                    return None;
+                }
+                nested = Some(key);
+            }
             9 if matches!(map.word()?, 0 | 1) => {} // Boolean
             _ => return None,
         }
     }
-    map.0.is_empty().then_some(())
+    map.0.is_empty().then_some(nested)
 }
 
 #[cfg(test)]
@@ -72,6 +101,49 @@ mod tests {
         words[0] = (words.len() as i32 - 2) * 4;
         words.push(0);
         words.into_iter().flat_map(i32::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn startup_only_accepts_one_verified_entry_with_scalar_extras() {
+        let prefix = 1234i32.to_le_bytes();
+        let suffix = 5678i32.to_le_bytes();
+        let encode = |name: &str, extra: &[u8], twice: bool| {
+            let mut body = (name.len() as i32).to_le_bytes().to_vec();
+            body.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+            body.extend([0; 2]);
+            body.resize(body.len().next_multiple_of(4), 0);
+            body.extend(prefix);
+            body.extend(extra);
+            body.extend(suffix);
+            let mut words = std::vec![body.len() as i32];
+            words.extend(
+                body.chunks_exact(4)
+                    .map(|b| i32::from_le_bytes(b.try_into().unwrap())),
+            );
+            let entries = [(65, 4, &words[..]), (66, 4, &words[..])];
+            let mut data = bundle(&entries[..if twice { 2 } else { 1 }]);
+            let end = data.len() - 4;
+            data[end..].copy_from_slice(&1i32.to_le_bytes());
+            data
+        };
+        let scalar = bundle(&[(90, 9, &[1])]);
+        let entry = encode("android.content.Intent", &scalar, false);
+        assert_eq!(startup(&entry, &prefix, &suffix), Some(&[65, 0][..]));
+        assert!(!valid(&entry));
+        for end in 0..entry.len() {
+            assert!(startup(&entry[..end], &prefix, &suffix).is_none());
+        }
+        assert!(startup(&entry, &suffix, &suffix).is_none());
+        assert!(startup(&entry, &prefix, &prefix).is_none());
+        for rejected in [
+            encode("android.content.Intent", &entry, false),
+            encode("android.content.Intent", &scalar, true),
+            encode("android.content.Other", &scalar, false),
+            encode("android.content.Intent", &[0; 8], false),
+            scalar,
+        ] {
+            assert!(startup(&rejected, &prefix, &suffix).is_none());
+        }
     }
 
     #[test]

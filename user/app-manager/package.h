@@ -10,7 +10,7 @@ struct local_provider {
     char component[512], authorities[512];
     AParcel *info;
 };
-#define MAX_TASK_TARGETS 12
+#define MAX_TASK_TARGETS 24
 struct task_template {
     AParcel *data;
     int32_t token_at[3];
@@ -31,12 +31,13 @@ struct task_catalog {
     struct task_template cover, stop, resume, delivery;
     struct task_template child_pause, child_stop, child_destroy;
     struct task_target *targets;
-    struct task_filter reply;
+    struct task_filter reply, entry;
 };
 struct task_call {
     struct task_target *target;
     AParcel *intent, *result;
     int32_t request;
+    bool nested;
 };
 struct input_devices {
     AParcel *keyboard, *touch;
@@ -137,7 +138,7 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
 binder_status_t package_step(const struct task_template *step, AIBinder *thread, AIBinder *root,
                              AIBinder *token, const struct task_call *call);
 bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, const AParcel *in,
-                         struct task_call *call);
+                         bool startup, struct task_call *call);
 bool package_result(const struct task_catalog *catalog, struct task_call *call, const AParcel *in,
                     int32_t result, int32_t present);
 void package_release_call(struct task_call *call);

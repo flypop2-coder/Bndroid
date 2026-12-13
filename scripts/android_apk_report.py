@@ -22,15 +22,20 @@ STAGES = (
     ("APK_ACTIVITY_DESTROYED ", "destroyed", "页面已销毁"),
 )
 STAGE_LABELS = {key: label for _, key, label in STAGES}
+STAGE_LABELS["before-frame"] = "首屏前已销毁页面"
 
 
 def runtime_progress(text):
     """Retain only fixed phase labels and kernel counts, never app log messages."""
     phase = 0
     pool = None
+    early_destroy = early_close = False
     for line in text.splitlines():
         if phase < len(STAGES) and line.startswith(STAGES[phase][0]):
             phase += 1
+        if phase and STAGES[phase - 1][1] == "launching":
+            early_destroy |= line.startswith("APK_ACTIVITY_DESTROYED ")
+            early_close |= line.startswith("APK_BEFORE_FRAME ")
         if line.startswith("LINUX_THREAD_POOL "):
             hit = re.fullmatch(r"LINUX_THREAD_POOL capacity=(\d{1,3}) peak=(\d{1,3}) exhausted=(\d{1,20})", line)
             if pool is not None or not hit:
@@ -39,7 +44,10 @@ def runtime_progress(text):
             if not 0 <= peak <= capacity == 96 or exhausted >= 2**64:
                 raise ValueError("invalid thread pool counts")
             pool = dict(capacity=capacity, peak=peak, exhausted=exhausted)
-    return dict(stage=STAGES[phase - 1][1] if phase else None, thread_pool=pool)
+    stage = STAGES[phase - 1][1] if phase else None
+    if stage == "launching" and early_close and early_destroy:
+        stage = "before-frame"
+    return dict(stage=stage, thread_pool=pool)
 
 
 def progress_text(row):
@@ -57,6 +65,9 @@ def progress_text(row):
 
 def gaps(text):
     result = set()
+    if re.search(r"^APK_BEFORE_FRAME ", text, re.MULTILINE) and re.search(
+            r"^ANDROID_LOG pid=\d+ buffer=0 priority=2 tag=Activity message=No requestable permission in the request\.", text, re.MULTILINE):
+        result.add("No requestable permissions before close")
     if re.search(r"^LINUX_THREAD_POOL capacity=\d+ peak=\d+ exhausted=[1-9]\d*$", text, re.MULTILINE):
         result.add("Thread limit reached")
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=libc message=pthread_create failed: "
@@ -214,6 +225,14 @@ def inspect(folder):
                     checks.append("shared counter")
             if mode == "capture":
                 checks.append("FileObserver")
+            if int(package["version"]) >= 24 and package.get("screen"):
+                from android_task import entry_proof
+                from linux_runtime_evidence import parse_marker
+                end = parse_marker(text, "APK_PROCESS_END")
+                attached = parse_marker(text, "ACTIVITY_THREAD_ATTACHED")
+                if not end or not attached or not entry_proof(text, end["pid"], attached["seq"]):
+                    raise ValueError("missing Counter entry handoff")
+                checks.append("entry handoff")
         if mode in ("activity", "window", "capture") and "start" not in checks:
             raise ValueError("a pass lacks launcher proof")
         if mode in ("window", "capture") and "frame" not in checks:

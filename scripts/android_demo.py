@@ -164,13 +164,18 @@ def run(name, env, capture=False, apk=None, component=None):
             "apk-runtime-crash": "应用在 Android 中发生异常。",
             "invalid-thread-pool": "线程达到上限或回收记录异常，无法确认运行完整性。",
             "apk-application-exit": "应用进程提前退出。",
+            "apk-closed-before-frame": "应用在显示首屏前主动结束，已回收会话资源。",
+            "apk-controller-exit": "显示控制器提前退出，未完成显示会话。",
             "apk-manager-exit": "应用管理进程提前退出。",
             "qemu-exited": "虚拟机提前关闭，本次未完成正常退出流程。",
             "timeout": "运行超过了时限。",
             "capture-failed": "未取得完整的画面。",
         }.get(failure, "会话未通过完整性检查。")
         try:
-            progress = progress_text(runtime_progress((folder / "serial.log").read_text(errors="replace")))
+            log = (folder / "serial.log").read_text(errors="replace")
+            progress = progress_text(runtime_progress(log))
+            if failure == "apk-closed-before-frame" and "tag=Activity message=No requestable permission in the request." in log:
+                explanation += " Android 报告此次请求中没有可授予的权限。"
         except (OSError, ValueError):
             progress = ""
         if progress:
