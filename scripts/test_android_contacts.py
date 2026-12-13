@@ -46,6 +46,16 @@ class ContactsTests(unittest.TestCase):
             self.assertFalse(contacts.detail_proof(text.replace(a, b), tag), a)
         self.assertFalse(contacts.proof(dict(self.app, contact_detail=True), self.log, "42", self.closed))
 
+    def test_role_queries_need_a_handled_sms_lookup_after_opening(self):
+        lines = ["APK_ROLE_QUERY held_query=1 result=0", "APK_POINTER action=1 x=267 y=375",
+                 "APK_ROLE_SMS user=0 installed=0", "APK_SCREEN_CLOSED frames=70"]
+        text = "\n".join(lines)
+        self.assertTrue(contacts.role_proof(text))
+        for line in lines:
+            self.assertFalse(contacts.role_proof(text.replace(line, "")))
+        self.assertFalse(contacts.role_proof(text + "\nAPK_ROLE_UNSUPPORTED code=23"))
+        self.assertFalse(contacts.role_proof("\n".join([lines[0], lines[2], lines[1], lines[3]])))
+
     def test_require_tab_selection_and_visible_content(self):
         pixels = bytearray(b"\xef" * (720 * 1600 * 3))
         x = contacts.TABS[0][1]

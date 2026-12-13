@@ -291,7 +291,9 @@ provider reads, AppSearch initialization, input frames and visible
 content for this APK and display size. With an explicit `--vcard`,
 capture runs only the two tab checks and skips sample interactions.
 
-The app logs missing Play Store and role services. The Google editor,
+The app queries role membership and the default SMS package. Both
+[queries](../../../user/app-manager/README.md#roles-and-spelling) use
+the offline user. The app still logs a missing Play Store. The Google editor,
 settings, in-app file picker, ringtones, login and sync have no passing workflow.
 Use option 12 to create, edit, find and delete a contact in the separate
 repository example. Its data never crosses into options 13 or 14.
@@ -334,6 +336,11 @@ last committed values. Either 复制 button copies its field to the
 the editor. Unsaved changes remain in the editor. 删除 asks for
 confirmation. 取消删除 preserves the entry. The UI edits one card
 and the provider can hold more.
+
+Version 3 also checks [roles and spelling](../../../user/app-manager/README.md#roles-and-spelling)
+through Android's public services before showing the first frame. This
+profile has no default dialer and no spelling provider. Name and email
+fields can query the active spelling subtype as the editor gains focus.
 
 ```sh
 ./Bndroid.command --demo address

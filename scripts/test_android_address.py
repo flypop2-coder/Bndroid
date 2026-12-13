@@ -77,6 +77,20 @@ class AddressTests(unittest.TestCase):
                          ("starred=1", "starred=0"), ("readback=1", "readback=0")):
             self.assertFalse(address.proof(text.replace(old, new), "4", 2), old)
 
+    def test_service_lookups_require_the_manager_and_the_app(self):
+        start = "APK_ACTIVITY_SENT pid=4"
+        queries = [start, "APK_ROLE_QUERY held_query=0 result=0", "APK_ROLE_QUERY held_query=1 result=0",
+                   "APK_SPELL_QUERY type=enabled result=0", "APK_SPELL_QUERY type=current result=0",
+                   "APK_SPELL_QUERY type=list result=0", "ANDROID_LOG pid=4 buffer=0 priority=4 "
+                   "tag=bndroid-address message=ADDRESS_SERVICES dialer=0 held=0 spelling=0 providers=0"]
+        text = self.receipt(details=True).replace(start, "\n".join(queries))
+        self.assertTrue(address.proof(text, "4", 3))
+        self.assertFalse(address.proof(text, "4", 2))
+        for line in queries[1:]:
+            self.assertFalse(address.proof(text.replace(line, ""), "4", 3))
+        self.assertFalse(address.proof(text + "\nNo service published for: role", "4", 3))
+        self.assertFalse(address.proof(text.replace("held=0", "held=1"), "4", 3))
+
     def test_saved_card_reappears_after_viewing_details(self):
         from android_flow import identity
         digest = "b"*64

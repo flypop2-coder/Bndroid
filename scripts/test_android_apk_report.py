@@ -82,6 +82,24 @@ class ReportTests(unittest.TestCase):
             (self.folder / (name + ".json")).write_text(json.dumps(data))
         return inspect(self.folder)
 
+    def test_new_service_methods_require_the_permission_apex_source(self):
+        from android_framework_inputs import BASE_SERVICE_JARS, SERVICE_JARS
+        api = self.root["activitythread_contract"]
+        files = self.root["source"]["files"]
+        api["sources"] = {path: "a" * 64 for path in BASE_SERVICE_JARS}
+        files.update({path: dict(sha256="a" * 64) for path in SERVICE_JARS})
+        self.package["offline_services"] = True
+        self.read()
+        methods = ("ROLE_AVAILABLE", "ROLE_HELD", "SPELL_CURRENT", "SPELL_SUBTYPE", "SPELL_LIST", "SPELL_ENABLED")
+        api["transactions"] = dict.fromkeys(methods, 1)
+        with self.assertRaises(ValueError):
+            self.read()
+        api["sources"][SERVICE_JARS[-1]] = "a" * 64
+        self.read()
+        del api["transactions"]["ROLE_HELD"]
+        with self.assertRaises(ValueError):
+            self.read()
+
     def test_signer_evidence_must_come_from_parser(self):
         self.summary["apk_signers_verified"] = True
         with self.assertRaises(ValueError):

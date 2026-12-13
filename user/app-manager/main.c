@@ -568,6 +568,11 @@ static bool start_offline_services(struct manager *m) {
     if (!s->restrictions || !s->ui_mode || m->api.add(s->restrictions, "restrictions") != EX_NONE ||
         m->api.add(s->ui_mode, "uimode") != EX_NONE)
         return false;
+    s->roles = endpoint(m, "android.app.role.IRoleManager", offline_transaction);
+    s->text = endpoint(m, "com.android.internal.textservice.ITextServicesManager", offline_transaction);
+    if (!s->roles || !s->text || m->api.add(s->roles, "role") != EX_NONE ||
+        m->api.add(s->text, "textservices") != EX_NONE)
+        return false;
     s->widgets = endpoint(m, "com.android.internal.appwidget.IAppWidgetService", offline_transaction);
     if (!s->widgets || m->api.add(s->widgets, "appwidget") != EX_NONE)
         return false;

@@ -4,6 +4,8 @@ import android.Manifest;
 import android.accounts.AccountManager;
 import android.app.Activity;
 import android.app.AppOpsManager;
+import android.app.role.RoleManager;
+import android.view.textservice.TextServicesManager;
 import android.content.ContentProviderOperation;
 import android.content.ContentProviderResult;
 import android.content.ContentResolver;
@@ -252,6 +254,14 @@ public final class CardActivity extends Activity {
                             Process.myUid(), getPackageName()) != AppOpsManager.MODE_ALLOWED)
                 throw new IllegalStateException("Permission and AppOps disagree");
         }
+        RoleManager roles = getSystemService(RoleManager.class);
+        TextServicesManager text = getSystemService(TextServicesManager.class);
+        if (roles == null || roles.isRoleAvailable(RoleManager.ROLE_DIALER)
+                || roles.isRoleHeld(RoleManager.ROLE_DIALER) || text == null
+                || text.isSpellCheckerEnabled() || text.getCurrentSpellCheckerInfo() != null
+                || !text.getEnabledSpellCheckerInfos().isEmpty())
+            throw new IllegalStateException("Unexpected dialer role or spelling provider");
+        Log.i(TAG, "ADDRESS_SERVICES dialer=0 held=0 spelling=0 providers=0");
         // Only matching, data-free subscriptions may receive sticky power state.
         IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         filter.addCategory(Intent.CATEGORY_DEFAULT);

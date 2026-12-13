@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 pub const MAX_PROFILES: usize = 8;
+const MAX_SERVICE_GRANTS: usize = 40;
 pub const SCANOUT: u8 = 1;
 pub const POINTER: u8 = 2;
 pub const KEYBOARD: u8 = 4;
@@ -175,7 +176,7 @@ pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
                     || !target
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"_:,.".contains(&b))
-                    || current.service_grants.len() >= 32
+                    || current.service_grants.len() >= MAX_SERVICE_GRANTS
                     || current.service_grants.iter().any(|g| g.target == target)
                 {
                     return Err("invalid or duplicate service grant");
@@ -366,6 +367,23 @@ mod tests {
             assert!(parse(&format!("{text}{field}")).is_err());
         }
     }
+    #[test]
+    fn service_grants_are_bounded_per_profile() {
+        let mut text = format!("{BASE}uid=1001\n");
+        for i in 0..MAX_SERVICE_GRANTS {
+            text.push_str(&format!("service_grant=2 u:object_r:service_{i}:s0\n"));
+        }
+        assert_eq!(
+            parse(&text).unwrap()[0].service_grants.len(),
+            MAX_SERVICE_GRANTS
+        );
+        text.push_str("service_grant=2 u:object_r:overflow:s0\n");
+        assert_eq!(
+            parse(&text).err(),
+            Some("invalid or duplicate service grant")
+        );
+    }
+
     #[test]
     fn data_grant_requires_a_canonical_application_identity() {
         let text = "arg=/apex/com.android.runtime/bin/linker64\narg=/system/bin/app_process64\narg=android.app.ActivityThread\nbinder_managers=0\ndata_package=org.example\n";

@@ -14,8 +14,12 @@ Init's immutable launch profiles now carry explicit `service_grant=MASK CONTEXT`
 and `property_grant=NAME` entries. `bndr-sm::service_authority` owns the exact-name
 grant calculation; the Android adapter projects those decisions into the
 `service_manager` class. UID alone grants no service or property rights. Profiles
-permit at most 32 service grants and 16 property grants, reject duplicates and
+permit at most 40 service grants and 16 property grants, reject duplicates and
 unknown rights, and cannot grant writes to `ro.*` boot properties.
+The December 13 APK profile raised the service limit from 32 for the
+[role and text service queries](../../../user/app-manager/README.md#roles-and-spelling).
+The display session assigns 34 service grants to the application manager
+and 32 to the app. Each service still needs an explicit entry.
 
 The adapter exposes an enforcing status page, class/permission discovery,
 context validation and per-open access-query replies. Unknown classes, contexts,

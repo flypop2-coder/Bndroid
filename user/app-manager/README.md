@@ -74,6 +74,31 @@ its daemon. Evidence distinguishes two normal exits from two forced exits.
 `Responsive` proves original ActivityThread registration and main-Looper message
 dispatch. The attach-only profile stops there.
 
+## Roles and spelling
+
+The Android 16 `RoleManager` and `TextServicesManager` clients use
+separate Binder endpoints. The build checks the AIDL signatures and
+transaction IDs in the verified Framework and the permission APEX.
+The manager can register the services and the app can find them.
+The parser and display controller receive no grants to either one.
+
+The offline session has no role controller or default handlers. Its
+user-zero role availability and membership queries return false.
+Membership also requires the caller's installed package name. The
+default SMS package query returns a null string for user 0. The
+spelling service has no enabled provider, current checker or subtype.
+The enabled-checker list is empty. There is no spell-checking session,
+role assignment, cross-user lookup or change to the input method.
+
+With `./Bndroid.command --demo address --capture`, contact card v3
+checks the dialer role, spelling setting, current checker and list
+of providers. Its report requires the manager's transactions in order
+and the result from the app process. The existing checks for edits,
+notifications, clipboard operations and deletion run afterward.
+The [SDK Contacts capture](../../docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
+also checks the default SMS package lookup when showing contact details.
+No SMS activity or messaging service is installed.
+
 ## Package lifecycle
 
 The [APK binding profile](../../docs/milestones/androidbox/APK_BINDING.md)

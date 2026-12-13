@@ -54,6 +54,46 @@ static bool owner(const AParcel *in, const struct package *pkg) {
     return read_name(in, &name, false) && !strcmp(name.data, pkg->name);
 }
 
+// The single-package session has no role controller or default handlers.
+// Android passes the caller's package for isRoleHeldAsUser only.
+static binder_status_t roles(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                             AParcel *out) {
+    struct name role;
+    if (code == ROLE_SMS) {
+        if (!integer(in, 0) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        printf("APK_ROLE_SMS user=0 installed=0\n");
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeString(out, NULL, -1);
+    }
+    if (code != ROLE_AVAILABLE && code != ROLE_HELD)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!read_name(in, &role, false))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if ((code == ROLE_HELD && !owner(in, pkg)) || !integer(in, 0) || !END(in))
+        return platform_status(out, EX_SECURITY);
+    printf("APK_ROLE_QUERY held_query=%d result=0\n", code == ROLE_HELD);
+    return answer(out, 0);
+}
+
+// No installed spell checker. The wire encoding of a null typed object,
+// an empty typed array and boolean false is the same single zero word.
+static binder_status_t text_services(transaction_code_t code, const AParcel *in, AParcel *out) {
+    struct name locale;
+    if (code != SPELL_CURRENT && code != SPELL_SUBTYPE && code != SPELL_LIST && code != SPELL_ENABLED)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!integer(in, 0))
+        return platform_status(out, EX_SECURITY);
+    bool implicit;
+    if ((code == SPELL_CURRENT && !read_name(in, &locale, true)) ||
+        (code == SPELL_SUBTYPE && !OK(AParcel_readBool(in, &implicit))) || !END(in))
+        return STATUS_BAD_VALUE;
+    const char *query = code == SPELL_ENABLED ? "enabled" : code == SPELL_LIST ? "list"
+                                         : code == SPELL_CURRENT ? "current" : "subtype";
+    printf("APK_SPELL_QUERY type=%s result=0\n", query);
+    return answer(out, 0);
+}
+
 // UserManager and RestrictionsManager describe the same unmanaged user.
 // A non-null empty Bundle is a presence word followed by a zero byte count.
 static binder_status_t empty_bundle(AParcel *out) {
@@ -960,6 +1000,12 @@ binder_status_t offline_query(struct offline_services *s, const struct package *
     } else if (binder == s->ui_mode) {
         name = "UI_MODE";
         result = ui_mode(pkg, code, in, out);
+    } else if (binder == s->roles) {
+        name = "ROLE";
+        result = roles(pkg, code, in, out);
+    } else if (binder == s->text) {
+        name = "SPELL";
+        result = text_services(code, in, out);
     } else if (binder == s->widgets) {
         name = "WIDGET";
         result = widgets(pkg, code, in, out);
@@ -1025,6 +1071,10 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->restrictions);
     if (s->ui_mode)
         AIBinder_decStrong(s->ui_mode);
+    if (s->roles)
+        AIBinder_decStrong(s->roles);
+    if (s->text)
+        AIBinder_decStrong(s->text);
     if (s->widgets)
         AIBinder_decStrong(s->widgets);
     if (s->mount)

@@ -12,7 +12,7 @@ import zipfile
 from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
 from android_apk_input import archive_capacity, include_apk
 from android_aconfig import DESTINATIONS, install as install_flags, prepare as prepare_flags
-from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS,
+from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS, SERVICE_JARS,
                                      framework_inputs_complete, service_inputs_complete)
 
 
@@ -54,7 +54,7 @@ def service_profiles(mode, package=None):
             for service in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
                             "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut",
                             "mount", "batterystats", "batteryproperties", "account", "crossprofileapps",
-                            "restrictions", "uimode", "appwidget"):
+                            "restrictions", "uimode", "appwidget", "role", "textservices"):
                 context = f"u:object_r:{service}_service:s0"
                 profiles[1]["service_grants"].append((3, context))
                 profiles[2]["service_grants"].append((2, context))
@@ -130,8 +130,7 @@ def main():
     package = None
     if activity_thread:
         contract = json.loads((args.dex.parent / "activitythread-contract.json").read_text())
-        required = ("/system/framework/framework.jar", "/apex/com.android.tethering/javalib/framework-connectivity.jar",
-                    "/apex/com.android.tethering/javalib/framework-connectivity-t.jar")
+        required = SERVICE_JARS
         if (contract["sha256"] != provenance["files"][required[0]]["sha256"]
                 or contract.get("sources") != {path: provenance["files"][path]["sha256"] for path in required}):
             raise SystemExit("ActivityThread contract differs from frozen Framework")

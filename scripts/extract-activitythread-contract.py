@@ -8,6 +8,8 @@ import re
 import subprocess
 import tempfile
 
+from android_framework_inputs import SERVICE_JARS
+
 WANTED = {
     ("Landroid/app/IActivityManager$Stub;", "TRANSACTION_attachApplication"): "ACTIVITY_ATTACH",
     ("Landroid/app/IApplicationThread$Stub;", "TRANSACTION_schedulePing"): "APPLICATION_PING",
@@ -207,6 +209,17 @@ for interface, methods in {
         "getImeTrackerService": ("IME_TRACKER", "()Lcom/android/internal/inputmethod/IImeTracker;"),
         "isImeTraceEnabled": ("IME_TRACE", "()Z"),
         "isInputMethodPickerShownForTest": ("IME_PICKER", "()Z"),
+    },
+    "android/app/role/IRoleManager": {
+        "getSmsRoleHolder": ("ROLE_SMS", "(I)Ljava/lang/String;"),
+        "isRoleAvailableAsUser": ("ROLE_AVAILABLE", "(Ljava/lang/String;I)Z"),
+        "isRoleHeldAsUser": ("ROLE_HELD", "(Ljava/lang/String;Ljava/lang/String;I)Z"),
+    },
+    "com/android/internal/textservice/ITextServicesManager": {
+        "getCurrentSpellChecker": ("SPELL_CURRENT", "(ILjava/lang/String;)Landroid/view/textservice/SpellCheckerInfo;"),
+        "getCurrentSpellCheckerSubtype": ("SPELL_SUBTYPE", "(IZ)Landroid/view/textservice/SpellCheckerSubtype;"),
+        "getEnabledSpellCheckers": ("SPELL_LIST", "(I)[Landroid/view/textservice/SpellCheckerInfo;"),
+        "isSpellCheckerEnabled": ("SPELL_ENABLED", "(I)Z"),
     },
     "com/android/internal/appwidget/IAppWidgetService": {
         "updateAppWidgetProviderInfo": ("WIDGET_METADATA", "(Landroid/content/ComponentName;Ljava/lang/String;)V"),
@@ -559,9 +572,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     provenance = json.loads((args.runtime / "art-provenance.json").read_text())
-    name = "/system/framework/framework.jar"
-    sources = (name, "/apex/com.android.tethering/javalib/framework-connectivity.jar",
-               "/apex/com.android.tethering/javalib/framework-connectivity-t.jar")
+    sources = SERVICE_JARS
+    name = sources[0]
     digests = {}
     codes = extract(line for path in sources for line in verified_dex(args, provenance, path, digests))
     args.output.parent.mkdir(parents=True, exist_ok=True)

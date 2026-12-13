@@ -13,6 +13,13 @@ import xml.etree.ElementTree as ET
 from android_art_inputs import LIMIT
 from android_aconfig import DESTINATIONS, valid_facts
 
+BASE_SERVICE_JARS = (
+    "/system/framework/framework.jar",
+    "/apex/com.android.tethering/javalib/framework-connectivity.jar",
+    "/apex/com.android.tethering/javalib/framework-connectivity-t.jar",
+)
+SERVICE_JARS = BASE_SERVICE_JARS + ("/apex/com.android.permission/javalib/framework-permission-s.jar",)
+
 REQUIRED_METADATA = ("/system/etc/init/netbpfload.rc",)
 # RuntimeInit installs TrafficStats through System.loadLibrary, so DT_NEEDED
 # alone cannot discover this bootstrap dependency. Keep the original APEX path.

@@ -28,7 +28,7 @@ DETAILS = (
 
 
 def plan(digest, version=1):
-    if version not in (1, 2):
+    if version not in (1, 2, 3):
         raise ValueError("不支持的临时名片版本。")
     steps = STEPS if version == 1 else STEPS[:6] + DETAILS + STEPS[6:]
     data = dict(package=PACKAGE, component=ENTRY, install_sha256=digest,
@@ -51,7 +51,7 @@ def proof(text, pid, version=1):
     transitions = [line for line in lines if line.startswith(("APK_TASK_", "APK_CONTENT_START "))]
     detail = []
     last = 10
-    if version == 2:
+    if version in (2, 3):
         last += len(DETAILS)
         start = "APK_CONTENT_START result=0"
         opened = "APK_TASK_OPEN seq=1 visit=1"
@@ -72,12 +72,23 @@ def proof(text, pid, version=1):
             return False
     elif version != 1 or transitions:
         return False
-    if ([line for line in lines if "tag=bndroid-address message=ADDRESS_" in line] != events
+    queries = []
+    expected = events
+    if version == 3:
+        services = prefix + "SERVICES dialer=0 held=0 spelling=0 providers=0"
+        expected = [services, *events]
+        queries = ["APK_ROLE_QUERY held_query=0 result=0", "APK_ROLE_QUERY held_query=1 result=0",
+                   "APK_SPELL_QUERY type=enabled result=0", "APK_SPELL_QUERY type=current result=0",
+                   "APK_SPELL_QUERY type=list result=0", services]
+        if any(marker in text for marker in ("APK_ROLE_UNSUPPORTED ", "APK_SPELL_UNSUPPORTED ",
+                                              "No service published for: role", "No service published for: textservices")):
+            return False
+    if ([line for line in lines if "tag=bndroid-address message=ADDRESS_" in line] != expected
             or [line for line in lines if line.startswith("APK_CONTENT_NOTIFY ")] != [notify] * 4
             or "APK_CONTENT_UNSUPPORTED " in text):
         return False
     # Cursor observers may additionally register and close for each query.
-    order = ["APK_BIND_SENT ", ready, "APK_BOUND ", "APK_ACTIVITY_SENT ", events[0],
+    order = ["APK_BIND_SENT ", ready, "APK_BOUND ", "APK_ACTIVITY_SENT ", *queries, events[0],
              "APK_CONTENT_REGISTER descendants=1", "APK_FRAME seq=1 ", flow + "1 ", notify, events[1],
              flow + "2 ", flow + "3 ", notify, events[2], flow + "4 ", notify, events[3],
              flow + "5 ", events[4], flow + "6 ", *detail, flow + f"{last-1} ", notify, events[-1], flow + f"{last} ",
@@ -91,7 +102,7 @@ def proof(text, pid, version=1):
 
 
 def demo_capture(row, summary):
-    return (row["package"] == PACKAGE and row["component"] == ENTRY and row["version"] in (1, 2)
+    return (row["package"] == PACKAGE and row["component"] == ENTRY and row["version"] in (1, 2, 3)
             and summary["package"].get("signer_sha256") == CERT and "flow" in row["checks"]
             and row.get("flow_sha256") == identity(plan(row["install_sha256"], row["version"])))
 
@@ -101,7 +112,9 @@ def verify(row, summary, text):
                       r"message=Calling main entry android\.app\.ActivityThread *$", text, re.M)
     if not demo_capture(row, summary) or len(pids) != 1 or not proof(text, pids[0], row["version"]):
         raise ValueError("缺少临时名片的签名、操作、读写或回滚记录。")
-    if row["version"] == 2:
+    if row["version"] == 3:
+        row["checks"].extend(["role-query", "spell-checkers"])
+    if row["version"] in (2, 3):
         shots = summary["screenshots"]
         if (len({shots[f"step_{n:02d}.png"] for n in (6, 7, 8, 9)}) != 4
                 or shots["step_10.png"] != shots["step_06.png"]):
@@ -118,7 +131,7 @@ def launch(root, env, capture, run):
         source = Path(work) / "address.apk"
         env = dict(env, BNDROID_ANDROID_LOCALE="zh-CN", BNDROID_APK_TEMPORARY_CONTACTS="1")
         info = inspect_apk(source, env)
-        if (info["package"] != PACKAGE or info["version"] != 2 or info["issues"]
+        if (info["package"] != PACKAGE or info["version"] != 3 or info["issues"]
                 or info["default"] != ENTRY or info["signers"] != [CERT]):
             raise ValueError("临时名片安装包不符合要求。")
         env.update(BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"])

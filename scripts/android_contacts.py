@@ -90,6 +90,16 @@ def search_proof(text, prefix, detail=False):
             and text.find(keyboard[0]) > keys[-1].end())
 
 
+def role_proof(text):
+    """The SDK asks about membership and then the default SMS app in details."""
+    tap = f"APK_POINTER action=1 x={FIRST_ROW[0]} y={FIRST_ROW[1]}"
+    before, opened, after = text.partition(tap + "\n")
+    details, end, _ = after.partition("APK_SCREEN_CLOSED ")
+    return bool(opened and end and "APK_ROLE_QUERY held_query=1 result=0" in before.splitlines()
+                and "APK_ROLE_SMS user=0 installed=0" in details.splitlines()
+                and "No service published for: role" not in text and "APK_ROLE_UNSUPPORTED " not in text)
+
+
 def detail_proof(text, prefix):
     # This APK loads its quick-contact fragment inside the existing list
     # Activity. Back should restore the list without destroying the root.

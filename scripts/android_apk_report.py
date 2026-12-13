@@ -576,6 +576,11 @@ def inspect(folder):
                             if not matches(shown, TABS[1][1]) or body_difference(first, shown) >= 400:
                                 raise ValueError("contact list was not restored")
                         checks.append("contact-detail")
+                        if "ROLE_SMS" in root["activitythread_contract"].get("transactions", {}):
+                            from android_contacts import role_proof
+                            if not role_proof(text):
+                                raise ValueError("missing Contacts role queries")
+                            checks.extend(["role-query", "sms-default"])
             if package.get("clock_demo"):
                 from android_clock import SCREENS, clock_proof
                 from linux_runtime_evidence import parse_marker
@@ -600,9 +605,19 @@ def inspect(folder):
             or contract != root["source"]["files"]["/system/framework/framework.jar"]["sha256"]):
         raise ValueError("different Framework receipts")
     if package.get("offline_services"):
-        sources = root["activitythread_contract"].get("sources", {})
-        for source in ("/system/framework/framework.jar", "/apex/com.android.tethering/javalib/framework-connectivity.jar",
-                       "/apex/com.android.tethering/javalib/framework-connectivity-t.jar"):
+        from android_framework_inputs import BASE_SERVICE_JARS, SERVICE_JARS
+        api = root["activitythread_contract"]
+        sources = api.get("sources", {})
+        # Earlier runs predate the role interface in the permission APEX.
+        added = {"ROLE_AVAILABLE", "ROLE_HELD", "SPELL_CURRENT", "SPELL_SUBTYPE", "SPELL_LIST", "SPELL_ENABLED"}
+        transactions = api.get("transactions", {})
+        present = added.intersection(transactions)
+        if "ROLE_SMS" in transactions and not present:
+            raise ValueError("missing base role interface")
+        required = SERVICE_JARS if present else BASE_SERVICE_JARS
+        if (present and present != added) or set(sources) != set(required):
+            raise ValueError("incomplete service API receipts")
+        for source in required:
             if (not re.fullmatch("[0-9a-f]{64}", sources.get(source, ""))
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")

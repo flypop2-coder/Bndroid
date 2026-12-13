@@ -175,7 +175,11 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         manager, app, broker, parser = profiles[1:]
         for profile in profiles:
-            self.assertLessEqual(len(profile["service_grants"]), 32)
+            self.assertLessEqual(len(profile["service_grants"]), 40)
+        for service in ("role", "textservices"):
+            target = f"u:object_r:{service}_service:s0"
+            grants = [(p["uid"], rights) for p in profiles for rights, name in p["service_grants"] if name == target]
+            self.assertEqual(grants, [(1001, 3), (10000, 2)])
         self.assertEqual(manager["args"][-1], "--screen")
         self.assertEqual(broker["args"], ["--capture"])
         self.assertEqual(set(broker["device_grants"]), {"pointer", "keyboard", "scanout"})

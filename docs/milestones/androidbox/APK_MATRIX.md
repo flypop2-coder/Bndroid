@@ -28,13 +28,17 @@ install digests, entry points, locale, build, kernel, timing and gaps.
 Keep the sibling capture directories with the gallery. To explore one
 app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 
+The tables and hashes below describe the eight captures from
+`suite.1h_7en0i`. Contact card v3 adds service checks on the same
+screens. Its newer run is recorded separately.
+
 ## Original applications
 
 | App and package | Version code | Min / target SDK | Verified actions | Scope |
 | --- | ---: | --- | --- | --- |
 | SDK Paint · `com.android.egg` | 12 | 36 / 36 | Launch PaintActivity, draw a continuous tablet stroke and check changed pixels across three regions. | Explicit public MAIN entry. Other Easter egg activities are untested. |
 | SDK Google Clock 7.5 · `com.google.android.deskclock` | 76002074 | 23 / 33 | Open the clock, start the stopwatch, observe time advance, pause, reset, visit the timer keypad and return to the clock. | Foreground only. The app submitted three AppSearch batches. Play Store was unavailable. Background alarms and sound are unverified. |
-| [SDK Google Contacts](APK_PREVIEW.md#original-sdk-contacts) · `com.google.android.contacts` | 3239333 | 29 / 36 | Load three fictional vCards, open 整理, return to 通讯录, search for `ada` and clear the query. Only Ada Chen matches. Open her details, read the phone and email, then go back to the list. | Temporary local provider. Calling and sending messages are unavailable. Play Store and role service unavailable. Google editing, file picker and sync remain unverified. |
+| [SDK Google Contacts](APK_PREVIEW.md#original-sdk-contacts) · `com.google.android.contacts` | 3239333 | 29 / 36 | Load three fictional vCards, open 整理, return to 通讯录, search for `ada` and clear the query. Only Ada Chen matches. Open her details, read the phone and email, then go back to the list. | Temporary local provider. Calling and sending messages are unavailable. Play Store and role service unavailable in this capture. See the [later service checks](#role-and-spelling-checks). Google editing, file picker and sync remain unverified. |
 | [OpenCalc 3.2.1](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1) · `com.darkempire78.opencalculator` | 54 | 21 / 35 | Tap 6, ×, 7 and =. Check 42 in the live preview and in the committed result. | One pinned third-party release and one [calculator flow](../../../fixtures/art-runtime/opencalc.json). |
 
 ## Repository examples
@@ -57,6 +61,33 @@ databases. The repository example starts empty and checks transactional
 writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
 and opens a record in its original UI. Neither reads the Mac address book.
+
+## Role and spelling checks
+
+Two additional boots checked the [role and spelling services](../../../user/app-manager/README.md#roles-and-spelling).
+Both retained the same SDK, Framework and factory flags as the captures
+above. The new launch policy SHA-256 is
+`691f909e1741bd25395bc745185b975f48b3036f4fcc288898617efedab666d3`.
+
+| Application | Local run | Install SHA-256 prefix | Screens | Guest seconds |
+| --- | --- | --- | ---: | ---: |
+| Contact card v3 | check.vqGLQ5 | 3ff49162a011 | 15 | 116.3 |
+| Google Contacts 3239333 | check.wh7sei | 2b0d72b6af32 | 9 | 222.6 |
+
+Contact card verified both dialer role queries and the absence of
+enabled spell checkers. Its editors also requested the current subtype
+five times. All 14 taps passed. The original Contacts app checked role
+membership once and looked up the default SMS package three times in
+the detail workflow. There was no registered SMS app. Both launches
+completed without missing role or text services or unsupported calls
+to these interfaces. The Play Store dependency in Contacts remains.
+
+The refreshed gallery `suite.kfyoey8p` uses these two captures and
+the six earlier non-contact workflows. The 82 images span three kernel
+binaries and two launch policies. The new 320 MiB kernel SHA-256 is
+`db1bdfe2b1fa1ad247aee3988efa1ef80b26054a630367f2328bbe014d3fef2e`.
+The new 352 MiB kernel SHA-256 is
+`4d25c3bbfad9bf1edf6802c07c4565afc590b578722a5b3b96d38066a4a1f537`.
 
 ## Additional packaging check
 

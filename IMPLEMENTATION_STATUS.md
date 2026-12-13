@@ -2,6 +2,31 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android role and spelling lookups — December 13, 2026
+
+The [offline services](user/app-manager/README.md#roles-and-spelling)
+now support user-zero role availability and ownership queries, SMS
+package lookup and the empty spell checker catalog. The build extracts
+the service methods from four verified jars. Display launches use
+34 manager grants and 32 app grants. The per-profile limit is 40.
+
+- Contact card v3 in `check.vqGLQ5` passed its 14 actions. Ten missing
+  text service messages in the v2 baseline dropped to zero. The editor
+  made five subtype requests.
+- Google Contacts in `check.lnQwal` reached the detail page but logged
+  three unsupported SMS role lookups. The [follow-up capture](docs/milestones/androidbox/APK_MATRIX.md#role-and-spelling-checks)
+  `check.wh7sei` answered all three and verified the list after Back.
+  The report now checks membership before opening the record and a
+  successful default SMS package query after the tap.
+- The two final guest runs took 116.3 and 222.6 seconds respectively.
+  Both released their temporary disks, reaped all 102 workers in total
+  and finished with zero unsupported syscalls, bad addresses, live
+  anonymous pages or open files. The phone image lacks the XR flag
+  package and Contacts still reports the missing Play Store.
+- Host checks passed for 497 kernel tests, 214 script tests, Rust
+  formatting and kernel library Clippy. History reviewed 182 APK runs
+  in 83 groups.
+
 ## Target SDK permission splits — December 13, 2026
 
 The package manager now retains Android's implicit permission bits and
