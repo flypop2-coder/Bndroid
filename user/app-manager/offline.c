@@ -674,13 +674,30 @@ static void clear_tracker(struct network_tracker *t) {
     *t = (struct network_tracker){0};
 }
 
+static bool append_request_id(AParcel *out, const AParcel *body, int32_t at, int32_t id) {
+    int32_t size = AParcel_getDataSize(body);
+    return OK(AParcel_appendFrom(body, out, 0, at)) && OK(AParcel_writeInt32(out, id)) &&
+           (size == at + 4 || OK(AParcel_appendFrom(body, out, at + 4, size - at - 4)));
+}
+
+static bool send_available(const struct session_catalog *c, const struct network_tracker *t) {
+    AParcel *request = NULL, *reply = NULL;
+    bool sent = OK(AIBinder_prepareTransaction(t->callback, &request)) &&
+                append_request_id(request, c->available_message, c->available_id_at, t->id) &&
+                OK(AIBinder_transact(t->callback, MESSENGER_SEND, &request, &reply, FLAG_ONEWAY));
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
+    return sent;
+}
+
 static binder_status_t track_default(struct offline_services *s, const struct package *pkg,
                                      const AParcel *in, AParcel *out) {
     struct network_tracker t = {0};
     struct name name, tag;
     int32_t uid, flags, methods;
-    // Only a passive TRACK_DEFAULT listener for the calling UID. A never-online
-    // session produces no onAvailable/onLost transition. No active requests.
+    // TRACK_DEFAULT is passive. Registration cannot activate a network.
     if (!OK(AParcel_readInt32(in, &uid)) || (uid != -1 && uid != (int32_t)AIBinder_getCallingUid()) ||
         !integer(in, 0) || !integer(in, pkg->catalog.track_default) || !integer(in, 1) ||
         !OK(AParcel_readStrongBinder(in, &t.callback)) || !t.callback || !AIBinder_isRemote(t.callback) ||
@@ -688,6 +705,11 @@ static binder_status_t track_default(struct offline_services *s, const struct pa
         !AIBinder_isRemote(t.owner) || !integer(in, -1) || !OK(AParcel_readInt32(in, &flags)) ||
         (flags & ~1) || !read_name(in, &name, false) || strcmp(name.data, pkg->name) ||
         !read_name(in, &tag, true) || !OK(AParcel_readInt32(in, &methods)) || !END(in)) {
+        clear_tracker(&t);
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
+    const struct session_catalog *c = &pkg->catalog;
+    if (c->network_id && !AIBinder_associateClass(t.callback, s->messenger_type)) {
         clear_tracker(&t);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     }
@@ -704,17 +726,22 @@ static binder_status_t track_default(struct offline_services *s, const struct pa
     }
     t.request = AParcel_create();
     t.id = ++s->last_id;
-    AParcel *body = pkg->catalog.network_request;
-    int32_t size = AParcel_getDataSize(body), at = pkg->catalog.request_id_at;
-    if (!t.request || !OK(AParcel_appendFrom(body, t.request, 0, at)) ||
-        !OK(AParcel_writeInt32(t.request, t.id)) ||
-        !OK(AParcel_appendFrom(body, t.request, at + 4, size - at - 4)) ||
+    int32_t size = AParcel_getDataSize(c->network_request);
+    if (!t.request || !append_request_id(t.request, c->network_request, c->request_id_at, t.id) ||
         !OK(platform_status(out, EX_NONE)) || !OK(AParcel_appendFrom(t.request, out, 0, size))) {
         clear_tracker(&t);
         return STATUS_NO_MEMORY;
     }
+    // The Framework holds its callback lock until requestNetwork returns.
+    // IMessenger delivery is one-way, with the very same request ID.
+    if (c->network_id && !send_available(c, &t)) {
+        clear_tracker(&t);
+        return STATUS_FAILED_TRANSACTION;
+    }
     *slot = t;
     printf("APK_NETWORK_TRACK id=%d uid=%u\n", t.id, AIBinder_getCallingUid());
+    if (c->network_id)
+        printf("APK_NETWORK_AVAILABLE id=%d network=%d uid=%u\n", t.id, c->network_id, AIBinder_getCallingUid());
     return STATUS_OK;
 }
 
@@ -762,44 +789,86 @@ static binder_status_t connectivity(struct offline_services *s, const struct pac
     }
     if (!pkg->catalog.network_state && code != NET_PROXY && code != NET_GLOBAL_PROXY)
         return platform_status(out, EX_SECURITY);
+    const struct session_catalog *c = &pkg->catalog;
+    const AParcel *item = NULL;
+    bool array = false;
     switch (code) {
     case NET_REQUEST:
         return track_default(s, pkg, in, out);
     case NET_RELEASE:
         return release_default(s, in, out);
     case NET_ACTIVE:
-    case NET_INFO:
     case NET_ALL:
+        item = c->network;
+        array = code == NET_ALL;
+        break;
+    case NET_INFO:
     case NET_ALL_INFO:
+        item = c->network_info;
+        array = code == NET_ALL_INFO;
+        break;
+    case NET_ACTIVE_LINK:
+        item = c->link_properties;
+        break;
     case NET_GLOBAL_PROXY:
-        break; // null typed result or empty array
+        break;
     case NET_RESTRICTION:
     case NET_METERED:
         result = 1; // Data Saver disabled. No unmetered link is available.
         break;
     case NET_TYPE:
     case NET_TYPE_INFO:
+    case NET_TYPE_LINK:
     case NET_SUPPORTED:
         TRY(AParcel_readInt32(in, &value));
+        if (c->network_id && value == c->network_type) {
+            if (code == NET_SUPPORTED)
+                result = 1;
+            else if (code == NET_TYPE)
+                item = c->network;
+            else
+                item = code == NET_TYPE_INFO ? c->network_info : c->link_properties;
+        }
         break;
+    case NET_UID_INFO:
     case NET_CAPABILITIES:
     case NET_LINK:
     case NET_PROXY:
         TRY(AParcel_readInt32(in, &present));
-        if (present == 1)
+        if (present == 1) {
+            // The factory Network parcel includes the private DNS bypass
+            // bit after netId. This profile never issues a bypass handle.
             TRY(AParcel_readInt32(in, &value));
-        else if (present != 0)
+            if (!integer(in, 0))
+                return STATUS_BAD_VALUE;
+        } else if (present != 0) {
             return STATUS_BAD_VALUE;
+        }
         if (code == NET_CAPABILITIES &&
             (!read_name(in, &name, false) || strcmp(name.data, pkg->name) || !read_name(in, &tag, true)))
             return STATUS_BAD_VALUE;
+        if (code == NET_UID_INFO && (!integer(in, (int32_t)AIBinder_getCallingUid()) || !integer(in, 0)))
+            return platform_status(out, EX_SECURITY);
+        if (present && c->network_id && value == c->network_id) {
+            if (code == NET_UID_INFO)
+                item = c->network_info;
+            if (code == NET_CAPABILITIES)
+                item = c->capabilities;
+            if (code == NET_LINK)
+                item = c->link_properties;
+        }
         break;
     default:
         return STATUS_UNKNOWN_TRANSACTION;
     }
     if (!END(in))
         return STATUS_BAD_VALUE;
-    return answer(out, result);
+    if (!item)
+        return answer(out, result);
+    TRY(platform_status(out, EX_NONE));
+    if (array)
+        TRY(AParcel_writeInt32(out, 1));
+    return AParcel_appendFrom(item, out, 0, AParcel_getDataSize(item));
 }
 
 // There is no suspend state or physical device. Keep the application's

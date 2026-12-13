@@ -438,6 +438,26 @@ def contacts_proof(text, stage, pid, package):
             and rows == [marker] and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("APK_BOUND "))
 
 
+def network_catalog_proof(text, stage, package):
+    if "network_api" not in package:
+        return ("network_routes" not in stage
+                and not re.search(r"^APK_(?:NETWORK_AVAILABLE|NETWORK_CONNECT|SOCKET_NETWORK) ", text, re.M))
+    from android_tcp import check_policy, routes
+    if (type(package["network_api"]) is not int or package["network_api"] != 1
+            or not package.get("tcp") or stage.get("loopback") != "1"
+            or stage.get("network_state") not in ("0", "1")):
+        return False
+    try:
+        check_policy(package["tcp"])
+    except (ValueError, TypeError):
+        return False
+    if stage["network_state"] == "0":
+        return (stage.get("network_routes") == "0"
+                and not re.search(r"^APK_NETWORK_(TRACK|AVAILABLE|RELEASE) ", text, re.M))
+    addresses = {item["address"] for item in routes(package["tcp"])}
+    return stage.get("network_routes") == str(len(addresses))
+
+
 def catalog_proof(text, package, *, before_frame=False):
     signers = package.get("certificates")
     if (not isinstance(signers, list) or not 1 <= len(signers) <= 16
@@ -475,6 +495,8 @@ def catalog_proof(text, package, *, before_frame=False):
             or ("message=PREVIEW_HEAP " in text and not heap_proof(text, entries[1][0]))
             or not contacts_proof(text, stage, entries[1][0], package)
             or not loopback_proof(text, stage, entries[1][0], package)):
+        return False
+    if not network_catalog_proof(text, stage, package):
         return False
     if any(stage.get(key) != package.get(key) for key in ("timezone", "locale")):
         return False

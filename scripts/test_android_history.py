@@ -27,6 +27,11 @@ class HistoryTests(unittest.TestCase):
         rows = [online, row("check.old", tcp_policy=policy), row("check.offline"),
                 row("check.other", tcp_policy=dict(policy, target="127.0.0.1:9001"))]
         self.assertEqual(history.index(rows, [])["latest"], ["check.mapped", "check.offline", "check.other"])
+        mapped = dict(online, run="check.network", network_api=1,
+                      tcp=dict(online["tcp"], network=dict(callbacks=2, released=2, bound=2)))
+        self.assertEqual(history.index([mapped, *rows], [])["latest"],
+                         ["check.network", "check.mapped", "check.offline", "check.other"])
+        self.assertIn("默认网络回调 2 次 · 指定网络连接 2 次", history.element(mapped, True))
         html = history.element(online, True)
         for fragment in ["TCP 双向传输", "10.0.2.2:8080 → 127.0.0.1:9000", "398 B", "303 B"]:
             self.assertIn(fragment, html)

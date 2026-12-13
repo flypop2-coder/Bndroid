@@ -148,8 +148,12 @@ fn query(bytes: &[u8]) -> Result<Query<'_>, u32> {
     };
     let (mut flags, mut family, mut kind, mut protocol) =
         (number()?, number()?, number()?, number()?);
-    // netId 0 is Android's default network. No alternate networks exist.
-    if fields.next() != Some("0") || fields.next().is_some() {
+    // Both the implicit default and an explicit android.net.Network
+    // select the same immutable per-boot table.
+    let net = fields.next().ok_or(NONAME)?;
+    if (net != "0" && net.parse::<u32>() != Ok(crate::linux_fwmark::NETWORK))
+        || fields.next().is_some()
+    {
         return Err(NONAME);
     }
     if (flags, family, kind, protocol) == (-1, -1, -1, -1) {
@@ -318,6 +322,18 @@ mod tests {
         assert_eq!(bytes[28..32], [10, 0, 1, 187]);
         assert_eq!(bytes[51], 1);
         assert_eq!(bytes[84..92], [2, 0, 1, 187, 127, 0, 0, 1]);
+    }
+
+    #[test]
+    fn explicit_network_uses_the_same_dns_table() {
+        assert_eq!(
+            reply(b"getaddrinfo board.bndroid.test ^ 1024 0 1 0 100\0"),
+            reply(b"getaddrinfo board.bndroid.test ^ 1024 0 1 0 0\0")
+        );
+        assert_eq!(
+            reply(b"getaddrinfo other.bndroid.test ^ 1024 0 1 0 100\0").0,
+            Answer::Rejected
+        );
     }
 
     #[test]

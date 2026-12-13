@@ -372,11 +372,19 @@ certificate enters the APK. The app trusts that issuer for the two
 exact names and disables cleartext traffic. The services share one
 UTF-8 message in memory. No request leaves the Mac.
 
-Sending posts the text to `https://board.bndroid.test/message`.
-Reading uses GET at the same URL. The server replies with a 302 redirect
+For each action the app registers a [default network callback](APK_BINDING.md#virtual-android-network),
+waits for availability, capabilities, link properties and unblocked
+status, then unregisters. It compares the callback to current and
+legacy connectivity queries. It resolves both service names through
+the returned Network and checks them against the two host routes.
+
+Sending posts the text to `https://board.bndroid.test/message`
+using the default URL connection. Reading uses Network.openConnection
+to issue GET at the same URL. The server replies with a 302 redirect
 to `https://read.bndroid.test/messages/<receipt>`. Android follows
-the redirect automatically. Each service requires its own TLS SNI
-name and HTTP Host header.
+the redirect automatically. Both GET sockets must bind to the
+network returned by the callback. Each service requires its own
+TLS SNI name and HTTP Host header.
 
 The capture sends 你好，Bndroid and checks the issued receipt and
 returned text on screen. It compares the three requests, TLS versions,

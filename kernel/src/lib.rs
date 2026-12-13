@@ -39,6 +39,8 @@ pub mod linux_control;
 pub mod linux_dns;
 pub mod linux_fd;
 pub mod linux_fs;
+#[cfg(feature = "apk-tcp")]
+pub mod linux_fwmark;
 pub mod linux_launch;
 pub mod linux_memfd;
 pub mod linux_pages;

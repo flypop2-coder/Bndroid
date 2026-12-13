@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define HANDOFF_VERSION 23
+#define HANDOFF_VERSION 24
 #define OK(expr) ((expr) == STATUS_OK)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
 #define TRY(expr)                                                                                          \
@@ -109,8 +109,11 @@ static void close_catalog(struct session_catalog *c) {
         AParcel_delete(c->empty_accounts);
     close_filter(&c->broadcast[0]);
     close_filter(&c->broadcast[1]);
-    if (c->network_request)
-        AParcel_delete(c->network_request);
+    AParcel *network[] = {c->network_request, c->available_message, c->network, c->network_info,
+                          c->capabilities, c->link_properties};
+    for (size_t i = 0; i < sizeof(network) / sizeof(*network); ++i)
+        if (network[i])
+            AParcel_delete(network[i]);
     for (int32_t i = 0; i < MAX_RESOLUTIONS; ++i) {
         struct intent_resolution *entry = &c->resolution[i];
         if (entry->route) {
@@ -380,6 +383,35 @@ static bool take_receivers(struct session_catalog *c, const AParcel *in, bool sc
     return true;
 }
 
+static bool take_network_item(const AParcel *in, AParcel **item) {
+    return take_item(in, item) && AParcel_getDataSize(*item) <= 4096 &&
+           OK(AParcel_setDataPosition(*item, 0)) && integer(*item, 1);
+}
+
+static bool take_network_template(const AParcel *in, AParcel **item, int32_t *at) {
+    return OK(AParcel_readInt32(in, at)) && *at >= 4 && !(*at & 3) && take_network_item(in, item) &&
+           *at <= AParcel_getDataSize(*item) - 4 && OK(AParcel_setDataPosition(*item, *at)) &&
+           integer(*item, 1);
+}
+
+static bool take_network(struct session_catalog *c, const AParcel *in, bool screen) {
+    if (!OK(AParcel_readInt32(in, &c->track_default)) || c->track_default <= 0 ||
+        !take_network_template(in, &c->network_request, &c->request_id_at) ||
+        !OK(AParcel_readInt32(in, &c->network_id)))
+        return false;
+    if (!c->network_id)
+        return true;
+    // One virtual network. The immutable kernel route table remains the
+    // authority for every socket, independent of these display records.
+    return screen && c->loopback && !c->contact_grants && c->network_id == 100 &&
+           OK(AParcel_readInt32(in, &c->network_type)) && c->network_type == 18 &&
+           take_network_item(in, &c->network) && AParcel_getDataSize(c->network) == 12 &&
+           integer(c->network, c->network_id) && integer(c->network, 0) &&
+           take_network_item(in, &c->network_info) &&
+           take_network_item(in, &c->capabilities) && take_network_item(in, &c->link_properties) &&
+           take_network_template(in, &c->available_message, &c->available_id_at);
+}
+
 static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
     struct string name;
     int32_t granted;
@@ -398,12 +430,10 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
     if (!OK(AParcel_readInt32(in, &granted)) || (granted != 0 && granted != 1))
         return false;
     c->network_state = granted == 1;
-    if (granted &&
-        (!OK(AParcel_readInt32(in, &c->track_default)) || c->track_default <= 0 ||
-         !OK(AParcel_readInt32(in, &c->request_id_at)) || !take_item(in, &c->network_request) ||
-         c->request_id_at < 4 || (c->request_id_at & 3) || AParcel_getDataSize(c->network_request) > 4096 ||
-         c->request_id_at > AParcel_getDataSize(c->network_request) - 4))
+    if (granted && !take_network(c, in, screen)) {
+        printf("APK_CATALOG_REJECTED field=network at=%d\n", AParcel_getDataPosition(in));
         return false;
+    }
     if (!OK(AParcel_readInt32(in, &c->resolution_count)) || c->resolution_count < 1 ||
         c->resolution_count > MAX_RESOLUTIONS)
         return false;

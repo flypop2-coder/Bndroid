@@ -84,6 +84,8 @@ pub fn write(file: &FileRef, bytes: &[u8]) -> Result<u64, i64> {
                 crate::linux_tcp::resolve(state, bytes)?;
                 return Ok(bytes.len() as u64);
             }
+            #[cfg(feature = "apk-tcp")]
+            bndroid_kernel::linux_control::Stream::Fwmark => return Err(95),
             bndroid_kernel::linux_control::Stream::Property => {}
         }
         if state.request.len() + bytes.len() > 256 {

@@ -48,7 +48,13 @@ pub(super) fn connect(frame: *mut TrapFrame, r: &[u64; 31], f: FileRef) -> *mut 
             None => local::timeout(&f, true)?,
         };
         if saved.is_none() {
-            poll::with(|h| h.bridge_connect(id, &bytes))?;
+            let network = poll::with(|h| {
+                h.bridge_connect(id, &bytes)?;
+                h.tcp_option(id, 1, 36, None)
+            })?;
+            if network != 0 {
+                crate::kprintln!("APK_NETWORK_CONNECT socket={} id={}", id, network);
+            }
         }
         if f.flags() & 0x800 != 0 {
             return Err(115);

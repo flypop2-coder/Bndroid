@@ -491,18 +491,12 @@ permission checks. The offline report rechecks those records.
 
 ## Offline system services
 
-The launcher uses QEMU with no network adapter. A granted application
-can query ConnectivityManager and see the actual disconnected state.
-There are no active Android networks, external interfaces, routes or proxies.
-The optional [TCP mapping](#one-tcp-service) operates at the socket layer
-and does not register a network with ConnectivityManager.
+The launcher uses QEMU without a network adapter. By default, an
+application with ACCESS_NETWORK_STATE sees a disconnected guest.
+ConnectivityManager returns no networks or proxies. Users can opt in to
+a [virtual network](#virtual-android-network) by mapping TCP services.
 TrafficStats excludes private loopback and reports [mapped stream bytes](#traffic-accounting).
 Sessions without a mapping return zero.
-The app may register up to 16 simultaneous default network callbacks.
-Each listener retains its Binder identities and an Android NetworkRequest
-with a fresh request ID. An exact release drops only the corresponding
-entry. All entries expire on process teardown. There is no transition
-to connected or active network request.
 
 The Counter checks a declared normal permission, queries current and
 legacy network APIs and registers and releases two callbacks. The Notes
@@ -638,6 +632,46 @@ compares the guest's permission, policy, connection and byte counters
 with the host record. Closed sockets may leave data in flight.
 A verified mapping with no traffic does not establish an exchange.
 
+## Virtual Android network
+
+With one or more mappings, a trusted app declaring INTERNET and
+ACCESS_NETWORK_STATE can query the session through ConnectivityManager.
+Android exposes one metered virtual test network (ID 100). Its link
+properties list `bntcp0`, the local address 10.0.2.15/32 and a /32
+route for each distinct virtual service address. App code sees no host
+addresses behind a mapping. The kernel separately enforces the exact
+ports. There is no default IP route, proxy or system DNS server. The
+network claims neither INTERNET nor VALIDATED. Apps that require those
+capabilities or a particular radio type can still stay offline.
+
+The [package stage](../../../user/app-manager/java/NetworkStage.java)
+uses the installed Android classes to encode the active network,
+NetworkInfo, NetworkCapabilities and LinkProperties. Current and legacy
+queries read the same snapshot. Null, unknown or mismatched network
+and type lookups yield no match. The service checks the calling UID
+for per-UID queries. Without ACCESS_NETWORK_STATE, connection-state
+queries and listener registrations remain denied. INTERNET alone
+continues to allow authorized socket access.
+
+Up to 16 simultaneous default listeners can register. Each receives
+a distinct NetworkRequest. In mapped sessions the manager sends
+CALLBACK_AVAILABLE by IMessenger with the matching request, network,
+capabilities and link properties. Android's callback handler delivers
+availability, capabilities, link properties and unblocked status.
+Unregister compares the full request and drops both retained Binder
+objects. Remaining listeners expire at teardown. The network lasts
+for one guest session. There is no handover, radio discovery, active
+network acquisition or validation probe.
+
+Both the default resolver and Network.getByName use the same table.
+Network.openConnection can use Network.getSocketFactory to bind a
+TCP socket. The [socket selector](../../../kernel/src/linux_fwmark.rs)
+accepts the Android 16 libnetd_client request over a private fwmarkd
+control socket. It interprets one descriptor from the calling process,
+records the selected network on that socket and rejects other network
+IDs. No descriptor is transferred to a host process. The actual connect
+still has to match the immutable route table.
+
 ## Traffic accounting
 
 The app manager's Android netstats service reads one kernel snapshot
@@ -682,12 +716,11 @@ The mapping controls the destination socket, not the content of requests.
 In the mapped profile Bionic can connect to `/dev/socket/dnsproxyd`
 with the same INTERNET decision as stream creation. The
 [resolver](../../../kernel/src/linux_dns.rs) handles a bounded
-getaddrinfo exchange on the default network. It returns each configured
+getaddrinfo exchange on the implicit or selected network. It returns each configured
 name’s virtual address and loopback addresses for localhost. All other names
 fail locally. The guest cannot initiate a host DNS lookup. The bridge
 still checks the destination port separately. Reverse DNS, UDP, general
-IP routing, discovery and alternate networks are unavailable. Apps
-that require a connected Android network may stay offline.
+IP routing, discovery and alternate networks are unavailable.
 
 The launcher imports the [system CA directory](../../../scripts/android_cacerts.py)
 from the same local factory Conscrypt APEX as the boot jar. It records

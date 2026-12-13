@@ -83,6 +83,8 @@ struct Options {
     keepalive: bool,
     nodelay: bool,
     v6only: bool,
+    #[cfg(feature = "apk-tcp")]
+    network: u32,
 }
 
 pub(super) struct State {
@@ -199,6 +201,21 @@ impl Hub {
         });
         Ok(())
     }
+    #[cfg(feature = "apk-tcp")]
+    pub fn bind_network(&mut self, id: u64, network: u32) -> Result<(), i64> {
+        if network != 0
+            && (network != crate::linux_fwmark::NETWORK
+                || self.bridge_routes().entries().is_empty())
+        {
+            return Err(64);
+        }
+        let socket = self.inet_mut(id)?;
+        if socket.connected() || socket.backlog != 0 {
+            return Err(106);
+        }
+        socket.options.network = network;
+        Ok(())
+    }
     pub fn tcp_option(
         &mut self,
         id: u64,
@@ -217,6 +234,8 @@ impl Hub {
                 (1, 4) => Some(0), // no deferred errors
                 (1, 7 | 8) => Some(LOCAL_CAPACITY as i32),
                 (1, 30) => Some(i32::from(s.backlog > 0)),
+                #[cfg(feature = "apk-tcp")]
+                (1, 36) => Some(s.options.network as i32), // SO_MARK
                 (1, 38) => Some(6),
                 (1, 39) => Some(i32::from(s.domain)),
                 _ => None,

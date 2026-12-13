@@ -303,7 +303,7 @@ public final class PackageStage {
 
     // The platform Binder window is shared with other transactions. Split large
     // catalogs only at complete record boundaries, never inside an FD or Binder.
-    private static final int HANDOFF_VERSION = 23;
+    private static final int HANDOFF_VERSION = 24;
     private static final int PART_BYTES = 512 * 1024;
 
     private static void publishParts(IBinder manager, Parcel data, List<Integer> boundaries) throws Exception {
@@ -465,7 +465,7 @@ public final class PackageStage {
             Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
                     spec.getProperty("signer_sha256"), mainFilters, declared, routes,
-                    "1".equals(spec.getProperty("temporary_contacts")));
+                    "1".equals(spec.getProperty("temporary_contacts")), spec.getProperty("tcp_addresses"));
             Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
             Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
@@ -483,6 +483,7 @@ public final class PackageStage {
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
                     + " aconfig=" + flags
                     + " network_state=" + (catalog.networkState ? 1 : 0)
+                    + (spec.containsKey("tcp_addresses") ? " network_routes=" + catalog.networkRoutes : "")
                     + " loopback=" + (catalog.loopback ? 1 : 0)
                     + " contact_grants=" + catalog.contactGrants
                     + (spec.containsKey("vcard_sha256") ? " vcard=" + spec.getProperty("vcard_sha256") : "")

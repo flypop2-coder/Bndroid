@@ -387,6 +387,46 @@ def compare(guest, host):
             and guest["sent"] >= host["sent"] and guest["received"] <= host["received"])
 
 
+def network_proof(text, package):
+    """Cross-check default listener IDs and network-bound guest sockets."""
+    events = [line for line in text.splitlines() if line.startswith(("APK_NETWORK_", "APK_SOCKET_NETWORK "))]
+    if "network_api" not in package:
+        # Mapped guests before the virtual network could already register
+        # and release passive listeners while offline.
+        require(not any(s.startswith(("APK_NETWORK_AVAILABLE ", "APK_NETWORK_CONNECT ",
+                                      "APK_SOCKET_NETWORK ")) for s in events))
+        return None
+    require(type(package["network_api"]) is int and package["network_api"] == 1)
+    active, delivered, marked, bound = set(), set(), set(), set()
+    for line in events:
+        if match := re.fullmatch(r"APK_NETWORK_(TRACK|AVAILABLE|RELEASE) id=([1-9][0-9]*)( network=100)? uid=([0-9]+)", line):
+            kind, key, network, uid = match.groups()
+            require(uid == str(package["uid"]) and bool(network) == (kind == "AVAILABLE"))
+            if kind == "TRACK":
+                require(key not in active and key not in delivered and len(active) < 16)
+                active.add(key)
+            elif kind == "AVAILABLE":
+                require(key in active and key not in delivered)
+                delivered.add(key)
+            else:
+                require(key in active and key in delivered)
+                active.remove(key)
+        else:
+            match = re.fullmatch(r"APK_(SOCKET_NETWORK|NETWORK_CONNECT) socket=([1-9][0-9]*) id=(0|100)", line)
+            require(match)
+            kind, key, net = match.groups()
+            if kind == "NETWORK_CONNECT":
+                require(key in marked and net == "100" and key not in bound)
+                bound.add(key)
+            elif net == "100":
+                marked.add(key)
+            else:
+                marked.discard(key)
+    # The manager drops any retained listeners at process teardown.
+    require(active <= delivered)
+    return dict(callbacks=len(delivered), released=len(delivered) - len(active), bound=len(bound))
+
+
 def proof(text, package, host):
     policy = package.get("tcp")
     records = [s for s in text.splitlines() if s.startswith(("APK_TCP_", "APK_RESOLVER"))]
@@ -416,6 +456,9 @@ def proof(text, package, host):
     usage = actual.pop("routes", None) if multi else None
     compare(guest, actual)
     result = dict(policy=policy, guest=guest, host=actual)
+    network = network_proof(text, package)
+    if network is not None:
+        result["network"] = network
     if names:
         row = re.fullmatch(r"APK_RESOLVER name=(\S+) mapped=([0-9]+) local=([0-9]+) rejected=([0-9]+)",
                            records[len(expected)])

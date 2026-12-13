@@ -457,7 +457,13 @@ for interface, methods in {
         "checkDeviceIdentifierAccess": ("LEGACY_IDENTIFIER", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)I"),
         "checkPhoneNumberAccess": ("LEGACY_PHONE", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)I"),
     },
+    "android/os/IMessenger": {
+        "send": ("MESSENGER_SEND", "(Landroid/os/Message;)V"),
+    },
     "android/net/IConnectivityManager": {
+        "getActiveLinkProperties": ("NET_ACTIVE_LINK", "()Landroid/net/LinkProperties;"),
+        "getLinkPropertiesForType": ("NET_TYPE_LINK", "(I)Landroid/net/LinkProperties;"),
+        "getNetworkInfoForUid": ("NET_UID_INFO", "(Landroid/net/Network;IZ)Landroid/net/NetworkInfo;"),
         "getEnabledConnectivityManagerFeatures": ("NET_FEATURES", "()J"),
         "getActiveNetwork": ("NET_ACTIVE", "()Landroid/net/Network;"),
         "getActiveNetworkInfo": ("NET_INFO", "()Landroid/net/NetworkInfo;"),

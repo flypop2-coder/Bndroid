@@ -80,7 +80,8 @@ def index(rows, skipped):
                                           "framework_sha256", "build", "locale", "timezone")) + (
             row.get("flow_sha256"), (row.get("aconfig") or {}).get("files_sha256"),
             (row.get("app_files") or {}).get("slot"),
-            json.dumps(row.get("tcp_policy"), sort_keys=True), (row.get("cacerts") or {}).get("files_sha256"),
+            json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
+            (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
         if identity in groups:
@@ -111,6 +112,8 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if "Network.openConnection" in checks:
+        return "系统网络回调与 HTTPS 跳转"
     if "HTTPS redirect" in checks:
         return "跨域 HTTPS 与流量核对"
     if "HTTPS" in checks:
@@ -159,6 +162,8 @@ def element(row, latest):
                         f" · 接收 {service['guest']['received']} B")
             if service["host"].get("failed"):
                 details += f" · 失败 {service['host']['failed']} 次"
+        if net := tcp.get("network"):
+            details += f" · 默认网络回调 {net['callbacks']} 次 · 指定网络连接 {net['bound']} 次"
         if row.get("tls"):
             details += " · " + " / ".join(row["tls"])
         if resolver := tcp.get("resolver"):

@@ -109,7 +109,7 @@ def plan(digest, token):
 
 def capture(row, summary):
     package = summary["package"]
-    return (row.get("package") == PACKAGE and row.get("version") in (2, 3)
+    return (row.get("package") == PACKAGE and row.get("version") in (2, 3, 4)
             and row.get("component") == ENTRY and package.get("signer_sha256") == CERT
             and routes(package.get("tcp") or {})[0].get("name") == NAME and "flow" in row["checks"])
 
@@ -146,8 +146,30 @@ def verify(row, summary, evidence, log):
     else:
         verify_redirect(tcp, records, events, count)
         row["tls"] = [event[3] for event in events]
+        if row["version"] == 4:
+            verify_network(tcp, log, pid)
+            row["checks"].append("Network.openConnection")
         row["checks"].extend(["HTTPS redirect", "TrafficStats"])
     row["checks"].append("HTTPS")
+
+
+def verify_network(tcp, log, pid):
+    sample = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-network "
+              "message=AVAILABLE network=100 interface=bntcp0 hosts=2 default=1 legacy=1 callbacks=4 validated=0")
+    lines = log.splitlines()
+    lifecycle = ("APK_NETWORK_TRACK ", "APK_NETWORK_AVAILABLE ", "APK_NETWORK_RELEASE ")
+    observed = [s for s in lines if "tag=bndroid-network " in s or s.startswith(lifecycle)]
+    expected = []
+    for key in (1, 2):
+        expected.extend([f"APK_NETWORK_TRACK id={key} uid=10000",
+                         f"APK_NETWORK_AVAILABLE id={key} network=100 uid=10000",
+                         f"APK_NETWORK_RELEASE id={key} uid=10000", sample])
+    post, get = "message=HTTPS_OK method=POST", "message=HTTPS_OK method=GET"
+    if (tcp.get("network") != dict(callbacks=2, released=2, bound=2)
+            or observed != expected or "APK_CONNECTIVITY_UNSUPPORTED" in log
+            or not log.index(sample) < log.index(post) < log.rindex(sample)
+            < log.index("APK_NETWORK_CONNECT ") < log.rindex("APK_NETWORK_CONNECT ") < log.index(get)):
+        raise ValueError("未确认 Android 默认网络回调或指定网络的 HTTPS 请求。")
 
 
 def verify_redirect(tcp, records, events, count):
@@ -191,9 +213,10 @@ def launch(root, env, capture, run):
                        env=dict(env, BNDROID_ART_PROBE_DIR=work), check=True, timeout=120)
         apk = Path(work) / "relay.apk"
         info = inspect_apk(apk, env)
-        if (info["package"] != PACKAGE or info["version"] != 3 or info["default"] != ENTRY
+        if (info["package"] != PACKAGE or info["version"] != 4 or info["default"] != ENTRY
                 or info["issues"] or info["signers"] != [CERT]
-                or "android.permission.INTERNET" not in info["permissions"]):
+                or not {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"}
+                <= set(info["permissions"])):
             raise ValueError("留言板安装包未通过核对。")
         messages = Messages()
         with Board(Path(work), NAME, messages) as server, Board(Path(work), READER, messages) as reader:
@@ -226,5 +249,5 @@ def launch(root, env, capture, run):
                 verify(row, summary, evidence, (folder / "serial.log").read_text(errors="replace"))
                 (folder / "relay.json").write_text(json.dumps(evidence) + "\n")
                 print(f"已核对域名解析、{row['cacerts']['count']} 张系统证书、"
-                      f"跨域跳转、流量和留言回执。三次 HTTPS 连接使用 {'、'.join(row['tls'])}。")
+                      f"默认网络回调、指定网络连接、跨域跳转、流量和留言回执。三次 HTTPS 连接使用 {'、'.join(row['tls'])}。")
             return folder

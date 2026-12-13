@@ -70,11 +70,15 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
         let stream = match &path[..end] {
             b"/dev/socket/property_service" => Stream::Property,
             #[cfg(feature = "apk-tcp")]
-            b"/dev/socket/dnsproxyd" => {
+            name @ (b"/dev/socket/dnsproxyd" | b"/dev/socket/fwmarkd") => {
                 if !process::with_linux_files(|t| t.loopback == Some(true)) {
                     return Err(13);
                 }
-                Stream::Resolver
+                if name == b"/dev/socket/fwmarkd" {
+                    Stream::Fwmark
+                } else {
+                    Stream::Resolver
+                }
             }
             _ => return Err(2),
         };
@@ -94,6 +98,44 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
     socket.connect_log()?;
     Ok(0)
 }
+#[cfg(feature = "apk-tcp")]
+#[inline(never)]
+fn fwmark(fd: u64, address: u64, flags: u64) -> Result<u64, i64> {
+    use bndroid_kernel::linux_control::{Kind, Stream};
+    use bndroid_kernel::{linux_fwmark, linux_poll};
+    let service = file(fd)?;
+    if !matches!(service.target(), Target::Control(Kind::Property)) || flags != 0 {
+        return Err(95);
+    }
+    if !process::with_linux_files(|t| t.loopback == Some(true)) {
+        return Err(13);
+    }
+    service.control().with(|state| {
+        if state.stream != Some(Stream::Fwmark) {
+            return Err(95);
+        }
+        if state.response.is_some() || service.socket_write_closed() {
+            return Err(32);
+        }
+        let (request, length) = linux_fwmark::receive(address, input)?;
+        let socket = file(request.fd)?;
+        if !socket.is_tcp() {
+            return Err(88);
+        }
+        let id = socket.poll().ok_or(EBADF)?.id;
+        let mut response = alloc::vec::Vec::new();
+        response.try_reserve_exact(4).map_err(|_| 12)?;
+        let status = linux_poll::with(|h| request.apply(h, id));
+        if status.is_ok() && request.command == 2 {
+            crate::kprintln!("APK_SOCKET_NETWORK socket={} id={}", id, request.network);
+        }
+        let result = status.map_or_else(|err| -(err as i32), |_| 0i32);
+        response.extend_from_slice(&result.to_le_bytes());
+        state.response = Some(response);
+        Ok(length)
+    })
+}
+
 #[cfg(feature = "art-runtime")]
 fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
     let socket = file(r[0])?;
@@ -343,6 +385,8 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         208 | 209 => socket_option(r),
         #[cfg(feature = "art-runtime")]
         210 => file(r[0]).and_then(|socket| socket.shutdown(r[1])),
+        #[cfg(feature = "apk-tcp")]
+        211 => fwmark(r[0], r[1], r[2]),
         222 if r[3] & 0x20 == 0 => mmap_file(r[..6].try_into().unwrap()),
         233 => {
             process::with_current_linux_address_space(|space| space.linux_madvise(r[0], r[1], r[2]))

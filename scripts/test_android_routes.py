@@ -95,6 +95,59 @@ class RoutesTests(unittest.TestCase):
                     tcp.serve(b, [("127.0.0.1", 9000), ("127.0.0.1", 9001)])
                 stream.assert_not_called()
 
+    def test_network_state_is_separate_from_socket_permission(self):
+        from android_catalog import network_catalog_proof
+        policy = config([*SPECS, "read.bndroid.test:8443=127.0.0.1:8001"])
+        stage = dict(loopback="1", network_state="1", network_routes="2")
+        package = dict(policy, network_api=1)
+        self.assertTrue(network_catalog_proof("", stage, package))
+        self.assertFalse(network_catalog_proof("", stage, policy))
+        for change in [dict(loopback="0"), dict(network_state="0"), dict(network_routes="3")]:
+            self.assertFalse(network_catalog_proof("", dict(stage, **change), package))
+        hidden = dict(stage, network_state="0", network_routes="0")
+        self.assertTrue(network_catalog_proof("", hidden, package))
+        self.assertFalse(network_catalog_proof("APK_NETWORK_TRACK id=1 uid=10000", hidden, package))
+        self.assertFalse(network_catalog_proof("APK_NETWORK_AVAILABLE id=1 network=100 uid=10000", {}, {}))
+
+    def test_network_callback_and_explicit_socket_evidence(self):
+        package = dict(uid=10000, network_api=1)
+        events = ["APK_NETWORK_TRACK id=1 uid=10000", "APK_NETWORK_AVAILABLE id=1 network=100 uid=10000",
+                  "APK_NETWORK_RELEASE id=1 uid=10000", "APK_SOCKET_NETWORK socket=7 id=100",
+                  "APK_NETWORK_CONNECT socket=7 id=100"]
+        log = "\n".join(events)
+        self.assertEqual(tcp.network_proof(log, package), dict(callbacks=1, released=1, bound=1))
+        self.assertEqual(tcp.network_proof("\n".join(events[:2]), package)["released"], 0)
+        self.assertIsNone(tcp.network_proof(events[0] + "\n" + events[2], {}))
+        with self.assertRaises(ValueError):
+            tcp.network_proof(log, {})
+        for bad in [log.replace("network=100", "network=101"), log.replace("RELEASE id=1", "RELEASE id=2"),
+                    log.replace("uid=10000", "uid=10001"), log.replace("CONNECT socket=7", "CONNECT socket=8"),
+                    log.replace(events[1], ""), log.replace(events[3], ""), log + "\n" + events[-1],
+                    log.replace(events[3], events[3] + "\nAPK_SOCKET_NETWORK socket=7 id=0")]:
+            with self.assertRaises(ValueError):
+                tcp.network_proof(bad, package)
+
+    def test_relay_requires_framework_delivery_and_both_bound_connections(self):
+        sample = ("ANDROID_LOG pid=9 buffer=0 priority=4 tag=bndroid-network message=AVAILABLE "
+                  "network=100 interface=bntcp0 hosts=2 default=1 legacy=1 callbacks=4 validated=0")
+        events = []
+        for key in (1, 2):
+            events += [f"APK_NETWORK_TRACK id={key} uid=10000", f"APK_NETWORK_AVAILABLE id={key} network=100 uid=10000",
+                       f"APK_NETWORK_RELEASE id={key} uid=10000", sample]
+            if key == 1:
+                events.append("message=HTTPS_OK method=POST")
+        for key in (4, 5):
+            events += [f"APK_SOCKET_NETWORK socket={key} id=100", f"APK_NETWORK_CONNECT socket={key} id=100"]
+        log = "\n".join(events + ["message=HTTPS_OK method=GET"])
+        network = tcp.network_proof(log, dict(uid=10000, network_api=1))
+        relay.verify_network(dict(network=network), log, "9")
+        for bad in [log.replace("callbacks=4", "callbacks=2"), log.replace("pid=9", "pid=3"),
+                    log.replace("hosts=2", "hosts=1"), log.replace("validated=0", "validated=1")]:
+            with self.assertRaises(ValueError):
+                relay.verify_network(dict(network=network), bad, "9")
+        with self.assertRaises(ValueError):
+            relay.verify_network(dict(network=dict(network, bound=1)), log, "9")
+
     def test_history_and_byte_counts_match_each_route(self):
         package = config(SPECS)
         usage = [dict(attempts=n, connected=n, failed=0, sent=n*200, received=n*400, closed=n)

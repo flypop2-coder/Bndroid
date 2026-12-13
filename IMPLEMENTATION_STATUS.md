@@ -2,6 +2,54 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android network discovery and socket selection — December 13, 2026
+
+An APK with INTERNET, ACCESS_NETWORK_STATE and at least one TCP mapping
+can now see a [virtual Android network](docs/milestones/androidbox/APK_BINDING.md#virtual-android-network).
+Package handoff v24 carries the Framework-generated network objects and
+a default callback template. The manager checks each request and
+delivers one availability message to each default listener. The
+installed Android 16 Network parcel includes a private DNS bypass
+field. The manager requires the ordinary non-bypass form. The kernel
+accepts explicit DNS and TCP selection for the same pinned endpoints
+as the default connection.
+
+The first guest rejected the shorter Network parcel assumption during
+installation. After aligning the decoder with the factory DEX,
+[message board v4](docs/milestones/androidbox/APK_MATRIX.md#default-network-callbacks-and-explicit-https-sockets)
+completed in `check.OszEGK`. The app received two sets of callbacks
+on the main Looper. It used a default HTTPS connection to send a
+message and Network.openConnection to read it. Two explicitly bound
+sockets carried the read request and the cross-host redirect. The
+kernel recorded five permitted name lookups and two rejected ones.
+Both host services and Android agreed on the message and byte counts.
+All three connections negotiated TLS 1.3.
+
+The unmapped Counter v29 capture in `check.5DTjNJ` retained the
+offline state. Two default listeners registered and released without
+availability events. Private IPv4 and IPv6 streams worked and the
+13-screen navigation flow passed. Both successful Android 16 HVF guests
+reported zero unsupported system calls, bad addresses and live native
+handles. The temporary disks were released. XR flags remain unavailable.
+
+The virtual link does not provide general Internet access or advertise
+Internet validation. No public endpoint, UDP traffic, radio network,
+active network acquisition or change of default network was tested.
+
+Formatting, 513 kernel tests, strict Clippy and 244 Python tests passed.
+The checks include the socket selection request, invalid network IDs,
+permitted and rejected DNS, missing callbacks and mismatched socket IDs.
+
+```sh
+cargo fmt -p bndroid-kernel -- --check
+cargo test -p bndroid-kernel --lib --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint
+cargo clippy -p bndroid-kernel --lib --tests --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint -- -D warnings
+python3 -m unittest discover -s scripts -p 'test_*.py'
+./Bndroid.command --demo relay --capture
+./Bndroid.command --demo counter --capture
+./Bndroid.command --history
+```
+
 ## Multiple Android services and byte counts — December 13, 2026
 
 A trusted APK declaring INTERNET can use [up to 16 TCP mappings](docs/milestones/androidbox/APK_BINDING.md#multiple-services)

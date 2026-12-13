@@ -16,6 +16,8 @@ pub enum Stream {
     Property,
     #[cfg(feature = "apk-tcp")]
     Resolver,
+    #[cfg(feature = "apk-tcp")]
+    Fwmark,
 }
 #[derive(Default)]
 pub struct State {

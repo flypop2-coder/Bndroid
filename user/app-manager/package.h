@@ -110,8 +110,10 @@ struct session_catalog {
     int32_t local_service_count;
     struct service_target *local_services;
     AParcel *compatibility;
-    int32_t track_default, request_id_at;
-    AParcel *network_request;
+    int32_t track_default, request_id_at, available_id_at;
+    int32_t network_id, network_type;
+    AParcel *network_request, *available_message;
+    AParcel *network, *network_info, *capabilities, *link_properties;
     int32_t resolution_count;
     struct intent_resolution resolution[MAX_RESOLUTIONS];
     AParcel *packages, *applications, *source, *features;

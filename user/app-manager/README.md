@@ -120,7 +120,7 @@ same defaults for [target SDK permission splits](../../docs/milestones/androidbo
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 23 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 24 handoff includes a verified [session catalog](java/SessionCatalog.java).
 For larger apps [PackageStage](java/PackageStage.java) splits the completed
 handoff at record boundaries, including between complete Activity
 destinations. Each part carries up to 512 KiB. The manager
@@ -187,9 +187,14 @@ isolated service, restart after process death or cross-app connection.
 TrafficStats and ConnectivityManager in a guest with no network adapter.
 Only the manager may publish those endpoints. The attached application
 may discover them, subject to its manifest grant for network state.
-The catalog holds a Framework-encoded default request template when the
-app has that grant. Each listener uses a distinct ID. Release compares
-the full flat request before dropping the retained Binder objects.
+The [network stage](java/NetworkStage.java) encodes a default request
+template when the app has that grant. Each listener uses a distinct ID.
+Release compares the full request before dropping the retained Binder
+objects. In [mapped sessions](../../docs/milestones/androidbox/APK_BINDING.md#virtual-android-network)
+the catalog also holds a Network, NetworkInfo, NetworkCapabilities,
+LinkProperties and an IMessenger callback template. The manager patches
+the matching request ID into the callback before one-way delivery.
+The kernel remains responsible for every socket destination.
 
 The package stage sends a separate decision for the normal INTERNET
 permission. After verifying the Looper callback the manager issues

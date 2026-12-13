@@ -142,6 +142,26 @@ binaries and two launch policies. The new 320 MiB kernel SHA-256 is
 The new 352 MiB kernel SHA-256 is
 `4d25c3bbfad9bf1edf6802c07c4565afc590b578722a5b3b96d38066a4a1f537`.
 
+## Default network callbacks and explicit HTTPS sockets
+
+[Message board](APK_PREVIEW.md#local-message-board) v4 in
+`check.OszEGK` queried the [virtual Android network](APK_BINDING.md#virtual-android-network)
+through Android 16 ConnectivityManager. Both actions registered and
+released a default listener. The main Looper received availability,
+capabilities, link properties and unblocked status in order. Modern
+and legacy lookups agreed on a connected, metered test network.
+The app confirmed that neither INTERNET nor VALIDATED was advertised.
+It resolved both host names and matched them to the two /32 routes.
+
+The POST used the default URL connection. The read action used
+Network.openConnection on the Network from the second callback.
+The kernel recorded explicit selection of network 100 on sockets 23
+and 28 before the GET and its cross-host redirect. The servers reported
+200, 302 and 200 over TLS 1.3. TrafficStats and both sides of the
+bridge agreed on 2,576 bytes sent and 5,284 received. Three screens
+captured the initial state, receipt and final text. This checks a
+fixed pair of local services on a single virtual link.
+
 ## HTTPS redirect and Android traffic counts
 
 [Message board](APK_PREVIEW.md#local-message-board) v3

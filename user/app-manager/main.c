@@ -596,7 +596,9 @@ static bool start_offline_services(struct manager *m) {
     s->legacy = endpoint(m, "android.permission.ILegacyPermissionManager", offline_transaction);
     s->stats = endpoint(m, "android.net.INetworkStatsService", offline_transaction);
     s->connectivity = endpoint(m, "android.net.IConnectivityManager", offline_transaction);
-    return s->ops && s->legacy && s->stats && s->connectivity && m->api.add(s->ops, "appops") == EX_NONE &&
+    s->messenger_type = AIBinder_Class_define("android.os.IMessenger", create, destroy, unused);
+    return s->ops && s->legacy && s->stats && s->connectivity && s->messenger_type &&
+           m->api.add(s->ops, "appops") == EX_NONE &&
            m->api.add(s->legacy, "legacy_permission") == EX_NONE &&
            m->api.add(s->stats, "netstats") == EX_NONE &&
            m->api.add(s->connectivity, "connectivity") == EX_NONE;

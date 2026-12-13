@@ -15,8 +15,6 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
-import android.net.NetworkCapabilities;
-import android.net.NetworkRequest;
 import android.os.BatteryManager;
 import android.os.Environment;
 import android.os.Parcel;
@@ -44,6 +42,8 @@ final class SessionCatalog {
     final List<FeatureInfo> features = new ArrayList<>();
     final String signers;
     boolean networkState, loopback, wakeLock, syncSettings, syncStats;
+    private final String tcpAddresses;
+    int networkRoutes;
     ProviderInfo contacts;
     int contactGrants;
     private final Set<String> components;
@@ -54,7 +54,9 @@ final class SessionCatalog {
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
 
     SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters,
-                   Set<String> declared, ActivityRoutes routes, boolean temporaryContacts) throws Exception {
+                   Set<String> declared, ActivityRoutes routes, boolean temporaryContacts,
+                   String tcpAddresses) throws Exception {
+        this.tcpAddresses = tcpAddresses;
         this.routes = routes;
         components = declared;
         this.mainFilters = mainFilters;
@@ -85,6 +87,8 @@ final class SessionCatalog {
         if (history == null || history.length < 1 || history.length > 16)
             throw new IllegalStateException("Unsupported signing history");
         readPermissions(pkg);
+        if (tcpAddresses != null && (!screen || !loopback || temporaryContacts))
+            throw new IllegalStateException("Network policy requires an authorized screen app");
         if (temporaryContacts) enableContacts(pkg);
     }
 
@@ -276,40 +280,6 @@ final class SessionCatalog {
         data.setDataPosition(end);
     }
 
-    // Ask Android to encode a TRACK_DEFAULT request. Locate the requestId by
-    // varying only that field, so the manager need not decode NetworkCapabilities.
-    private static void writeDefaultRequest(Parcel data) throws Exception {
-        Class<?> type = Class.forName("android.net.NetworkRequest$Type");
-        Object track = type.getField("TRACK_DEFAULT").get(null);
-        java.lang.reflect.Constructor<NetworkRequest> create = NetworkRequest.class.getConstructor(
-                NetworkCapabilities.class, int.class, int.class, type);
-        NetworkCapabilities caps = NetworkCapabilities.class.getConstructor().newInstance();
-        Parcel first = Parcel.obtain(), second = Parcel.obtain();
-        try {
-            first.writeTypedObject(create.newInstance(caps, -1, 1, track), 0);
-            second.writeTypedObject(create.newInstance(caps, -1, 2, track), 0);
-            if (first.dataSize() != second.dataSize()) throw new IllegalStateException("NetworkRequest size");
-            first.setDataPosition(0);
-            second.setDataPosition(0);
-            int slot = -1;
-            while (first.dataAvail() != 0) {
-                int a = first.readInt(), b = second.readInt();
-                if (a == b) continue;
-                if (slot >= 0 || a != 1 || b != 2)
-                    throw new IllegalStateException("Ambiguous network request ID");
-                slot = first.dataPosition() - 4;
-            }
-            if (slot < 4) throw new IllegalStateException("Missing network request ID");
-            data.writeInt(((Enum<?>) track).ordinal());
-            data.writeInt(slot);
-            data.writeInt(first.dataSize());
-            data.appendFrom(first, 0, first.dataSize());
-        } finally {
-            first.recycle();
-            second.recycle();
-        }
-    }
-
     // Only an explicit component may select a manifest receiver. Do not
     // infer implicit targets from the dynamic action registry or vice versa.
     private void writeReceivers(Parcel data, PackageInfo pkg) throws Exception {
@@ -466,7 +436,7 @@ final class SessionCatalog {
         writeLocalServices(data, pkg);
         writeReceivers(data, pkg);
         data.writeInt(networkState ? 1 : 0);
-        if (networkState) writeDefaultRequest(data);
+        if (networkState) networkRoutes = NetworkStage.write(data, tcpAddresses);
         boundaries.add(data.dataPosition());
         writeResolutions(data, pkg, launcher);
         boundaries.add(data.dataPosition());

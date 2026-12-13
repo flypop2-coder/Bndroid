@@ -643,6 +643,11 @@ def inspect(folder, *, pending_summary=None):
         # Earlier runs predate the role interface in the permission APEX.
         added = {"ROLE_AVAILABLE", "ROLE_HELD", "SPELL_CURRENT", "SPELL_SUBTYPE", "SPELL_LIST", "SPELL_ENABLED"}
         transactions = api.get("transactions", {})
+        network_api = {"NET_ACTIVE_LINK", "NET_TYPE_LINK", "NET_UID_INFO", "MESSENGER_SEND"}
+        network_methods = network_api.intersection(transactions)
+        if ((network_methods and network_methods != network_api)
+                or ("network_api" in package) != bool(package.get("tcp") and network_methods)):
+            raise ValueError("incomplete connectivity interface")
         present = added.intersection(transactions)
         if "ROLE_SMS" in transactions and not present:
             raise ValueError("missing base role interface")
@@ -659,6 +664,10 @@ def inspect(folder, *, pending_summary=None):
         tcp = tcp_proof(text, package, summary.get("tcp_host"))
         if tcp:
             checks.append("TCP mapping")
+            if tcp.get("network", {}).get("callbacks"):
+                checks.append("network callback")
+            if tcp.get("network", {}).get("bound"):
+                checks.append("network sockets")
             if tcp.get("resolver", {}).get("mapped"):
                 checks.append("hostname")
             if "cacerts" in package:
@@ -678,7 +687,7 @@ def inspect(folder, *, pending_summary=None):
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
-                manager_sha256=manager_digest,
+                manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
                 vcard=package.get("vcard"), contact_search=package.get("contact_search"),
