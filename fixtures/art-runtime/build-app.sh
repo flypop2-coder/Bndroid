@@ -102,11 +102,15 @@ if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   persistent=false
   if [[ -n "${BNDROID_APK_PROFILE:-}" ]]; then
     persistent=true
-  elif [[ "${BNDROID_APK_SCREEN:-}" == --capture && -z "${BNDROID_APK_ENTRY:-}" && -z "${BNDROID_APK_GESTURES:-}" && -z "${BNDROID_APK_PAIR:-}" ]]; then
+  elif [[ -z "${BNDROID_INBOX_CHECK:-}" && "${BNDROID_APK_SCREEN:-}" == --capture && -z "${BNDROID_APK_ENTRY:-}" && -z "${BNDROID_APK_GESTURES:-}" && -z "${BNDROID_APK_PAIR:-}" ]]; then
     verify=true
   fi
-  printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s, PERSISTENT = %s; }\n' \
-    "$verify" "$persistent" > "$OUT/notes/generated/BuildConfig.java"
+  inbox=false
+  if [[ "${BNDROID_APK_SCREEN:-}" == --capture && ( "${BNDROID_APK_PAIR:-}" == demo || "${BNDROID_INBOX_CHECK:-}" == 1 ) ]]; then
+    inbox=true
+  fi
+  printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s, PERSISTENT = %s, INBOX_CHECK = %s; }\n' \
+    "$verify" "$persistent" "$inbox" > "$OUT/notes/generated/BuildConfig.java"
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/notes/classes" \
     "$SOURCE/"*.java "$OUT/notes/generated/BuildConfig.java" "$OUT/notes/generated/org/bndroid/notes/R.java"
   "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/notes/dex" "$OUT/notes/classes/org/bndroid/notes/"*.class

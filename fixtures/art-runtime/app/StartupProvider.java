@@ -11,6 +11,8 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Looper;
 import android.os.Process;
+import android.os.ParcelFileDescriptor;
+import java.io.FileNotFoundException;
 
 /** Private, read-only provider initialized by ActivityThread before Application.onCreate. */
 public final class StartupProvider extends ContentProvider {
@@ -44,7 +46,14 @@ public final class StartupProvider extends ContentProvider {
         return cursor;
     }
 
+    @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        if (!"r".equals(mode) || !CountCard.matches(uri)) throw new FileNotFoundException();
+        return openPipeHelper(uri, "image/png", null, uri.getLastPathSegment(),
+                (out, selected, mime, options, number) -> CountCard.write(out, label, number));
+    }
+
     @Override public String getType(Uri uri) {
+        if (CountCard.matches(uri)) return "image/png";
         return URI.equals(uri) ? "vnd.android.cursor.item/vnd.bndroid.label" : null;
     }
 

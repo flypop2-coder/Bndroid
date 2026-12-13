@@ -42,4 +42,5 @@
     <string name="blank">(비어 있음)</string>
     <string name="share">공유</string>
     <string name="share_full">글자 수 한도를 초과했습니다</string>
+    <string name="picture_preview">미리보기 · 탭하여 닫기</string>
 </resources>

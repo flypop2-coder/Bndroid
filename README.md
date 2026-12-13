@@ -55,6 +55,7 @@ Choose **25** or run one of these commands on a machine with the local Android S
 ./Bndroid.command --demo pair --locale zh-CN
 ./Bndroid.command --demo pair --locale ja-JP --capture
 ./Bndroid.command --apk /path/to/first.apk --pair-with /path/to/second.apk
+./Bndroid.command --apk /path/to/app.apk --pair-notes
 ```
 
 <p>
@@ -78,6 +79,19 @@ clipboard and the rest of the draft intact. See the [receiver requirements](docs
 <p>
   <img width="28%" src="docs/assets/bndroid-pair-chooser.png" alt="Android share sheet offering the running Notes app">
   <img width="28%" src="docs/assets/bndroid-pair-shared.png" alt="Notes with 43 received on a new line below the original draft">
+</p>
+
+**Share as image** creates a landscape card with the current number.
+Choose **Send to Notes** to preview it below the draft. Tap the image
+to dismiss it. Saving the note saves only the text.
+Use `--pair-notes` to run your own APK alongside Notes. The
+[paired file guide](docs/milestones/androidbox/APK_PREVIEW.md#share-a-file)
+shows how to share a photo from Gallery.
+
+<p>
+  <img width="28%" src="docs/assets/bndroid-pair-card-sheet.png" alt="Image share sheet with a thumbnail of the landscape card">
+  <img width="28%" src="docs/assets/bndroid-pair-picture.png" alt="Notes displaying the card for 44 below the intact draft">
+  <img width="28%" src="docs/assets/bndroid-pair-replacement.png" alt="The same draft with its preview updated to 45">
 </p>
 
 ## Choose a language

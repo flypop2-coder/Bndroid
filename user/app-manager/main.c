@@ -46,6 +46,9 @@ struct manager {
     struct receivers receivers;
     struct service_book services;
     bool pause_pending, home_ready;
+#if BNDROID_APK_PAIR
+    int32_t inbox_generation, inbox_kind;
+#endif
     enum { SHELL_ACTIVE, SHELL_PAUSING, SHELL_STOPPING, SHELL_PARKED, SHELL_RESUMING } overview;
     struct alarms alarms;
     struct senders senders;
@@ -968,13 +971,53 @@ static bool overview_available(struct manager *m) {
 
 #if BNDROID_APK_PAIR
 enum { SHARE_TRANSFER = 0x424e5348 };
-enum { REGISTER_TARGET = 0, QUERY_TARGET = 1, SEND_TEXT = 2, RECEIVE_TEXT = 3, CANCEL_TEXT = 4 };
+enum { REGISTER_TARGET = 0, QUERY_TARGET = 1, SEND_TEXT = 2, RECEIVE_TEXT = 3, CANCEL_SEND = 4,
+       SEND_FILE = 5, RECEIVE_FILE = 6, OPEN_FILE = 7, FILE_SIZE = 8 };
 
-static bool share_destination(struct manager *m) {
-    return !m->depth && !m->root_name && !m->replacement && package_accepts_text(&m->pkg);
+static int32_t share_destination(struct manager *m) {
+    if (m->depth || m->root_name || m->replacement)
+        return 0;
+    int32_t types = package_share_types(&m->pkg);
+    return m->inbox_generation == INT32_MAX ? types & 1 : types;
+}
+
+static binder_status_t read_inbox(struct manager *m, transaction_code_t code, const AParcel *in,
+                                  AParcel *out) {
+    if (!app_caller(m, false) || !m->pkg.screen || !m->home_ready)
+        return platform_status(out, EX_SECURITY);
+    if (code == 12) {
+        if (!END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        int size = prctl(SHARE_TRANSFER, (unsigned long)FILE_SIZE, 0UL, 0UL, 0UL);
+        TRY(platform_status(out, EX_NONE));
+        TRY(AParcel_writeInt32(out, m->inbox_generation));
+        TRY(AParcel_writeInt32(out, m->inbox_kind));
+        return AParcel_writeInt32(out, size);
+    }
+    if (!m->inbox_generation || !integer(in, m->inbox_generation) || !END(in))
+        return platform_status(out, EX_SECURITY);
+    int fd = prctl(SHARE_TRANSFER, (unsigned long)OPEN_FILE, 0UL, 0UL, 0UL);
+    if (fd < 0)
+        return platform_status(out, EX_ILLEGAL_STATE);
+    binder_status_t status = platform_status(out, EX_NONE);
+    if (status == STATUS_OK)
+        status = AParcel_writeParcelFileDescriptor(out, fd);
+    close(fd);
+    return status;
 }
 
 static binder_status_t resume_or_receive(struct manager *m) {
+    int kind = prctl(SHARE_TRANSFER, (unsigned long)RECEIVE_FILE, 0UL, 0UL, 0UL);
+    if (kind < 0 || (kind && !(share_destination(m) & kind)))
+        return STATUS_BAD_VALUE;
+    if (kind) {
+        m->inbox_kind = kind;
+        m->inbox_generation++;
+        binder_status_t result = package_deliver_file(&m->pkg, m->application, m->token, kind, m->inbox_generation);
+        if (result == STATUS_OK)
+            printf("APK_PAIR_INBOX target=%s kind=%d generation=%d\n", m->pkg.name, kind, m->inbox_generation);
+        return result;
+    }
     uint8_t *bytes = malloc(16384);
     if (!bytes)
         return STATUS_NO_MEMORY;
@@ -1555,14 +1598,31 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
                                    AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
 #if BNDROID_APK_PAIR
-    if (code == 9 || code == 10) {
+    if (code == 12 || code == 13)
+        return read_inbox(m, code, in, out);
+    if (code >= 9 && code <= 11) {
         if (!app_caller(m, false) || !m->home_ready || !overview_available(m) ||
             m->overview != SHELL_ACTIVE || !m->resumed)
             return platform_status(out, EX_SECURITY);
-        bool accepted = prctl(SHARE_TRANSFER, (unsigned long)QUERY_TARGET, 0UL, 0UL, 0UL) == 1;
-        if (code == 9 && !END(in))
-            return platform_status(out, EX_ILLEGAL_ARGUMENT);
-        if (code == 10 && accepted) {
+        int targets = prctl(SHARE_TRANSFER, (unsigned long)QUERY_TARGET, 0UL, 0UL, 0UL);
+        if (code == 9) {
+            if (!END(in))
+                return platform_status(out, EX_ILLEGAL_ARGUMENT);
+            TRY(platform_status(out, EX_NONE));
+            return AParcel_writeInt32(out, targets > 0 ? targets : 0);
+        }
+        bool accepted = false;
+        if (code == 11) {
+            int32_t kind;
+            int fd = -1;
+            if (AParcel_readInt32(in, &kind) != STATUS_OK || kind < 2 || kind > SHARE_ALL ||
+                (kind & (kind - 1)) || AParcel_readParcelFileDescriptor(in, &fd) != STATUS_OK || fd < 0)
+                return platform_status(out, EX_ILLEGAL_ARGUMENT);
+            accepted = END(in) && targets > 0 && (targets & kind) &&
+                       !prctl(SHARE_TRANSFER, (unsigned long)SEND_FILE, (unsigned long)fd,
+                              (unsigned long)kind, 0UL);
+            close(fd);
+        } else if (targets > 0 && (targets & 1)) {
             int32_t at = AParcel_getDataPosition(in), size = AParcel_getDataSize(in) - at;
             if (at < 0 || size <= 0 || size > 16384)
                 return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -1572,10 +1632,10 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
             accepted = flat_bytes(in, at, size, bytes) &&
                        !prctl(SHARE_TRANSFER, (unsigned long)SEND_TEXT, bytes, (unsigned long)size, 0UL);
             free(bytes);
-            if (accepted && overview_transition(m, true) != STATUS_OK) {
-                prctl(SHARE_TRANSFER, (unsigned long)CANCEL_TEXT, 0UL, 0UL, 0UL);
-                return STATUS_FAILED_TRANSACTION;
-            }
+        }
+        if (accepted && overview_transition(m, true) != STATUS_OK) {
+            prctl(SHARE_TRANSFER, (unsigned long)CANCEL_SEND, 0UL, 0UL, 0UL);
+            return STATUS_FAILED_TRANSACTION;
         }
         TRY(platform_status(out, EX_NONE));
         return AParcel_writeBool(out, accepted);

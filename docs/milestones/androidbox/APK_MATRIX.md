@@ -159,10 +159,36 @@ to the foreground and a second after publishing the new count. The
 The [pasted result](../../assets/bndroid-pair-pasted.png) and the reference
 frame after undo and typing `42` had identical PNG hashes in the
 clipboard run. A second round trip used **[Send to Notes](../../assets/bndroid-pair-chooser.png)**.
-The manager delivered exactly one `ACTION_SEND` to the same resident Notes
+The manager delivered one text `ACTION_SEND` to the same resident Notes
 Activity. The [editor](../../assets/bndroid-pair-shared.png) retained
 `alpine42`, appended `43` on its own line and still pasted `42` from
-the clipboard. The two external apps were tested for Home switching only.
+the clipboard. In `check.jZmji1` two more trips delivered the illustrated
+cards for [44](../../assets/bndroid-pair-picture.png) and
+[45](../../assets/bndroid-pair-replacement.png). Both 1200×540 PNGs
+opened through Android's `ContentResolver`. Notes checked that writing
+and opening an unknown path failed, two readers had independent offsets
+and the first URI expired. All eight switches and 22 screens passed
+review. The OpenCalc and Gallery pair was tested for Home switching only.
+
+### Gallery to Notes
+
+Run from the repository root with a local copy of Fossify Gallery.
+
+```sh
+./Bndroid.command --apk /path/to/gallery-52-foss-arm64-v8a-release.apk \
+  --pair-notes --open-file docs/assets/bndroid-mobile-ui-home.png --temporary-media \
+  --locale ja-JP --capture --settle 26 --send-to-notes bottom_share
+```
+
+In `check.kVe7xR` Gallery 52 opened the 360×800 test image. The
+[Japanese share sheet](../../assets/bndroid-gallery-send.png) sent a
+129,974-byte PNG to [Notes 15](../../assets/bndroid-gallery-received.png).
+The original file path was unavailable to Notes. The copy opened through
+`ContentResolver` matched the original SHA-256, and the restored Gallery
+showed the same image. In a separate Korean single-app run (`check.zGQTuI`),
+Gallery exported the identical bytes to a new file on the host.
+These runs exercise PNG transfer. JPEG, WebP, text attachments and PDF
+delivery to third-party receivers have not been tested end to end.
 
 The two external APK SHA-256 digests were
 `43b6befd1fecc686ba1611bbda18896cc26d966047e788be995def569a4510f3` and

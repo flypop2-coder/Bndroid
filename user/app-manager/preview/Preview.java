@@ -84,6 +84,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         ShareIntents.install(getTargetContext(), options, () -> current, handler, share);
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("document")) LocalDocument.install(getTargetContext(), options);
+        if (options.containsKey("inbox")) ShareInbox.install(getTargetContext(), options);
         if (options.containsKey("contacts"))
             LocalContacts.install(getTargetContext(), options.getParcelable("contacts",
                     android.content.pm.ProviderInfo.class), options.getInt("contactGrants"),

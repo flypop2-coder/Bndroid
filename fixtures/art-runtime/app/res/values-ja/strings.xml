@@ -28,4 +28,5 @@
     <string name="clip_number">0〜9999 の整数をコピーしてください</string>
     <string name="clip_failed">クリップボードを使用できません</string>
     <string name="share_count">共有</string>
+    <string name="share_card">画像として共有</string>
 </resources>

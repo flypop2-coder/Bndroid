@@ -42,4 +42,5 @@
     <string name="blank">（空白）</string>
     <string name="share">共有</string>
     <string name="share_full">文字数の上限を超えます</string>
+    <string name="picture_preview">プレビュー · タップで閉じる</string>
 </resources>

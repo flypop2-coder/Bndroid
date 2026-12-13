@@ -16,7 +16,8 @@ PERMISSIONS = "system/etc/permissions/platform.xml"
 FRAMES = ("primary", "home", "second", "second-home", "restored")
 TRANSFER_FRAMES = ("source", "received", "pasted", "undo", "reference")
 SEND_FRAMES = ("send-home", "chooser", "shared", "separate", "send-reference")
-FAIL = ("kernel panic:", "panicked at", "boot error:", "fatal exception:", "FATAL EXCEPTION",
+FILE_FRAMES = ("card-home", "card-sheet", "picture", "replace-home", "replace-sheet", "replacement", "closed")
+FAIL = ("kernel panic:", "message=NOTE_IMAGE_FAILED", "panicked at", "boot error:", "fatal exception:", "FATAL EXCEPTION",
         "APK_SESSION_FAILED ", "LINUX_RUNTIME_FAILURE_CLEANUP ", "PREVIEW_EXCEPTION ")
 
 
@@ -35,7 +36,16 @@ def install_peer(inputs, package, directories, work, contract, provenance, facto
     source = os.environ["BNDROID_APK_PAIR"]
     allowed = {"BNDROID_APK", "BNDROID_APK_COMPONENT", "BNDROID_APK_SHA256", "BNDROID_APK_SET_SHA256",
                "BNDROID_APK_NOTES", "BNDROID_APK_ACTIVITY", "BNDROID_APK_SCREEN",
-               "BNDROID_APK_PAIR", "BNDROID_APK_PAIR_COMPONENT", "BNDROID_APK_PAIR_HASH"}
+               "BNDROID_APK_PAIR", "BNDROID_APK_PAIR_COMPONENT", "BNDROID_APK_PAIR_HASH",
+               "BNDROID_APK_SETTLE_SECONDS"}
+    if source != "demo" and package.get("document"):
+        allowed |= {"BNDROID_APK_ENTRY", "BNDROID_APK_DOCUMENT", "BNDROID_APK_DOCUMENT_NAME",
+                    "BNDROID_APK_DOCUMENT_SHA256", "BNDROID_APK_TEMPORARY_MEDIA"}
+        if source == "notes" and package["screen"] == "capture":
+            allowed.add("BNDROID_APK_PAIR_ACTION")
+            if "BNDROID_APK_PAIR_ACTION" in os.environ:
+                from android_share import validate_action
+                package["pair_action"] = validate_action(os.environ["BNDROID_APK_PAIR_ACTION"])
     if not package.get("screen") or any(k.startswith("BNDROID_APK") and k not in allowed for k in os.environ):
         raise ValueError("Paired launch needs two temporary offline screen tasks")
     env = {k: v for k, v in os.environ.items() if not k.startswith("BNDROID_APK")}
@@ -43,15 +53,17 @@ def install_peer(inputs, package, directories, work, contract, provenance, facto
     peer_dir = work / "peer"
     peer_dir.mkdir()
     env["BNDROID_ART_PROBE_DIR"] = str(peer_dir)
-    if source == "demo":
-        if os.environ.get("BNDROID_APK_NOTES") != "1":
-            raise ValueError("Pair demo requires Notes")
-        env["BNDROID_APK_NATIVE"] = "1"
+    if source in ("demo", "notes"):
+        if source == "demo":
+            if os.environ.get("BNDROID_APK_NOTES") != "1":
+                raise ValueError("Pair demo requires Notes")
+            env["BNDROID_APK_NATIVE"] = "1"
+            package.update(pair_demo=True, pair_clipboard=True, pair_send=True, pair_files=True)
+        else:
+            env["BNDROID_APK_NOTES"] = "1"
+            env["BNDROID_INBOX_CHECK"] = "1" if package.get("pair_action") else "0"
         build = Path(__file__).resolve().parents[1] / "fixtures/art-runtime/build-app.sh"
         subprocess.run(["bash", build], env=env, check=True, timeout=150)
-        package["pair_demo"] = True
-        package["pair_clipboard"] = True
-        package["pair_send"] = True
     else:
         env.update(BNDROID_APK=source, BNDROID_APK_COMPONENT=os.environ["BNDROID_APK_PAIR_COMPONENT"],
                    BNDROID_APK_SET_SHA256=os.environ["BNDROID_APK_PAIR_HASH"])
@@ -118,6 +130,23 @@ def proof(text, package, capture):
         parsed = [line for line in lines if line.startswith("ANDROID_LOG pid=")
                   and " tag=bndroid-package message=" + prefix in line and line.endswith(region)]
         check(len(parsed) == 1, "Package signature or locale mismatch")
+        if lane == 0 and package.get("document"):
+            from android_document import proof as document_proof
+            receipt = parse_marker(parsed[0].split("message=", 1)[1], "PACKAGE_STAGE_OK")
+            ready = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-preview "
+                               r"message=PREVIEW_DOCUMENT_READY ", text, re.M)
+            check(len(ready) == 1 and int(ready[0]) % (1 << 32) == int(pid), "Unexpected document owner")
+            # Scope lifecycle delimiters to the uploader, independent of boot order.
+            scoped = "".join(s for s in lines if not s.startswith(("APK_BIND_SENT ", "APK_BOUND ",
+                             "APK_SCREEN_CLOSED ")) or (f" app_pid={pid} " if s.startswith("APK_SCREEN_CLOSED ")
+                             else f" pid={pid} ") in s)
+            check(document_proof(app, receipt, scoped, ready[0]), "Invalid primary document")
+            wire = app["entry_intent"]["sha256"]
+            check(receipt.get("entry_intent") == wire and
+                  f"pid={ready[0]} buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_INTENT "
+                  f"kind=view component={app['launcher']} sha256={wire}\n" in text, "Missing VIEW delivery")
+            if capture and package.get("pair_action"):
+                external_proof(text, package, ready[0])
         cursor = -1
         for stage in ("ACTIVITY_THREAD_ATTACHED", "APK_BOUND", "APK_ACTIVITY_STARTED", "APK_SCREEN_CLOSED",
                       "APK_LIFECYCLE_COMPLETE", "ACTIVITY_THREAD_DEAD"):
@@ -141,7 +170,7 @@ def proof(text, package, capture):
                 check(row["pid"] == broker and row["seq"] == "1", "Wrong controller")
     check(len(pids | brokers) == 4 and all(int(v) > 0 for v in pids | brokers), "Duplicate tasks")
     if capture:
-        rounds = 2 if package.get("pair_send") else 1
+        rounds = 4 if package.get("pair_files") else 2 if package.get("pair_send") else 1
         check(rows("APK_PAIR_SWITCH") == [{"from": "0", "to": "1"}, {"from": "1", "to": "0"}] * rounds,
               "Unexpected task switches")
         check([r["lane"] for r in rows("APK_PAIR_PARKED")] == ["1"] + ["0", "1"] * rounds, "Task parking order")
@@ -151,6 +180,8 @@ def proof(text, package, capture):
             transfer_proof(text, package.get("pair_send", False))
             if package.get("pair_send"):
                 send_proof(text)
+                if package.get("pair_files"):
+                    file_proof(text)
         elif package.get("pair_demo"):
             check("message=Displayed count=1\n" in text and " events=6\n" in text, "Missing app interaction")
     binder = parse_marker(text, "LINUX_BINDER_OK")
@@ -180,6 +211,67 @@ def send_proof(text):
         start = index + len(marker)
     for marker in ("APK_PAIR_SEND ", "APK_PAIR_DELIVER ", "message=NOTE_SEND_RECEIVED"):
         check(text.count(marker) == 1, "Repeated Android SEND")
+
+
+def external_proof(text, package, pid):
+    from android_share import control, prefix
+    owner, _ = control(text.partition("APK_PAIR_SWITCH ")[0], package["pair_action"])
+    facts = package["document"]
+    kind = {"image/png": 2, "image/jpeg": 4, "image/webp": 8}[facts["mime"]]
+    size = facts["size"]
+    check(owner == pid and package["peer"]["package"] == "org.bndroid.notes", "Unexpected sharing apps")
+    start = 0
+    for marker in (prefix(pid).replace("SHARE_", "DOCUMENT_") + "OPEN mode=r sha256=" + facts["sha256"],
+                   prefix(pid) + f"FILE_READY kind={kind}", prefix(pid) + "FRAME state=ready ",
+                   f"APK_PAIR_FILE from=0 to=1 kind={kind} bytes={size}\n", "APK_OVERVIEW_PAUSED ",
+                   "APK_OVERVIEW_STOPPED ", "APK_PAIR_SWITCH from=0 to=1\n",
+                   f"APK_PAIR_INBOX target=org.bndroid.notes kind={kind} generation=1\n",
+                   "message=NOTE_INBOX_DIGEST sha256=" + facts["sha256"] + "\n",
+                   f"message=NOTE_INBOX_CHECK size={size} previous=0\n", "message=NOTE_IMAGE_RECEIVED ",
+                   "APK_PAIR_SWITCH from=1 to=0\n"):
+        at = text.find(marker, start)
+        check(at >= 0, "Missing external image delivery step " + marker.split(" sha256=")[0])
+        start = at + len(marker)
+    check(text.count("APK_PAIR_INBOX ") == text.count("APK_PAIR_FILE ") == 1, "Repeated delivery")
+
+
+def file_proof(text):
+    """Both read-only deliveries must follow the actual sender's stop."""
+    cursor = text.find("message=NOTE_SEND_RECEIVED")
+    check(cursor >= 0, "Missing text handoff")
+    for number in (1, 2):
+        marker = (rf"message=Displayed count={43 + number}\n.*?"
+                  r"message=PREVIEW_SHARE_OPEN chooser=1 kind=stream\n.*?"
+                  r"message=PREVIEW_SHARE_FILE_READY kind=2\n.*?message=PREVIEW_SHARE_FRAME state=ready .*?"
+                  r"^APK_PAIR_FILE from=1 to=0 kind=2 bytes=(\d+)\n.*?"
+                  r"^APK_OVERVIEW_PAUSED .*?^APK_OVERVIEW_STOPPED .*?^APK_PAIR_SWITCH from=1 to=0\n.*?"
+                  rf"^APK_PAIR_INBOX target=org\.bndroid\.notes kind=2 generation={number}\n.*?"
+                  rf"message=NOTE_INBOX_CHECK size=(\d+) previous={number - 1}\n.*?"
+                  r"message=NOTE_IMAGE_RECEIVED width=1200 height=540\n")
+        match = re.search(marker, text[cursor:], re.S | re.M)
+        check(match and 0 < int(match[1]) <= 6 * 1024 * 1024 and match[1] == match[2],
+              "Missing or mismatched read-only attachment")
+        cursor += match.end()
+    for marker in ("APK_PAIR_FILE ", "APK_PAIR_INBOX ", "message=NOTE_INBOX_CHECK ", "message=NOTE_IMAGE_RECEIVED "):
+        check(text.count(marker) == 2, "Unexpected attachment count")
+    check("message=NOTE_IMAGE_CLOSED\n" in text[cursor:], "Missing attachment dismissal")
+
+
+def file_screens(images):
+    def region(name, left, top, width, height):
+        return b"".join(images[name][y*2160+left*3:y*2160+(left+width)*3] for y in range(top, top+height))
+
+    for name in ("picture", "replacement", "closed"):
+        check(region(name, 78, 330, 155, 46) == region("send-reference", 78, 330, 155, 46)
+              and region(name, 77, 401, 89, 43) == region("send-reference", 77, 401, 89, 43),
+              "Image delivery changed draft text")
+    # The illustrated sky must remain unchanged, the number must change.
+    sky = region("picture", 408, 960, 222, 195)
+    digits = region("picture", 106, 1010, 174, 110)
+    check(len(set(sky)) > 75 and sky == region("replacement", 408, 960, 222, 195)
+          and digits != region("replacement", 106, 1010, 174, 110)
+          and sky != region("closed", 408, 960, 222, 195) == region("send-reference", 408, 960, 222, 195),
+          "Missing, stale or undismissed image preview")
 
 
 def transfer_proof(text, shared=False):
@@ -240,14 +332,21 @@ def review(folder, capture):
     check(switches == summary["switches"], "Switch count")
     if capture:
         images = {}
-        names = FRAMES + (TRANSFER_FRAMES if package.get("pair_clipboard") else ())
+        names = tuple(n for n in FRAMES if n != "home" or not package.get("pair_action"))
+        if package.get("pair_clipboard"):
+            names += TRANSFER_FRAMES
+        if package.get("pair_action"):
+            names += ("file-chooser",)
         if package.get("pair_send"):
             names += SEND_FRAMES
+        if package.get("pair_files"):
+            names += FILE_FRAMES
         for name in names:
             path = folder / (name + ".png")
             check(digest(path.read_bytes()) == summary["screenshots"][path.name], "Screenshot digest")
             images[name] = capture_pixels(path)
-        check(images["primary"] != images["second"] and images["primary"] != images["home"]
+        overlay = images["file-chooser" if package.get("pair_action") else "home"]
+        check(images["primary"] != images["second"] and images["primary"] != overlay
               and images["second"] != images["second-home"], "Missing app screens")
         if package.get("pair_demo"):
             # Ignore status, clock and a blinking caret. Compare the editor body.
@@ -257,6 +356,8 @@ def review(folder, capture):
             transfer_screens(images)
         if package.get("pair_send"):
             send_screens(images)
+        if package.get("pair_files"):
+            file_screens(images)
     return switches
 
 
@@ -356,13 +457,25 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
             wait(r"^APK_PAIR_PARKED lane=1\n")
             wait(r"^APK_FRAME seq=1 touches=0\n.*?^APK_FRAME seq=1 touches=0\n")
             qmp = Qmp(str(socket), timeout=10)
-            time.sleep(1)
+            time.sleep(package.get("settle_seconds", 1))
             if package.get("pair_clipboard"):
                 editor("4", "1")
                 grab("source")
                 editor("ctrl+a", "ctrl+c", "ctrl+a", *"alpine")
             grab("primary")
-            switch(0)
+            if package.get("pair_action"):
+                from android_share import control, SAVE
+                _, location = control(read(), package["pair_action"])
+                start = len(read())
+                tap(qmp, *location)
+                wait(r"PREVIEW_SHARE_FILE_READY kind=\d+.*?PREVIEW_SHARE_FRAME state=ready", start, 35)
+                grab("file-chooser")
+                start = len(read())
+                tap(qmp, *SAVE["stream"])
+                wait(r"APK_PAIR_SWITCH from=0 to=1.*?NOTE_IMAGE_RECEIVED", start, 45)
+                time.sleep(1)
+            else:
+                switch(0)
             if package.get("pair_clipboard"):
                 button("paste_count", "COUNTER_CLIP_PASTED")
                 grab("received")
@@ -395,6 +508,25 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
                 grab("separate")
                 editor("ctrl+z", "4", "2")
                 grab("send-reference")
+            if package.get("pair_files"):
+                for index, (home, sheet, result) in enumerate((FILE_FRAMES[:3], FILE_FRAMES[3:6])):
+                    switch(0, home)
+                    button("increment", f"Displayed count={44+index}")
+                    point = wait(r"message=PREVIEW_CONTROL id=share_card x=(\d+) y=(\d+)\n", limit=10)
+                    start = len(read())
+                    tap(qmp, *map(int, point.groups()))
+                    wait(r"PREVIEW_SHARE_FILE_READY kind=2.*?PREVIEW_SHARE_FRAME state=ready", start, 35)
+                    grab(sheet)
+                    start = len(read())
+                    tap(qmp, 350, 1274)
+                    wait(r"APK_PAIR_SWITCH from=1 to=0.*?NOTE_IMAGE_RECEIVED", start, 40)
+                    time.sleep(1)
+                    grab(result)
+                start = len(read())
+                tap(qmp, 360, 1060)
+                wait(r"message=NOTE_IMAGE_CLOSED\n", start, 12)
+                time.sleep(0.6)
+                grab("closed")
             key_press(qmp, "f12")
         else:
             print("等待应用加载。底部长上滑回桌面，轻点切换卡片。F12 关闭两个应用。", flush=True)

@@ -11,6 +11,8 @@ struct local_provider {
     AParcel *info;
 };
 #define MAX_TASK_TARGETS 24
+#define SHARE_FILE_TYPES 5
+#define SHARE_ALL ((2 << SHARE_FILE_TYPES) - 1)
 struct task_template {
     AParcel *data, *intent_prefix;
     int32_t token_at[3];
@@ -35,7 +37,8 @@ struct task_catalog {
     struct task_target *targets;
     struct task_filter reply, entry, share_filter;
     struct task_template share;
-    AParcel *share_placeholder;
+    AParcel *share_placeholder, *share_files[SHARE_FILE_TYPES];
+    int32_t share_types;
 };
 struct task_call {
     struct task_target *target;
@@ -161,7 +164,9 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
 bool package_result(const struct task_catalog *catalog, struct task_call *call, const AParcel *in,
                     int32_t result, int32_t present);
 void package_release_call(struct task_call *call);
-bool package_accepts_text(struct package *pkg);
+int32_t package_share_types(struct package *pkg);
+binder_status_t package_deliver_file(struct package *pkg, AIBinder *thread, AIBinder *token,
+                                     int32_t kind, int32_t generation);
 binder_status_t package_deliver_text(struct package *pkg, AIBinder *thread, AIBinder *token,
                                      const uint8_t *bytes, int32_t size);
 binder_status_t package_schedule(AParcel **item, AIBinder *thread);

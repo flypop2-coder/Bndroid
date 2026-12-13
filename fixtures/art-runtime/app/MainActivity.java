@@ -61,6 +61,13 @@ public class MainActivity extends Activity {
                     .putExtra(Intent.EXTRA_TEXT, Integer.toString(count));
             startActivity(Intent.createChooser(send, getString(R.string.share_count)));
         });
+        findViewById(R.id.share_card).setOnClickListener(v -> {
+            android.net.Uri uri = CountCard.uri(count);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri(getString(R.string.share_card), uri));
+            startActivity(Intent.createChooser(send, getString(R.string.share_card)));
+        });
         findViewById(R.id.paste_count).setOnClickListener(v -> pasteCount());
         count = state == null ? readCount() : state.getInt("count");
         for (int id : new int[] {R.id.increment, R.id.reset, R.id.details}) {

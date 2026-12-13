@@ -13,6 +13,10 @@ import java.util.List;
 /** Build Android's own task transactions, including typed payload slots.
  * Only the native manager can choose the tokens, recipient and template. */
 final class TaskStage {
+    // Matching bits are shared with linux_attachment and the native manager.
+    static final String[] SHARE_TYPES = {"text/plain", "image/png", "image/jpeg", "image/webp",
+            "application/pdf", "text/plain"};
+    static final String[] EXTENSIONS = {"", "png", "jpg", "webp", "pdf", "txt"};
     private final IBinder token, controller;
     private final Parcel target;
     private final int code;
@@ -146,7 +150,8 @@ final class TaskStage {
     }
 
     void write(ActivityInfo[] installed, ActivityInfo root, Intent entry, Object start, Object resume,
-               Object pause, Object stop, Object destroy, List<Integer> boundaries, String sender) throws Exception {
+               Object pause, Object stop, Object destroy, List<Integer> boundaries, String sender,
+               int receive, String inbox) throws Exception {
         List<ActivityInfo> targets = destinations(installed, root);
         target.writeInt(targets.size());
         Object cover = Class.forName(ActivityStage.TRANSACTIONS + "PauseActivityItem")
@@ -163,13 +168,26 @@ final class TaskStage {
         newIntent(root.packageName, resume);
         // Use a separate Framework-generated ReferrerIntent so a received
         // SEND can never inherit the task's own package as the caller.
-        target.writeInt(sender == null ? 0 : 1);
-        if (sender != null) {
+        target.writeInt(receive);
+        if (receive != 0) {
             newIntent(sender, resume);
-            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .setComponent(new ComponentName(root.packageName, root.name))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            encode(target, send, new Intent(send).putExtra(Intent.EXTRA_TEXT, "text"));
+            for (int i = 0; i < SHARE_TYPES.length; ++i) {
+                if ((receive & (1 << i)) == 0) continue;
+                Intent send = new Intent(Intent.ACTION_SEND).setType(SHARE_TYPES[i])
+                        .setComponent(new ComponentName(root.packageName, root.name))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                if (i == 0) {
+                    encode(target, send, new Intent(send).putExtra(Intent.EXTRA_TEXT, "text"));
+                } else {
+                    // Both fields reference the same receiver-local file. The
+                    // manager replaces just the eight generation digits.
+                    android.net.Uri uri = android.net.Uri.parse(inbox + "00000000." + EXTENSIONS[i]);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra(Intent.EXTRA_STREAM, uri);
+                    send.setClipData(new android.content.ClipData(null, new String[]{SHARE_TYPES[i]},
+                            new android.content.ClipData.Item(uri)));
+                    PackageStage.writeItem(target, send);
+                }
+            }
         }
         // The forwarded-entry template learns the extra slot using its
         // own scalar sample. Never copy the caller's shared text into it.

@@ -128,6 +128,7 @@ archive limit. The normal single-app configuration uses 1 GiB.
 ```sh
 ./Bndroid.command --demo pair --locale zh-CN --capture
 ./Bndroid.command --apk first.apk --pair-with second.apk --locale ko-KR
+./Bndroid.command --apk first.apk --pair-notes --locale en-US
 ```
 
 Wait for both applications to load. A long swipe up from the bottom
@@ -171,23 +172,74 @@ Its Android manifest must accept the action, MIME type and DEFAULT
 category without a permission. Only standard and singleTop launchers in
 the primary app process are eligible. The receiver gets `onNewIntent`
 with a single `EXTRA_TEXT` String, bounded to 8,000 UTF-16 units.
-Apps that only process startup intents may ignore it. Streams, URI
-grants, other extras and delivery to a different component are unsupported.
+Apps that only process startup intents may ignore it.
+
+### Share a file
+
+In Counter tap **Share as image** and **Send to Notes**. A preview of
+the numbered card appears below the draft. Tap the image to dismiss
+it. Only text is included in saved revisions. A second image replaces
+the first preview. A shared UTF-8 text file appends to the current
+draft subject to the same editor limit and an 8 KiB input limit.
+
+Paired apps can send one local `content://` stream of up to 6 MiB
+through `ACTION_SEND` directly or inside an Android chooser. The sheet
+supports PNG, JPEG, WebP, PDF and UTF-8 plain text. The receiver must
+match that MIME type on its stopped launcher as described above. Notes
+accepts the three image types and plain text. A PDF needs a different
+receiver. Multiple streams, write grants and delivery to an arbitrary
+component are unsupported. Any caption and original filename are omitted.
+
+The sending task reads its own provider. The transfer retains one sealed
+memory file. The receiving task gets a fresh private `content://` URI in
+`EXTRA_STREAM` and `ClipData` with the read flag. `ContentResolver`
+supports MIME lookup, display name, byte size and independent seekable
+read-only opens. Each task can reopen its latest attachment until a
+replacement or session shutdown. Existing open descriptors retain the
+original data. The source URI and host filesystem stay private.
+The receiver can copy the bytes, so share only with apps you trust.
+
+To open an image in an installed photo viewer and send it to the bundled
+notebook, run this from the project root with a local copy of Fossify
+Gallery 52. Open Share in Gallery and choose **Send to Notes**.
+
+```sh
+./Bndroid.command --apk /path/to/gallery-52-foss-arm64-v8a-release.apk \
+  --pair-notes --open-file docs/assets/bndroid-mobile-ui-home.png \
+  --temporary-media --locale ja-JP
+```
+
+`--open-file` supplies a read-only snapshot to the first APK only.
+`--temporary-media` is optional for viewers that accept a plain content
+URI. For automated verification add `--capture --settle 26 --send-to-notes bottom_share`.
+This clicks a visible Android control by resource ID, confirms the transfer
+and checks the SHA-256 of the image read by Notes against the original.
+Use a public test image. The check expects the original bytes and will
+fail if the source app recompresses or transforms them. It returns to the
+viewer and exits. No host export directory is used.
+
+### Session options and capture
 
 Both launch paths accept `--locale` and `--capture`. The first APK can
 also take `--component`. Use the regular single-app mode for persistent
-profiles, forwarded TCP, document import, export, contacts and custom
+profiles, forwarded TCP, host export, contacts and custom
 flows. Interactive sessions do not require a switch. Automatic capture
 checks registration, process identities, lifecycle transitions,
-disk and resource cleanup. A local pair produces five PNGs with the
-two foreground apps, both Home screens and the restored first task.
+disk and resource cleanup. A normal local pair produces five PNGs with
+the two foreground apps, both Home screens and the restored first task.
+With `--send-to-notes` the chooser replaces the first Home screenshot.
 The bundled capture copies 41, types a new draft `alpine`, sends 41
 to Counter via Paste and copies the incremented value back to the
 end of the draft. It saves five additional frames to verify the source,
 recipient, pasted text, undo and independently typed reference.
-The final round trip shares 43 through the chooser, appends it to
+The next round trip shares 43 through the chooser, appends it to
 the original draft and verifies that Paste still inserts 42. Five more
-PNGs record this delivery. The captures and logs can reveal private text. Keep them private.
+PNGs record this delivery. The last two round trips share cards for 44
+and 45. Seven additional frames cover both share sheets, image previews,
+the return to Home and the draft after dismissal. The receiver checks
+the byte count, independent file positions, read-only mode, invalid path
+and expiry of the previous URI. Captures and logs can contain private
+data. Keep them private.
 
 ## Phone gestures
 
@@ -328,8 +380,9 @@ inside `ACTION_CHOOSER`. The local sheet accepts plain text up to 8,000
 UTF-16 code units or a single `content:` stream from a provider in the
 app process or the exact [document snapshot](#open-a-read-only-file).
 It reads the stream once and previews decodable images. No outside
-process receives access to that stream. The [paired text action](#share-text-directly)
-requires a compatible receiving Activity and is separate from file export.
+process receives access to the original stream. The [paired file action](#share-a-file)
+sends a read-only copy to a compatible receiving Activity in the guest.
+It runs separately from host export.
 Explicit recipients, multiple attachments, `file:` URIs and general
 cross-app routing are outside this implementation.
 

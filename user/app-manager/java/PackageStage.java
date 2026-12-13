@@ -146,6 +146,7 @@ public final class PackageStage {
         }
         boolean explicitMain = Boolean.parseBoolean(spec.getProperty("explicit_main"));
         boolean launchable = false;
+        int receive = 0;
         Class<?> component = Class.forName("android.content.pm.PackageParser$Component");
         for (Object activity : (List<?>) type.getField("activities").get(parsed)) {
             ActivityInfo info = (ActivityInfo) activity.getClass().getField("info").get(activity);
@@ -157,9 +158,11 @@ public final class PackageStage {
                 if (spec.containsKey("peer") && info.targetActivity == null
                         && (info.launchMode == ActivityInfo.LAUNCH_MULTIPLE
                             || info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP)
-                        && filter.hasCategory(Intent.CATEGORY_DEFAULT)
-                        && filter.match(Intent.ACTION_SEND, "text/plain", null, null, null, TAG) >= 0)
-                    spec.setProperty("receive_text", "1");
+                        && filter.hasCategory(Intent.CATEGORY_DEFAULT)) {
+                    for (int i = 0; i < TaskStage.SHARE_TYPES.length; ++i)
+                        if (filter.match(Intent.ACTION_SEND, TaskStage.SHARE_TYPES[i],
+                                null, null, null, TAG) >= 0) receive |= 1 << i;
+                }
                 if (entry != null && filter.hasCategory(Intent.CATEGORY_DEFAULT)
                         && filter.match(entry.getAction(), entry.getType(), entry.getScheme(),
                             entry.getData(), entry.getCategories(), TAG) >= 0)
@@ -171,6 +174,7 @@ public final class PackageStage {
                 }
             }
         }
+        spec.setProperty("receive_types", Integer.toString(receive));
         require(launchable, "no enabled, public, permission-free activity matches the requested intent");
 
         app.uid = Integer.parseInt(spec.getProperty("uid"));
@@ -345,7 +349,7 @@ public final class PackageStage {
 
     // The platform Binder window is shared with other transactions. Split large
     // catalogs only at complete record boundaries, never inside an FD or Binder.
-    private static final int HANDOFF_VERSION = 26;
+    private static final int HANDOFF_VERSION = 27;
     private static final int PART_BYTES = 512 * 1024;
 
     private static void publishParts(IBinder manager, Parcel data, List<Integer> boundaries) throws Exception {
@@ -416,6 +420,8 @@ public final class PackageStage {
                 data.writeString(info.authority);
                 writeItem(data, info);
             }
+            int receive = Integer.parseInt(spec.getProperty("receive_types"));
+            String inbox = null;
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
             if (preview != null) {
                 preview.putString("locale", sessionLocale.toLanguageTag());
@@ -429,6 +435,27 @@ public final class PackageStage {
                 for (ProviderInfo provider : providers)
                     authorities.addAll(Arrays.asList(provider.authority.split(";")));
                 preview.putStringArrayList("shareAuthorities", authorities);
+                if ((receive & ~1) != 0) {
+                    String authority = "org.bndroid.session.inbox";
+                    if (pkg.providers != null) for (ProviderInfo provider : pkg.providers) {
+                        if (Arrays.asList(provider.authority.split(";")).contains(authority))
+                            receive &= 1;
+                    }
+                    if ((receive & ~1) != 0) {
+                        ProviderInfo info = new ProviderInfo();
+                        info.packageName = pkg.packageName;
+                        info.processName = pkg.applicationInfo.processName;
+                        info.applicationInfo = pkg.applicationInfo;
+                        info.authority = authority;
+                        info.name = "org.bndroid.preview.ShareInbox";
+                        info.exported = false;
+                        inbox = "content://" + authority + "/" + java.util.UUID.randomUUID() + "/";
+                        preview.putParcelable("inbox", info);
+                        preview.putString("inboxPrefix", inbox);
+                        preview.putStringArray("shareTypes", TaskStage.SHARE_TYPES);
+                        preview.putStringArray("shareExtensions", TaskStage.EXTENSIONS);
+                    }
+                }
                 preview.putBoolean("gestures", "window".equals(spec.getProperty("screen"))
                         || "1".equals(spec.getProperty("gestures")));
             }
@@ -498,7 +525,7 @@ public final class PackageStage {
                 ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
                         Boolean.parseBoolean(spec.getProperty("explicit_main")), entry, boundaries,
-                        "1".equals(spec.getProperty("receive_text")) ? spec.getProperty("peer") : null);
+                        spec.getProperty("peer"), receive, inbox);
             }
             if (data.dataSize() > PART_BYTES) {
                 publishParts(manager, data, boundaries);

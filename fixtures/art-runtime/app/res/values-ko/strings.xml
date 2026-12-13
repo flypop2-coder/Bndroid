@@ -28,4 +28,5 @@
     <string name="clip_number">0~9999 사이의 정수를 복사하세요</string>
     <string name="clip_failed">클립보드를 사용할 수 없습니다</string>
     <string name="share_count">공유</string>
+    <string name="share_card">이미지로 공유</string>
 </resources>

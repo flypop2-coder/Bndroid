@@ -309,6 +309,13 @@ pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
 
 #[cfg(feature = "apk-pair")]
 fn visible(mut node: Node<'static>) -> Result<Node<'static>, i64> {
+    // A document selected for the primary APK belongs only to that lane.
+    // The second task may receive an explicit sealed copy via ACTION_SEND.
+    if node.path == "system/etc/bndroid-document.bin"
+        && crate::process::linux_security_profile(None).ok_or(2)? >= 5
+    {
+        return Err(2);
+    }
     if node.path == "system/peer" || node.path.starts_with("system/peer/") {
         return Err(2);
     }

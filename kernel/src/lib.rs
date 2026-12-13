@@ -33,6 +33,8 @@ pub mod input_surface_recovery_trace;
 pub mod linux_abi;
 #[cfg(feature = "apk-runtime")]
 pub mod linux_apk;
+#[cfg(feature = "apk-pair")]
+pub mod linux_attachment;
 pub mod linux_binder;
 pub mod linux_control;
 #[cfg(feature = "apk-tcp")]

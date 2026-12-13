@@ -163,7 +163,7 @@ def run(name, env, capture=False, apk=None, component=None):
     labels = {"contact-card": "原版联系人详情", "contact-query": "原版通讯录搜索", "relay": "留言板"}
     label = REVIEW_CASES[name][0] if name in REVIEW_CASES else labels.get(name, "本地 APK")
     if "BNDROID_APK_PAIR" in env:
-        label = "随手记与计数器" if name == "notes" else "两个本地 APK"
+        label = {"demo": "随手记与计数器", "notes": "本地 APK 与随手记"}.get(env["BNDROID_APK_PAIR"], "两个本地 APK")
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     profile = env.get("BNDROID_APK_PROFILE")
     if env.get("BNDROID_APK_SHARE_OUT"):
@@ -223,7 +223,9 @@ def run(name, env, capture=False, apk=None, component=None):
         from android_pair import review
         review(folder, capture)
         if capture and name == "notes":
-            print(f"已核对双向剪贴板、撤销和应用内分享。查看分享后的草稿  {(folder / 'shared.png').as_uri()}")
+            print(f"已核对剪贴板、文字分享和图片替换。查看图片预览  {(folder / 'replacement.png').as_uri()}")
+        if capture and "BNDROID_APK_PAIR_ACTION" in env:
+            print(f"随手记已收到与原文件一致的图片。查看预览  {(folder / 'second.png').as_uri()}")
         print(f"双应用会话已结束，临时磁盘已释放。记录  {folder}")
         return folder
     if proc.returncode or results[0][0] != "framework-apk-passed":
@@ -409,12 +411,20 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
-           share_out=None, share_action=None, check_home=False, pair_with=None):
-    paired = name == "pair" or pair_with is not None
-    if paired and ((pair_with is not None and name != "apk") or temporary_contacts or temporary_media
+           share_out=None, share_action=None, check_home=False, pair_with=None, pair_notes=False,
+           send_to_notes=None):
+    paired = name == "pair" or pair_with is not None or pair_notes
+    if pair_notes and (name != "apk" or pair_with is not None):
+        raise ValueError("--pair-notes 需要一个本地 APK，不能与 --pair-with 同时使用。")
+    if send_to_notes is not None:
+        from android_share import validate_action
+        if not (pair_notes and capture and open_file is not None):
+            raise ValueError("--send-to-notes 需要 --pair-notes、--open-file 和 --capture。")
+        validate_action(send_to_notes)
+    if paired and ((pair_with is not None and name != "apk") or temporary_contacts
                    or check_home or any(v is not None for v in (flow, tcp, profile, view, search, vcard,
-                       share_text, open_file, share_out, share_action, settle))):
-        raise ValueError("双应用会话使用临时磁盘，支持 --locale、--capture 和主应用的 --component。")
+                       share_text, share_out, share_action))):
+        raise ValueError("双应用会话使用临时磁盘，不能与存档、联网、导出、通讯录或自定义流程同时使用。")
     if check_home and (not capture or name != "apk" or flow is not None or share_out is not None
                        or temporary_contacts or vcard is not None or profile is not None or tcp is not None):
         raise ValueError("--check-home 只用于本地 APK 的独立临时截图会话，请同时指定 --apk 和 --capture。")
@@ -462,12 +472,15 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     env = environment()
     if paired:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
-        env["BNDROID_APK_PAIR"] = "demo" if name == "pair" else str(local_path(pair_with))
+        env["BNDROID_APK_PAIR"] = "demo" if name == "pair" else "notes" if pair_notes else str(local_path(pair_with))
+        if send_to_notes is not None:
+            env["BNDROID_APK_PAIR_ACTION"] = send_to_notes
+            print("将自动点击指定分享按钮，把图片发送给随手记，并校验接收内容。请只用公开测试图片。")
         print("两个应用共用一次启动，前台应用可以读写本次会话的纯文本剪贴板。请只使用相互信任的应用。")
         print("底部长上滑回桌面，轻点切换卡片进入另一个应用。F12 结束两项任务。")
         if name == "pair":
             print("可在随手记输入 41，按 Ctrl+A、Ctrl+C，切换到计数器后点粘贴数值、加一、复制数值，再回随手记按 Ctrl+V。")
-            print("也可以在计数器点分享，选择发送给随手记，数值会追加到草稿的新一行。")
+            print("点「分享」可将数值追加到随手记。点「分享图片卡片」可发送一张只读图片，轻点预览即可关闭。")
     if check_home:
         env["BNDROID_APK_HOME_CHECK"] = "1"
     if share_out is not None:
@@ -484,6 +497,9 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             raise ValueError("--open-file 适用于本地 APK 或随手记，不能与其他启动请求或 TCP 转发同时使用。")
         from android_document import prepare
         facts = prepare(env, open_file, mime_type, notes=name == "notes")
+        if send_to_notes is not None and (facts["mime"] not in ("image/png", "image/jpeg", "image/webp")
+                                          or facts["size"] > 6 * 1024 * 1024):
+            raise ValueError("自动分享需要 6 MiB 以内的 PNG、JPEG 或 WebP 图片。")
         print(f"只读文件  {facts['mime']} · {facts['size']:,} 字节。应用可读取文件名和全部内容。")
         print("仅向信任的应用提供文件。应用存档、日志和截图可能保留内容。")
     elif mime_type is not None and view is None:
@@ -519,7 +535,9 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
-        if paired:
+        if pair_notes and info["package"] == "org.bndroid.notes":
+            raise ValueError("请选择与随手记不同的 APK。")
+        if pair_with is not None:
             peer = inspect_apk(Path(env["BNDROID_APK_PAIR"]), env)
             if peer["package"] == info["package"]:
                 raise ValueError("请选择两个包名不同的 APK。")
@@ -710,6 +728,8 @@ Bndroid  ·  Android 应用快速上手
   命令行加 --profile work 可重复使用同名存档。存档位于 .bndroid/app-files/，不加密。
   仅相同签名和安装包可以读回，版本变化请使用新存档。通过 F12 正常退出后等待终端确认。
   选 2 和 4 仍然使用临时数据。临时通讯录无法与存档同时启用。
+  使用 --apk 应用.apk --pair-notes 可把应用中的图片或纯文本分享给随手记。可加 --open-file 指定主应用打开的文件。
+  选 25，在计数器点「分享图片卡片」，再点「发送给随手记」。图片只供预览，保存笔记只会写入文字。
   选 24，拖入已有文件夹，在随手记输入文字后点顶部的分享图标，再点「保存到 Mac」。
   本地可信 APK 可加 --share-out 文件夹，单次最多导出一个 6 MiB 文件。按 F12 退出后查看结果。
   按 F12 退出会清理临时磁盘。截图和日志保留在 .bndroid/art-runtime/，请避免输入敏感内容。
@@ -867,7 +887,10 @@ def main():
     parser.add_argument("--share-action", metavar="ID", help="截图时自动点击指定分享控件并确认导出")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
-    parser.add_argument("--pair-with", type=Path, help="配合 --apk 在同一台临时虚拟机中启动第二个 APK")
+    peer = parser.add_mutually_exclusive_group()
+    peer.add_argument("--pair-with", type=Path, help="配合 --apk 在同一台临时虚拟机中启动第二个 APK")
+    peer.add_argument("--pair-notes", action="store_true", help="在本地 APK 旁启动随手记，接收图片和文本")
+    parser.add_argument("--send-to-notes", metavar="ID", help="截图时点指定分享控件，将 --open-file 图片发送给随手记")
     parser.add_argument("--check-home", action="store_true", help="配合 --apk --capture 核对退到桌面及恢复应用")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
@@ -883,6 +906,10 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
+    if args.pair_notes and not args.apk:
+        parser.error("--pair-notes 需要 --apk")
+    if args.send_to_notes is not None and not (args.pair_notes and args.capture and args.open_file):
+        parser.error("--send-to-notes 需要 --pair-notes、--open-file 和 --capture")
     if args.pair_with is not None and not args.apk:
         parser.error("--pair-with 需要 --apk")
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
@@ -944,7 +971,8 @@ def main():
                    with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
                    view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
                    open_file=args.open_file, temporary_media=args.temporary_media,
-                   share_out=args.share_out, share_action=args.share_action, check_home=args.check_home, pair_with=args.pair_with)
+                   share_out=args.share_out, share_action=args.share_action, check_home=args.check_home,
+                   pair_with=args.pair_with, pair_notes=args.pair_notes, send_to_notes=args.send_to_notes)
         else:
             menu()
     except ERRORS as error:

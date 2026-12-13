@@ -14,6 +14,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
+import android.system.Os;
+import android.system.ErrnoException;
 import android.os.RemoteException;
 import android.os.Handler;
 import android.text.TextPaint;
@@ -41,6 +44,8 @@ final class ShareSheet {
     private final IBinder grant;
     private final String peerTitle;
     private boolean offerPeer, sent, sendFailed;
+    private int fileType;
+    private ParcelFileDescriptor attachment;
     private Activity owner;
     private Consumer<Boolean> completion;
     private String text, phase;
@@ -57,32 +62,98 @@ final class ShareSheet {
         peerTitle = options.getString("peerTitle");
     }
 
-    private boolean shareRequest(String body) {
+    private boolean paired() { return peerTitle != null && !enabled; }
+
+    // One sealed memfd, never the original provider descriptor. The Android
+    // SDK exposes memfd_create and fcntlInt but not Linux's complete seal ABI.
+    private static ParcelFileDescriptor snapshot(byte[] data) throws IOException {
+        final int MFD_CLOEXEC = 1, MFD_ALLOW_SEALING = 2, F_ADD_SEALS = 1033;
+        final int SEAL = 1, SHRINK = 2, GROW = 4, WRITE = 8;
+        try {
+            java.io.FileDescriptor fd = Os.memfd_create("bndroid-share", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+            try {
+                Os.ftruncate(fd, data.length);
+                int at = 0;
+                while (at < data.length) {
+                    int n = Os.write(fd, data, at, data.length - at);
+                    if (n <= 0) throw new IOException();
+                    at += n;
+                }
+                Os.fcntlInt(fd, F_ADD_SEALS, SEAL | SHRINK | GROW | WRITE);
+                return ParcelFileDescriptor.dup(fd);
+            } finally {
+                Os.close(fd);
+            }
+        } catch (ErrnoException failure) {
+            throw new IOException(failure);
+        }
+    }
+
+    private static void close(ParcelFileDescriptor file) {
+        if (file != null) try { file.close(); } catch (IOException ignored) {}
+    }
+
+    private static int fileType(String requested, String provided, byte[] data, Bitmap thumbnail) {
+        if (requested == null) return 0;
+        String mime = provided;
+        if (thumbnail != null) {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, options);
+            mime = options.outMimeType;
+        } else if (mime == null || "application/octet-stream".equals(mime)) {
+            mime = requested;
+        }
+        if (mime == null || !(mime.equals(requested) || "*/*".equals(requested)
+                || (mime.startsWith("image/") && "image/*".equals(requested))
+                || (mime.startsWith("text/") && "text/*".equals(requested)))) return 0;
+        switch (mime) {
+        case "image/png": return thumbnail != null ? 2 : 0;
+        case "image/jpeg": return thumbnail != null ? 4 : 0;
+        case "image/webp": return thumbnail != null ? 8 : 0;
+        case "application/pdf":
+            return data.length > 5 && new String(data, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-") ? 16 : 0;
+        case "text/plain":
+            try {
+                for (byte b : data) if (b == 0) return 0;
+                StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data));
+                return 32;
+            } catch (java.nio.charset.CharacterCodingException invalid) { return 0; }
+        default: return 0;
+        }
+    }
+
+    private int shareRequest(int code) {
         Parcel request = Parcel.obtain(grant), reply = Parcel.obtain();
         try {
             request.writeInterfaceToken(ToastOverlay.GRANT);
-            if (body != null) {
+            if (code == 10) {
                 Bundle extras = new Bundle();
-                extras.putString(android.content.Intent.EXTRA_TEXT, body);
+                extras.putString(android.content.Intent.EXTRA_TEXT, text);
                 request.writeBundle(extras);
+            } else if (code == 11) {
+                request.writeInt(fileType);
+                request.writeTypedObject(attachment, 0);
             }
-            if (!grant.transact(body == null ? 9 : 10, request, reply, 0)) return false;
+            if (!grant.transact(code, request, reply, 0)) return 0;
             reply.readException();
-            return reply.readBoolean() && reply.dataAvail() == 0;
+            int value = reply.readInt();
+            return reply.dataAvail() == 0 ? value : 0;
         } catch (RemoteException | RuntimeException failure) {
-            return false;
+            return 0;
         } finally {
             request.recycle();
             reply.recycle();
         }
     }
 
-    void show(Activity source, String body, Uri stream, boolean plain, Consumer<Boolean> finish) {
+    void show(Activity source, String body, Uri stream, String mime, Consumer<Boolean> finish) {
         owner = source;
         completion = finish;
         text = body;
         copied = queued = failed = sent = sendFailed = false;
-        offerPeer = plain && body != null && peerTitle != null && !enabled && shareRequest(null);
+        int targets = paired() && mime != null ? shareRequest(9) : 0;
+        offerPeer = body != null && (targets & 1) != 0;
         if (offerPeer) Log.i("bndroid-preview", "PREVIEW_SHARE_TARGET_AVAILABLE");
         drag = pressed = 0;
         if (body != null) {
@@ -95,15 +166,23 @@ final class ShareSheet {
             try {
                 byte[] data = read(source, stream);
                 Bitmap image = preview(data);
-                handler.post(() -> {
+                int type = (targets & ~1) == 0 ? 0
+                        : fileType(mime, source.getContentResolver().getType(stream), data, image);
+                ParcelFileDescriptor file = (targets & type) == 0 ? null : snapshot(data);
+                if (!handler.post(() -> {
                     if (completion != finish) {
+                        close(file);
                         if (image != null) image.recycle();
                         return;
                     }
                     bytes = data;
                     thumbnail = image;
+                    attachment = file;
+                    fileType = type;
+                    offerPeer = file != null;
+                    if (offerPeer) Log.i("bndroid-preview", "PREVIEW_SHARE_FILE_READY kind=" + type);
                     signal("ready");
-                });
+                })) close(file);
             } catch (IOException | RuntimeException unavailable) {
                 handler.post(() -> {
                     if (completion == finish) {
@@ -168,6 +247,8 @@ final class ShareSheet {
         completion = null;
         owner = null;
         bytes = null;
+        close(attachment);
+        attachment = null;
         text = null;
         if (thumbnail != null) thumbnail.recycle();
         thumbnail = null;
@@ -243,7 +324,7 @@ final class ShareSheet {
             else if (choice == COPY) copy();
             else if (choice == SAVE) queue();
             else if (choice == SEND) {
-                sent = shareRequest(text);
+                sent = shareRequest(text == null ? 11 : 10) == 1;
                 if (sent) {
                     Log.i("bndroid-preview", "PREVIEW_SHARE_TO_TASK");
                     dismiss();
@@ -354,9 +435,9 @@ final class ShareSheet {
                     copied, true);
             box(c, 0xffe6eaf1, 166, 1273, 486, 2, 1);
         }
-        if (offerPeer) {
+        if (paired()) {
             String prefix = language.text("Send to ", "发送给", "送信先　", "보내기　");
-            row(c, SEND, 1326, prefix + peerTitle, false, true);
+            row(c, SEND, text == null ? 1274 : 1326, prefix + peerTitle, false, offerPeer);
         } else row(c, SAVE, text == null ? 1274 : 1326,
                 queued ? language.text("Queued for export", "已加入导出队列", "書き出しを予約済み", "내보내기 예약됨")
                 : language.text("Save to Mac", "保存到 Mac", "Mac に保存", "Mac에 저장"),
@@ -366,8 +447,12 @@ final class ShareSheet {
                 : used && !queued ? language.text("One export per session", "每个会话可导出一次",
                 "書き出しは 1 回まで", "세션당 한 번만 내보낼 수 있습니다")
                 : language.text("Export on normal exit with F12", "按 F12 正常退出时导出", "F12 で正常終了時に保存", "F12로 정상 종료 시 저장");
-        if (offerPeer) hint = sendFailed
+        if (paired()) hint = bytes == null ? "" : sendFailed
                 ? language.text("App unavailable", "应用暂不可用", "アプリを利用できません", "앱을 사용할 수 없습니다")
+                : !offerPeer ? language.text("No matching receiver", "没有可接收此内容的应用",
+                        "受け取れるアプリがありません", "받을 수 있는 앱이 없습니다")
+                : text == null ? language.text("Sends a read-only copy", "发送一份只读副本",
+                        "読み取り専用のコピーを送信", "읽기 전용 사본을 보냅니다")
                 : language.text("Only the text will be sent", "只发送上方的纯文本", "テキストのみ送信します", "텍스트만 전송됩니다");
         label(c, hint, MUTED, 24, 360, 1412, 620, false);
         box(c, pressed == CLOSE ? 0xffe0e9ff : 0xffffffff, 50, 1436, 620, 98, 30);

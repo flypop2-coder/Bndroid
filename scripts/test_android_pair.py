@@ -2,7 +2,7 @@ import base64
 import unittest
 
 from android_boot import digest, record
-from android_pair import display_label, proof, send_proof, send_screens, transfer_proof
+from android_pair import display_label, external_proof, file_proof, proof, send_proof, send_screens, transfer_proof
 
 
 class PairEvidence(unittest.TestCase):
@@ -83,6 +83,44 @@ class PairEvidence(unittest.TestCase):
         lines[7], lines[9] = lines[9], lines[7]
         with self.assertRaises(ValueError):
             send_proof("\n".join(lines))
+
+    def test_external_picture_requires_original_digest_and_send_direction(self):
+        sha = "a" * 64
+        package = dict(document=dict(sha256=sha, size=345, mime="image/png"),
+                       pair_action="share", peer=dict(package="org.bndroid.notes"))
+        preview = "ANDROID_LOG pid=123 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_"
+        log = "\n".join([preview + "CONTROL id=share x=200 y=100", preview + "DOCUMENT_OPEN mode=r sha256=" + sha,
+                         preview + "SHARE_FILE_READY kind=2", preview + "SHARE_FRAME state=ready seq=3",
+                         "APK_PAIR_FILE from=0 to=1 kind=2 bytes=345", "APK_OVERVIEW_PAUSED depth=0",
+                         "APK_OVERVIEW_STOPPED depth=0", "APK_PAIR_SWITCH from=0 to=1",
+                         "APK_PAIR_INBOX target=org.bndroid.notes kind=2 generation=1",
+                         "message=NOTE_INBOX_DIGEST sha256=" + sha, "message=NOTE_INBOX_CHECK size=345 previous=0",
+                         "message=NOTE_IMAGE_RECEIVED width=64 height=12", "APK_PAIR_SWITCH from=1 to=0",
+                         preview + "CONTROL id=share x=200 y=100"]) + "\n"
+        external_proof(log, package, "123")
+        for field in ("from=0", "generation=1", "bytes=345", "DIGEST sha256=a", "size=345", "pid=123"):
+            with self.assertRaises(ValueError):
+                external_proof(log.replace(field, "unexpected", 1), package, "123")
+
+    def test_image_delivery_requires_matching_file_and_replacement_checks(self):
+        lines = ["message=NOTE_SEND_RECEIVED"]
+        for index in range(2):
+            lines += [f"message=Displayed count={44+index}", "message=PREVIEW_SHARE_OPEN chooser=1 kind=stream",
+                      "message=PREVIEW_SHARE_FILE_READY kind=2", "message=PREVIEW_SHARE_FRAME state=ready seq=1",
+                      "APK_PAIR_FILE from=1 to=0 kind=2 bytes=12345", "APK_OVERVIEW_PAUSED depth=0",
+                      "APK_OVERVIEW_STOPPED depth=0", "APK_PAIR_SWITCH from=1 to=0",
+                      f"APK_PAIR_INBOX target=org.bndroid.notes kind=2 generation={index+1}",
+                      f"message=NOTE_INBOX_CHECK size=12345 previous={index}",
+                      "message=NOTE_IMAGE_RECEIVED width=1200 height=540"]
+        lines += ["message=NOTE_IMAGE_CLOSED"]
+        log = "\n".join(lines) + "\n"
+        file_proof(log)
+        for old, new in [("from=1 to=0", "from=0 to=1"), ("kind=2", "kind=16"),
+                         ("size=12345", "size=12344"), ("previous=1", "previous=0"),
+                         ("generation=2", "generation=1"), ("APK_OVERVIEW_STOPPED", "STOP"),
+                         ("NOTE_IMAGE_CLOSED", "CANCEL"), ("width=1200", "width=500")]:
+            with self.assertRaises(ValueError):
+                file_proof(log.replace(old, new, 1))
 
     def test_only_carets_may_differ_across_share_and_paste(self):
         frames = {n: bytearray(2160*450) for n in ("pasted", "shared", "separate", "reference", "send-reference")}

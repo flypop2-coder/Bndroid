@@ -28,6 +28,9 @@ public final class NoteActivity extends Activity {
     private boolean busy, checkTouchInput, checkLanguages;
     private int edits;
     private ClipCheck clips;
+    private android.widget.ImageView attachment;
+    private android.net.Uri previousPicture;
+    private int incoming;
 
     @android.annotation.TargetApi(30)
     private void followKeyboard() {
@@ -84,6 +87,13 @@ public final class NoteActivity extends Activity {
         }
         setContentView(R.layout.note);
         body = findViewById(R.id.body);
+        attachment = findViewById(R.id.attachment);
+        attachment.setOnClickListener(v -> {
+            attachment.setImageDrawable(null);
+            attachment.setVisibility(View.GONE);
+            state.setText(body.length() == 0 ? R.string.empty : R.string.edited);
+            Log.i(TAG, "NOTE_IMAGE_CLOSED");
+        });
         if (android.os.Build.VERSION.SDK_INT >= 30) followKeyboard();
         count = findViewById(R.id.count);
         state = findViewById(R.id.state);
@@ -144,9 +154,10 @@ public final class NoteActivity extends Activity {
         Intent intent = getIntent();
         if (saved == null && Intent.ACTION_VIEW.equals(intent.getAction()) && "text/plain".equals(intent.getType())
                 && "content".equals(intent.getScheme()) && intent.getData() != null) {
-            readDocument(intent.getData());
+            readDocument(intent.getData(), false);
             return;
         }
+        if (saved == null && Intent.ACTION_SEND.equals(intent.getAction()) && receiveFile(intent)) return;
         if (saved == null && Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
             if (text != null && text.length() > 0 && text.length() <= 2000) {
@@ -163,22 +174,66 @@ public final class NoteActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (!Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
+        if (!Intent.ACTION_SEND.equals(intent.getAction()) || receiveFile(intent)
+                || !"text/plain".equals(intent.getType())) return;
         CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         if (text == null || text.length() == 0) return;
+        setIntent(intent);
+        appendText(text);
+    }
+
+    private boolean receiveFile(Intent intent) {
+        if (!intent.hasExtra(Intent.EXTRA_STREAM)) return false;
+        android.net.Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (uri == null || !"content".equals(uri.getScheme())) {
+            state.setText(R.string.invalid_file);
+            return true;
+        }
+        if ("text/plain".equals(intent.getType())) {
+            readDocument(uri, true);
+            return true;
+        }
+        if (intent.getType() == null || !intent.getType().startsWith("image/")) return false;
+        int request = ++incoming;
+        android.net.Uri previous = previousPicture;
+        state.setText(R.string.reading);
+        worker.execute(() -> {
+            try {
+                android.graphics.Bitmap picture = SharedPicture.read(getContentResolver(), uri, intent, previous);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || request != incoming) {
+                        picture.recycle();
+                        return;
+                    }
+                    previousPicture = uri;
+                    attachment.setImageBitmap(picture);
+                    attachment.setVisibility(View.VISIBLE);
+                    state.setText(R.string.picture_preview);
+                    Log.i(TAG, "NOTE_IMAGE_RECEIVED width=" + picture.getWidth() + " height=" + picture.getHeight());
+                });
+            } catch (java.io.IOException | RuntimeException failure) {
+                if (BuildConfig.INBOX_CHECK) Log.e(TAG, "NOTE_IMAGE_FAILED", failure);
+                runOnUiThread(() -> {
+                    if (request == incoming && !isFinishing() && !isDestroyed()) state.setText(R.string.invalid_file);
+                });
+            }
+        });
+        return true;
+    }
+
+    private void appendText(CharSequence text) {
         String separator = body.length() == 0 ? "" : "\n";
         if (body.length() + separator.length() + text.length() > 2000) {
             state.setText(R.string.share_full);
             return;
         }
-        setIntent(intent);
         body.append(separator + text);
         body.setSelection(body.length());
         state.setText(R.string.shared);
         Log.i(TAG, "NOTE_SEND_RECEIVED");
     }
 
-    private void readDocument(android.net.Uri uri) {
+    private void readDocument(android.net.Uri uri, boolean append) {
         busy = true;
         buttons();
         body.setEnabled(false);
@@ -204,16 +259,16 @@ public final class NoteActivity extends Activity {
                 String text = raw.startsWith("\ufeff") ? raw.substring(1) : raw;
                 if (text.isEmpty() || text.length() > 2000 || text.indexOf(0) >= 0)
                     throw new java.io.IOException();
-                runOnUiThread(() -> showDocument(text));
+                runOnUiThread(() -> showDocument(text, append));
             } catch (java.io.IOException | RuntimeException failure) {
-                runOnUiThread(() -> showDocument(null));
+                runOnUiThread(() -> showDocument(null, append));
             }
         });
     }
 
-    private void showDocument(String text) {
+    private void showDocument(String text, boolean append) {
         if (isFinishing() || isDestroyed()) return;
-        if (text != null) {
+        if (text != null && !append) {
             body.setText(text);
             body.setSelection(body.length());
         }
@@ -221,7 +276,8 @@ public final class NoteActivity extends Activity {
         buttons();
         body.setEnabled(true);
         body.requestFocus();
-        state.setText(text == null ? R.string.invalid_file : R.string.imported);
+        if (text != null && append) appendText(text);
+        else state.setText(text == null ? R.string.invalid_file : R.string.imported);
     }
 
     private void buttons() {

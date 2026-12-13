@@ -43,4 +43,5 @@
     <item type="id" name="search_versions"/>
     <string name="share">分享</string>
     <string name="share_full">剩余字数不足，未添加分享内容</string>
+    <string name="picture_preview">临时图片 · 轻点关闭</string>
 </resources>

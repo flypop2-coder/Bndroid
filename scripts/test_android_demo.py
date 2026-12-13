@@ -33,6 +33,18 @@ class DemoTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 demo.environment()
 
+    def test_automatic_share_requires_explicit_task_document_and_control(self):
+        with patch.object(demo, "environment", side_effect=AssertionError("unexpected build")):
+            for flags in [dict(pair_notes=True, pair_with="x.apk"),
+                          dict(pair_notes=True, share_out=self.root),
+                          dict(pair_notes=True, send_to_notes="share"),
+                          dict(pair_notes=True, capture=True, send_to_notes="share"),
+                          dict(capture=True, open_file="a.png", send_to_notes="share"),
+                          dict(pair_notes=True, open_file="a.png", capture=True, send_to_notes="a/b"),
+                          dict(pair_notes=True, tcp="example.org:80")]:
+                with self.assertRaises(ValueError):
+                    demo.launch("apk", **flags)
+
     def test_guide_requires_no_sdk_or_vm(self):
         with patch.object(demo, "environment", side_effect=AssertionError("unexpected build")), \
                 patch("sys.stdout", new=io.StringIO()) as output:

@@ -150,6 +150,27 @@ impl FileRef {
     pub(crate) fn only_reference(&self) -> bool {
         self.inner().strong.load(Ordering::Acquire) == 1
     }
+    /// Hold only the sealed backing. Each receiver open gets a fresh
+    /// description, independent of the sender's position and status flags.
+    #[cfg(feature = "apk-pair")]
+    pub fn shared_document(&self) -> Result<Self, i64> {
+        use crate::linux_memfd::{SEAL_GROW, SEAL_SEAL, SEAL_SHRINK, SEAL_WRITE};
+        let memory = self.inner().memory.as_ref().ok_or(13)?;
+        let required = SEAL_WRITE | SEAL_GROW | SEAL_SHRINK | SEAL_SEAL;
+        if !matches!(self.inner().target, Target::Memory { .. })
+            || memory.name() != b"bndroid-share"
+            || memory.seals() & required != required
+            || !(1..=6 * 1024 * 1024).contains(&memory.len())
+        {
+            return Err(13);
+        }
+        let view = Self::try_new(self.target(), 0)?;
+        // This new description is unpublished until the backing is retained.
+        unsafe {
+            (*view.0.as_ptr()).native_backing = Some(self.clone());
+        }
+        Ok(view)
+    }
     pub fn try_properties() -> Result<Self, i64> {
         let memory = crate::linux_memfd::MemoryFile::new(b"native-properties", 0)?;
         Self::create(
@@ -507,8 +528,14 @@ impl FileRef {
         );
         Ok(())
     }
-    /// Package-private data stays non-executable across mmap and mprotect.
+    /// Private data and read-only shares stay non-executable across mmap and mprotect.
     pub fn executable_backing(&self) -> bool {
+        #[cfg(feature = "apk-pair")]
+        if matches!(self.inner().target, Target::Memory { .. })
+            && self.inner().native_backing.is_some()
+        {
+            return false;
+        }
         #[cfg(feature = "apk-runtime")]
         if matches!(self.target(), Target::Private { .. }) {
             return false;
