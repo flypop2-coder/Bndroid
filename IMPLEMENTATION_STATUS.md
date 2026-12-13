@@ -2,6 +2,27 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Opening the phone and editing a document — December 14, 2026
+
+[Menu 31](docs/milestones/androidbox/ANDROID_SDK.md#one-click-demo)
+launches Home, Notes, Split, the four-language keyboard and local
+release APKs when present. Run `run.y_zs1t8k` verified 36 screens,
+including the eleven-step bill workflow. A windowed run confirmed
+photo selection, preview cancellation, wallpaper application, pinning,
+paging and recovery after restarting Home. The larger SDK set path
+installed a 58,792,156-byte, four-APK archive in `run.vxmhko13` and
+completed all eleven bill steps. The kernel profile declined the same
+input because it exceeds its size budget.
+
+The custom software display now supplies the Android visible display
+bounds needed to measure anchored popups. [TextPad](docs/milestones/androidbox/APK_MATRIX.md#files-and-notifications)
+opened a private copy from its own menu, read the source, saved twice
+and exported the final four bytes (`check.aBHJJv`). The original file
+retained its digest. Creation and replacement (`check.Xt8viU`),
+multi-select (`check.osSMdV`) and Gallery (`check.Bo3qUp`) passed again.
+The host checks passed 339 Python, 134 service manager and 506 kernel
+library tests.
+
 ## Temporary Android SDK device — December 14, 2026
 
 The optional [Android 16 device](docs/milestones/androidbox/ANDROID_SDK.md)

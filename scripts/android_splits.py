@@ -148,7 +148,9 @@ def check_graph(records):
 
 
 def check_dex(data, kind):
-    with zipfile.ZipFile(io.BytesIO(data)) as apk:
+    # The custom guest has a bounded in-memory image. The SDK device can
+    # check the same feature directly from its larger staged file.
+    with zipfile.ZipFile(io.BytesIO(data) if isinstance(data, (bytes, bytearray)) else data) as apk:
         paths = [n for n in apk.namelist() if n.lower().endswith(".dex")]
         if kind != "code":
             if paths:

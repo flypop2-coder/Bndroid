@@ -41,8 +41,12 @@ Close the emulator window or press Ctrl+C in this terminal to end the session.
   ABI, platform, policy or other constraints. System apps are never replaced.
 - A split APK folder must contain `base.apk`. The existing
   [APKS, XAPK and APKM checks](APK_BINDING.md#single-device-archives)
-  and 48 MiB input budget apply to sets. Indexed APK sets use API 36,
-  arm64-v8a, 320 dpi and the chosen locale.
+  apply to the container names and device selection. The SDK path streams
+  up to 1 GiB of APKs per set, with up to 4 MiB of container overhead.
+  It checks the signatures, module graph and a 3 GiB combined declared
+  uncompressed size for the selected base and at most 16 splits. The
+  AndroidBox guest retains its own 48 MiB APK limit. Indexed sets use
+  API 36, arm64-v8a, 320 dpi and the chosen locale.
 - `--locale` accepts `en-US`, `zh-CN`, `ja-JP` or `ko-KR`. The launcher sets
   and reads back the actual Android locale. The Google Play image uses
   `zh-Hans-CN` for Simplified Chinese. Apps determine their translations.
@@ -58,14 +62,57 @@ Close the emulator window or press Ctrl+C in this terminal to end the session.
   <img width="23%" src="../../assets/bndroid-sdk-overview.png" alt="System recents screen">
 </p>
 
+## One-click demo
+
+Double-click [Bndroid-Android.command](../../../Bndroid-Android.command),
+choose **31** in the original menu or use `--demo phone`. With no
+external APKs, the launcher builds Home, Notes and the four APKs making
+up Split. It selects the local Bndroid keyboard, stages the two sample
+wallpapers in Pictures and leaves Android offline. The system image
+provides the other apps. Select **23** first to set the device language.
+
+When these exact files are present in `.bndroid/demos/` the shortcut
+also includes them. It checks the installation digest, package name and
+signing certificate against the selected release. A mismatch stops the
+demo. Use `--android` for other versions or your own selection.
+
+| Optional app | File in the local demo folder |
+| --- | --- |
+| [OpenCalc 3.2.1](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1) | `OpenCalc.v3.2.1.apk` |
+| [TextPad 1.31.4](https://github.com/maxistar/TextPad/releases/tag/v1.31.4) | `TextPad-v1.31.4.apk` |
+| [Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3) | `gallery-52-foss-arm64-v8a-release.apk` |
+
+~~~sh
+./Bndroid.command --demo phone --locale zh-CN
+./Bndroid.command --demo phone --locale ko-KR --capture --check-home
+~~~
+
 ## Desktop
 
 Tap the time or the clock icon to open the system clock. If a calendar
 is installed, the date opens it. The primary row presents the available
 clock and calendar, wallpaper and language controls. Press and hold
-empty space to choose a wallpaper. Press and hold an app for Android's
-app information screen. The desktop's language sheet also links to
-Android's language settings.
+empty space to switch between Alpine, Cove and a local picture.
+Choose a photo in Android's Files picker, inspect its crop and tap
+**Set wallpaper**. Back cancels. The image must be local, no larger
+than 12 MiB or 64 megapixels, with a maximum side of 16,384 pixels.
+Home stores one flattened 720 × 1600 crop inside the temporary device.
+
+Press and hold an application to see its package and open Android's
+app information screen. Apps outside the fixed tools and dock can
+be added to Home from the library, moved to the first page or removed
+without uninstalling. Empty pages disappear. The order, photo and
+language survive a restart of Home during this session.
+The language sheet changes the launcher labels and date. It also links
+to Android's language settings for apps that follow the system locale.
+App labels can fall back to the resources provided by their publishers.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-actions.png" alt="App actions">
+  <img width="23%" src="../../assets/bndroid-sdk-pinned.png" alt="Split pinned to the front">
+  <img width="23%" src="../../assets/bndroid-sdk-choose.png" alt="Choose a wallpaper">
+  <img width="23%" src="../../assets/bndroid-sdk-preview.png" alt="Local photo preview before applying">
+</p>
 
 Apps specified on the command line appear above the search button.
 Swipe left or right to change pages. The dock holds Notes, Files when
@@ -163,6 +210,17 @@ permissions and navigation implementations. Device attestation, DRM,
 physical hardware, special accounts and unsupported native ABIs can
 prevent individual applications from working. No universal application
 compatibility is claimed.
+
+The one-click demo with `--capture --check-home` additionally opens
+the Split shortcut menu, removes the shortcut and swipes up on the
+wallpaper. It finds the same package, adds it to the front, opens
+the four-part app and verifies [a saved and restored bill](../../assets/bndroid-sdk-bill.png).
+The Chinese run `run.y_zs1t8k` recorded 36 screens. The English desktop
+run `run.7u7k61ve` exercised Android's default keyboard. An independent
+58,792,156-byte APKS test with an extra zero-filled asset in the locally
+built resource split passed the same eleven bill steps in `run.vxmhko13`.
+The test checks install size handling only for this sample.
+
 ## Four apps on one temporary disk
 
 A visible session on December 14 used the following locally supplied

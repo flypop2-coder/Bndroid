@@ -6,6 +6,26 @@ The repository contains a custom AArch64 kernel, supervised services, storage an
 
 The current system is a QEMU research prototype. General-purpose APK compatibility, a complete Android runtime, and production support for physical phones remain future work.
 
+## Start a temporary phone
+
+On an Apple Silicon Mac with the [required local SDK](docs/milestones/androidbox/ANDROID_SDK.md#run),
+double-click [Bndroid-Android.command](Bndroid-Android.command). This
+launches Bndroid Home on Android 16 with Notes, Split, a four-language
+keyboard and two sample photos. The launcher can also install three
+[optional local demo APKs](docs/milestones/androidbox/ANDROID_SDK.md#one-click-demo).
+No APK download or account is required to try the built-in apps.
+Wait for the terminal to report that the desktop is ready.
+
+Open the app library with an upward swipe over the wallpaper. Long-press
+an app to pin it or move it to the front. Pull down the system status bar,
+swipe in from either edge for Back, and swipe up and hold from the bottom
+for Recents. Close the emulator to **erase the temporary session**.
+
+~~~sh
+./Bndroid.command --demo phone --locale zh-CN
+./Bndroid.command --android --apk /path/to/trusted.apk --locale en-US
+~~~
+
 ## Choose a runtime
 
 | Launch | Runtime | Best for |
@@ -35,7 +55,7 @@ The default `--apk` path stays on the custom kernel. Each runtime has
 its own report.
 
 <p>
-  <img width="23%" src="docs/assets/bndroid-sdk-home.png" alt="Bndroid Home with three installed APKs">
+  <img width="23%" src="docs/assets/bndroid-sdk-home.png" alt="Bndroid Home with four installed apps, Notes and the Files dock">
   <img width="23%" src="docs/assets/bndroid-sdk-library.png" alt="Android app library and search">
   <img width="23%" src="docs/assets/bndroid-sdk-coast.png" alt="Installed apps over the cove wallpaper">
   <img width="23%" src="docs/assets/bndroid-sdk-overview.png" alt="Android Recents with the active Notes task">
@@ -103,13 +123,17 @@ Save a revision and pull down to see it.
 
 For a third-party editor, put the official [TextPad 1.31.4 APK](https://github.com/maxistar/TextPad/releases/tag/v1.31.4)
 in `.bndroid/demos/`. Choose **28** to edit a new document. Press Ctrl+S
-to save. Files stay on a temporary disk unless you select an existing
+to save. Use `--demo edit` for an existing text file. Choose **Open** in
+the ⋮ menu, select the document and save the edited copy. The original
+stays untouched. Files stay on a temporary disk unless you select an existing
 output folder with [`--save-to`](docs/milestones/androidbox/APK_PREVIEW.md#editable-documents).
 
 ```sh
 ./Bndroid.command --demo picker --locale zh-CN
 ./Bndroid.command --demo notifications --locale ko-KR
 ./Bndroid.command --demo textpad --locale en-US
+./Bndroid.command --demo edit --locale zh-CN
+./Bndroid.command --demo textpad --edit-copy /path/to/source.txt --save-to /path/to/output
 ```
 
 <p>

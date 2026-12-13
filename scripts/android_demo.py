@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 from android_properties import SUPPORTED_LOCALES
+from android_phone import CALC_APK, CALC_CERT, CALC_FLOW
 from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
 from android_package_set import EXTENSIONS
@@ -21,9 +22,6 @@ from art_runtime_evidence import completion_status
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / ".bndroid/art-runtime"
-CALC_APK = ROOT / ".bndroid/demos/OpenCalc.v3.2.1.apk"
-CALC_FLOW = ROOT / "fixtures/art-runtime/opencalc.json"
-CALC_CERT = "21050fd6d36798d9758b6ca5202aeb50a5bbbdc756141d94e36f6c8c168c0959"
 DEMOS = {
     "paint": ("原版画板", "com.android.egg", {"stroke"}),
     "notes": ("随手记", "org.bndroid.notes", {"keyboard", "SQLite"}),
@@ -168,7 +166,10 @@ def run(name, env, capture=False, apk=None, component=None):
     profile = env.get("BNDROID_APK_PROFILE")
     if env.get("BNDROID_APK_SAVE_TO"):
         print("允许可信应用向指定目录导出一个新文件，最多 6 MiB。原文件不会被覆盖。")
-        print("在新建文档面板点保存，编辑完成后按 F12，等待终端显示导出路径。")
+        if env.get("BNDROID_APK_EDIT_COPY"):
+            print("在应用里打开并保存副本，按 F12 退出。完成写入并通过校验后会显示导出路径。")
+        else:
+            print("在新建文档面板点保存，编辑完成后按 F12，等待终端显示导出路径。")
     elif env.get("BNDROID_APK_SHARE_OUT"):
         print("仅对可信应用启用导出。应用和分享面板在同一进程内，可向指定目录写入一个不超过 6 MiB 的新文件。")
         if capture:
@@ -182,6 +183,12 @@ def run(name, env, capture=False, apk=None, component=None):
             print("搜索词已传给原版通讯录。点搜索结果可查看详情，按 Esc 返回。")
         elif name == "contacts" and "BNDROID_APK_VCARD" in env:
             print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
+        elif env.get("BNDROID_APK_TEXTPAD") and env.get("BNDROID_APK_EDIT_COPY"):
+            print({"zh-CN": "点右上角 ⋮ 和「打开」，选中文件并确认。编辑后按 Ctrl+S 保存副本。",
+                   "en-US": "Choose Open from the ⋮ menu, select your file and tap Open. Ctrl+S saves the copy.",
+                   "ja-JP": "⋮ メニューから「開く」を選び、ファイルを開きます。Ctrl+S でコピーに保存します。",
+                   "ko-KR": "⋮ 메뉴에서 열기를 선택해 파일을 여세요. Ctrl+S로 사본을 저장하세요."}
+                  [env.get("BNDROID_ANDROID_LOCALE") or "zh-CN"])
         elif env.get("BNDROID_APK_TEXTPAD") == "1":
             print({"zh-CN": "输入文字后按 Ctrl+S。在文档选择器里点「保存」。再次按 Ctrl+S 可更新原文档。",
                    "en-US": "Type your note, press Ctrl+S and choose Save. Press Ctrl+S again to update the document.",
@@ -281,7 +288,9 @@ def run(name, env, capture=False, apk=None, component=None):
             raise ValueError("未核实临时文档目录。")
         if env.get("BNDROID_APK_TEXTPAD") and capture:
             if "document-rewrite" not in row["checks"] or (env.get("BNDROID_APK_SAVE_TO") and not row.get("share")):
-                raise ValueError("未能核对 TextPad 新建和再次保存文档。")
+                raise ValueError("未能核对 TextPad 文档和再次保存的内容。")
+            if env.get("BNDROID_APK_EDIT_COPY") and "edit-copy" not in row["checks"]:
+                raise ValueError("未能核实 TextPad 打开已有文件的副本。")
             print(f"已核实两次写入和读取。查看 TextPad  {(folder / 'rewritten.png').as_uri()}")
     elif "BNDROID_APK_SHARE_OUT" in env:
         row = inspect(folder)
@@ -457,7 +466,25 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
            share_out=None, share_action=None, check_home=False, pair_with=None, pair_notes=False,
            send_to_notes=None, picker_files=None, notifications=False, documents=False, save_to=None,
-           photos=None):
+           photos=None, edit_copy=None):
+    if name == "edit":
+        if edit_copy is not None:
+            raise ValueError("指定自己的文件请用 --demo textpad --edit-copy PATH。")
+        from android_documents import SAMPLE
+        name, edit_copy = "textpad", SAMPLE
+    if edit_copy is not None:
+        if picker_files is not None or name not in ("apk", "textpad"):
+            raise ValueError("--edit-copy 需要独立的本地 APK 或 TextPad。")
+        from android_share import MAX_BYTES
+        from android_document import load
+        from android_documents import verify_seed
+        data, facts = load(Path(edit_copy).expanduser().absolute())
+        if len(data) > MAX_BYTES:
+            raise ValueError("可编辑文档副本最大 6 MiB。")
+        if name == "textpad" and capture:
+            verify_seed([facts])
+        picker_files = [edit_copy]
+        documents = True
     album_demo = name == "album"
     if album_demo:
         from android_album import APK, SAMPLES
@@ -485,7 +512,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if documents and (name != "apk" or pair_notes or pair_with is not None or temporary_contacts or temporary_media
             or check_home or any(v is not None for v in (profile, tcp, flow, vcard, view, open_file, search,
                                                         share_text, share_action, share_out, mime_type))
-            or (textpad and (component is not None or picker_files is not None))
+            or (textpad and (component is not None or (picker_files is not None and edit_copy is None)))
             or (picker_files is not None and len(picker_files) >= 8)
             or (save_to is not None and capture and not textpad)):
         raise ValueError("新建文档需要独立的临时 APK 会话，最多可附带 7 个只读文件。自动导出只适用于 --demo textpad。")
@@ -566,13 +593,15 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if documents:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
         env["BNDROID_APK_DOCUMENTS"] = "1"
+        if edit_copy is not None:
+            env["BNDROID_APK_EDIT_COPY"] = "1"
         if textpad:
             env["BNDROID_APK_TEXTPAD"] = "1"
         if save_to is not None:
             env["BNDROID_APK_SHARE_OUT"] = str(save_to)
             env["BNDROID_APK_SAVE_TO"] = "1"
         else:
-            print("新建文档保存在临时磁盘，退出后清空。加 --save-to 已有目录可导出一个新文件。")
+            print("文档保存在临时磁盘，退出后清空。加 --save-to 已有目录可导出一个新文件。")
     if notifications:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
         env["BNDROID_APK_NOTIFICATIONS"] = "1"
@@ -584,7 +613,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         env["BNDROID_APK_PICKER"] = candidates
         if picker_demo:
             env["BNDROID_APK_PICKER_DEMO"] = "1"
-        print("已准备只读候选文件。请选择可信应用，它有能力读取全部候选内容，文件名和内容可能出现在截图中。")
+        if edit_copy is not None:
+            print("已准备可编辑副本。原文件保持只读。请只使用可信应用，截图和运行记录可能保留文件名和内容。")
+        else:
+            print("已准备只读候选文件。请选择可信应用，它有能力读取全部候选内容，文件名和内容可能出现在截图中。")
         if name == "notes":
             print("点随手记顶部的文件夹，选择文件后点打开。文字追加到草稿，图片仅供预览。")
     if paired:
@@ -798,6 +830,7 @@ def guide():
 Bndroid  ·  Android 应用快速上手
 
 首次运行
+  选 31，一键打开 Android SDK 多应用演示，使用临时盘、四语键盘、两张照片和本地已校验样例。
   选 30，独立使用本机 Android SDK 兼容模式。可直接回车打开桌面，或拖入本地 APK。
   ./Bndroid.command --android --apk 主应用.apk --install 第二个.apk --locale zh-CN
   仅此模式使用完整的临时 Android 16 模拟器，单独记录。默认关闭无线连接，--online 才开启网络。
@@ -806,6 +839,7 @@ Bndroid  ·  Android 应用快速上手
   选 29，使用原版 Fossify Gallery 1.14.3 查看示例相册。请先将 gallery-52-foss-arm64-v8a-release.apk 放到 .bndroid/demos/。
   也可用 --apk 图库.apk --photo 照片1.jpg --photo 照片2.png，仅读取明确选择的图片，保留图片元数据。
   选 28，使用原版 TextPad 1.31.4 编辑并按 Ctrl+S 保存。请先将 TextPad-v1.31.4.apk 放到 .bndroid/demos/。
+  用 --demo edit 可把示例文本打开为可编辑副本。用 --apk 编辑器.apk --edit-copy 文件路径可打开指定副本。
   也可用 --apk 编辑器.apk --documents。默认临时保存，指定 --save-to 现有目录后，按 F12 退出可导出一个新文件。
   选 27，随手记保存版本后，从顶部下拉查看通知，点按返回应用或横滑清除。
   本地 APK 可用 --notifications 接收虚拟机内的通知，需要在清单中声明通知权限。
@@ -976,11 +1010,18 @@ def menu():
                         "en-US": "Android SDK · Temporary device and local APK",
                         "ja-JP": "Android SDK · 一時デバイスとローカル APK",
                         "ko-KR": "Android SDK · 임시 기기와 로컬 APK"}[language])
+        print(" 31  " + {"zh-CN": "一键体验        Android SDK、四语键盘和本地演示应用",
+                        "en-US": "Try the phone · Android SDK, keyboard and demo apps",
+                        "ja-JP": "スマホ体験 · Android SDK、キーボードとデモアプリ",
+                        "ko-KR": "휴대전화 체험 · Android SDK, 키보드와 데모 앱"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
-        if choice == "30":
+        if choice in ("30", "31"):
             try:
                 from android_device import run
+                if choice == "31":
+                    run(locale=language, phone=True)
+                    continue
                 raw = input({"zh-CN": "拖入 APK 或按回车打开桌面",
                              "en-US": "Drop an APK or press Enter for Home",
                              "ja-JP": "APK をドロップ、または Enter でホームへ",
@@ -988,6 +1029,8 @@ def menu():
                 run(local_path(raw) if raw else None, locale=language)
             except ERRORS as error:
                 print(error, file=sys.stderr)
+            except KeyboardInterrupt:
+                print("\n已中断本次 SDK 会话。", file=sys.stderr)
             continue
         if choice in ("25", "26", "27", "28", "29"):
             try:
@@ -1044,7 +1087,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -1081,7 +1124,8 @@ def main():
     entry.add_argument("--share-text", metavar="TEXT", help="向应用或随手记分享纯文本")
     entry.add_argument("--search", metavar="QUERY", help="通过系统 SEARCH 操作传入搜索词")
     parser.add_argument("--documents", action="store_true", help="允许 APK 在临时磁盘中新建并编辑文档")
-    parser.add_argument("--save-to", type=Path, metavar="DIR", help="退出时将新建的一个文档导出到已有目录")
+    parser.add_argument("--save-to", type=Path, metavar="DIR", help="退出时将新建或编辑的一个文档导出到已有目录")
+    parser.add_argument("--edit-copy", type=Path, metavar="PATH", help="打开一个可编辑副本，最多 6 MiB，保留原件")
     parser.add_argument("--notifications", action="store_true", help="允许在客机通知中心显示当前应用的通知")
     parser.add_argument("--photo", action="append", type=Path, metavar="PATH",
                         help="将照片加入独立的 Android 只读相册，最多 8 张，合计 16 MiB")
@@ -1092,7 +1136,7 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
-    if args.android or args.demo == "android" or args.install or args.online or args.bndroid_keyboard:
+    if args.android or args.demo in ("android", "phone") or args.install or args.online or args.bndroid_keyboard:
         from android_device import validate_options, run
         try:
             validate_options(args)
@@ -1101,7 +1145,7 @@ def main():
         try:
             run(args.apk, installs=args.install, locale=args.locale, capture=args.capture, entry=args.component,
                 settle=args.settle, online=args.online, flow=args.flow, photos=args.photo, files=args.picker_file,
-                keyboard=args.bndroid_keyboard, tour=args.check_home)
+                keyboard=args.bndroid_keyboard, tour=args.check_home, phone=args.demo == "phone")
         except ERRORS as error:
             print(error, file=sys.stderr)
             return 1
@@ -1109,8 +1153,8 @@ def main():
             print("\n已中断本次 SDK 会话。", file=sys.stderr)
             return 130
         return 0
-    if (args.documents or args.save_to) and not (args.apk or args.demo == "textpad"):
-        parser.error("--documents 和 --save-to 需要 --apk 或 --demo textpad")
+    if (args.documents or args.save_to or args.edit_copy) and not (args.apk or args.demo in ("textpad", "edit")):
+        parser.error("--documents、--edit-copy 和 --save-to 需要 --apk、--demo textpad 或 --demo edit")
     if args.notifications and not (args.apk or args.demo in ("notes", "notifications")):
         parser.error("--notifications 需要 --apk 或 --demo notes")
     if args.photo and not args.apk:
@@ -1185,7 +1229,7 @@ def main():
                    share_out=args.share_out, share_action=args.share_action, check_home=args.check_home,
                    pair_with=args.pair_with, pair_notes=args.pair_notes, send_to_notes=args.send_to_notes,
                    picker_files=args.picker_file, notifications=args.notifications, documents=args.documents,
-                   save_to=args.save_to, photos=args.photo)
+                   save_to=args.save_to, photos=args.photo, edit_copy=args.edit_copy)
         else:
             menu()
     except ERRORS as error:

@@ -22,10 +22,11 @@ import android.view.inputmethod.InputMethodManager;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -37,6 +38,9 @@ public final class HomeActivity extends Activity {
     final DeskIcons icons = new DeskIcons();
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     Bitmap atlas;
+    Bitmap customWall;
+    private Bitmap candidate;
+    private boolean writingPhoto;
     SharedPreferences prefs;
     PreviewLanguage language;
     LauncherApps launcher;
@@ -44,6 +48,7 @@ public final class HomeActivity extends Activity {
     FrameLayout root;
     Desktop desktop;
     HomeSheet panel;
+    private AppActions actions;
     List<LaunchTarget> applications = Collections.emptyList();
     private int revision;
     private boolean active;
@@ -74,6 +79,7 @@ public final class HomeActivity extends Activity {
         root = new FrameLayout(this);
         wall = new Wallpaper(this, worker);
         root.addView(wall);
+        customWall = PhotoWall.read(this);
         int current = prefs.getInt("wall", 0);
         wall.select(current, prefs.getInt("published", -1) != current);
         desktop = new Desktop();
@@ -108,6 +114,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onDestroy() {
         ++revision;
+        if (actions != null) actions.dismiss();
         launcher.unregisterCallback(changes);
         root.removeCallbacks(reload);
         worker.shutdownNow();
@@ -116,6 +123,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (actions != null) actions.dismiss();
         if (panel != null) dismiss(false);
         else if (active) desktop.first();
     }
@@ -147,7 +155,7 @@ public final class HomeActivity extends Activity {
         int token = ++revision;
         final PreviewLanguage pref = new PreviewLanguage(language.locale.toLanguageTag());
         worker.execute(() -> {
-            List<LaunchTarget> items = LaunchTarget.query(launcher, pref);
+            List<LaunchTarget> items = LaunchTarget.query(getApplicationContext(), launcher, pref);
             root.post(() -> {
                 if (token != revision || isDestroyed()) return;
                 applications = items;
@@ -192,13 +200,42 @@ public final class HomeActivity extends Activity {
         }
     }
 
-    boolean details(LaunchTarget target, View button) {
+    boolean actions(LaunchTarget target) {
+        if (actions != null || !active) return false;
+        boolean fixed = desktop.fixed.contains(target);
+        actions = new AppActions(this, target, fixed, desktop.pinned.indexOf(target));
+        actions.setOnDismissListener(d -> actions = null);
+        actions.show();
+        return true;
+    }
+
+    void favorite(LaunchTarget target, boolean keep) {
+        // Package changes may arrive while the action sheet is open.
+        LaunchTarget item = LaunchTarget.byId(applications, target.id());
+        if (item == null) {
+            unavailable();
+            return;
+        }
+        if (desktop.fixed.contains(item)) return;
+        desktop.pinned.remove(item);
+        if (keep) desktop.pinned.add(0, item);
+        org.json.JSONArray ids = new org.json.JSONArray();
+        for (LaunchTarget app : desktop.pinned) ids.put(app.id());
+        prefs.edit().putString("favorites", ids.toString()).apply();
+        dismiss(false);
+        if (keep) desktop.current = 0;
+        desktop.update();
+        desktop.pages.setScaleX(.93f);
+        desktop.pages.setScaleY(.93f);
+        desktop.pages.animate().scaleX(1).scaleY(1).setDuration(220).start();
+    }
+
+    void details(LaunchTarget target) {
         try {
             launcher.startAppDetailsActivity(target.component, Process.myUserHandle(), null, null);
         } catch (RuntimeException failure) {
             unavailable();
         }
-        return true;
     }
 
     private void unavailable() {
@@ -215,6 +252,62 @@ public final class HomeActivity extends Activity {
         refresh();
     }
 
+    void choosePhoto() {
+        if (writingPhoto) return;
+        try {
+            startActivityForResult(PhotoWall.pick(), PhotoWall.PICK);
+        } catch (RuntimeException unavailable) {
+            photoError();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PhotoWall.PICK || result != RESULT_OK || data == null) return;
+        final android.net.Uri uri = data.getData();
+        worker.execute(() -> {
+            try {
+                Bitmap decoded = PhotoWall.decode(this, uri);
+                root.post(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    candidate = decoded;
+                    show(LaunchTarget.PREVIEW, false);
+                });
+            } catch (java.io.IOException | RuntimeException failure) {
+                root.post(this::photoError);
+            }
+        });
+    }
+
+    private void photoError() {
+        if (isDestroyed() || isFinishing()) return;
+        writingPhoto = false;
+        Toast.makeText(this, t("Choose a local photo up to 12 MiB", "请选择不超过 12 MiB 的本地图片",
+                "12 MiB 以下のローカル画像を選択してください", "12 MiB 이하의 로컬 사진을 선택하세요"),
+                Toast.LENGTH_LONG).show();
+    }
+
+    Bitmap candidate() { return candidate; }
+
+    void usePreview() {
+        if (writingPhoto || candidate == null) return;
+        Bitmap selected = candidate;
+        writingPhoto = true;
+        worker.execute(() -> {
+            try {
+                PhotoWall.save(this, selected);
+                root.post(() -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    writingPhoto = false;
+                    customWall = selected;
+                    setWall(PhotoWall.PHOTO);
+                });
+            } catch (java.io.IOException | RuntimeException failure) {
+                root.post(this::photoError);
+            }
+        });
+    }
+
     void setWall(int index) {
         prefs.edit().putInt("wall", index).apply();
         wall.select(index, true);
@@ -223,6 +316,7 @@ public final class HomeActivity extends Activity {
     }
 
     void show(int kind, boolean keyboard) {
+        if (writingPhoto) return;
         if (panel != null) dismiss(false);
         panel = new HomeSheet(this, kind);
         panel.insets(top, Math.max(bottom, ime));
@@ -233,8 +327,9 @@ public final class HomeActivity extends Activity {
     }
 
     void dismiss(boolean animate) {
-        if (panel == null) return;
+        if (panel == null || (writingPhoto && panel.kind == LaunchTarget.PREVIEW)) return;
         HomeSheet old = panel;
+        if (old.kind == LaunchTarget.PREVIEW) candidate = null;
         panel = null;
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
         desktop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
@@ -246,6 +341,7 @@ public final class HomeActivity extends Activity {
     /** A fixed hero and dock leave the centre of the wallpaper unobstructed. */
     private final class Desktop extends ViewGroup {
         private final ArrayList<LaunchTarget> pinned = new ArrayList<>();
+        private final ArrayList<LaunchTarget> fixed = new ArrayList<>();
         private View time, date, glass, dock, search, tools, pages, dots;
         private int current;
         private float startX, startY;
@@ -257,13 +353,35 @@ public final class HomeActivity extends Activity {
             setOnLongClickListener(v -> { show(LaunchTarget.WALL, false); return true; });
         }
 
-        private TextClock clock(String pattern, int size, boolean light) {
-            // TextClock uses the app context's current resource locale.
-            android.content.res.Configuration config = new android.content.res.Configuration(getResources().getConfiguration());
-            config.setLocale(language.locale);
-            TextClock label = new TextClock(createConfigurationContext(config));
-            label.setFormat12Hour(pattern);
-            label.setFormat24Hour(pattern);
+        private TextView clock(String pattern, int size, boolean light) {
+            // TextClock's localized month and weekday can follow Android's
+            // process locale even when only the Home language was changed.
+            TextView label = new TextView(HomeActivity.this) {
+                private final Runnable tick = new Runnable() {
+                    @Override public void run() {
+                        long now = System.currentTimeMillis();
+                        SimpleDateFormat format = new SimpleDateFormat(pattern, language.locale);
+                        setText(format.format(new Date(now)));
+                        postDelayed(this, 60030L - now % 60000L);
+                    }
+                };
+                @Override protected void onAttachedToWindow() {
+                    super.onAttachedToWindow();
+                    removeCallbacks(tick);
+                    tick.run();
+                }
+                @Override protected void onDetachedFromWindow() {
+                    removeCallbacks(tick);
+                    super.onDetachedFromWindow();
+                }
+                @Override protected void onWindowVisibilityChanged(int visibility) {
+                    super.onWindowVisibilityChanged(visibility);
+                    if (tick != null) {
+                        removeCallbacks(tick);
+                        if (visibility == VISIBLE && isAttachedToWindow()) tick.run();
+                    }
+                }
+            };
             label.setTextSize(size);
             label.setTextColor(Color.WHITE);
             label.setShadowLayer(px(5), 0, px(1), 0x44031236);
@@ -302,12 +420,29 @@ public final class HomeActivity extends Activity {
             if (files != null) favorites.add(files);
             favorites.add(new LaunchTarget(LaunchTarget.LIBRARY, library));
             if (settings != null) favorites.add(settings);
+            fixed.clear();
+            fixed.addAll(favorites);
+            fixed.addAll(grid);
             pinned.clear();
-            for (String packageName : Installed.PINNED) {
-                LaunchTarget app = LaunchTarget.find(applications, packageName);
-                if (app != null && !favorites.contains(app) && !grid.contains(app)) pinned.add(app);
+            boolean customized = false;
+            String stored = prefs.getString("favorites", null);
+            if (stored != null) {
+                try {
+                    org.json.JSONArray ids = new org.json.JSONArray(stored);
+                    for (int i = 0; i < ids.length(); i++) {
+                        LaunchTarget item = LaunchTarget.byId(applications, ids.optString(i));
+                        if (item != null && !fixed.contains(item) && !pinned.contains(item)) pinned.add(item);
+                    }
+                    customized = true;
+                } catch (org.json.JSONException invalid) {
+                    prefs.edit().remove("favorites").apply();
+                }
             }
-            if (pinned.isEmpty()) {
+            if (!customized) for (String packageName : Installed.PINNED) {
+                LaunchTarget app = LaunchTarget.find(applications, packageName);
+                if (app != null && !fixed.contains(app)) pinned.add(app);
+            }
+            if (!customized && pinned.isEmpty()) {
                 for (String group : new String[]{"com.google.android.calculator", "com.android.calculator",
                         "com.google.android.contacts", "com.google.android.apps.photos", "com.google.android.dialer",
                         "com.google.android.apps.messaging"}) {
@@ -354,7 +489,9 @@ public final class HomeActivity extends Activity {
             LinearLayout bar = new LinearLayout(HomeActivity.this);
             bar.setGravity(Gravity.CENTER);
             if (pinned.size() > 4) {
-                for (int i = 0; i < (pinned.size()+3)/4; ++i) {
+                int count = (pinned.size()+3)/4;
+                int start = Math.max(0, Math.min(current-4, count-9));
+                for (int i = start; i < Math.min(count, start+9); ++i) {
                     View dot = new View(HomeActivity.this);
                     dot.setBackground(surface(i == current ? Color.WHITE : 0x66ffffff, 4));
                     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(i == current ? 16 : 6), px(6));
@@ -382,7 +519,7 @@ public final class HomeActivity extends Activity {
             pages.animate().alpha(1f).translationX(0).setDuration(200).start();
         }
 
-        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        private void trackSwipe(MotionEvent e) {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 startX = e.getX();
                 startY = e.getY();
@@ -394,11 +531,17 @@ public final class HomeActivity extends Activity {
                 if ((pinned.size() > 4 && dx > px(18) && dx > dy * 1.8f) ||
                         (e.getY() < startY - px(24) && dy > dx*1.8f)) swiping = true;
             }
+        }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            trackSwipe(e);
             return swiping;
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
+            // With no child under DOWN, ViewGroup stops calling intercept.
+            // Keep watching moves that start on the wallpaper as well.
+            trackSwipe(e);
+            if (swiping) cancelLongPress();
             boolean handled = super.onTouchEvent(e);
-            if (e.getActionMasked() == MotionEvent.ACTION_MOVE && swiping) cancelLongPress();
             if (e.getActionMasked() == MotionEvent.ACTION_UP && panel == null && swiping) {
                 float dx = e.getX() - startX, dy = e.getY() - startY;
                 if (Math.abs(dx) > px(38) && Math.abs(dx) > Math.abs(dy) * 1.5f) page(dx > 0 ? -1 : 1);

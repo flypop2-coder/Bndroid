@@ -128,12 +128,12 @@ def installation_sizes(data, libraries, splits):
     return dict(size=packed, native_bytes=native, unpacked_bytes=unpacked, installed_bytes=packed + native)
 
 
-def check_archive(archive):
+def check_archive(archive, *, unpacked_limit=MAX_UNPACKED, entry_limit=16384):
     """Check paths and declared sizes before invoking SDK tools or inflating entries."""
     names = archive.namelist()
-    if sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED:
+    if sum(item.file_size for item in archive.infolist()) > unpacked_limit:
         raise ValueError("Uncompressed APK exceeds the session budget")
-    if len(names) > 16384 or len(set(names)) != len(names) or "AndroidManifest.xml" not in names:
+    if len(names) > entry_limit or len(set(names)) != len(names) or "AndroidManifest.xml" not in names:
         raise ValueError("Missing DEX/manifest, duplicate entries or oversized APK")
     for name in names:
         path = PurePosixPath(name)
@@ -471,6 +471,10 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
                  "SDK_CONTACTS", "SDK_CLOCK", "SDK_PAINT"))):
             raise ValueError("Invalid Home capture request")
         info["home_check"] = "apk"
+    editing = "BNDROID_APK_EDIT_COPY" in env
+    if editing and (env["BNDROID_APK_EDIT_COPY"] != "1" or "BNDROID_APK_DOCUMENTS" not in env
+                    or "BNDROID_APK_PICKER" not in env):
+        raise ValueError("Invalid temporary document source")
     if "BNDROID_APK_DOCUMENTS" in env:
         save_to = env.get("BNDROID_APK_SAVE_TO") == "1"
         if (not local or not info.get("screen") or intent or save_to != ("BNDROID_APK_SHARE_OUT" in env)
@@ -479,14 +483,17 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             raise ValueError("Invalid temporary document session")
         info["create_document"] = True
         props += "create_document=1\n"
+        if editing:
+            props += "edit_copy=1\n"
+            info["edit_copy"] = True
         if save_to:
             props += "save_to=1\n"
             info["save_to"] = True
         if "BNDROID_APK_TEXTPAD" in env:
             from android_documents import verify
             verify(info["package"], checksum, certificates)
-            if members or "BNDROID_APK_PICKER" in env:
-                raise ValueError("TextPad workflow expects one APK and an empty directory")
+            if members or ("BNDROID_APK_PICKER" in env and not editing):
+                raise ValueError("TextPad workflow expects one APK and an optional editable copy")
             info["textpad_demo"] = True
             if info["screen"] == "capture":
                 props += "verify_writes=1\n"
@@ -552,6 +559,13 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
                     "HOME_CHECK", "PAIR", "TEMPORARY_CONTACTS", "TEMPORARY_MEDIA", "VCARD"))):
             raise ValueError("Invalid picker session")
         info["picker"], picker_props = stage(env["BNDROID_APK_PICKER"], files)
+        if editing:
+            from android_documents import verify_seed
+            from android_share import MAX_BYTES
+            if len(info["picker"]) != 1 or info["picker"][0]["size"] > MAX_BYTES:
+                raise ValueError("Only one editable copy of at most 6 MiB is supported")
+            if info.get("textpad_demo") and info["screen"] == "capture":
+                verify_seed(info["picker"])
         if info.get("create_document") and len(info["picker"]) >= 8:
             raise ValueError("No slot for new documents")
         files["system/etc/bndroid-package.properties"] += picker_props.encode("ascii")

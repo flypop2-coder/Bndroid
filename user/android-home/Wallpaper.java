@@ -50,13 +50,19 @@ final class Wallpaper extends View {
 
     static void cover(Rect crop, Bitmap bitmap, int width, int height) {
         int w = bitmap.getWidth(), h = bitmap.getHeight();
-        int cutX = Math.max(0, (w - h*width / Math.max(1, height)) / 2);
-        int cutY = Math.max(0, (h - w*height / Math.max(1, width)) / 2);
+        int cutX = Math.max(0, (w - Math.max(1, h*width / Math.max(1, height))) / 2);
+        int cutY = Math.max(0, (h - Math.max(1, w*height / Math.max(1, width))) / 2);
         crop.set(cutX, cutY, w-cutX, h-cutY);
     }
 
     void select(int index, boolean publish) {
-        final Bitmap frame = image(home, asset(index));
+        Bitmap selected = index == PhotoWall.PHOTO ? home.customWall : image(home, asset(index));
+        if (selected == null) {
+            home.prefs.edit().putInt("wall", 0).apply();
+            select(0, true);
+            return;
+        }
+        final Bitmap frame = selected;
         wall = frame;
         low = Bitmap.createScaledBitmap(wall, 15, 32, true);
         invalidate();
@@ -91,6 +97,7 @@ final class Wallpaper extends View {
         c.drawBitmap(wall, crop, bounds, paint);
         paint.setShader(dim);
         c.drawRect(bounds, paint);
+        if (wall == home.customWall) c.drawColor(0x46081222);
     }
 
     View glass() {

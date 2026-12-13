@@ -260,8 +260,25 @@ public final class Preview extends Instrumentation implements Application.Activi
             ViewGroup group = (ViewGroup)view;
             for (int i = 0; i < group.getChildCount(); ++i) {
                 View child = group.getChildAt(i);
-                if (child.getVisibility() == View.VISIBLE)
-                    controls(child, x - view.getScrollX(), y - view.getScrollY());
+                if (child.getVisibility() != View.VISIBLE) continue;
+                // A popup's recycled rows often have no View ID. Use the
+                // public MenuItem supplied by the visible ListView adapter.
+                if (picker != null && picker.files != null && picker.files.editCopy
+                        && group instanceof android.widget.ListView) {
+                    android.widget.ListView list = (android.widget.ListView)group;
+                    try {
+                        Object value = list.getItemAtPosition(list.getFirstVisiblePosition()+i);
+                        if (value instanceof android.view.MenuItem) {
+                            android.view.MenuItem item = (android.view.MenuItem)value;
+                            String id = child.getResources().getResourceEntryName(item.getItemId());
+                            if (item.isVisible() && item.isEnabled() && id.matches("[A-Za-z0-9_]{1,80}"))
+                                Log.i(TAG, "PREVIEW_MENU id=" + id + " x=" + (x - list.getScrollX()
+                                        + child.getLeft() + child.getWidth()/2)
+                                        + " y=" + (y - list.getScrollY() + child.getTop() + child.getHeight()/2));
+                        }
+                    } catch (RuntimeException unavailable) { /* No stable menu metadata */ }
+                }
+                controls(child, x - view.getScrollX(), y - view.getScrollY());
             }
         }
     }

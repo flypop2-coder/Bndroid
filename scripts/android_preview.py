@@ -116,7 +116,7 @@ def capture(socket, artifacts, package, deadline):
             return records
         if package.get("textpad_demo"):
             from android_documents import play
-            play(qmp, read, grab, deadline)
+            play(qmp, read, grab, deadline, editing=bool(package.get("edit_copy")))
             return records
         if package.get("notification_demo"):
             from android_notifications import play

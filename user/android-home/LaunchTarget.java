@@ -1,6 +1,9 @@
 package org.bndroid.preview;
 
 import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.graphics.Bitmap;
@@ -33,7 +36,7 @@ final class LaunchTarget {
     static final String[] CALENDAR = {"com.google.android.calendar", "com.android.calendar"};
     static final String[] FILES = {"com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
-    static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4;
+    static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5;
 
     final ComponentName component;
     final String label;
@@ -46,7 +49,25 @@ final class LaunchTarget {
         this.label = label;
     }
 
-    private LaunchTarget(LauncherActivityInfo info, PreviewLanguage language) {
+    private static CharSequence localLabel(Context context, LauncherActivityInfo info, PreviewLanguage language) {
+        android.content.pm.ActivityInfo activity = info.getActivityInfo();
+        if (activity.nonLocalizedLabel != null) return activity.nonLocalizedLabel;
+        int labelId = activity.labelRes != 0 ? activity.labelRes : info.getApplicationInfo().labelRes;
+        if (labelId != 0) {
+            try {
+                // Load resources only. Never load another app's executable code.
+                Context owner = context.createPackageContext(info.getComponentName().getPackageName(), 0);
+                Configuration config = new Configuration(owner.getResources().getConfiguration());
+                config.setLocale(language.locale);
+                return owner.createConfigurationContext(config).getText(labelId);
+            } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
+                // Some Activities are aliases or have non-resource labels.
+            }
+        }
+        return info.getLabel();
+    }
+
+    private LaunchTarget(Context context, LauncherActivityInfo info, PreviewLanguage language) {
         component = info.getComponentName();
         String name = component.getPackageName();
         if (is(CLOCK)) kind = 1;
@@ -54,9 +75,10 @@ final class LaunchTarget {
         else kind = SYSTEM;
         String title = null;
         try {
-            CharSequence display = info.getLabel();
+            CharSequence display = localLabel(context, info, language);
             if (display != null) title = display.toString().replaceAll("[\\p{Cntrl}\\p{Cf}]", "").trim();
         } catch (RuntimeException ignored) {}
+        if (name.equals("org.bndroid.bill")) title = language.text("Split", "一起算", "割り勘", "정산");
         if (name.equals(NOTES)) title = language.text("Notes", "随手记", "メモ", "메모");
         if (name.equals("com.maxistar.textpad")) title = "TextPad";
         if (name.equals("com.darkempire78.opencalculator")) title = "OpenCalc";
@@ -64,19 +86,30 @@ final class LaunchTarget {
         if (is(CLOCK)) title = language.text("Clock", "时钟", "時計", "시계");
         if (is(CALENDAR)) title = language.text("Calendar", "日历", "カレンダー", "캘린더");
         if (is(FILES)) title = language.text("Files", "文件", "ファイル", "파일");
+        if (name.equals("org.fossify.gallery")) title = language.text("Gallery", "图库", "ギャラリー", "갤러리");
         label = TextUtils.isEmpty(title) ? name : title;
-        if (kind == SYSTEM && atlasSlot() < 0) icon = load(info);
+        if (kind == SYSTEM && atlasSlot() < 0 && !is(NOTES)) {
+            icon = AppArtwork.forApp(name);
+            if (icon == null) icon = load(info);
+        }
     }
 
-    static List<LaunchTarget> query(LauncherApps service, PreviewLanguage language) {
+    static List<LaunchTarget> query(Context context, LauncherApps service, PreviewLanguage language) {
         List<LaunchTarget> apps = new ArrayList<>();
         for (LauncherActivityInfo item : service.getActivityList(null, Process.myUserHandle())) {
             if (item.getComponentName().getPackageName().equals("org.bndroid.home")) continue;
-            apps.add(new LaunchTarget(item, language));
+            apps.add(new LaunchTarget(context, item, language));
         }
         Collator sort = Collator.getInstance(language.locale);
         apps.sort((a, b) -> sort.compare(a.label, b.label));
         return apps;
+    }
+
+    String id() { return component.flattenToString(); }
+
+    static LaunchTarget byId(List<LaunchTarget> apps, String id) {
+        for (LaunchTarget item : apps) if (item.id().equals(id)) return item;
+        return null;
     }
 
     boolean is(String... packages) {
@@ -116,7 +149,9 @@ final class LaunchTarget {
                 }
             } else {
                 int w = Math.max(1, d.getIntrinsicWidth()), h = Math.max(1, d.getIntrinsicHeight());
-                float fit = 119f / Math.max(w, h);
+                boolean full = is("org.bndroid.bill", "org.bndroid.counter", "org.bndroid.address",
+                        "org.bndroid.relay");
+                float fit = (full ? 148f : 119f) / Math.max(w, h);
                 int x = Math.round(w * fit / 2), y = Math.round(h * fit / 2);
                 d.setBounds(72 - x, 72 - y, 72 + x, 72 + y);
                 d.draw(c);
@@ -149,7 +184,7 @@ final class LaunchTarget {
             setContentDescription(target.label);
             setFocusable(true);
             setOnClickListener(v -> home.open(target, v));
-            if (target.component != null) setOnLongClickListener(v -> home.details(target, v));
+            if (target.component != null) setOnLongClickListener(v -> home.actions(target));
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(home.px(12));
             text.setColor(Color.WHITE);

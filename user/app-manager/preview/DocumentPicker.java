@@ -48,7 +48,7 @@ final class DocumentPicker {
         String action = intent.getAction();
         String type = intent.getType();
         if (PickerRequest.CREATE.equals(action)) {
-            if (files == null || !files.createEnabled || intent.getData() != null) return null;
+            if (files == null || !files.createEnabled || files.editCopy || intent.getData() != null) return null;
             if (intent.getCategories() != null) for (String category : intent.getCategories())
                 if (!Intent.CATEGORY_DEFAULT.equals(category) && !Intent.CATEGORY_OPENABLE.equals(category)) return null;
             CharSequence title = intent.getCharSequenceExtra(Intent.EXTRA_TITLE);
@@ -109,6 +109,8 @@ final class DocumentPicker {
             if (uri == null) return null;
             return result.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION).setDataAndType(uri, request.mime);
         }
+        if (files.editCopy && retain && (request.selected.size() != 1
+                || !files.copyForEdit(request.selected.iterator().next()))) return null;
         boolean writable = !request.selected.isEmpty() && retain;
         for (int i : request.selected) writable &= files.writable(i);
         if (writable) result.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -339,7 +341,13 @@ final class DocumentPicker {
             box(c, 0xffffffff, 38, top+214, 682, top+214+ROW*request.slots.length, 35);
             for (int i = 0; i < request.slots.length; ++i) row(c, i);
         }
-        if (files != null && files.createEnabled)
+        if (files != null && files.editCopy && "open".equals(request.kind)) {
+            String scope = files.export ? language.text("Edit copy · Export changes on exit", "编辑副本 · 退出时导出更改",
+                    "コピーを編集 · 終了時に書き出す", "사본 편집 · 종료 시 변경 사항 내보내기")
+                    : language.text("Edit copy · This session", "编辑副本 · 仅本次会话可用",
+                    "コピーを編集 · 今回のみ", "사본 편집 · 이번 세션에서만 사용");
+            label(c, scope, 360, 1366, 25, GRAY, 624, false);
+        } else if (files != null && files.createEnabled && !files.editCopy)
             label(c, language.text("Local documents · This session","本地文档 · 仅限本次会话",
                     "ローカル書類 · 今回のみ","로컬 문서 · 이번 세션만"), 360, 1366, 25, GRAY, 624, false);
         else label(c, language.text("Read only · This session", "只读副本 · 仅本次会话可用",

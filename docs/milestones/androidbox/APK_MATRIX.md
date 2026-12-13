@@ -24,8 +24,8 @@ Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 | SDK Contacts | `check.oAvbOh` | Contacts and Organize tabs |
 
 A second set of runs checked [Gallery](#photo-album), image delivery to
-Notes (`check.rBjcAf`), ten switches between two tasks (`check.2oB77L`),
-notification actions (`check.mYA6Xb`) and TextPad writeback (`check.zvjYsS`).
+Notes (`check.rBjcAf`), ten switches between two tasks (`check.hrVb3n`),
+notification actions (`check.JyPuCo`) and TextPad writeback (`check.Xt8viU`).
 These activities are independent of the eight-workflow suite.
 
 ## Reproduce the eight workflows
@@ -166,14 +166,22 @@ The launcher checks both the APK hash and its signer.
 ./Bndroid.command --demo picker --locale zh-CN --capture
 ./Bndroid.command --demo notifications --locale zh-CN --capture
 ./Bndroid.command --demo textpad --locale en-US --capture
+./Bndroid.command --demo edit --locale en-US --capture
 ~~~
 
 | Run on December 14 | Evidence |
 | --- | --- |
-| Notes 15, API 35, `check.WuMm1i` | Typed `abc`. Cancelled a selection and kept the draft. Selected three files in reverse order and checked the names, contents, URI modes and final text digest. The [result](../../assets/bndroid-picker-imported.png) includes the PNG. |
-| Notes 15, API 35, `check.i2e00F` | Saved three versions, replaced one [card](../../assets/bndroid-session-notifications.png), opened version 2 by broadcast action and dismissed a new notification by swiping. The same session exercised calendar navigation, a stopwatch, both wallpapers, four shell languages, dimming and display sleep. |
+| Notes 15, API 35, `check.osSMdV` | Typed `abc`. Cancelled a selection and kept the draft. Selected three files in reverse order and checked the names, contents, URI modes and final text digest. The [result](../../assets/bndroid-picker-imported.png) includes the PNG. |
+| Notes 15, API 35, `check.JyPuCo` | Saved three versions, replaced one [card](../../assets/bndroid-session-notifications.png), opened version 2 by broadcast action and dismissed a new notification by swiping. The same session exercised calendar navigation, a stopwatch, both wallpapers, four shell languages, dimming and display sleep. |
 | TextPad 65, API 36, `check.XZqZ0z` | Typed `alpine`, used Ctrl+S and accepted the [document sheet](../../assets/bndroid-textpad-create.png). Replaced the text with `cove` and saved again. Each write was reopened and hashed. The second write truncated the old contents. |
-| TextPad 65 with `--save-to`, `check.ZbusU8` | The explicitly selected host directory received a new mode 0600 file containing exactly the four bytes `cove` after a normal shutdown. |
+| TextPad 65 with `--save-to`, `check.Xt8viU` | The explicitly selected host directory received a new mode 0600 file containing exactly the four bytes `cove` after a normal shutdown. |
+
+In `check.aBHJJv` the original editor opened an existing note via its
+[overflow menu](../../assets/bndroid-edit-menu.png) and a confirmed
+[copy](../../assets/bndroid-edit-open.png). The copy retained the
+original SHA-256 after an initial read/write permission probe. TextPad
+then wrote and reopened `alpine` and `cove`. The optional export
+directory received a four-byte file. The 109-byte source was unchanged.
 
 These results cover one app, one temporary volume and explicit input
 files. The Android document permissions in this session expire on exit.
@@ -183,7 +191,7 @@ The notification run covers a local broadcast action and text only.
 
 On December 14 the unmodified [Gallery 1.14.3 APK](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)
 (version 52, target API 36, arm64-v8a) ran on the custom kernel.
-In `check.B56fCG` it queried the two read-only photos through MediaStore.
+In `check.Bo3qUp` it queried the two read-only photos through MediaStore.
 The driver tapped outside the optional file-management prompt. **Show all**
 replaced the folder Activity and displayed [both thumbnails](../../assets/bndroid-album-grid.png).
 A tap opened the [second image](../../assets/bndroid-album-viewer.png).

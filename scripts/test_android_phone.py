@@ -1,0 +1,64 @@
+"""The phone shortcut always uses the same disposable SDK device."""
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, mock
+import argparse
+import io
+
+import android_bill
+import android_demo
+import android_device
+from android_device_apps import Application
+from android_phone import prepare_phone, samples, verify
+
+
+class Phone(TestCase):
+    def setUp(self):
+        self.choices = samples()
+        self.examples = [Application(name, "1", digest, [signer], (path,))
+                         for path, name, digest, signer in self.choices]
+        self.bill = Application(android_bill.PACKAGE, "2", "a"*64, [android_bill.CERT],
+                                tuple(Path(str(i)+".apk") for i in range(4)))
+
+    def test_phone_without_optional_local_apks(self):
+        verify([self.bill], [])
+        verify(self.examples + [self.bill], self.choices)
+        for item, sample in zip(self.choices, self.examples):
+            verify([sample, self.bill], [item])
+        for changed in (replace(self.bill, name="other.example"), replace(self.bill, signers=["a"*64]),
+                        replace(self.bill, paths=()), replace(self.bill, version="1")):
+            with self.assertRaises(ValueError):
+                verify([changed], [])
+
+    def test_phone_does_not_install_other_local_apks(self):
+        first = self.examples[0]
+        for changed in (replace(first, name="org.bndroid.example"), replace(first, signers=[android_bill.CERT]),
+                        replace(first, install_sha256="f"*64), replace(first, paths=())):
+            with self.assertRaises(ValueError):
+                verify([changed, self.bill], self.choices[:1])
+        with self.assertRaises(ValueError):
+            verify([self.bill], self.choices)
+        with TemporaryDirectory() as work:
+            folder = Path(work)
+            link = folder / "symlink.apk"
+            link.symlink_to("unused.apk")
+            with mock.patch("android_phone.samples", return_value=[(link, "app", "digest", "signer")]), \
+                    self.assertRaises(ValueError):
+                prepare_phone(folder, mock.Mock(), "zh-CN")
+
+    def test_demo_is_explicit_and_offline(self):
+        args = dict(android=False, demo="phone", check_home=True, capture=True, install=None, locale="ja-JP")
+        self.assertTrue(android_device.validate_options(argparse.Namespace(**args)))
+        for override in (dict(online=True), dict(install=["x.apk"]), dict(capture=False),
+                         dict(photos=["path"]), dict(profile="work"), dict(settle=0)):
+            with self.assertRaises(ValueError):
+                android_device.validate_options(argparse.Namespace(**{**args, **override}))
+        with self.assertRaises(ValueError):
+            android_device.run(phone=True, online=True)
+
+    def test_double_click_menu_uses_selected_language(self):
+        with mock.patch("builtins.input", side_effect=["23", "4", "31", "0"]), \
+                mock.patch("sys.stdout", new=io.StringIO()), mock.patch("android_device.run") as start:
+            android_demo.menu()
+        start.assert_called_once_with(locale="ko-KR", phone=True)

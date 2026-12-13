@@ -7,10 +7,9 @@ import re
 import stat
 import subprocess
 
-from android_apk_input import current_signers, verified_package
+from android_apk_input import current_signers
 from android_avd import clean_environment
 from android_package_set import EXTENSIONS
-from android_splits import split_metadata
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,12 +79,15 @@ def copy_single(path, dest, limit):
         return digest.hexdigest()
 
 
-def signed(path, tools):
-    result = subprocess.run([tools / "apksigner", "verify", "--verbose", "--print-certs", path],
+def signed(path, tools, *, minimum=None):
+    sdk = ["--min-sdk-version", str(minimum)] if minimum is not None else []
+    result = subprocess.run([tools / "apksigner", "verify", "--verbose", "--print-certs", *sdk, path],
                             capture_output=True, text=True, timeout=180)
     if result.returncode:
         raise ValueError("APK 签名校验失败。")
     certificates = current_signers(result.stdout)
+    if minimum is not None:
+        return certificates, None
     listing = subprocess.run([tools / "aapt2", "dump", "badging", path], capture_output=True,
                              text=True, errors="replace", timeout=60, check=True).stdout
     return certificates, listing
@@ -106,13 +108,8 @@ def prepare(paths, root, tools, locale):
         base = folder / "base.apk"
         parts = [base]
         if path.is_dir() or path.suffix.lower() in EXTENSIONS:
-            raw, _, signers, badging, xml, splits = verified_package(path, tools, locale=locale)
-            base.write_bytes(raw)
-            digest = hashlib.sha256(raw).hexdigest()
-            digest = split_metadata(digest, xml, splits).get("install_sha256", digest)
-            for n, split in enumerate(splits):
-                parts.append(folder / f"split_{n:02}.apk")
-                parts[-1].write_bytes(split.data)
+            from android_sdk_set import stage_set
+            digest, signers, badging, parts = stage_set(path, folder, tools, locale, remaining)
         elif path.suffix.lower() == ".apk":
             digest = copy_single(path, base, remaining)
             signers, badging = signed(base, tools)

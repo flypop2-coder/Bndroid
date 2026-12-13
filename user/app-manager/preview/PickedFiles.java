@@ -35,7 +35,7 @@ public final class PickedFiles extends ContentProvider {
     private final File[] documents;
     private final int[] grants, held;
     private final long[] times;
-    final boolean createEnabled, export;
+    final boolean createEnabled, export, editCopy;
     private final boolean verify;
     private int count;
     private final int inputs;
@@ -46,6 +46,7 @@ public final class PickedFiles extends ContentProvider {
         grant = options.getBinder("surface");
         createEnabled = options.getBoolean("createDocument");
         export = options.getBoolean("saveTo");
+        editCopy = options.getBoolean("editCopy");
         verify = options.getBoolean("verifyWrites");
         String[] labels = options.getStringArray("pickLabels");
         inputs = count = labels.length;
@@ -75,7 +76,7 @@ public final class PickedFiles extends ContentProvider {
     }
 
     synchronized int count() { return count; }
-    synchronized boolean space() { return count < documents.length; }
+    synchronized boolean space() { return !editCopy && count < documents.length; }
     synchronized boolean writable(int i) { return documents[i] != null; }
 
     synchronized Uri create(String label, String mime) {
@@ -92,6 +93,43 @@ public final class PickedFiles extends ContentProvider {
         Log.i("bndroid-preview", "PREVIEW_LOCAL_CREATED export=" + (export ? 1 : 0));
         return allow(slot, true);
     }
+    // A copy is made only after a single OPEN_DOCUMENT confirmation.
+    // Keep the original rootfs and read-only descriptor independent of all writes.
+    synchronized boolean copyForEdit(int slot) {
+        if (!editCopy || slot != 0 || inputs != 1) return false;
+        if (writable(slot)) return true;
+        File path = export ? new File(getContext().getDataDir(), "bndroid-share-out.bin")
+                : new File(getContext().getCacheDir(), "bndroid-" + UUID.randomUUID() + ".tmp");
+        boolean created = false;
+        try {
+            if (!path.createNewFile()) return false;
+            created = true;
+            long size = sizes[slot];
+            try (java.io.InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(snapshot(slot));
+                 java.io.OutputStream out = new java.io.FileOutputStream(path)) {
+                byte[] buffer = new byte[16384];
+                long total = 0;
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    total += n;
+                    if (total > size) throw new IOException("Changed snapshot");
+                    out.write(buffer, 0, n);
+                }
+                if (total != size) throw new IOException("Truncated snapshot");
+            }
+            if (path.length() != size) throw new IOException("Incomplete temporary document");
+            if (verify) verifyFile(path);
+            documents[slot] = path;
+            Log.i("bndroid-preview", "PREVIEW_LOCAL_COPIED export=" + (export ? 1 : 0)
+                    + " bytes=" + size);
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            if (created) path.delete();
+            Log.w("bndroid-preview", "PREVIEW_LOCAL_COPY_ERROR");
+            return false;
+        }
+    }
+
     String name(int slot) { return names[slot]; }
     String type(int slot) { return types[slot]; }
     synchronized long size(int slot) { return writable(slot) ? documents[slot].length() : sizes[slot]; }
@@ -132,10 +170,11 @@ public final class PickedFiles extends ContentProvider {
     }
 
     synchronized void closeSession() {
-        if ((!export && !verify) || !wrote || count != inputs + 1) return;
+        int slot = editCopy ? 0 : inputs;
+        if ((!export && !verify) || !wrote || count != slot+1 || !writable(slot)) return;
         // A fixed private leaf only. The host rechecks both length and digest
         // against the checkpoint after normal app exit, without using its name.
-        File file = documents[inputs];
+        File file = documents[slot];
         long bytes = file.length();
         if (bytes < 1 || bytes > 6 * 1024 * 1024) {
             Log.w("bndroid-preview", "PREVIEW_LOCAL_INCOMPLETE");
@@ -145,7 +184,7 @@ public final class PickedFiles extends ContentProvider {
             byte[] data = new byte[(int)bytes];
             new java.io.DataInputStream(in).readFully(data);
             if (in.read() != -1) throw new IOException("Changed document");
-            boolean text = types[inputs].equals("text/plain") && validText(data);
+            boolean text = types[slot].equals("text/plain") && validText(data);
             Log.i("bndroid-preview", "PREVIEW_LOCAL_OUTPUT kind=" + (text ? "text" : "stream")
                     + " bytes=" + bytes + " sha256=" + Flow.digest(data));
         } catch (IOException failure) {
@@ -194,6 +233,10 @@ public final class PickedFiles extends ContentProvider {
         int slot = index(uri);
         if (slot >= 0 && writable(slot)) return openPrivate(slot, mode);
         if (slot < 0 || !"r".equals(mode)) throw new FileNotFoundException("No readable document");
+        return snapshot(slot);
+    }
+
+    private ParcelFileDescriptor snapshot(int slot) throws FileNotFoundException {
         Parcel request = Parcel.obtain(grant), reply = Parcel.obtain();
         try {
             request.writeInterfaceToken(ToastOverlay.GRANT);

@@ -119,6 +119,12 @@ final class SoftwareWindow {
                 .invoke(manager, display.getDisplayId(), token, state);
         setFrame = type.getDeclaredMethod("setFrame", Rect.class, boolean.class);
         setFrame.setAccessible(true);
+        // setFrame updates the window, not ClientWindowFrames.displayFrame.
+        // PopupWindow and ListPopupWindow consult that second rectangle when
+        // measuring anchored lists, before the panel gets its own ViewRoot.
+        Object frames = field(root, "mTmpFrames").get(root);
+        ((Rect)field(frames, "displayFrame").get(frames)).set(frame);
+        ((Rect)field(frames, "parentFrame").get(frames)).set(frame);
         bounds.set(frame);
         setFrame.invoke(root, bounds, true);
         params = (WindowManager.LayoutParams)field(root, "mWindowAttributes").get(root);
@@ -146,6 +152,10 @@ final class SoftwareWindow {
         barInsets = applied.getInsets(WindowInsets.Type.systemBars());
         verifyMetrics(windows.getCurrentWindowMetrics(), frame, applied);
         verifyMetrics(windows.getMaximumWindowMetrics(), frame, decor.getRootWindowInsets());
+        Rect displayArea = new Rect();
+        decor.getWindowVisibleDisplayFrame(displayArea);
+        if (displayArea.isEmpty() || !frame.contains(displayArea))
+            throw new IllegalStateException("Invalid visible display bounds " + displayArea);
     }
 
     private static void verifyMetrics(WindowMetrics metrics, Rect frame, WindowInsets attached) {

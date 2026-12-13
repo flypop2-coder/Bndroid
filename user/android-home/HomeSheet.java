@@ -54,6 +54,7 @@ final class HomeSheet extends FrameLayout {
         header.setGravity(Gravity.CENTER_VERTICAL);
         String title = library ? home.t("App Library", "应用库", "アプリ一覧", "앱 보관함")
                 : kind == LaunchTarget.WALL ? home.t("Wallpaper", "壁纸", "壁紙", "배경화면")
+                : kind == LaunchTarget.PREVIEW ? home.t("Preview", "预览", "プレビュー", "미리보기")
                 : home.t("Home language", "桌面语言", "ホームの言語", "홈 언어");
         setAccessibilityPaneTitle(title);
         TextView label = home.text(title, 23);
@@ -105,6 +106,7 @@ final class HomeSheet extends FrameLayout {
         sheet.addView(scroll, new LinearLayout.LayoutParams(-1, library ? 0 : -2, library ? 1 : 0));
         if (library) filter();
         else if (kind == LaunchTarget.WALL) wallpapers();
+        else if (kind == LaunchTarget.PREVIEW) preview();
         else languages();
     }
 
@@ -161,10 +163,12 @@ final class HomeSheet extends FrameLayout {
     private void wallpapers() {
         LinearLayout options = new LinearLayout(home);
         int selected = home.prefs.getInt("wall", 0);
-        for (int i = 0; i < 2; i++) {
+        int count = home.customWall == null ? 2 : 3;
+        for (int i = 0; i < count; i++) {
             final int id = i;
             String name = id == 0 ? home.t("Alpine", "雪山", "雪山", "설산") :
-                    home.t("Cove", "海湾", "入り江", "해변");
+                    id == 1 ? home.t("Cove", "海湾", "入り江", "해변")
+                            : home.t("Photo", "照片", "写真", "사진");
             LinearLayout option = column();
             option.setContentDescription(name);
             option.setSelected(selected == i);
@@ -175,14 +179,45 @@ final class HomeSheet extends FrameLayout {
             preview.setBackground(home.surface(Color.BLACK, 17));
             preview.setClipToOutline(true);
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            preview.setImageBitmap(Wallpaper.image(home, Wallpaper.asset(i)));
-            option.addView(preview, -1, px(261));
+            preview.setImageBitmap(i == PhotoWall.PHOTO ? home.customWall : Wallpaper.image(home, Wallpaper.asset(i)));
+            option.addView(preview, -1, px(count == 3 ? 176 : 261));
             option.addView(home.text((selected == i ? "✓  " : "") + name, 15), -1, px(43));
             LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(0, -2, 1);
             box.setMargins(px(5), px(15), px(5), px(5));
             options.addView(option, box);
         }
         content.addView(options, -1, -2);
+        photoAction(home.t("Choose a photo", "选择照片", "写真を選択", "사진 선택"), home::choosePhoto);
+    }
+
+    private void preview() {
+        FrameLayout frame = new FrameLayout(home);
+        frame.setBackground(home.surface(0xff0b1533, 21));
+        frame.setClipToOutline(true);
+        ImageView photo = new ImageView(home);
+        photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setImageBitmap(home.candidate());
+        photo.setColorFilter(0x46081222);
+        frame.addView(photo);
+        TextView time = home.text(new java.text.SimpleDateFormat("HH:mm", home.language.locale)
+                .format(new java.util.Date()), 30);
+        time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        time.setShadowLayer(px(3), 0, px(1), 0x65051432);
+        frame.addView(time, new LayoutParams(-1, px(101), Gravity.TOP));
+        LinearLayout.LayoutParams sample = new LinearLayout.LayoutParams(px(162), px(360));
+        sample.gravity = Gravity.CENTER;
+        sample.setMargins(0, px(12), 0, px(10));
+        content.addView(frame, sample);
+        photoAction(home.t("Set wallpaper", "设为壁纸", "壁紙に設定", "배경화면으로 설정"), home::usePreview);
+    }
+
+    private void photoAction(String label, Runnable action) {
+        TextView pick = home.text(label, 17);
+        pick.setBackground(home.surface(0xe33468ce, 17));
+        pick.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, px(52));
+        box.setMargins(px(4), px(10), px(4), px(3));
+        content.addView(pick, box);
     }
 
     private void languages() {

@@ -35,6 +35,20 @@ class Picker(unittest.TestCase):
         self.assertFalse(catalog(package, dict(picker="3"), record, 7))
         self.assertFalse(catalog(dict(inputs=inputs), {}, "", 7))
 
+    def test_edit_copy_does_not_promote_regular_picker_or_multiple_documents(self):
+        files = {}
+        data, _ = stage(prepare(SAMPLES[:1]), files)
+        inputs = {key: hashlib.sha256(value).hexdigest() for key, value in files.items()}
+        package = dict(package="org.example.app", screen="window", picker=data, inputs=inputs,
+                       edit_copy=True, create_document=True)
+        info = dict(picker="1", create_document="1", edit_copy="1")
+        event = "ANDROID_LOG pid=7 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PICKER_READY count=1\n"
+        self.assertTrue(catalog(package, info, event, 7))
+        for changes in (dict(edit_copy=False), dict(create_document=False), dict(picker=data*2)):
+            self.assertFalse(catalog(dict(package, **changes), info, event, 7))
+        self.assertFalse(catalog(package, dict(info, edit_copy="0"), event, 7))
+        self.assertFalse(catalog(package, dict(picker="1", create_document="1"), event, 7))
+
     def test_readonly_recheck_and_bounds(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)

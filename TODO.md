@@ -118,6 +118,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Provide a one-click SDK demo with local APK verification, stream large split sets, customize Home shortcuts and preview a photo as wallpaper.
 - [x] Add a separately selectable [Android 16 SDK device](docs/milestones/androidbox/ANDROID_SDK.md) with Bndroid Home, trusted APK installation, a multilingual keyboard and independent evidence.
 
 - [x] Implement a four-language Android Home and controls with live clock and calendar icons, wallpaper selection, brightness, display cover and Android system-bar insets.
@@ -238,6 +239,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
 - [x] Serve a session-only Android plain-text clipboard with change listeners. Verify copy, cut, paste, undo and redo through the real editor.
 - [x] Post and replace opt-in Android notifications, inspect active records, invoke same-package immutable broadcast actions and dismiss by gesture.
+- [x] Supply visible display bounds for anchored menus and edit an existing local copy through the original TextPad overflow menu.
 - [x] Return ordered read-only files via the system picker. Create, rewrite, reopen and export one temporary document in the original TextPad editor.
 - [ ] Support folders, cross-session grants, more document providers and additional notification actions and styles.
 - [x] Admit bounded, ungrouped notification channel metadata and verify list, readback and deletion. Block posting and bypass-DND requests in the unprivileged foreground profile.

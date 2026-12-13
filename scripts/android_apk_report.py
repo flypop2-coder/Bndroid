@@ -272,6 +272,8 @@ def inspect(folder, *, pending_summary=None):
                 checks.append("entry-" + package["entry_intent"]["kind"])
             if package.get("create_document"):
                 checks.append("documents-ready")
+                if package.get("edit_copy"):
+                    checks.append("edit-copy-ready")
             if "notifications" in package:
                 checks.append("notifications-ready")
             if "picker" in package:
@@ -627,6 +629,8 @@ def inspect(folder, *, pending_summary=None):
                 from android_documents import review as review_editor
                 required.update(review_editor(folder, text, package))
                 checks.append("document-rewrite")
+                if package.get("edit_copy"):
+                    checks.append("edit-copy")
             if package.get("notification_demo"):
                 from android_notifications import review as review_notifications
                 required.update(review_notifications(folder, text))
@@ -803,7 +807,8 @@ def inspect(folder, *, pending_summary=None):
                 share_out=package.get("share_out"), share=share, share_action=package.get("share_action"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 notifications=package.get("notifications"), create_document=package.get("create_document"),
-                save_to=package.get("save_to"), gestures=package.get("gestures"), home_check=package.get("home_check"), picker=package.get("picker"),
+                save_to=package.get("save_to"), edit_copy=package.get("edit_copy"),
+                gestures=package.get("gestures"), home_check=package.get("home_check"), picker=package.get("picker"),
                 entry_intent=package.get("entry_intent"), document=package.get("document"),
                 media_grants=package.get("media_grants"), album=package.get("album"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),

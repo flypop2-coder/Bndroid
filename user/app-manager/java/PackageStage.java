@@ -468,6 +468,9 @@ public final class PackageStage {
             types[i] = mime;
             lengths[i] = size;
         }
+        boolean edit = "1".equals(spec.getProperty("edit_copy"));
+        require(!edit || (create && count == 1 && lengths[0] <= 6*1024*1024), "invalid edit source");
+        preview.putBoolean("editCopy", edit);
         preview.putBoolean("createDocument", create);
         preview.putBoolean("saveTo", "1".equals(spec.getProperty("save_to")));
         preview.putBoolean("verifyWrites", "capture".equals(spec.getProperty("screen"))
@@ -736,6 +739,7 @@ public final class PackageStage {
                     + (spec.containsKey("album_count") ? " album=" + spec.getProperty("album_count") : "")
                     + (spec.containsKey("picker_count") ? " picker=" + spec.getProperty("picker_count") : "")
                     + (spec.containsKey("create_document") ? " create_document=1" : "")
+                    + (spec.containsKey("edit_copy") ? " edit_copy=1" : "")
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)

@@ -134,7 +134,8 @@ def focus_tap(device, package, **kwargs):
 
 def start(device, package, activity, *, verify=True):
     reply = device.shell("am", "start", "-W", "--user", "0", "-a", "android.intent.action.MAIN",
-                         "-c", "android.intent.category.LAUNCHER", "-n", package + "/" + activity, timeout=55)
+                         "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000",
+                         "-n", package + "/" + activity, timeout=55)
     if not re.search(r"^Status: ok\s*$", reply, re.M) or re.search(r"^Error", reply, re.M):
         raise ValueError(f"Android 未能启动 {package} 的指定 Activity。")
     # In a visible session some apps immediately open Settings or hand
@@ -434,3 +435,70 @@ def gestures(device, folder, report, locale):
     wait_focus(device, HOME)
     screen(device, folder, report, "gesture-home", HOME)
     report["checks"].append("gesture-home")
+
+
+def phone_check(device, folder, report, locale, bill):
+    """Remove and restore a real split app, then open it from the new tile."""
+    from android_bill import plan, PACKAGE
+    from android_properties import SUPPORTED_LOCALES
+    titles = {
+        "zh-CN": ("一起算", "从桌面移除", "添加到桌面", "搜索应用"),
+        "en-US": ("Split", "Remove from Home", "Add to Home", "Search apps"),
+        "ja-JP": ("割り勘", "ホームから削除", "ホームに追加", "アプリを検索"),
+        "ko-KR": ("정산", "홈에서 삭제", "홈에 추가", "앱 검색"),
+    }
+    if locale not in SUPPORTED_LOCALES or bill.name != PACKAGE:
+        raise ValueError("缺少本机演示应用。")
+    title, remove, add, search = titles[locale]
+
+    def action(node, hold=False):
+        if (current(device) or ("",))[0] != HOME:
+            raise ValueError("操作前桌面已离开前台。")
+        x, y = center(node)
+        if hold:
+            device.shell("input", "swipe", x, y, x, y, 780)
+        else:
+            device.shell("input", "tap", x, y)
+        time.sleep(.7)
+
+    def long_press():
+        action(locate(tree(device), HOME, description=title, active=True), True)
+        nodes = tree(device)
+        if not any(n.get("text") == PACKAGE and n.get("package") == HOME for n in nodes):
+            raise ValueError("长按菜单中的包名不匹配。")
+        return nodes
+
+    print("正在核对桌面长按、移除、上滑搜索和重新添加。", flush=True)
+    wait_focus(device, HOME)
+    nodes = long_press()
+    screen(device, folder, report, "actions", HOME)
+    action(locate(nodes, HOME, description=remove, active=True))
+    if any(n.get("package") == HOME and n.get("content-desc") == title for n in tree(device)):
+        raise ValueError("移除的应用仍在桌面上。")
+    device.shell("input", "swipe", 365, 886, 360, 520, 310)
+    time.sleep(.75)
+    inputs = [n for n in tree(device) if n.get("package") == HOME and n.get("text") == search]
+    if len(inputs) != 1:
+        raise ValueError("未能从壁纸上滑打开应用库。")
+    action(inputs[0])
+    device.shell("input", "text", PACKAGE)
+    time.sleep(.65)
+    nodes = long_press()
+    screen(device, folder, report, "add-app", HOME)
+    action(locate(nodes, HOME, description=add, active=True))
+    nodes = tree(device)
+    target = locate(nodes, HOME, description=title, active=True)
+    icons = [n for n in nodes if n.get("package") == HOME and n.get("class") == "android.widget.Button"
+             and n.get("content-desc") and center(n)[1] == center(target)[1]]
+    if not icons or min(center(n)[0] for n in icons) != center(target)[0]:
+        raise ValueError("重新添加的应用未在首位。")
+    screen(device, folder, report, "pinned", HOME)
+    report["checks"] += ["long-press", "remove-shortcut", "swipe-library", "pin-first"]
+    action(target)
+    wait_focus(device, PACKAGE)
+    screen(device, folder, report, "split-app", PACKAGE)
+    play(device, folder, report, PACKAGE, plan(bill.install_sha256, locale=locale), [])
+    report["checks"].append("split-bill-restored")
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    wait_focus(device, HOME)
+    screen(device, folder, report, "phone-home", HOME)

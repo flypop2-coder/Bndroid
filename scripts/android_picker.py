@@ -81,6 +81,10 @@ def catalog(package, stage, text, pid):
     ready = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-preview "
                        r"message=PREVIEW_PICKER_READY count=(\d+)$", text, re.M)
     creating = package.get("create_document") is True
+    editing = package.get("edit_copy") is True
+    if (("edit_copy" in package) != editing or ("edit_copy" in stage) != editing
+            or editing and (not creating or stage["edit_copy"] != "1")):
+        return False
     if (("create_document" in package) != creating or ("create_document" in stage) != creating
             or creating and (stage["create_document"] != "1" or facts is None or package.get("notes_demo"))
             or "save_to" in package and (package["save_to"] is not True or not creating)
@@ -93,6 +97,8 @@ def catalog(package, stage, text, pid):
             or sum(v["size"] for v in facts) > MAX_TOTAL or package.get("screen") not in ("capture", "window")
             or stage.get("picker") != str(len(facts)) or ready != [(str(pid), str(len(facts)))]
             or stored != {f"{PREFIX}{i}.bin": v["sha256"] for i, v in enumerate(facts)}):
+        return False
+    if editing and (len(facts) != 1 or facts[0]["size"] > 6*1024*1024):
         return False
     if "picker_demo" in package and (package["picker_demo"] is not True or package["package"] != "org.bndroid.notes"
             or [v["mime"] for v in facts] != ["text/plain", "image/png", "text/plain"]

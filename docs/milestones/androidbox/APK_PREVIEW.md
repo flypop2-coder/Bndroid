@@ -367,6 +367,8 @@ example. Other builds can use the regular `--apk` path.
 ```sh
 ./Bndroid.command --demo textpad --locale en-US
 ./Bndroid.command --demo textpad --capture
+./Bndroid.command --demo edit --capture
+./Bndroid.command --demo textpad --edit-copy /path/to/source.txt --save-to /path/to/output
 ./Bndroid.command --apk /path/to/app.apk --documents
 ./Bndroid.command --apk /path/to/editor.apk --documents --picker-file /path/to/source.txt
 ```
@@ -379,13 +381,32 @@ Imported files stay read-only. Use Save As to write a new copy.
 for a new document. They share the guest's temporary private storage
 budget with other app data. A normal exit discards these files.
 
-To keep **one** new document, add `--save-to /path/to/existing/directory`.
+Use `--edit-copy PATH` on a trusted local APK or the TextPad demo
+to edit **one existing file** of up to 6 MiB. In TextPad, tap ⋮,
+then **Open**, select the file and confirm. The popup uses the
+Framework's visible display frame and a standard Android list adapter.
+ACTION_OPEN_DOCUMENT creates a private, seekable copy after confirmation.
+The supplied Mac path never becomes a writable path in the guest.
+This mode uses a single slot and does not support creating a second
+document. Ordinary `--picker-file` inputs remain read-only. The
+automated `--demo edit` uses only the bundled example. To open other
+files, use an interactive session and avoid sensitive data.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-edit-menu.png" alt="TextPad overflow menu">
+  <img width="23%" src="../../assets/bndroid-edit-open.png" alt="Editable copy selected">
+  <img width="23%" src="../../assets/bndroid-edit-original.png" alt="TextPad displaying the existing note">
+  <img width="23%" src="../../assets/bndroid-edit-rewritten.png" alt="Edited document">
+</p>
+
+To keep **one** new or changed document, add `--save-to /path/to/existing/directory`.
 The launch authorizes that APK to export a single file. Only enable this
 for trusted apps. The output is limited to 6 MiB and gets a new random name.
 The original Mac file and app-suggested name are never used as a write
 target. Finish editing before pressing F12. Wait for the launcher to print
 the saved path. The host validates the temporary volume and file length
-and digest before creating a private file. The export is unencrypted.
+and digest before creating a private file. A copy with the original
+digest and length produces no export. The export is unencrypted.
 Arbitrary local APKs require interactive confirmation. Only the pinned
 TextPad workflow can automate saving to a specified directory.
 

@@ -22,6 +22,13 @@ OPTIONS = {"android", "apk", "install", "demo", "locale", "settle", "component",
 
 
 def validate_options(args):
+    if args.demo == "phone":
+        allowed = {"locale", "demo", "capture", "check_home", "bndroid_keyboard"}
+        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
+            raise ValueError("--demo phone 使用固定的本地应用、照片和离线设置。自选 APK 请用 --android。")
+        if args.check_home and not args.capture:
+            raise ValueError("--check-home 需要 --capture。")
+        return True
     if not args.android and args.demo != "android":
         if args.install or args.online or args.bndroid_keyboard:
             raise ValueError("--install、--online 和 --bndroid-keyboard 需要 --android。")
@@ -134,7 +141,11 @@ def linked_flow(flow, app, selected):
 
 
 def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, settle=None, online=False,
-        flow=None, photos=None, files=None, keyboard=False, tour=False):
+        flow=None, photos=None, files=None, keyboard=False, tour=False, phone=False):
+    if phone:
+        if any((apk, installs, entry, online, flow, photos, files)) or settle is not None:
+            raise ValueError("一键体验仅使用固定的本地输入。")
+        keyboard = True
     locale = locale or "zh-CN"
     if locale not in SUPPORTED_LOCALES:
         raise ValueError("Unsupported device language")
@@ -149,7 +160,11 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
     paths = ([apk] if apk else []) + list(installs or [])
     with interruptible(), tempfile.TemporaryDirectory(prefix="bndroid-apks-") as work:
         root = Path(work)
-        external = prepare(paths, root, sdk.tools, locale)
+        if phone:
+            from android_phone import prepare_phone
+            external, photos = prepare_phone(root, sdk, locale)
+        else:
+            external = prepare(paths, root, sdk.tools, locale)
         items = import_files(root, photos, files)
         selected = component(entry, external[0].name) if entry else None
         if flow and (not apk or not capture):
@@ -162,6 +177,8 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                       locale=locale, online=online, started=datetime.now(timezone.utc).isoformat(),
                       apps=[a.receipt() for a in apps], imports=[info for _, _, info in items],
                       checks=["verified-apks"], screens={}, status="failed")
+        if phone:
+            report["checks"].append("local-phone-demo")
         if apk:
             report["target"] = external[0].name
         if capture:
@@ -190,18 +207,20 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                     screen(device, folder, report, "home", HOME)
                 if apk:
                     app = external[0]
-                    activity = resolve(device, app, selected)
-                    if plan:
-                        from android_flow import check_identity
-                        check_identity(plan, app.name, activity, app.install_sha256)
-                    report["component"] = activity
-                    print(f"正在打开  {app.name}/{activity}", flush=True)
                     try:
+                        activity = resolve(device, app, selected)
+                        if plan:
+                            from android_flow import check_identity
+                            check_identity(plan, app.name, activity, app.install_sha256)
+                        report["component"] = activity
+                        print(f"正在打开  {app.name}/{activity}", flush=True)
                         start(device, app.name, activity, verify=capture)
-                    except (ValueError, subprocess.CalledProcessError):
-                        if capture:
+                    except (ValueError, subprocess.CalledProcessError) as failure:
+                        if capture or selected:
                             raise
-                        print("未能自动打开入口。临时系统会继续运行，可在应用库手动打开。", flush=True)
+                        print("未能自动打开入口。设备会继续运行，仍可从应用库启动可用的应用。", flush=True)
+                        if isinstance(failure, ValueError):
+                            print(failure, flush=True)
                     if capture:
                         time.sleep(3 if settle is None else settle)
                         wait_focus(device, app.name)
@@ -215,6 +234,9 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                     if tour:
                         from android_device_ui import gestures
                         gestures(device, folder, report, locale)
+                        if phone:
+                            from android_device_ui import phone_check
+                            phone_check(device, folder, report, locale, external[-1])
                 if not capture:
                     print("已启动。顶部下拉打开通知，边缘内滑返回，底部上滑回桌面，上滑停住看后台。"
                           "关掉本次模拟器窗口或按 Ctrl+C 结束。", flush=True)
@@ -234,6 +256,8 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
     if capture:
         if tour:
             print("已核对应用搜索、语言、壁纸、侧滑返回、上滑后台、版本搜索与通知点按。")
+        if phone and tour:
+            print("已核对桌面长按、移除与重新添加快捷方式，以及分包应用计算和恢复账单。")
         if apk and not plan:
             print("已确认目标应用前台画面和返回桌面。应用功能需通过实际操作验证。")
         elif plan:
