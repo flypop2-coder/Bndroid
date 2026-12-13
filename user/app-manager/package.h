@@ -74,6 +74,7 @@ struct session_catalog {
     int32_t resolution_count;
     struct intent_resolution resolution[MAX_RESOLUTIONS];
     AParcel *packages, *applications, *source, *features;
+    AParcel *storage, *volume, *battery;
     int32_t feature_count, cert_count, permission_count;
     struct {
         char name[128];

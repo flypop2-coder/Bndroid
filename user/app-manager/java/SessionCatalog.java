@@ -15,9 +15,16 @@ import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.os.BatteryManager;
+import android.os.Environment;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 
+import java.io.File;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Read-only installation records. Nothing in the APK selects the device features or grants. */
 final class SessionCatalog {
@@ -250,7 +258,45 @@ final class SessionCatalog {
         }
     }
 
+    // Use Android's own parcelables for both StorageManager views. Public
+    // paths are resolved by the guest kernel and never refer to the host.
+    private static void writeDevice(Parcel data) throws Exception {
+        File primary = new File("/storage/emulated/0");
+        String id = "emulated;0";
+        Parcelable storage = StorageVolume.class.getConstructor(String.class, File.class, File.class,
+                String.class, boolean.class, boolean.class, boolean.class, boolean.class, boolean.class,
+                long.class, UserHandle.class, UUID.class, String.class, String.class)
+                .newInstance(id, primary, primary, "Bndroid", true, false, true, false, false, 0L,
+                        Process.myUserHandle(), StorageManager.UUID_DEFAULT, null, Environment.MEDIA_MOUNTED);
+        PackageStage.writeItem(data, storage);
+        Class<?> type = Class.forName("android.os.storage.VolumeInfo");
+        Object volume = type.getConstructor(String.class, int.class,
+                Class.forName("android.os.storage.DiskInfo"), String.class)
+                .newInstance(id, type.getField("TYPE_EMULATED").getInt(null), null, null);
+        int flags = type.getField("MOUNT_FLAG_PRIMARY").getInt(null)
+                | type.getField("MOUNT_FLAG_VISIBLE_FOR_READ").getInt(null)
+                | type.getField("MOUNT_FLAG_VISIBLE_FOR_WRITE").getInt(null);
+        type.getField("mountUserId").setInt(volume, 0);
+        type.getField("mountFlags").setInt(volume, flags);
+        type.getField("state").setInt(volume, type.getField("STATE_MOUNTED").getInt(null));
+        type.getField("path").set(volume, primary.getParent());
+        type.getField("internalPath").set(volume, primary.getParent());
+        PackageStage.writeItem(data, (Parcelable)volume);
+
+        // QEMU has a fixed power source and no battery or fuel gauge.
+        Intent battery = new Intent(Intent.ACTION_BATTERY_CHANGED)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_REPLACE_PENDING)
+                .putExtra(BatteryManager.EXTRA_PRESENT, false)
+                .putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_AC)
+                .putExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+                .putExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN)
+                .putExtra(BatteryManager.EXTRA_LEVEL, -1)
+                .putExtra(BatteryManager.EXTRA_SCALE, 100);
+        PackageStage.writeItem(data, battery);
+    }
+
     void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
+        writeDevice(data);
         data.writeInt(wakeLock ? 1 : 0);
         if (pkg.services != null && pkg.services.length > 64)
             throw new IllegalStateException("Too many declared services");

@@ -253,6 +253,25 @@ for interface, methods in {
         "getPowerSaveModeTrigger": ("POWER_TRIGGER", "()I"),
         "isAmbientDisplayAvailable": ("POWER_AMBIENT", "()Z"),
     },
+    "android/os/storage/IStorageManager": {
+        "getVolumeList": ("STORAGE_LIST", "(ILjava/lang/String;I)[Landroid/os/storage/StorageVolume;"),
+        "getVolumes": ("STORAGE_VOLUMES", "(I)[Landroid/os/storage/VolumeInfo;"),
+        "getVolumeRecords": ("STORAGE_RECORDS", "(I)[Landroid/os/storage/VolumeRecord;"),
+        "getDisks": ("STORAGE_DISKS", "()[Landroid/os/storage/DiskInfo;"),
+        "isCeStorageUnlocked": ("STORAGE_UNLOCKED", "(I)Z"),
+        "registerListener": ("STORAGE_REGISTER", "(Landroid/os/storage/IStorageEventListener;)V"),
+        "unregisterListener": ("STORAGE_UNREGISTER", "(Landroid/os/storage/IStorageEventListener;)V"),
+        "mkdirs": ("STORAGE_MKDIRS", "(Ljava/lang/String;Ljava/lang/String;)V"),
+        "fixupAppDir": ("STORAGE_FIXUP", "(Ljava/lang/String;)V"),
+    },
+    "com/android/internal/app/IBatteryStats": {
+        "isCharging": ("BATTERY_CHARGING", "()Z"),
+        "computeBatteryTimeRemaining": ("BATTERY_REMAINING", "()J"),
+        "computeChargeTimeRemaining": ("BATTERY_CHARGE_TIME", "()J"),
+    },
+    "android/os/IBatteryPropertiesRegistrar": {
+        "getProperty": ("BATTERY_PROPERTY", "(ILandroid/os/BatteryProperty;)I"),
+    },
     "android/app/IAlarmManager": {
         "set": ("ALARM_SET", "(Ljava/lang/String;IJJJILandroid/app/PendingIntent;Landroid/app/IAlarmListener;Ljava/lang/String;Landroid/os/WorkSource;Landroid/app/AlarmManager$AlarmClockInfo;)V"),
         "remove": ("ALARM_REMOVE", "(Landroid/app/PendingIntent;Landroid/app/IAlarmListener;)V"),

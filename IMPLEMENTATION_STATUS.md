@@ -2,6 +2,41 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Emulated package storage and local APK history — December 13, 2026
+
+The [private volume](kernel/src/linux_private.rs) also backs user 0's
+package-specific external files, cache, media and OBB directories. The
+kernel prevents mutation of shared ancestors and cross-root moves. The
+[Framework bridge](user/app-manager/offline.c) returns the primary volume
+and a fixed external power source. There is no battery telemetry.
+
+JNI Counter v15 wrote a file, moved it from cache into Documents, read it
+through all three mount names, and recovered the allocated block after
+deletion. Attempts to create directories outside the granted roots
+failed. BatteryManager reported no charge estimate and both sticky
+queries matched the initial receiver callback on the main Looper.
+
+Four fresh ARM64 HVF sessions used independent temporary disks.
+
+| Application | Target API | Capture | Frames | Images | Threads reaped |
+| --- | --- | --- | --- | --- | --- |
+| Original SDK Paint | 36 | check.115II2 | 13 | 2 | 21 |
+| SQLite Notes v5 | 35 | check.LRVEeB | 56 | 12 | 21 |
+| JNI Counter v15 | 36 | check.ysqVnF | 49 | 11 | 23 |
+| Original SDK Clock 7.5 | 33 | check.Wj1aJv | 57 | 8 | 35 |
+
+All four runs passed the joint review with zero unknown syscalls and
+zero bad addresses. The 33 image hashes and 72 gallery links matched.
+Clock still reported missing Play Store and AppSearch. The checks passed
+468 kernel tests in each of two APK profiles, 119 service manager tests,
+111 Python tests, host Clippy and both ARM64 Clippy configurations.
+
+The [offline index](scripts/android_history.py) replayed 91 usable runs
+from six package names across 37 distinct test groups. It excluded two
+native termination probes and 26 older records that could not satisfy
+the current evidence checks. A local browser verified filters, narrow
+layout and 362 links. Historical failures remain in that report.
+
 ## Local Android started and bound services — December 13, 2026
 
 The [application manager](user/app-manager/services.c) schedules

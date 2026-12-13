@@ -16,6 +16,9 @@ pub fn route(dir: u64, name: &str) -> Result<Option<Path>, i64> {
     // path or an alias may need a descriptor lookup or normalization.
     if name.starts_with('/')
         && !name.starts_with("/data/")
+        && !name.starts_with("/storage/")
+        && name != "/sdcard"
+        && !name.starts_with("/sdcard/")
         && !name.starts_with("//")
         && !name.starts_with("/./")
     {

@@ -176,6 +176,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Enter original ActivityThread, admit its IApplicationThread through native UID/profile/sequence policy, dispatch a main-Looper callback, reject foreign attachment and reclaim the supervised process after real Binder death.
 - [x] Verify the original Framework parser, installed package queries, application shared memory, main-Looper binding, and the signed Counter application's own DEX and Chinese resource lookup on a temporary disk.
 - [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
+- [x] Verify app-specific emulated storage, quota, Android volume discovery and isolation of external files, cache, OBB and media.
+- [x] Report a battery-free guest and verify fixed external power through BatteryManager and sticky broadcasts.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [x] Admit a directory of signed base and configuration APKs and verify language and density resources plus an arm64 library loaded from three splits.
@@ -213,7 +215,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Attach one software-rendered decor hierarchy to the original Android 16 ViewRootImpl, deliver focus and MotionEvents, and verify detachment. System composition and IME remain open.
 - [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.
 - [ ] Bridge packages, permissions, windows/input, storage, networking, and media in order.
-- [ ] Build an API-gap database from real application behavior instead of fixture-specific exceptions.
+- [x] Build a local API-gap index from verified package receipts and guest behavior. Group diagnostics by target API and keep failures alongside successful attempts.
+- [ ] Expand the versioned compatibility matrix with additional unmodified APKs and reproduce the remaining gaps across device builds.
 
 ### P5: Platform capabilities
 

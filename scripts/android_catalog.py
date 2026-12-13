@@ -46,6 +46,23 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def device_proof(text, pid):
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+    files = prefix + "STORAGE_OK dirs=4 aliases=3 quota=1 isolated=1"
+    battery = prefix + "BATTERY_OK present=0 ac=1 sticky=1"
+    volumes = ["APK_STORAGE_VOLUME primary=1 info=0", "APK_STORAGE_VOLUME primary=1 info=1"]
+    sticky = "APK_BATTERY_STICKY present=0 plugged=1"
+    events = [files, "APK_BATTERY_STATE present=0 charging=0", sticky, "APK_BATTERY_REGISTER tick=0",
+              sticky, "APK_BATTERY_UNREGISTER removed=1", battery]
+    rows = [line for line in text.splitlines()
+            if line.startswith("APK_BATTERY_") or "tag=bndroid-counter message=COUNTER_BATTERY_" in line
+            or "tag=bndroid-counter message=COUNTER_STORAGE_" in line]
+    volume_rows = [line for line in text.splitlines() if line.startswith("APK_STORAGE_")]
+    return (rows == events and set(volume_rows) == set(volumes)
+            and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(files) < text.find(battery)
+            < text.find("APK_SCREEN_CLOSED ") and all(text.find(event) < text.find(files) for event in volumes))
+
+
 def service_proof(text, pid):
     # Interleaving between Binder endpoints varies. Check each instance,
     # including its own acknowledgements and the order of the root shutdown.
@@ -218,6 +235,9 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 15 and package.get("screen") == "capture"
+                and not device_proof(text, entries[1][0])):
+            return False
         if (int(package["version"]) >= 14 and package.get("screen") == "capture"
                 and not service_proof(text, entries[1][0])):
             return False

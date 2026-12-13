@@ -16,9 +16,82 @@
             return result;                                                                                 \
     } while (0)
 
+// The VM is always externally powered. It has no battery and cannot
+// report charge, current, capacity, serial numbers or time estimates.
+static binder_status_t battery_query(bool properties, transaction_code_t code, const AParcel *in,
+                                     AParcel *out) {
+    if (properties) {
+        int32_t id;
+        if (code != BATTERY_PROPERTY)
+            return STATUS_UNKNOWN_TRANSACTION;
+        if (!OK(AParcel_readInt32(in, &id)) || !END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        TRY(AParcel_writeInt32(out, -1));  // property unavailable
+        return AParcel_writeInt32(out, 0); // no BatteryProperty
+    }
+    if (code != BATTERY_CHARGING && code != BATTERY_REMAINING && code != BATTERY_CHARGE_TIME)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!END(in))
+        return STATUS_BAD_VALUE;
+    TRY(platform_status(out, EX_NONE));
+    if (code == BATTERY_CHARGING) {
+        printf("APK_BATTERY_STATE present=0 charging=0\n");
+        return AParcel_writeBool(out, false);
+    }
+    return AParcel_writeInt64(out, -1);
+}
+
 static binder_status_t answer(AParcel *out, int32_t value) {
     TRY(platform_status(out, EX_NONE));
     return AParcel_writeInt32(out, value);
+}
+
+// The kernel creates the admitted package trees. This read-only endpoint
+// cannot create directories or bypass file permissions on an app's behalf.
+static binder_status_t storage_query(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                                     AParcel *out) {
+    const AParcel *item = NULL;
+    struct name owner;
+    int32_t flags;
+    switch (code) {
+    case STORAGE_LIST:
+        if (!integer(in, 0) || !read_name(in, &owner, false) || strcmp(owner.data, pkg->name))
+            return platform_status(out, EX_SECURITY);
+        item = pkg->catalog.storage;
+        break;
+    case STORAGE_VOLUMES:
+        item = pkg->catalog.volume;
+        break;
+    case STORAGE_RECORDS:
+        break;
+    case STORAGE_DISKS:
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case STORAGE_UNLOCKED:
+        return integer(in, 0) && END(in) ? answer(out, 1) : platform_status(out, EX_SECURITY);
+    case STORAGE_REGISTER:
+    case STORAGE_UNREGISTER: {
+        // The primary volume stays mounted throughout this process.
+        AIBinder *listener = NULL;
+        bool ok = OK(AParcel_readStrongBinder(in, &listener)) && listener && AIBinder_isRemote(listener) &&
+                  END(in);
+        if (listener)
+            AIBinder_decStrong(listener);
+        return ok ? platform_status(out, EX_NONE) : STATUS_BAD_VALUE;
+    }
+    case STORAGE_MKDIRS:
+    case STORAGE_FIXUP:
+        return platform_status(out, EX_SECURITY);
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!OK(AParcel_readInt32(in, &flags)) || (flags & ~0x1f00) || !END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if (!item)
+        return answer(out, 0);
+    TRY(answer(out, 1)); // singleton typed array
+    printf("APK_STORAGE_VOLUME primary=1 info=%d\n", code == STORAGE_VOLUMES);
+    return AParcel_appendFrom(item, out, 0, AParcel_getDataSize(item));
 }
 
 // The preview has neither an independent JobService host nor a launcher
@@ -584,6 +657,12 @@ binder_status_t offline_query(struct offline_services *s, const struct package *
     } else if (binder == s->shortcuts) {
         name = "SHORTCUT";
         result = shortcuts(pkg, code, in, out);
+    } else if (binder == s->mount) {
+        name = "STORAGE";
+        result = storage_query(pkg, code, in, out);
+    } else if (binder == s->battery || binder == s->properties) {
+        name = "BATTERY";
+        result = battery_query(binder == s->properties, code, in, out);
     } else if (binder == s->thermal) {
         name = "THERMAL";
         result = thermal_query(s, code, in, out);
@@ -623,6 +702,12 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->jobs);
     if (s->shortcuts)
         AIBinder_decStrong(s->shortcuts);
+    if (s->mount)
+        AIBinder_decStrong(s->mount);
+    if (s->battery)
+        AIBinder_decStrong(s->battery);
+    if (s->properties)
+        AIBinder_decStrong(s->properties);
     if (s->thermal)
         AIBinder_decStrong(s->thermal);
     for (size_t i = 0; i < sizeof(s->thermal_listeners) / sizeof(s->thermal_listeners[0]); ++i)

@@ -6,7 +6,7 @@
 struct receivers {
     struct {
         AIBinder *target;
-        bool tick;
+        bool tick, battery;
     } slots[MAX_RECEIVERS];
     int32_t ticking;
     int64_t next_minute;

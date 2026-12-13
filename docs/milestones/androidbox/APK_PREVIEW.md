@@ -27,6 +27,7 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --apk /path/to/trusted.apk --capture
 ./Bndroid.command --suite
 ./Bndroid.command --suite --with-clock
+./Bndroid.command --history
 ```
 
 Option 7 or `--inspect` uses the local SDK build tools to inspect an APK
@@ -329,6 +330,23 @@ resident page limits are unchanged.
 
 ## Compare local runs
 
+Choose option 9 or run `./Bndroid.command --history` to rebuild a searchable
+local index without booting QEMU or reading the SDK. It checks APK identity,
+the Framework receipt, capture hashes and successful guest completion.
+Each new `.bndroid/art-runtime/history.*` directory contains a standalone HTML
+view, a Markdown table and `history.json`. The view links to screenshots in
+their original directories. It does not include raw app logs. Keep these
+reports private when the package names or screens are sensitive.
+
+The default view selects the newest receipt by local summary modification
+time for each installation digest, package, entry point, Framework build,
+locale, time zone and execution mode. Select all records to see earlier
+attempts. Filter by target API, mode, outcome or diagnostics. Diagnostics
+are counted separately for passing and failing runs. A warning alone does
+not establish a cause. Incomplete receipts and identified native termination
+probes are listed separately. No missing run is inferred to be a success.
+
+
 Use the directories printed by the runner. The offline report reads only
 the supplied evidence directories and skips other ART profiles. It checks
 the APK and Framework identities against the rootfs receipt and verifies
@@ -420,7 +438,16 @@ and builds, so review it before sharing.
 The target Application runs as UID 10000. Its immutable launch profile names
 the admitted package. Only that process has the two package directories
 under /data/user/0 and /data/user_de/0. The /data/data alias refers to the
-first directory. Both directories belong to one in-memory volume with an
+first directory. The same process has emulated storage beneath
+`/storage/emulated/0/Android/{data,obb,media}/<package>`. The paths
+`/sdcard` and `/storage/self/primary` refer to this primary volume.
+Context exposes external files, cache, OBB and media directories. The
+volume and Android parent directories are read-only. A different package,
+a different user and shared locations such as Download are outside the
+mount. Files can move within each root, including between external files
+and cache. Cross-root renames return EXDEV.
+
+The internal and emulated roots share one in-memory volume with an
 8 MiB page budget and 256 entries including the default directories. The
 volume uses charged guest pages and disappears when the app exits. The
 separate 8 MiB disk overlay still protects the guest's base image.

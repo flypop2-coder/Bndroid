@@ -102,6 +102,12 @@ static void close_catalog(struct session_catalog *c) {
         AParcel_delete(c->packages);
     if (c->applications)
         AParcel_delete(c->applications);
+    if (c->storage)
+        AParcel_delete(c->storage);
+    if (c->volume)
+        AParcel_delete(c->volume);
+    if (c->battery)
+        AParcel_delete(c->battery);
     if (c->features)
         AParcel_delete(c->features);
     if (c->source)
@@ -247,7 +253,8 @@ static bool take_local_services(struct session_catalog *c, const AParcel *in, bo
 static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
     struct string name;
     int32_t granted;
-    if (!OK(AParcel_readBool(in, &c->wake_lock)) ||
+    if (!take_item(in, &c->storage) || !take_item(in, &c->volume) || !take_item(in, &c->battery) ||
+        !OK(AParcel_readBool(in, &c->wake_lock)) ||
         !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen))
         return false;
     if (!OK(AParcel_readInt32(in, &granted)) || (granted != 0 && granted != 1))
@@ -432,7 +439,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 13 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 14 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)

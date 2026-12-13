@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.reset).setOnClickListener(this::reset);
         findViewById(R.id.details).setOnClickListener(v -> openDetails());
         show(count);
+        DeviceCheck.verify(this);
         ContentCheck.start(this);
         PowerCheck.verify(this);
         AlarmCheck.start(this);

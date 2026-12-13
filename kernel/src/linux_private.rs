@@ -13,6 +13,30 @@ mod locks;
 pub const MAX_ENTRIES: usize = 256;
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const PAGE: u64 = 4096;
+const PRIMARY: &str = "storage/emulated/0";
+const MOUNTS: [&str; 5] = [
+    "data/user/0",
+    "data/user_de/0",
+    "storage/emulated/0/Android/data",
+    "storage/emulated/0/Android/obb",
+    "storage/emulated/0/Android/media",
+];
+// Allow directory and volume queries. None of these ancestors may be
+// made writable or replaced, even through an already open descriptor.
+const VOLUME_DIRS: [&str; 5] = [
+    PRIMARY,
+    "storage/emulated/0/Android",
+    MOUNTS[2],
+    MOUNTS[3],
+    MOUNTS[4],
+];
+const INITIAL_ENTRIES: usize = 8 + VOLUME_DIRS.len() + 5;
+
+fn mount(name: &str) -> Option<(&'static str, &str)> {
+    MOUNTS
+        .into_iter()
+        .find_map(|p| child(p, name).map(|tail| (p, tail)))
+}
 const CREATE: u32 = 0x40;
 const EXCL: u32 = 0x80;
 const TRUNC: u32 = 0x200;
@@ -110,10 +134,28 @@ impl Volume {
             package: Some(package),
             ..Self::empty()
         };
-        volume.entries.try_reserve_exact(8).map_err(|_| 12)?;
-        for prefix in ["data/user/0", "data/user_de/0"] {
+        volume
+            .entries
+            .try_reserve_exact(INITIAL_ENTRIES)
+            .map_err(|_| 12)?;
+        for prefix in VOLUME_DIRS {
+            volume.entries.push(Entry::create(
+                Path::normalize("", prefix)?,
+                true,
+                true,
+                0o500,
+                0,
+            )?);
+        }
+        for (prefix, dirs) in [
+            (MOUNTS[0], &["", "cache", "code_cache", "files"][..]),
+            (MOUNTS[1], &["", "cache", "code_cache", "files"][..]),
+            (MOUNTS[2], &["", "cache", "files"][..]),
+            (MOUNTS[3], &[""][..]),
+            (MOUNTS[4], &[""][..]),
+        ] {
             let root = Path::normalize(prefix, package)?;
-            for name in ["", "cache", "code_cache", "files"] {
+            for &name in dirs {
                 let path = if name.is_empty() {
                     root.clone()
                 } else {
@@ -131,10 +173,37 @@ impl Volume {
     /// process cannot even enumerate another application's private paths.
     pub fn route(&self, path: &Path) -> Result<Option<Path>, i64> {
         let name = path.as_str();
-        let Some((prefix, tail)) = ["data/user/0", "data/user_de/0", "data/data"]
-            .into_iter()
-            .find_map(|p| child(p, name).map(|tail| (p, tail)))
-        else {
+        let alias = [
+            ("data/data", MOUNTS[0]),
+            ("sdcard", PRIMARY),
+            ("storage/self/primary", PRIMARY),
+        ]
+        .into_iter()
+        .find_map(|(from, to)| {
+            if name == from {
+                Some((to, "."))
+            } else {
+                child(from, name).map(|suffix| (to, suffix))
+            }
+        });
+        let canonical = if let Some((base, tail)) = alias {
+            let normalized = Path::normalize(base, tail)?;
+            if path.requires_directory() {
+                Path::normalize(normalized.as_str(), ".")?
+            } else {
+                normalized
+            }
+        } else {
+            path.clone()
+        };
+        let name = canonical.as_str();
+        if VOLUME_DIRS.contains(&name) {
+            return self.package.map(|_| Some(canonical)).ok_or(13);
+        }
+        let Some((base, tail)) = mount(name) else {
+            if child("storage/emulated", name).is_some() {
+                return Err(13);
+            }
             return Ok(None);
         };
         let package = self.package.ok_or(13)?;
@@ -142,20 +211,9 @@ impl Volume {
             return Err(13);
         }
         check_components(tail)?;
-        // Check the searchable bit on every existing ancestor. A file
-        // before the final component is always ENOTDIR.
-        let base = if prefix == "data/data" {
-            "data/user/0"
-        } else {
-            prefix
-        };
-        let canonical = Path::normalize(base, tail)?;
-        for (at, _) in canonical
-            .as_str()
-            .match_indices('/')
-            .filter(|(at, _)| *at > base.len())
-        {
-            let ancestor = self.index(&canonical.as_str()[..at]).ok_or(2)?;
+        // A file before the final component is always ENOTDIR.
+        for (at, _) in name.match_indices('/').filter(|(at, _)| *at > base.len()) {
+            let ancestor = self.index(&name[..at]).ok_or(2)?;
             if !self.entries[ancestor].directory {
                 return Err(20);
             }
@@ -163,14 +221,7 @@ impl Volume {
                 return Err(13);
             }
         }
-        if prefix == "data/data" {
-            let mut alias = canonical;
-            if path.requires_directory() {
-                alias = Path::normalize(alias.as_str(), ".")?;
-            }
-            return Ok(Some(alias));
-        }
-        Ok(Some(path.clone()))
+        Ok(Some(canonical))
     }
 
     pub fn relative(&self, inode: u64, name: &str) -> Result<Path, i64> {
@@ -371,6 +422,13 @@ impl Volume {
 
     pub fn chmod(&mut self, inode: u64, mode: u32) -> Result<u64, i64> {
         let i = self.by_inode(inode)?;
+        if self.entries[i]
+            .path
+            .as_ref()
+            .is_some_and(|p| VOLUME_DIRS.contains(&p.as_str()))
+        {
+            return Err(1);
+        }
         self.entries[i].mode = mode & 0o700;
         Ok(0)
     }
@@ -412,7 +470,7 @@ impl Volume {
         if self.entries[from].root {
             return Err(16);
         }
-        if source.as_str().starts_with("data/user/") != dest.as_str().starts_with("data/user/") {
+        if mount(source.as_str()).map(|m| m.0) != mount(dest.as_str()).map(|m| m.0) {
             return Err(18);
         }
         if !directory && dest.requires_directory() {
@@ -557,6 +615,67 @@ mod tests {
     }
 
     #[test]
+    fn primary_storage_is_scoped_and_aliases_share_inodes() {
+        let mut volume = Volume::new("org.example").unwrap();
+        assert_eq!(volume.available().1, MAX_ENTRIES - INITIAL_ENTRIES);
+        let file = path("/storage/emulated/0/Android/data/org.example/files/sample");
+        volume.open(&file, CREATE, 0o600, 1, no_resize).unwrap();
+        for alias in ["/sdcard", "/storage/self/primary", "/storage/emulated/0"] {
+            let other = path(&alloc::format!(
+                "{alias}/Android/data/org.example/files/sample"
+            ));
+            let resolved = volume.route(&other).unwrap().unwrap();
+            assert_eq!(resolved, file);
+            assert_eq!(volume.stat(&resolved), volume.stat(&file));
+            let other = path(&alloc::format!(
+                "{alias}/Android/data/org.example/files/sample/"
+            ));
+            assert_eq!(
+                volume.stat(&volume.route(&other).unwrap().unwrap()),
+                Err(20)
+            );
+            assert_eq!(Volume::empty().route(&other), Err(13));
+        }
+        let dest = path("/storage/emulated/0/Android/data/org.example/cache/saved");
+        volume.rename(&file, &dest, false, 2).unwrap();
+        for target in [
+            "/data/user/0/org.example/files/saved",
+            "/data/user_de/0/org.example/files/saved",
+            "/storage/emulated/0/Android/media/org.example/saved",
+            "/storage/emulated/0/Android/obb/org.example/saved",
+        ] {
+            assert_eq!(volume.rename(&dest, &path(target), false, 3), Err(18));
+        }
+        volume.unlink(&dest, false, 4).unwrap();
+        assert_eq!(volume.available().1, MAX_ENTRIES - INITIAL_ENTRIES);
+    }
+
+    #[test]
+    fn emulated_ancestors_remain_read_only_and_reject_other_packages() {
+        let mut volume = Volume::new("org.example").unwrap();
+        for dir in VOLUME_DIRS {
+            let root = Path::normalize("", dir).unwrap();
+            let ino = volume.stat(&root).unwrap().inode;
+            assert_eq!(volume.chmod(ino, 0o700), Err(1));
+            assert_eq!(volume.unlink(&root, true, 1), Err(16));
+            assert_eq!(
+                volume.mkdir(Path::normalize(dir, "new").unwrap(), 0o777, 1),
+                Err(13)
+            );
+        }
+        for target in [
+            "/sdcard/Android/data/org.example2/files",
+            "/storage/self/primary/Android/obb/foreign",
+            "/storage/emulated/0/Android/media/other",
+            "/storage/emulated/1/Android/data/org.example/files",
+            "/storage/emulated/0/Download/foreign",
+            "/sdcard/Android/data/org.example/../foreign",
+        ] {
+            assert_eq!(volume.route(&path(target)), Err(13));
+        }
+    }
+
+    #[test]
     fn independent_opens_and_unlinks_retain_only_live_inodes() {
         let mut table = Table::standard().unwrap();
         table.private = Volume::new("org.example").unwrap();
@@ -594,7 +713,10 @@ mod tests {
         for fd in [first, second, alias] {
             table.close(fd).unwrap();
         }
-        assert_eq!(table.private.available().1, MAX_ENTRIES - 9);
+        assert_eq!(
+            table.private.available().1,
+            MAX_ENTRIES - INITIAL_ENTRIES - 1
+        );
         assert_eq!(table.private.stat_inode(before.inode), Err(9));
     }
 
@@ -654,7 +776,7 @@ mod tests {
             Err(36)
         );
         assert_eq!(volume.stat(&file).unwrap(), before);
-        for n in 0..MAX_ENTRIES - 10 {
+        for n in 0..MAX_ENTRIES - INITIAL_ENTRIES - 2 {
             volume
                 .open(
                     &path(&alloc::format!("files/{n}")),

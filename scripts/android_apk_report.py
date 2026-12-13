@@ -154,6 +154,16 @@ def inspect(folder):
         alarms = observers and int(package["version"]) >= 9
         power = alarms and int(package["version"]) >= 10
         panel = power and int(package["version"]) >= 11
+        device = panel and int(package["version"]) >= 15
+        if device != (summary.get("counter_device_verified") is True):
+            raise ValueError("inconsistent device receipt")
+        if device:
+            from android_catalog import device_proof
+            from linux_runtime_evidence import parse_marker
+            process = parse_marker(text, "APK_PROCESS_END")
+            if not process or not device_proof(text, process["pid"]):
+                raise ValueError("missing emulated storage or power source proof")
+            checks.extend(["scoped-files", "battery"])
         started_services = panel and int(package["version"]) >= 14
         if started_services != (summary.get("counter_services_verified") is True):
             raise ValueError("inconsistent started service receipt")

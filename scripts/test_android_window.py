@@ -48,6 +48,22 @@ class WindowTests(unittest.TestCase):
                 settle_seconds(value)
         self.assertEqual(settle_seconds("0.25"), 0.25)
 
+    def test_storage_and_battery_need_framework_queries_and_sticky_callback(self):
+        from android_catalog import device_proof
+        tag = prefix("42", "counter")
+        sticky = "APK_BATTERY_STICKY present=0 plugged=1"
+        events = ["APK_ACTIVITY_SENT pid=42", "APK_STORAGE_VOLUME primary=1 info=0",
+                  "APK_STORAGE_VOLUME primary=1 info=1", tag + "COUNTER_STORAGE_OK dirs=4 aliases=3 quota=1 isolated=1",
+                  "APK_BATTERY_STATE present=0 charging=0", sticky, "APK_BATTERY_REGISTER tick=0", sticky,
+                  "APK_BATTERY_UNREGISTER removed=1", tag + "COUNTER_BATTERY_OK present=0 ac=1 sticky=1",
+                  "APK_SCREEN_CLOSED pid=5"]
+        log = "\n".join(events)
+        self.assertTrue(device_proof(log, "42"))
+        for old, new in (("info=1", "info=0"), ("isolated=1", "isolated=0"), ("quota=1", "quota=0"),
+                         (sticky, ""), ("pid=42 buffer", "pid=41 buffer"), ("sticky=1", "sticky=0")):
+            self.assertFalse(device_proof(log.replace(old, new, 1), "42"))
+        self.assertFalse(device_proof(log + "\nAPK_STORAGE_UNSUPPORTED code=31", "42"))
+
     def test_started_services_require_matching_callbacks_and_session_drain(self):
         from android_catalog import service_proof
         events = ["APK_ACTIVITY_SENT pid=42"]

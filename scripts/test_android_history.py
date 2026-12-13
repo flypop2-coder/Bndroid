@@ -1,0 +1,83 @@
+"""Host-side history grouping and origin checks."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import android_demo
+import android_history as history
+
+
+def row(run="check.A", **overrides):
+    values = dict(run=run, package="org.example", component="org.example.Home", mode="capture",
+                  install_sha256="a" * 64, framework_sha256="b" * 64, sha256="a" * 64, build="android",
+                  target=36, minimum=28, locale="zh-CN", timezone="Asia/Shanghai", status=history.PASS,
+                  checks=["bind", "frame", "finish"], gaps=[], version=3, abi="DEX",
+                  recorded="2026-12-13T00:00:00+00:00", shots=["activity.png"], acceleration="hvf")
+    return {**values, **overrides}
+
+
+class HistoryTests(unittest.TestCase):
+    def test_index_keeps_failures_and_scopes_diagnostics_to_latest(self):
+        warning = "Unavailable service example"
+        rows = [row(gaps=[warning]), row("check.B", status="guest-failure", gaps=["old"]),
+                row("check.C", mode="window", status="guest-failure", gaps=[warning]),
+                row("check.D", install_sha256="c" * 64, target=35), row("check.E", build="other"),
+                row("check.F", component="org.example.Other"), row("check.G", locale="en-US")]
+        result = history.index(rows, [])
+        self.assertEqual(result["latest"], ["check.A", "check.C", "check.D", "check.E", "check.F", "check.G"])
+        self.assertEqual(result["targets"]["36"], dict(verified=4, failed=1, diagnostics=2))
+        self.assertEqual(result["diagnostics"], {warning: dict(verified=["check.A"], failed=["check.C"])})
+        self.assertEqual(len(result["runs"]), 7)
+        self.assertIn("首屏", history.label(rows[0]))
+        self.assertEqual(history.label(rows[1]), "未通过")
+
+    def test_page_escapes_metadata_and_separates_modes(self):
+        data = history.index([row(build="<script>alert(1)</script>", gaps=["Java <fault>"]),
+                              row("check.Z", mode="application", shots=[])], [])
+        page = history.page(data)
+        self.assertNotIn("<script>alert", page)
+        self.assertNotIn("<fault>", page)
+        self.assertIn("应用初始化", page)
+        self.assertIn("../check.A/activity.png", page)
+        self.assertNotIn("../check.Z/activity.png", page)
+        self.assertNotIn("serial.log", page)
+
+    def test_collect_ignores_links_skips_probes_and_replays_passes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for name in ("A", "B", "C", "D"):
+                path = directory / ("check." + name)
+                path.mkdir()
+                receipt = dict(mode="framework-apk", full_android_apps=False, package=dict(native_demo=True))
+                (path / "summary.json").write_text(json.dumps(receipt))
+                log = {"A": "ok", "B": "COUNTER_NATIVE_STOP_ARMED", "C": "stale", "D": "other"}[name]
+                (path / "serial.log").write_text(log)
+            (directory / "check.link").symlink_to(directory / "check.A", target_is_directory=True)
+            (directory / "check.D/activity.png").symlink_to(directory / "check.A/serial.log")
+            with patch.object(history, "inspect", side_effect=lambda path: row(path.name, mode="application")), \
+                    patch.object(history, "completion_status", side_effect=lambda log, *_: history.PASS if log == "ok" else None):
+                rows, skipped = history.collect(directory)
+            self.assertEqual([r["run"] for r in rows], ["check.A"])
+            self.assertEqual({e["run"]: e["reason"] for e in skipped},
+                             {"check.B": "probe", "check.C": "incomplete", "check.D": "incomplete"})
+
+    def test_launcher_needs_neither_sdk_nor_guest_and_preserves_reports(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(android_demo, "RUNS", root), patch.object(android_demo, "environment") as env, \
+                    patch.object(history, "collect", return_value=([row()], [])):
+                first = android_demo.launch("history")
+                second = android_demo.launch("history")
+            env.assert_not_called()
+            self.assertNotEqual(first, second)
+            self.assertTrue(first.is_file())
+            self.assertEqual(json.loads(second.with_name("history.json").read_text())["latest"], ["check.A"])
+            self.assertTrue(second.with_name("report.md").is_file())
+            with self.assertRaisesRegex(ValueError, "还没有"):
+                history.report(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

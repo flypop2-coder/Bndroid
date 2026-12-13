@@ -217,6 +217,9 @@ def report(folders):
 
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None, with_clock=False):
+    if name == "history":
+        from android_history import report as history
+        return history(RUNS)
     env = environment()
     if settle is not None:
         from android_preview import settle_seconds
@@ -261,7 +264,7 @@ ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.S
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history"]
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
@@ -272,6 +275,7 @@ def menu():
         print("  6  检查运行环境    不启动虚拟机")
         print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
         print("  8  原版时钟        本机 SDK 的时钟应用，限前台演示")
+        print("  9  兼容性记录      离线复核运行结果和接口诊断")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
         if choice in ("0", "q", "Q"):
@@ -295,6 +299,7 @@ def main():
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
     group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加原版时钟")
+    group.add_argument("--history", action="store_true", help="从已有记录生成本机兼容性报告，不启动虚拟机")
     group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三份或四份现有记录，不启动虚拟机")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
@@ -308,7 +313,9 @@ def main():
     if args.settle is not None and not (args.apk and args.capture):
         parser.error("--settle 需要 --apk 和 --capture")
     try:
-        if args.inspect:
+        if args.history:
+            launch("history")
+        elif args.inspect:
             launch("inspect", args.inspect)
         elif args.review:
             report(args.review)

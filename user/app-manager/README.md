@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 13 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 14 handoff includes an immutable [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -92,6 +92,12 @@ The catalog also holds plain same-package Activity resolutions and the
 selected launcher’s matching MAIN queries. The same portrait and single-touch
 features populate both the application shared memory and Binder service.
 See [package queries](../../docs/milestones/androidbox/APK_BINDING.md#session-package-queries).
+
+The installed catalog includes Framework-encoded StorageVolume and
+VolumeInfo records for one primary emulated volume. The application
+can discover its [temporary directories](../../docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files)
+via StorageManager and Context. The kernel creates and enforces the
+package roots. The mount service cannot write on a caller’s behalf.
 
 [Local Android services](services.c) handle explicit starts and bindings
 from the attached application. The parser supplies an additional list of
@@ -199,10 +205,13 @@ The callback carries only the matches for this registration. There is
 no external sync or cross-package dispatch.
 
 [Dynamic receivers](receivers.c) are bounded to 32 application endpoints.
-Only action-only filters for user 0 are supported. The guest has no sticky
-broadcasts. Only minute changes produce broadcasts, using the verified
-Framework's TIME_TICK Intent, the guest wall clock and the application's
-own scheduleRegisteredReceiver endpoint. No other sender is connected.
+The guest accepts action-only filters for user 0. It dispatches TIME_TICK
+on minute changes, using the verified Framework Intent, the guest wall
+clock and the app's scheduleRegisteredReceiver endpoint. The only sticky
+Intent is BATTERY_CHANGED. Querying it with a null receiver returns the
+same power source as the initial registered callback. The session uses
+external power and has no battery. Charge estimates and battery properties
+are unavailable. No host power information or other sender is connected.
 A TextClock registers for time and time-zone changes and for the read-only
 format setting. Its own Handler drives normal display updates.
 
