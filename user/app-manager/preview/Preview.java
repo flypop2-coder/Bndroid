@@ -242,12 +242,15 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     private boolean paintWindow(View root, boolean includeShell) throws ReflectiveOperationException {
+        keyboard.refresh(current, panels.keyboardWindow());
+        int ime = keyboard.bottomInset(panels.keyboardWindow());
+        window.keyboardInset(ime, width, height);
         if (!window.prepare(width, height)) return false;
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
             root.draw(canvas);
-            if (!panels.draw(canvas, this)) return false;
+            if (!panels.draw(canvas, this, ime)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
             if (includeShell && shell != null)
@@ -519,11 +522,12 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
     @Override public void onActivityPaused(Activity activity) {
         try {
+            keyboard.close();
+            if (window != null) window.keyboardInset(0, width, height);
             panels.pause(activity);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Panel pause failed", error);
         }
-        keyboard.close();
         handler.removeCallbacks(frame);
     }
     @Override public void onActivityPostPaused(Activity activity) {

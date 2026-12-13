@@ -34,6 +34,8 @@ final class SoftwareWindow {
     private final boolean panel;
     private final Object root;
     private final Object info;
+    private final Object insetState;
+    private int keyboardHeight;
     private final Rect dirty;
     private final Field drawingTime;
     private final Field needsLayout;
@@ -106,6 +108,7 @@ final class SoftwareWindow {
         // View tree. There is no compositor relayout in this software root.
         Object controller = type.getMethod("getInsetsController").invoke(root);
         Object state = controller.getClass().getMethod("getState").invoke(controller);
+        insetState = state;
         IBinder token = (IBinder)Activity.class.getMethod("getActivityToken").invoke(activity);
         wm.getMethod("getWindowInsets", int.class, IBinder.class, state.getClass())
                 .invoke(manager, display.getDisplayId(), token, state);
@@ -148,6 +151,26 @@ final class SoftwareWindow {
                 || !reported.getInsets(controls).equals(Insets.NONE)
                 || !attached.getInsets(controls).equals(Insets.NONE))
             throw new IllegalStateException("Inconsistent Android software window metrics");
+    }
+
+    // Publish on the real ViewRootImpl. A listener on an attached descendant
+    // and getRootWindowInsets() must see the same result on each change.
+    void keyboardInset(int height, int screenWidth, int screenHeight) throws ReflectiveOperationException {
+        if (height == keyboardHeight) return;
+        Class<?> source = Class.forName("android.view.InsetsSource");
+        int id = source.getField("ID_IME").getInt(null);
+        if (height == 0) {
+            insetState.getClass().getMethod("removeSource", int.class).invoke(insetState, id);
+        } else {
+            Object ime = insetState.getClass().getMethod("getOrCreateSource", int.class, int.class)
+                    .invoke(insetState, id, WindowInsets.Type.ime());
+            Rect frame = new Rect(0, screenHeight - height, screenWidth, screenHeight);
+            source.getMethod("setFrame", Rect.class).invoke(ime, frame);
+            source.getMethod("setVisible", boolean.class).invoke(ime, true);
+        }
+        keyboardHeight = height;
+        needsInsets.setBoolean(root, true);
+        needsLayout.setBoolean(root, true);
     }
 
     private boolean inTouchMode() throws ReflectiveOperationException {

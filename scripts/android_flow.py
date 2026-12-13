@@ -20,6 +20,28 @@ def unique(pairs):
     return obj
 
 
+def keyboard_events(value):
+    """Expand a spelling into a closed set of physical keys. No host text injection."""
+    if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9 ]{1,48}", value):
+        return ["spc" if char == " " else char for char in value]
+    if isinstance(value, dict) and isinstance(value.get("text"), str):
+        mode, spelling = value.get("ime"), value["text"]
+        if mode == "hangul" and set(value) == {"ime", "text"} and re.fullmatch("[a-zA-Z]{1,46}", spelling):
+            return ["f5", *spelling, "f5"]
+        if (mode in ("pinyin", "kana") and set(value) == {"ime", "text", "candidate"}
+                and type(value["candidate"]) is int and 1 <= value["candidate"] <= 5
+                and re.fullmatch(r"[a-z]{1,24}" if mode == "pinyin" else r"[a-z-]{1,40}", spelling)):
+            toggle = "f2" if mode == "pinyin" else "f4"
+            return [toggle, *("minus" if c == "-" else c for c in spelling), str(value["candidate"]), toggle]
+    raise ValueError("输入需要英文字符，或指定拼音、日语罗马字及候选编号，或韩语两套式键位。")
+
+
+def keyboard_digest(value):
+    # Preserve existing ASCII receipts. The new form binds mode and selection as well.
+    data = value if isinstance(value, str) else json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
 def load_flow(path, *, keyboard=None):
     path = Path(path)
     if not path.is_file():
@@ -38,11 +60,17 @@ def load_flow(path, *, keyboard=None):
     for step in plan["steps"]:
         if isinstance(step, dict) and "type" in step:
             value = step.pop("text", None)
-            if (keyboard is None or set(step) != {"type", "expect"} or not isinstance(value, str)
-                    or not re.fullmatch(r"[a-zA-Z0-9 ]{1,48}", value)):
-                raise ValueError("键盘输入需要编辑框 ID、1 到 48 个英文字母、数字或空格及预期文字。")
+            if "ime" in step:
+                value = dict(text=value, ime=step.pop("ime"))
+                if "candidate" in step:
+                    value["candidate"] = step.pop("candidate")
+            elif not isinstance(value, str):
+                raise ValueError("键盘输入内容必须是字符串。")
+            if keyboard is None or set(step) != {"type", "expect"}:
+                raise ValueError("输入步骤需要编辑框 ID 和预期文字。")
+            events = keyboard_events(value)
             typed.append(value)
-            step.update(length=len(value), digest=hashlib.sha256(value.encode("ascii")).hexdigest())
+            step.update(length=len(events), digest=keyboard_digest(value))
         if not isinstance(step, dict) or "expect" not in step:
             continue
         assertion = step["expect"]
@@ -81,7 +109,7 @@ def validate(plan):
                     or not matches(check["id"], ID) or not matches(check["sha256"], HASH)):
                 raise ValueError("控件文字比对配置无效。")
     if sum(s.get("length", 0) for s in plan["steps"]) > 96:
-        raise ValueError("单个脚本最多输入 96 个字符。")
+        raise ValueError("单个脚本最多发送 96 次按键。")
     if "expect" not in plan["steps"][-1]:
         raise ValueError("最后一步必须核对显示文字。")
 
@@ -144,9 +172,8 @@ def keyboard_inputs(plan, raw):
     values = json.loads(raw)
     steps = [step for step in plan["steps"] if "type" in step]
     if (not isinstance(values, list) or len(steps) != len(values)
-            or any(not isinstance(value, str) or not re.fullmatch("[a-zA-Z0-9 ]{1,48}", value)
-                   or len(value) != step["length"]
-                   or hashlib.sha256(value.encode("ascii")).hexdigest() != step["digest"]
+            or any(len(keyboard_events(value)) != step["length"]
+                   or keyboard_digest(value) != step["digest"]
                    for value, step in zip(values, steps))):
         raise ValueError("键盘输入与操作脚本不匹配。")
     return iter(values)
@@ -188,9 +215,9 @@ def play(qmp, read, grab, deadline, package):
                         if step:
                             grab(shots[step - 1])
                         print(f"操作 {step + 1}/{len(shots)}  输入文字", flush=True)
-                        for char in next(values):
+                        for key in keyboard_events(next(values)):
                             sent += 1
-                            key_press(qmp, "spc" if char == " " else char)
+                            key_press(qmp, key)
                             limit = min(deadline, time.monotonic() + 8)
                             while not re.search(rf"^APK_KEY_FRAME seq=\d+ events={sent}$", read(), re.M):
                                 if time.monotonic() >= limit:

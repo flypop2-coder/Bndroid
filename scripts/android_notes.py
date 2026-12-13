@@ -35,10 +35,10 @@ def entry_keys(clipboard, pinyin):
     return PINYIN_KEYS if pinyin else CLIP_KEYS if clipboard else KEYS
 
 
-def editor_proof(text, pid, frames, clipboard=False, pinyin=False, touch=False, search=False):
+def editor_proof(text, pid, frames, clipboard=False, pinyin=False, touch=False, search=False, multilingual=False):
     if touch:
         from android_touch_keys import touch_proof
-        if not pinyin or not touch_proof(text, pid, frames, search):
+        if not pinyin or not touch_proof(text, pid, frames, search, multilingual):
             return False
         # A second composition uses only the tablet, after the verified
         # keyboard and SQLite steps. Keep historical keyboard counts stable.
@@ -161,7 +161,8 @@ def verify_text(regions):
     if (any(regions[name] != typed for name in ("saved", "restored", "latest"))
             or any(a == b for a, b in zip(typed, regions["cleared"]))
             or previous != regions["first"] or previous[0] != typed[0]
-            or previous[1:] != regions["cleared"][1:]):
+            or (regions["cleared"] != regions["initial"] if "initial" in regions
+                else previous[1:] != regions["cleared"][1:])):
         raise RuntimeError("Guest text regions do not match both saved notebook versions")
     if "cut" in regions and (regions["cut"] != regions["cleared"] or regions["undone"] != regions["cut"]
                              or regions["pasted"] != typed):
@@ -189,7 +190,7 @@ def verify_pinyin(pixels):
         raise RuntimeError("Missing pinyin candidate bar or first candidate")
 
 
-def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False):
+def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False, multilingual=False, initial=None):
     def wait(pattern, offset):
         limit = min(deadline, time.monotonic() + 12)
         while time.monotonic() < limit:
@@ -214,6 +215,10 @@ def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False):
             or any(not 0 <= x < 720 or not 0 <= y < 1600 for x, y in controls.values())):
         raise RuntimeError("Expected five notebook controls")
     regions = {}
+    # A localized placeholder can wrap onto the second line. Compare the
+    # cleared editor with the original empty editor, including its own hint.
+    if initial is not None:
+        regions["initial"] = text_lines(initial, pinyin)
 
     def click(touch):
         control, action, details = ACTIONS[touch - 1]
@@ -259,7 +264,7 @@ def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False):
     verify_text(regions)
     if touch:
         from android_touch_keys import type_on_screen
-        type_on_screen(qmp, read, grab, wait, owners[0])
+        type_on_screen(qmp, read, grab, wait, owners[0], multilingual)
     if search:
         from android_note_search import restore
-        restore(qmp, read, grab, wait, owners[0], regions["first"])
+        restore(qmp, read, grab, wait, owners[0], regions["first"], multilingual)

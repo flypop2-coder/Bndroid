@@ -18,7 +18,7 @@ import android.widget.TextView;
 
 /** The touch and physical keyboards share one focused Android editor. */
 final class Keyboard {
-    private final PinyinBar pinyin = new PinyinBar();
+    private final CompositionBar composition = new CompositionBar();
     private final TouchKeyboard keys;
 
     Keyboard(PreviewLanguage language) {
@@ -35,7 +35,7 @@ final class Keyboard {
     void hide() {
         if (keys.visible()) Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=0");
         keys.close();
-        pinyin.close();
+        composition.close(connection);
     }
 
     void close() {
@@ -92,6 +92,8 @@ final class Keyboard {
             case 57: return KeyEvent.KEYCODE_SPACE;
             case 60: return KeyEvent.KEYCODE_F2;
             case 61: return KeyEvent.KEYCODE_F3;
+            case 62: return KeyEvent.KEYCODE_F4;
+            case 63: return KeyEvent.KEYCODE_F5;
             case 102: return KeyEvent.KEYCODE_MOVE_HOME;
             case 103: return KeyEvent.KEYCODE_DPAD_UP;
             case 105: return KeyEvent.KEYCODE_DPAD_LEFT;
@@ -123,15 +125,15 @@ final class Keyboard {
 
     boolean refresh(Activity activity, SoftwareWindow window) {
         if (owner == null) return false;
-        boolean active = pinyin.active(), visible = keys.visible();
+        boolean active = composition.active(), visible = keys.visible();
         if (window == null || owner != window.focused(activity) || !usable(owner)) close();
         else if (visible && !allowed()) hide();
-        else if (active && !canCompose()) pinyin.close();
-        return (active && !pinyin.active()) || (visible && !keys.visible());
+        else if (active && !canCompose()) composition.close(connection);
+        return (active && !composition.active()) || (visible && !keys.visible());
     }
 
     boolean canCompose() {
-        return connection != null && PinyinBar.accepts(owner, editor.inputType);
+        return connection != null && CompositionBar.accepts(owner, editor.inputType);
     }
 
     static boolean safe(int type) {
@@ -156,7 +158,11 @@ final class Keyboard {
     }
 
     boolean back() {
-        if (pinyin.cancel()) return true;
+        if (composition.cancel(connection)) return true;
+        if (composition.active() && !keys.visible()) {
+            composition.close(connection);
+            return true;
+        }
         if (!keys.visible()) return false;
         hide();
         return true;
@@ -178,7 +184,7 @@ final class Keyboard {
 
     private void show(SoftwareWindow window) {
         if (keys.visible() || !allowed()) return;
-        keys.open(pinyin.caret(owner, window), editor.inputType);
+        keys.open(composition.caret(owner, window), editor.inputType);
         Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=1");
     }
 
@@ -188,8 +194,8 @@ final class Keyboard {
             downX = x;
             downY = y;
         }
-        if (keys.touch(this, pinyin, connection, action, x, y)
-                || pinyin.touch(connection, action, x, y)) return true;
+        if (keys.touch(this, composition, connection, action, x, y)
+                || composition.touch(connection, action, x, y)) return true;
         if (action == MotionEvent.ACTION_DOWN) tap = true;
         if (Math.abs(x - downX) > 22 || Math.abs(y - downY) > 22) tap = false;
         return false;
@@ -211,10 +217,17 @@ final class Keyboard {
 
     void draw(Canvas canvas, Activity activity, SoftwareWindow window) {
         refresh(activity, window);
-        if (owner == null || (!keys.visible() && !pinyin.active())) return;
-        int caret = pinyin.caret(owner, window);
-        keys.draw(canvas, caret, editor, pinyin, canCompose());
-        pinyin.draw(canvas, caret, keys);
+        if (owner == null || (!keys.visible() && !composition.active())) return;
+        int caret = composition.caret(owner, window);
+        keys.draw(canvas, editor, composition, canCompose());
+        composition.draw(canvas, caret, keys, canCompose());
+    }
+
+    int bottomInset(SoftwareWindow window) {
+        if (!keys.visible() || owner == null || window == null) return 0;
+        keys.place(composition.caret(owner, window));
+        if (keys.edge() == 0) return 0;
+        return TouchKeys.HEIGHT + (canCompose() ? composition.stripHeight() + 8 : 0);
     }
 
     void erase(boolean before) {
@@ -252,7 +265,8 @@ final class Keyboard {
         boolean caps = (modifiers & 4) != 0;
         int code = keyCode(scan);
         if (code == KeyEvent.KEYCODE_UNKNOWN || window == null) return;
-        if (pinyin.active() && pinyin.key(connection, code, modifiers, repeat)) return;
+        refresh(activity, window);
+        if (composition.active() && canCompose() && composition.key(connection, code, modifiers, repeat)) return;
         int direction = focusDirection(code, shift, ctrl);
         // The first navigation key out of touch mode can itself restore
         // default focus. Do not skip over that first focusable control.
@@ -278,8 +292,8 @@ final class Keyboard {
                 | (caps ? KeyEvent.META_CAPS_LOCK_ON : 0);
         int value = map.get(code, meta);
         if (connection != null) {
-            if (!pinyin.active() && PinyinBar.accepts(focus, editor.inputType)
-                    && pinyin.key(connection, code, modifiers, repeat)) return;
+            if (!composition.active() && CompositionBar.accepts(focus, editor.inputType)
+                    && composition.key(connection, code, modifiers, repeat)) return;
             if (ctrl && !shift && code == KeyEvent.KEYCODE_A) {
                 connection.performContextMenuAction(android.R.id.selectAll);
                 return;

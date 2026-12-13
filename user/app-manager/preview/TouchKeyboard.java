@@ -18,6 +18,7 @@ final class TouchKeyboard {
 
     boolean visible() { return keys.visible(); }
     int edge() { return keys.top(); }
+    void place(int caret) { keys.place(caret); }
 
     void open(int caret, int type) {
         int kind = type & InputType.TYPE_MASK_CLASS;
@@ -47,7 +48,7 @@ final class TouchKeyboard {
         }
     }
 
-    boolean touch(Keyboard keyboard, PinyinBar pinyin, InputConnection input, int action, int x, int y) {
+    boolean touch(Keyboard keyboard, CompositionBar composition, InputConnection input, int action, int x, int y) {
         if (action == MotionEvent.ACTION_DOWN) return keys.down(x, y);
         if (!keys.captured()) return false;
         int value = keys.track(x, y, action == MotionEvent.ACTION_UP);
@@ -58,7 +59,7 @@ final class TouchKeyboard {
                 break;
             case TouchKeys.LANGUAGE:
                 if (keyboard.canCompose()) {
-                    pinyin.key(input, KeyEvent.KEYCODE_F2, 0, false);
+                    composition.cycle(input);
                     if (keys.symbols()) keys.toggleLayer();
                     keys.resetShift();
                 }
@@ -67,32 +68,28 @@ final class TouchKeyboard {
                 keys.toggleLayer();
                 break;
             case TouchKeys.SHIFT:
-                if (keys.symbols() || !pinyin.active()) keys.toggleShift();
+                if (keys.symbols() || composition.allowShift()) keys.toggleShift();
                 break;
             case TouchKeys.BACKSPACE:
-                if (!pinyin.key(input, KeyEvent.KEYCODE_DEL, 0, false)) keyboard.erase(true);
+                if (!composition.key(input, KeyEvent.KEYCODE_DEL, 0, false)) keyboard.erase(true);
                 break;
             case TouchKeys.ENTER:
-                if (!pinyin.key(input, KeyEvent.KEYCODE_ENTER, 0, false)) keyboard.touchEnter();
+                if (!composition.key(input, KeyEvent.KEYCODE_ENTER, 0, false)) keyboard.touchEnter();
                 break;
             case ' ':
-                if (!pinyin.key(input, KeyEvent.KEYCODE_SPACE, 0, false)) input.commitText(" ", 1);
+                if (!composition.key(input, KeyEvent.KEYCODE_SPACE, 0, false)) input.commitText(" ", 1);
                 break;
             default:
-                if (pinyin.active() && value >= 'a' && value <= 'z') {
-                    pinyin.key(input, KeyEvent.KEYCODE_A + value - 'a', 0, false);
-                } else if (pinyin.active() && value == '\'' && pinyin.pending()) {
-                    pinyin.key(input, KeyEvent.KEYCODE_APOSTROPHE, 0, false);
+                if (composition.active() && !keys.symbols() && Character.isLetter(value)) {
+                    composition.letter(input, (char)value);
+                } else if (composition.active() && value == '\'' && composition.pending()) {
+                    composition.key(input, KeyEvent.KEYCODE_APOSTROPHE, 0, false);
+                } else if (composition.japanese() && value == '-') {
+                    composition.key(input, KeyEvent.KEYCODE_MINUS, 0, false);
                 } else {
-                    // Punctuation follows the selected phrase. Never drop pending text.
-                    if (pinyin.pending()) pinyin.key(input, KeyEvent.KEYCODE_SPACE, 0, false);
-                    if (!pinyin.pending()) {
-                        if (pinyin.active() && value == ',') value = '，';
-                        if (pinyin.active() && value == '.') value = '。';
-                        input.commitText(Character.toString((char)value), 1);
-                    }
-                    keys.resetShift();
+                    composition.separator(input, (char)value);
                 }
+                keys.resetShift();
         }
         return true;
     }
@@ -130,10 +127,9 @@ final class TouchKeyboard {
         paint.setStyle(Paint.Style.FILL);
     }
 
-    void draw(Canvas canvas, int caret, EditorInfo editor, PinyinBar pinyin, boolean canCompose) {
+    void draw(Canvas canvas, EditorInfo editor, CompositionBar composition, boolean canCompose) {
         if (!visible()) return;
-        if (pinyin.active()) keys.resetShift();
-        keys.place(caret);
+        if (!composition.allowShift()) keys.resetShift();
         int top = keys.top();
         paint.setColor(PAPER);
         canvas.drawRect(0, top, 720, top + TouchKeys.HEIGHT, paint);
@@ -141,9 +137,9 @@ final class TouchKeyboard {
         for (TouchKeys.Key k : keys.cells()) {
             int x = k.left + k.width / 2, y = k.top + top + 54, code = k.value;
             boolean active = code == TouchKeys.ENTER || (code == TouchKeys.SHIFT && keys.shifted())
-                    || (code == TouchKeys.LANGUAGE && pinyin.active());
+                    || (code == TouchKeys.LANGUAGE && composition.active());
             boolean disabled = (code == TouchKeys.LANGUAGE && !canCompose)
-                    || (code == TouchKeys.SHIFT && pinyin.active() && !keys.symbols());
+                    || (code == TouchKeys.SHIFT && !composition.allowShift() && !keys.symbols());
             paint.setColor(active ? TEAL : code < 32 ? 0xffc8d9d2 : 0xfffcfefd);
             if (keys.pressed() == code && !disabled) paint.setColor(active ? INK : 0xff92debd);
             canvas.drawRoundRect(k.left + 4, y - 46, k.left + k.width - 4, y + 46, 14, 14, paint);
@@ -157,12 +153,11 @@ final class TouchKeyboard {
             switch (code) {
                 case TouchKeys.SHIFT: label = keys.shifted() ? "123" : "#+="; break;
                 case TouchKeys.LAYER: label = keys.symbols() ? "ABC" : "123"; break;
-                case TouchKeys.LANGUAGE: label = pinyin.active() ? "中" : language.text("EN", "英", "英", "영문"); break;
-                case TouchKeys.ENTER: label = pinyin.pending() ? language.text("Raw", "原文", "原文", "원문") : action(editor); break;
-                case ' ': label = pinyin.pending() ? language.text("Select", "选词", "選択", "선택") : language.text("Space", "空格", "空白", "공백"); break;
-                case ',': label = pinyin.active() ? "，" : ","; break;
-                case '.': label = pinyin.active() ? "。" : "."; break;
-                default: label = Character.toString((char)code);
+                case TouchKeys.LANGUAGE: label = composition.active() ? composition.modeLabel() : language.text("EN", "英", "英", "영문"); break;
+                case TouchKeys.ENTER: label = composition.japanesePending() ? "確定" : composition.pending() ? language.text("Raw", "原文", "原文", "원문") : action(editor); break;
+                case ' ': label = composition.japanesePending() ? "変換" : composition.pending() ? language.text("Select", "选词", "選択", "선택") : language.text("Space", "空格", "空白", "공백"); break;
+                case ',': case '.': label = composition.punctuation((char)code); break;
+                default: label = composition.characterLabel((char)code);
             }
             paint.setTextSize(code <= 32 ? 29 : 39);
             float width = paint.measureText(label);

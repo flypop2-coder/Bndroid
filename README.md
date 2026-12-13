@@ -61,9 +61,34 @@ Choose **23** in the launcher, or pass a language tag to a single session.
 Pull down the desktop shade or open Settings → Display to change languages
 without restarting. Android sessions use the language selected at launch.
 The selection also drives language split matching for indexed APKS archives.
-Apps use their own translations and Android fallback resources. Input methods
-remain Latin and Mandarin Pinyin. The detailed terminal guide and diagnostic
-messages are primarily in Chinese.
+Apps use their own translations and Android fallback resources. The detailed
+terminal guide and diagnostic messages are primarily in Chinese.
+
+### Type in an Android app
+
+Tap an ordinary text field or press **F3**. The row above the keys lets you
+choose an input method independently of the interface language.
+
+| Keyboard | Physical shortcut | Try this |
+| --- | --- | --- |
+| ABC | Press the active mode shortcut again | Type English directly |
+| 拼音 | F2 | Type `nihao` and select 1 for 你好 |
+| 日本語 | F4 | Type `nihongo` and select 3 for 日本語 |
+| 한국어 | F5 | Type `gksrmf` for 한글 |
+
+Japanese input offers hiragana, katakana and a small offline word list.
+Korean uses the two-set layout. See [keyboard controls](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard)
+for editing and input restrictions.
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-input-pinyin.png" alt="Choosing 你好 with the touch keyboard">
+  <img width="23%" src="docs/assets/bndroid-input-kana.png" alt="Japanese romaji with hiragana, katakana and kanji candidates">
+  <img width="23%" src="docs/assets/bndroid-input-hangul.png" alt="Korean two-set keyboard in the same Android editor">
+  <img width="23%" src="docs/assets/bndroid-input-restored.png" alt="Korean interface after restoring a note in four languages">
+</p>
+
+[Reproduce the touch and physical keyboard runs](docs/milestones/androidbox/APK_MATRIX.md#multilingual-editor-input)
+on temporary disks with the included notebook.
 
 ## Run Android apps
 
@@ -209,9 +234,9 @@ The third command captures eleven guest screens and verifies increment, nested n
 
 Option 8 or `./Bndroid.command --demo clock` launches the [original Google Clock APK](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-clock) from the local SDK product image. It defaults to Chinese and uses the host time zone when available in Android. This foreground demo has no persistent alarm or background wakeup. Use `./Bndroid.command --suite --with-clock` for the four-application capture.
 
-To type into an Android EditText, run the [temporary notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard) with the command below. Tap the editor or press F3 for the [touch keyboard](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard). Tap 英 to switch to Pinyin. For [Chinese input](docs/milestones/androidbox/APK_PREVIEW.md#typing-chinese), press F2 or Ctrl + Space, type `nihao`, and press Space for 你好. Use 保存 to save, 清空 to clear the editor and 读回 to read back the latest save. A [text toast](docs/milestones/androidbox/APK_PREVIEW.md#text-toasts) shows the saved revision after the database reopens. 上一版 and 下一版 navigate the last 20 versions in the temporary SQLite database. Use Ctrl+A/C/X/V to select all, copy, cut or paste, and Ctrl+Z/Y to undo or redo. The [Android text clipboard](docs/milestones/androidbox/APK_PREVIEW.md#session-clipboard) stays inside the guest. Files and clipboard contents expire when the session ends.
+To type into an Android EditText, run the [temporary notebook](docs/milestones/androidbox/APK_PREVIEW.md#temporary-notebook-and-keyboard) with the command below. Tap the editor or press F3 for the [touch keyboard](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard). Tap 拼音 to switch to Pinyin. For [Chinese input](docs/milestones/androidbox/APK_PREVIEW.md#typing-chinese), press F2 or Ctrl + Space, type `nihao`, and press Space for 你好. Use 保存 to save, 清空 to clear the editor and 读回 to read back the latest save. A [text toast](docs/milestones/androidbox/APK_PREVIEW.md#text-toasts) shows the saved revision after the database reopens. 上一版 and 下一版 navigate the last 20 versions in the temporary SQLite database. Use Ctrl+A/C/X/V to select all, copy, cut or paste, and Ctrl+Z/Y to undo or redo. The [Android text clipboard](docs/milestones/androidbox/APK_PREVIEW.md#session-clipboard) stays inside the guest. Files and clipboard contents expire when the session ends.
 
-    BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --notes
+    BNDROID_ART_ACCEL=hvf ./Bndroid.command --demo notes --locale zh-CN
 
 With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a trusted local APK or a [folder or archive of matching APKs](docs/milestones/androidbox/APK_BINDING.md#configuration-apks). The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 

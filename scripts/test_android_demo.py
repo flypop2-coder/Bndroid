@@ -239,6 +239,12 @@ class DemoTests(unittest.TestCase):
             tablet = gallery({key: (row, shots) for key, row, shots in records})
             self.assertEqual(tablet.count("<img "), 30)
             self.assertIn("打开触摸键盘", tablet)
+            records[1][1]["checks"].extend(["kana", "hangul", "ime-insets"])
+            for step in ("kana", "korean"):
+                records[1][2][step + ".png"] = "6" * 64
+            multilingual = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(multilingual.count("<img "), 32)
+            self.assertLess(multilingual.index("罗马字转日文"), multilingual.index("切换韩语两套式键盘"))
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

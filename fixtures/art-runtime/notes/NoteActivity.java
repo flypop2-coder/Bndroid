@@ -25,9 +25,21 @@ public final class NoteActivity extends Activity {
     private static final int CHOOSE_REVISION = 71;
     private long selected;
     private int number, total;
-    private boolean busy, checkTouchInput;
+    private boolean busy, checkTouchInput, checkLanguages;
     private int edits;
     private ClipCheck clips;
+
+    @android.annotation.TargetApi(30)
+    private void followKeyboard() {
+        View page = (View)body.getParent();
+        final int padding = page.getPaddingBottom();
+        page.setOnApplyWindowInsetsListener((view, insets) -> {
+            int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), padding + ime);
+            if (BuildConfig.CAPTURE) Log.i(TAG, "NOTE_IME bottom=" + ime);
+            return insets;
+        });
+    }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -72,6 +84,7 @@ public final class NoteActivity extends Activity {
         }
         setContentView(R.layout.note);
         body = findViewById(R.id.body);
+        if (android.os.Build.VERSION.SDK_INT >= 30) followKeyboard();
         count = findViewById(R.id.count);
         state = findViewById(R.id.state);
         version = findViewById(R.id.version);
@@ -93,8 +106,13 @@ public final class NoteActivity extends Activity {
                 edits++;
                 count.setText(getString(R.string.count, text.length()));
                 state.setText(R.string.edited);
+                if (BuildConfig.CAPTURE && checkLanguages && "Bndroid\n42你好 B1你好日本語한글".contentEquals(text)) {
+                    checkLanguages = false;
+                    Log.i(TAG, "NOTE_LANGUAGES_MATCH kana=1 hangul=1");
+                }
                 if (BuildConfig.CAPTURE && checkTouchInput && "Bndroid\n42你好 B1你好".contentEquals(text)) {
                     checkTouchInput = false;
+                    checkLanguages = true;
                     Log.i(TAG, "NOTE_TOUCH_MATCH latin=1 number=1 pinyin=1");
                 }
             }

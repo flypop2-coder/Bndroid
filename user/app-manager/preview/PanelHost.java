@@ -316,12 +316,13 @@ final class PanelHost {
         return false;
     }
 
-    boolean draw(Canvas canvas, Preview preview) throws ReflectiveOperationException {
+    boolean draw(Canvas canvas, Preview preview, int ime) throws ReflectiveOperationException {
         dirty = false;
         for (Panel panel : new ArrayList<>(panels)) {
             if (panel.owner != active || !panels.contains(panel)) continue;
             panel.drawn = visible(panel);
             if (!panel.drawn) continue;
+            panel.root.keyboardInset(ime, width, height);
             if (!panel.root.prepare(width, height)) {
                 dirty = true;
                 return false;

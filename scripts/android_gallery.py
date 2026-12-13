@@ -100,6 +100,9 @@ def gallery(captures):
                 subtitle = "用实体键盘编辑两版笔记，再用触摸键盘输入字母、数字和中文"
                 scenes += (("keyboard", "打开触摸键盘"), ("symbols", "输入数字"),
                            ("candidates", "触摸选词"), ("mixed", "收起键盘"))
+            if "hangul" in row["checks"]:
+                scenes = scenes[:-1] + (("kana", "罗马字转日文"), ("korean", "切换韩语两套式键盘"),
+                                        ("mixed", "收起键盘，核对四种语言"))
             if "appsearch" in row["checks"]:
                 subtitle = "用键盘与拼音保存两版笔记，查找历史，再读回第一版"
                 scenes += (("versions", "查找版本"), ("matches", "找到两版"), ("found", "读回第一版"))

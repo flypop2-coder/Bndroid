@@ -292,11 +292,17 @@ provider handles. The preview separately admits one input method client
 on display 0. The client and fallback connection are released at teardown.
 The broker forwards physical keyboard input to the preview's focused
 editor. This local InputConnection is independent of a system IME.
-The [Pinyin strip](preview/PinyinBar.java) is opt-in for ordinary text
-fields. It keeps up to 24 letters and separators in the preview and
-commits the chosen text through that same connection. Loss of editor
-focus or Activity pause discards composition. The preview checks the
-live TextView transformation and input flags before displaying candidates.
+The [composition strip](preview/CompositionBar.java) is opt-in for
+ordinary text fields. Pinyin stays in the preview until a selection.
+[Japanese romaji](preview/Kana.java) and [Korean two-set](preview/Hangul.java)
+use setComposingText on the focused connection. A change of focus finalizes
+inline text, discards uncommitted Pinyin and resets the input mode. The
+preview checks the live TextView transformation and input flags before
+displaying candidates. The software ViewRootImpl publishes a bottom IME
+source for the visible keyboard and its controls. Framework inset dispatch
+updates app listeners and attached window state. The floating keyboard at
+the opposite edge has no bottom inset. This covers the local Android 16
+software windows. It does not install or bind an external IME service.
 
 The preview also registers the platform `input` service. Only the admitted
 app can enumerate its two static devices, query keyboard capabilities and

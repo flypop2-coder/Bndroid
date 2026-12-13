@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from android_notes import ACTIONS, DATABASE
-from android_touch_keys import MATCH, TOUCH_STEPS, touch_proof, verify_keys
+from android_touch_keys import LANGUAGE_MATCH, LANGUAGE_STEPS, MATCH, TOUCH_STEPS, touch_proof, verify_keys
 
 
 class TouchKeyboardTests(unittest.TestCase):
@@ -74,6 +74,33 @@ class TouchChecks {
             subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-d", tmp, source, test], check=True)
             points = [str(n) for x, y, _ in TOUCH_STEPS[10:15] for n in (x, y)]
             subprocess.run(["java", "-ea", "-cp", tmp, "org.bndroid.preview.TouchChecks", *points], check=True)
+
+    def test_multilingual_touch_needs_app_text_and_real_keyboard_insets(self):
+        prefix = "ANDROID_LOG pid=48 buffer=0 priority=4 tag="
+        note = prefix + "bndroid-notes message="
+        preview = prefix + "bndroid-preview message=PREVIEW_"
+        events = {
+            1: [preview + "TOUCH_KEYS visible=1", note + "NOTE_IME bottom=524"],
+            10: [preview + "PINYIN_MODE enabled=1", preview + "INPUT_MODE PINYIN"],
+            11: [note + "NOTE_IME bottom=630"],
+            16: [note + MATCH, preview + "PINYIN_COMMIT", note + "NOTE_IME bottom=524"],
+            17: [preview + "PINYIN_MODE enabled=0", preview + "INPUT_MODE KANA"],
+            18: [note + "NOTE_IME bottom=630"],
+            25: [preview + "KANA_COMMIT", note + "NOTE_IME bottom=524"],
+            26: [preview + "INPUT_MODE HANGUL"],
+            32: [note + LANGUAGE_MATCH],
+            33: [preview + "TOUCH_KEYS visible=0", note + "NOTE_IME bottom=0"],
+        }
+        lines = [note + DATABASE, "APK_FRAME seq=200 touches=6"]
+        for i, (x, y, _) in enumerate(LANGUAGE_STEPS, 1):
+            lines.extend(f"APK_POINTER action={phase} x={x} y={y}" for phase in (0, 1))
+            lines.extend(events.get(i, []))
+            lines.append(f"APK_FRAME seq={200+i} touches={len(ACTIONS)+i}")
+        lines.append("APK_SCREEN_CLOSED pid=5 app_pid=4 frames=233 touches=39")
+        text = "\n".join(lines) + "\n"
+        self.assertTrue(touch_proof(text, "48", 233, multilingual=True))
+        for marker in (LANGUAGE_MATCH, "KANA_COMMIT", "INPUT_MODE HANGUL", "NOTE_IME bottom=630", "NOTE_IME bottom=0"):
+            self.assertFalse(touch_proof(text.replace(marker, "missing"), "48", 233, multilingual=True))
 
     def test_touch_gestures_need_ordered_frames_and_same_app_text(self):
         prefix = "ANDROID_LOG pid=48 buffer=0 priority=4 tag="

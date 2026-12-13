@@ -1,0 +1,94 @@
+{
+  "package": "org.bndroid.notes",
+  "component": "org.bndroid.notes.NoteActivity",
+  "install_sha256": "3b276af35f8e51256d2bb9aa6551ab98ea865d322c6a1a1b62285a67d3a1a172",
+  "steps": [
+    {
+      "type": "body",
+      "text": "BN ",
+      "expect": {
+        "id": "body",
+        "text": "BN "
+      }
+    },
+    {
+      "type": "body",
+      "text": "nihao",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好"
+      },
+      "ime": "pinyin",
+      "candidate": 1
+    },
+    {
+      "type": "body",
+      "text": "nihongo",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好日本語"
+      },
+      "ime": "kana",
+      "candidate": 3
+    },
+    {
+      "type": "body",
+      "text": "gksrmf",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好日本語한글"
+      },
+      "ime": "hangul"
+    },
+    {
+      "type": "body",
+      "text": "kyou",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好日本語한글きょう"
+      },
+      "ime": "kana",
+      "candidate": 1
+    },
+    {
+      "type": "body",
+      "text": "ka-do",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好日本語한글きょうカード"
+      },
+      "ime": "kana",
+      "candidate": 2
+    },
+    {
+      "type": "body",
+      "text": "Rk",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好日本語한글きょうカード까"
+      },
+      "ime": "hangul"
+    },
+    {
+      "tap": "save",
+      "expect": {
+        "id": "state",
+        "text": "저장됨"
+      }
+    },
+    {
+      "tap": "clear",
+      "expect": {
+        "id": "body",
+        "text": ""
+      }
+    },
+    {
+      "tap": "restore",
+      "expect": {
+        "id": "body",
+        "text": "BN 你好日本語한글きょうカード까"
+      }
+    }
+  ]
+}

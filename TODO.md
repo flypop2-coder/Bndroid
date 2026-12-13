@@ -210,6 +210,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Verify explicit same-process service starts and bindings, repeated starts, stopSelfResult, shared and null Binder publications, rebind and session teardown.
 - [ ] Add process-independent alarm delivery, long-lived background policy, foreground services and cross-process service connections.
 - [x] Add a [local touch keyboard](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard) to Android editors and exercise mixed typing, correction and candidate selection through virtual tablet gestures.
+- [x] Compose [Japanese romaji and Korean two-set input](docs/milestones/androidbox/APK_PREVIEW.md#japanese-and-korean) through Android InputConnection. Publish the docked keyboard height to attached Views and verify app-visible inset changes and multilingual text inside the notebook.
 - [x] Offer offline Mandarin Pinyin selection, paging and cancellation in ordinary Android text editors, with mixed Chinese and English clipboard and SQLite coverage.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.

@@ -478,7 +478,7 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 13)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 14)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
@@ -558,7 +558,7 @@ def inspect(folder, *, pending_summary=None):
                         closed = parse_marker(text, "APK_SCREEN_CLOSED")
                         if (not closed or shots.get("cut.png") == shots.get("pasted.png")
                                 or not editor_proof(text, end["pid"], int(closed["frames"]), True, pinyin, touch_keys,
-                                                    int(package["version"]) >= 9)):
+                                                    int(package["version"]) >= 9, int(package["version"]) >= 13)):
                             raise ValueError("missing notebook clipboard and edit proof")
                         checks.extend(["clipboard", "undo", "redo"])
                         required.update(("cut.png", "pasted.png", "undone.png"))
@@ -568,7 +568,12 @@ def inspect(folder, *, pending_summary=None):
                             checks.append("pinyin")
                             required.add("pinyin.png")
                         if touch_keys:
-                            from android_touch_keys import IMAGES
+                            from android_touch_keys import IMAGES, LANGUAGE_IMAGES, verify_keys
+                            if int(package["version"]) >= 13:
+                                from android_preview import capture_pixels
+                                verify_keys({item: capture_pixels(folder / (item + ".png")) for item in LANGUAGE_IMAGES}, True)
+                                required.update(item + ".png" for item in LANGUAGE_IMAGES)
+                                checks.extend(["kana", "hangul", "ime-insets"])
                             if len({shots.get(image + ".png") for image in IMAGES}) != len(IMAGES):
                                 raise ValueError("missing distinct touch keyboard captures")
                             checks.append("touch-keyboard")

@@ -103,9 +103,9 @@ For each retained app manager executable the report compares its SHA-256
 to the guest file manifest. Each card shows the verified prefix, or marks
 the build as unverified if the executable is absent. A review can combine
 captures from multiple app manager builds on the same Android Framework.
-The eight demos now give 84 images. Counter v28 has two fewer
-images than v29. Notebook v8 has three fewer
-images than v9 and v7 has seven fewer. The version 1 bill splitter
+The eight demos now give 86 images. Counter v28 has two fewer
+images than v29. Notebook v13 adds two keyboard images to the v9 set.
+Relative to v9, v8 has three fewer images and v7 has seven fewer. The version 1 bill splitter
 has four fewer than v2.
 Replace the example directory names with the ones from your runs.
 
@@ -605,8 +605,8 @@ These actions replace the editor contents. Save a draft before navigating
 away. Each operation closes the database and a fresh connection reads the
 selected revision. Option 2 releases the private files on exit. Option 15
 [keeps saved versions](#keep-files-between-launches) locally and opens
-the latest one on startup. Notes version 12 includes all four languages.
-The new APK has a different installation digest, so its saved profile is
+the latest one on startup. Notes versions 12 and later include all four languages.
+Each new APK has a different installation digest, so its saved profile is
 separate from earlier builds. Changing the locale alone keeps the same
 Notes APK and profile. Save the editor before pressing F12. Wait
 for 已保存应用文件 in the terminal before starting another session.
@@ -673,35 +673,60 @@ In a foreground session, tap a focused editable area or press **F3**
 (Fn + F3 on some Macs). The keyboard uses the application's Android
 InputConnection. A touch outside the keyboard reaches the application.
 A gesture starting inside stays with the keyboard through release.
-Dragging off a key cancels it. Focus changes and Activity pauses discard
-composition. A tap on the downward chevron hides the keyboard. Esc
+Dragging off a key cancels it. A focus change or Activity pause discards
+uncommitted Pinyin and finishes inline kana or Hangul. Tap the downward
+chevron to hide the keyboard. Esc
 cancels a pending spelling first, hides the keyboard on the next press
 and then resumes normal Back behavior.
 
 | Control | Action |
 | --- | --- |
-| 英 or 中 | Switch between Latin text and Mandarin Pinyin |
+| Language row | Choose ABC, 拼音, 日本語 or 한국어 while no spelling is pending |
+| Language key beside 123 | Cycle through the four layouts |
 | Shift | Uppercase the next letter |
 | 123 / ABC | Switch between numbers and letters |
 | #+= | Switch symbol pages |
-| Space | Commit the first candidate or insert a space |
+| Space | Select the first Pinyin choice, cycle Japanese choices or insert a space |
 | Backspace | Erase spelling, selected text or one preceding Unicode code point |
-| Enter | Commit raw spelling, add a line or request the editor's action |
+| Enter | Accept the current Japanese choice, commit Pinyin spelling, add a line or request the editor's action |
 
 The [keyboard](../../../user/app-manager/preview/TouchKeyboard.java)
 occupies the edge opposite the insertion point on the 720 × 1600
 display. An open keyboard can cover app controls. Close it to reach
 them. Password fields are excluded. Numeric and phone fields start on
-the number page. Pinyin is disabled for email, URL and numeric fields.
-This is a local overlay. It does not change window insets, register
-a system IME, integrate with a host input method or expose the host
-clipboard. Scripted local APK flows keep automatic opening disabled.
+the number page. Composition is disabled for email, URL and numeric
+fields. In its bottom position the keyboard publishes the occupied area
+through Android WindowInsets.Type.ime(). The keyboard alone takes 448 px,
+the language row adds 76 px and a candidate strip takes 182 px in place
+of the row. The app decides how to apply the inset. For a low caret the
+floating keyboard near the top does not reserve bottom space.
+This overlay runs within the Android preview. System IME registration,
+host IME integration and the host clipboard remain unavailable. Scripted
+local APK flows keep automatic keyboard opening disabled.
 
-After both SQLite revisions have been checked, Notebook v8 and later send
-17 tablet gestures without any additional hardware keys. These open the
-keyboard, add a space and uppercase B, correct 2 to 1, type nihao, select
-你好 and hide the keyboard. Four screenshots show the alphabet, the number
-page, the candidates and the final mixed text. This last edit stays unsaved.
+After both SQLite revisions have been checked, Notebook versions 8–12
+exercise 17 taps for Latin input, correction and Pinyin. Version 13
+exercises 33 taps, including Japanese and Korean before dismissal.
+The app checks the resulting text and reports its own keyboard insets.
+The final mixed edit is left unsaved before the history search.
+
+### Japanese and Korean
+
+Press **F4** to type Japanese romaji. The first choice is hiragana and
+the second is katakana. Some readings offer additional offline word
+choices. For example, type `nihongo` to choose にほんご, ニホンゴ or 日本語.
+Use an apostrophe to separate a syllabic n before a vowel or y, as in
+`shin'you` for しんよう. A hyphen inserts ー. Tap a choice, press its number,
+or cycle with Space and confirm with Enter. The strip supports up to 40
+letters and separators at once. It has no sentence segmentation or
+predictive dictionary.
+
+Press **F5** for the Korean two-set layout. Shift selects tense consonants
+and the alternate vowels ㅒ and ㅖ. Typing `gksrmf` produces 한글. A vowel
+following a final consonant moves the appropriate consonant to the next
+syllable. Backspace removes one input key from the composing syllable.
+Switch modes or type a separator to finish it. Repeat F4 or F5 to return
+to ABC. Esc cancels an unfinished conversion.
 
 ### Typing Chinese
 
@@ -967,16 +992,22 @@ log may list clickable names in `PREVIEW_CONTROL` records. For text
 fields use the resource names from the application's layout. A different
 public MAIN entry also needs `--component` on the command line.
 
-A `type` step names a visible, focused editor. The host sends the
-characters through the virtual keyboard. Each step requires a text
-assertion and accepts 1–48 Latin letters, digits or spaces. A script
-can type at most 96 characters. The editor receives normal keystrokes
-at its current selection. Here is an example for an empty notebook.
+A `type` step names a visible, focused editor. The host sends actual
+virtual keyboard events. Each step needs a text assertion. For plain
+text, supply 1–48 Latin letters, digits or spaces. Optional `ime` values
+are `pinyin` (1–24 lowercase letters), `kana` (1–40 lowercase letters
+and hyphens) and `hangul` (1–46 two-set keys, including shifted keys).
+Pinyin and kana require a candidate number from 1 through 5. Choose a
+candidate available for the spelling. Each step returns to ABC. The
+limit is 48 key presses per step and 96 per script, including mode
+shortcuts and selections. For example, start with an empty editor.
 
 ```json
 [
-  {"type":"body","text":"Bndroid 42","expect":{"id":"body","text":"Bndroid 42"}},
-  {"tap":"save","expect":{"id":"version","text":"第 1 / 1 版"}}
+  {"type":"body","text":"BN ","expect":{"id":"body","text":"BN "}},
+  {"type":"body","ime":"pinyin","text":"nihao","candidate":1,"expect":{"id":"body","text":"BN 你好"}},
+  {"type":"body","ime":"kana","text":"nihongo","candidate":3,"expect":{"id":"body","text":"BN 你好日本語"}},
+  {"type":"body","ime":"hangul","text":"gksrmf","expect":{"id":"body","text":"BN 你好日本語한글"}}
 ]
 ```
 
@@ -1087,9 +1118,10 @@ and builds, so review it before sharing.
   Activity on its main Looper. The [software window](../../../user/app-manager/preview/SoftwareWindow.java)
   constructs an Android 16 ViewRootImpl and dispatches decor attachment,
   focus, window insets, global layout, pre-draw and detachment. Current
-  and maximum WindowMetrics use the full portrait display. With no system
-  bars, cutout or software IME, the available region covers the whole frame.
-  Requests to apply insets again are delivered before layout.
+  and maximum WindowMetrics use the full portrait display. At startup,
+  the available region covers the whole frame. Showing a docked keyboard
+  updates the attached root and dispatches IME insets before layout.
+  The static display metrics stay unchanged.
   The root has a local
   default window session. It never joins the system WindowManager.
   The adapter suppresses the optional hardware allocator prewarm during

@@ -32,7 +32,8 @@ The tables and hashes below describe the eight captures from
 `suite.1h_7en0i`. Contact card v3 adds service checks on the same
 screens. Its newer run is recorded separately. Counter v29 adds two
 [range changes](APK_PREVIEW.md#reusing-the-foreground-activity) and two
-images. The current eight workflows produce 84 images.
+images. Notebook v13 adds two [keyboard images](#multilingual-editor-input).
+The current eight workflows produce 86 images.
 
 ## Original applications
 
@@ -58,11 +59,48 @@ same installation digest. Version 2 adds a service, provider and broadcast
 receiver in two different features. See the [archive limits](APK_BINDING.md#single-device-archives)
 before trying a different package.
 
-The gallery contains 82 images. The two contact workflows use separate
+The original gallery contains 82 images. The two contact workflows use separate
 databases. The repository example starts empty and checks transactional
 writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
 and opens a record in its original UI. Neither reads the Mac address book.
+
+## Multilingual editor input
+
+The Android 16 guest ran Notebook v13 (min 28, target 35) twice, each
+time on a fresh temporary disk. Use the [keyboard controls](APK_PREVIEW.md#touch-keyboard)
+interactively or run the touch sequence with the Chinese interface.
+
+```sh
+./Bndroid.command --demo notes --locale zh-CN --capture
+```
+
+In `check.vjfbi0` the app received bottom IME insets of 0, 524, 630,
+524, 630, 524 and 0 pixels as the keyboard and candidates appeared and
+disappeared. The editor confirmed `Bndroid\n42你好 B1你好日本語한글`
+before the history view restored the first revision. The session recorded
+42 taps and 40 hardware key presses, including editing and search.
+
+To exercise the ordinary local APK launcher, build the same sources
+without the demo capture hooks. Inspect the result and run the
+[ten-step input script](../../../fixtures/art-runtime/multilingual-notes.json)
+with the Korean interface.
+
+```sh
+work=$(mktemp -d)
+BNDROID_ART_PROBE_DIR="$work" BNDROID_APK_NOTES=1 bash fixtures/art-runtime/build-app.sh
+./Bndroid.command --inspect "$work/notes.apk"
+./Bndroid.command --apk "$work/notes.apk" --locale ko-KR --capture --settle 2 \
+  --flow fixtures/art-runtime/multilingual-notes.json
+```
+
+The script checks the package, launcher and installation SHA-256.
+If your build produces a different digest, verify the local build and
+set `install_sha256` in a private copy of the script to the inspected value.
+In `check.WVVvaW`, 48 key presses and three taps entered, saved, cleared
+and restored `BN 你好日本語한글きょうカード까`. The script checks the actual
+editor text at each step. These runs use the local input bridge and the
+same app. They do not cover third-party IME services or custom editors.
 
 ## Read-only PNG and task restoration
 

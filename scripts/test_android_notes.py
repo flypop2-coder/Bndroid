@@ -109,6 +109,14 @@ class EditorProofTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(RuntimeError):
                 verify_text(dict(sample, **{key: partial if sample[key] != partial else full}))
 
+    def test_wrapped_empty_hint_is_checked_against_the_initial_frame(self):
+        first, full, empty = (1, 0), (1, 2), (3, 4)
+        sample = dict(first=first, previous=first, typed=full, saved=full, restored=full, latest=full,
+                      cleared=empty, initial=empty)
+        verify_text(sample)
+        with self.assertRaises(RuntimeError):
+            verify_text(dict(sample, cleared=(3, 0)))
+
     def test_toast_callbacks_follow_their_own_screen_frames(self):
         prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag="
         note = prefix + "bndroid-notes message=NOTE_"
