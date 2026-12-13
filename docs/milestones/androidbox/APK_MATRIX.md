@@ -30,7 +30,9 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 
 The tables and hashes below describe the eight captures from
 `suite.1h_7en0i`. Contact card v3 adds service checks on the same
-screens. Its newer run is recorded separately.
+screens. Its newer run is recorded separately. Counter v29 adds two
+[range changes](APK_PREVIEW.md#reusing-the-foreground-activity) and two
+images. The current eight workflows produce 84 images.
 
 ## Original applications
 
@@ -61,6 +63,33 @@ databases. The repository example starts empty and checks transactional
 writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
 and opens a record in its original UI. Neither reads the Mac address book.
+
+## Foreground Activity reuse
+
+The [Counter v29 capture](APK_PREVIEW.md#reusing-the-foreground-activity)
+in `check.nUqyBT` used install digest prefix `0aaf09abbe00`. The
+Android 16 guest took 119.1 seconds and saved 13 images. The manager
+delivered two new Intents without opening a child. The first changed
+all three increment previews and the second restored their original
+labels. The host compared each label area and verified both results
+through the Details page and root. The guest made 337,421 Linux calls
+with zero unsupported calls and zero bad addresses.
+
+The same manager build (`0c98a9c6b77c`) ran the original SDK Contacts
+in `check.eUXXTS`. The manager reassembled three parts totaling
+1,148,456 bytes. Switching tabs, searching for Ada, clearing the
+query, opening details and returning to the list produced nine images
+in 172.7 seconds. The large kernel SHA-256 was
+`535aa09c293d6f00b314cd6213ab983d5f1eb04ca5f17ff5eb449dfe2bc8e046`.
+All 76 workers exited. The Play Store and XR flags were unavailable.
+
+The offline review `suite.rd57g7x2` includes these two launches and
+six earlier captures. They are Paint (`check.qQICoH`), temporary
+Notebook (`check.gP4Iy2`), Clock (`check.AhtCyE`), OpenCalc
+(`check.7BFXLc`), Bill splitter (`check.Gc0SFU`) and Contact card
+(`check.vqGLQ5`). The 84 images span four app manager builds and five
+kernel binaries. Each gallery card identifies the manager digest and
+links to the original run.
 
 ## Saving across boots
 
@@ -140,7 +169,7 @@ compare sessions with the same package, entry point and permission profile.
 The guest used QEMU with HVF on Apple Silicon, one virtual CPU, 1 GiB
 of RAM and a software-rendered 720 × 1600 display at 320 dpi. Each
 application used an independent temporary disk with an 8 MiB writable
-storage overlay. The app loses its data on exit. Local capture files
+storage overlay. The default suite discards app files on exit. Local capture files
 survive. The guest has no external network or Google Play services.
 [Loopback connections](APK_BINDING.md#process-private-loopback) stay
 inside one authorized process. The suite does not establish general

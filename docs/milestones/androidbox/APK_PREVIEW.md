@@ -91,7 +91,12 @@ repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
 unavailable on older runs. A second note shows whether each of the
 reviewed applications used the same [factory flags](APK_BINDING.md#factory-feature-flags).
-All eight current demos give 82 images. Notebook v8 has three fewer
+For each retained app manager executable the report compares its SHA-256
+to the guest file manifest. Each card shows the verified prefix, or marks
+the build as unverified if the executable is absent. A review can combine
+captures from multiple app manager builds on the same Android Framework.
+The eight demos now give 84 images. Counter v28 has two fewer
+images than v29. Notebook v8 has three fewer
 images than v9 and v7 has seven fewer. The version 1 bill splitter
 has four fewer than v2.
 Replace the example directory names with the ones from your runs.
@@ -162,14 +167,16 @@ A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
 The Counter adds `increment.png`, `details.png`, `returned.png`,
-`steps.png`, `chosen.png`, `kept.png`, `updated.png`, `confirm.png`,
+`steps.png`, `large.png`, `small.png`, `chosen.png`, `kept.png`,
+`updated.png`, `confirm.png`,
 `retained.png` and `reset.png`.
 Before sending any taps, the Counter
 capture uses Tab, Tab, Shift+Tab, Enter, Down and Enter. It checks focus,
 increments and resets through the actual buttons, and then switches to
 touch input. Capture opens Details twice. Back cancels
 the first visit and keeps 1 on screen. The second visit opens the picker,
-chooses 5, opens the picker again and cancels. The details screen retains
+[switches ranges twice](#reusing-the-foreground-activity), chooses 5,
+opens the picker again and cancels. The details screen retains
 the step of 5 and returns 6 to the root through onActivityResult. Capture
 checks both parent windows, the count region, private file readback,
 request codes, lifecycle order and ten rejected requests. At 6 it opens
@@ -183,7 +190,7 @@ a successful first frame.
 ## Package-directed activities
 
 The [step picker](../../../fixtures/art-runtime/app/StepActivity.java)
-in Counter v27 is private. Its caller can open it by action without
+in Counter is private. Its caller can open it by action without
 knowing the class name. The [manifest](../../../fixtures/art-runtime/app/AndroidManifest.xml)
 declares the action in a filter with the DEFAULT category.
 
@@ -208,6 +215,22 @@ queries use the same record as startup. Scalar extras, result codes
 and the immediate caller's identity survive the round trip. A disabled
 component can appear with MATCH_DISABLED_COMPONENTS but cannot start.
 Action-only resolution has no resolver UI or cross-app dispatch.
+
+## Reusing the foreground Activity
+
+In the Counter, tap 查看详情 and 选择增量. Tap 切换到 20、50、100 and
+then 切换到 1、5、10. Each change uses `startActivity` to give the top
+Activity a new Intent. It pauses, receives `onNewIntent` and resumes
+with its original task, caller and View hierarchy. Select 5 and apply
+it. Both calls to `onActivityResult` still go to the original callers.
+
+A same-package target declaring `android:launchMode="singleTop"`
+receives an Intent in place when already on top. An explicit component
+can request the same behavior with `FLAG_ACTIVITY_SINGLE_TOP` as the
+only flag. The usual eligibility, token and extras checks still apply.
+If the target is below the current Activity, the launch creates a new
+instance. Reuse with a nonnegative request code, combinations of flags,
+task reordering and `singleTask` remain unsupported.
 
 ## Local content addresses
 
@@ -889,13 +912,14 @@ and builds, so review it before sharing.
   Their acknowledgements must match the running app, task and launch.
 * A foreground Activity can call `startActivity(new Intent(this, Page.class))`
   for an eligible target in its own package. The manager admits up to seven
-  nested visits from 24 enabled, standard, same-process destinations.
+  nested visits from up to 24 enabled same-process destinations with
+  standard or [singleTop](#reusing-the-foreground-activity) launch mode.
   Private targets are available to their own app. Aliases, required
-  permissions, launch flags and unscoped implicit starts remain unsupported.
+  permissions and unscoped implicit starts remain unsupported.
   A [package-directed action](#package-directed-activities) can select
   a unique declared default handler. Direct starts can also include
   a [local content address](#local-content-addresses).
-  Each caller stops and keeps its View tree. On child destruction the
+  When opening a child, the caller stops and keeps its View tree. On child destruction the
   immediate caller restarts and receives focus again.
 * `startActivityForResult` supports a nonnegative request code and a
   component or package-directed start. A child can use `setResult` with a code and

@@ -48,7 +48,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     private final ArrayDeque<Stopped> parked = new ArrayDeque<>();
-    private boolean switching, restoring;
+    private boolean switching, restoring, reusing, needsActivation;
     private Bitmap bitmap;
     private SharedMemory storage;
     private ByteBuffer buffer;
@@ -90,7 +90,8 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     @Override public void onActivityPreResumed(Activity activity) {
         Stopped previous = parked.peek();
-        if (previous != null && previous.activity == activity && previous.window != null)
+        if (current == activity && window != null) window.resumeClient(activity);
+        else if (previous != null && previous.activity == activity && previous.window != null)
             previous.window.resumeClient(activity);
     }
 
@@ -102,9 +103,10 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (rootActivity == null) rootActivity = activity;
         if (current != null && current != activity)
             throw new IllegalStateException("Overlapping foreground activities");
+        reusing = current == activity && window != null;
         current = activity;
         pendingInput = false;
-        switching = true;
+        switching = needsActivation = true;
         handler.post(frame);
     }
 
@@ -145,7 +147,13 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     private void activate() throws ReflectiveOperationException {
         restoring = !parked.isEmpty() && parked.peek().activity == current;
-        if (restoring) {
+        if (reusing) {
+            // A paused Activity that receives a new Intent keeps its original
+            // hierarchy, including the editor selection and focused control.
+            window.update(current.getWindow().getAttributes());
+            window.focus(true);
+            Log.i(TAG, "PREVIEW_TOP_RESTORED");
+        } else if (restoring) {
             window = parked.pop().window;
             if (window == null) window = new SoftwareWindow(current, width, height);
             else {
@@ -160,7 +168,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, current == rootActivity ? "PREVIEW_ATTACHED display=0 focus=1" :
                     "PREVIEW_CHILD_ATTACHED");
         }
-        if (current == rootActivity && !restoring) {
+        if (current == rootActivity && !restoring && !reusing) {
             Log.i(TAG, "PREVIEW_REGION timezone=" + java.util.TimeZone.getDefault().getID()
                     + " locale=" + current.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
         }
@@ -210,13 +218,14 @@ public final class Preview extends Instrumentation implements Application.Activi
             reply.readException();
             if (reply.readInt() != sequence || reply.dataAvail() != 0)
                 throw new RemoteException("Presentation acknowledgement");
-            if (switching && sequence > 1)
-                Log.i(TAG, (restoring ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
-                        + sequence);
+            if (switching && sequence > 1) {
+                String role = reusing ? "TOP" : restoring ? "PARENT" : "CHILD";
+                Log.i(TAG, "PREVIEW_" + role + "_FRAME seq=" + sequence);
+            }
             if (flow != null) flow.presented(root, sequence, panels.hasVisiblePanel());
             panels.presented(sequence);
             toasts.presented(grant, sequence);
-            switching = false;
+            switching = reusing = false;
         } finally {
             reply.recycle();
             data.recycle();
@@ -284,7 +293,10 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (current == null || current.isFinishing()) return;
         try {
             if (surface == null) attach();
-            if (window == null) activate();
+            if (needsActivation) {
+                activate();
+                needsActivation = false;
+            }
             View root = current.getWindow().getDecorView();
             boolean editorChanged = keyboard.refresh(current, panels.keyboardWindow());
             if (!switching && !pendingInput && input()) {

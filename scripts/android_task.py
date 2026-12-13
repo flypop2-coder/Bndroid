@@ -49,10 +49,58 @@ def action_visits(text, pid, sequence):
 
 
 def counter_taps(version):
+    if version >= 29:
+        return 12
     return 10 if version >= 11 else 8 if version >= 7 else 5 if version >= 3 else 3
 
 
-def panel_proof(text, pid, frames):
+def range_pixels(first, large, restored):
+    """Compare the result labels, excluding the clock and the tapped control."""
+    for center in (642, 778, 914):
+        band = slice((center - 40) * 2160, (center + 40) * 2160)
+        if first[band] != restored[band] or first[band] == large[band]:
+            return False
+    return True
+
+
+def new_intent_proof(text, pid, sequence, frames):
+    """Check both callbacks inside the same StepActivity visit."""
+    app = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_RANGE_"
+    preview = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_"
+    task = f"APK_NEW_INTENT seq={sequence} depth=2 step="
+    start = f"APK_TASK_STEP seq={sequence} visit=3 step=4"
+    end = f"APK_TASK_STEP seq={sequence} visit=3 step=5"
+    lines = text.splitlines()
+    if lines.count(start) != 1 or lines.count(end) != 1:
+        return False
+    block = lines[lines.index(start)+1:lines.index(end)]
+    def events(rows):
+        return [row for row in rows if row.startswith("APK_NEW_INTENT ")
+                or "message=COUNTER_RANGE_" in row or "message=PREVIEW_TOP_" in row]
+    if events(lines) != events(block) or len(events(block)) != 14:
+        return False
+    starts = [i for i, row in enumerate(block) if row == task + "10"]
+    if len(starts) != 2:
+        return False
+    previous = 0
+    for revision, launch in enumerate((block[starts[0]:starts[1]], block[starts[1]:]), 1):
+        updated = app + f"CHANGED revision={revision} large={revision % 2}"
+        resumed = app + f"RESUMED revision={revision}"
+        frame = [m for row in launch if (m := re.fullmatch(re.escape(preview) + r"TOP_FRAME seq=(\d+)", row))]
+        if len(frame) != 1 or not previous < int(frame[0][1]) <= frames:
+            return False
+        previous = int(frame[0][1])
+        receipt = f"APK_FRAME seq={previous} touches={4+revision}"
+        expected = [task + "10", preview + "PARENT_PAUSED", task + "11", updated, resumed,
+                    preview + "TOP_RESTORED", receipt, frame[0][0]]
+        # Resume acknowledgement is one-way and can race the presented frame.
+        if ([row for row in launch if row in expected] != expected or launch.count(task + "12") != 1
+                or launch.index(task + "12") <= launch.index(resumed)):
+            return False
+    return True
+
+
+def panel_proof(text, pid, frames, extra=0):
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-"
     app, host = prefix + "counter message=COUNTER_RESET_", prefix + "preview message=PREVIEW_"
     events = [row for row in text.splitlines()
@@ -73,8 +121,8 @@ def panel_proof(text, pid, frames):
         x, y, w, h = map(int, bounds.groups())
         if min(w, h) <= 0 or abs(x*2+w-720) > 1 or abs(y*2+h-1600) > 1:
             return False
-        for line, preceding, stage, taps in ((shown, (prompt, geometry), "PANEL", 8 + visit),
-                                             (hidden, (dismiss,), "UNCOVERED", 8 + visit*2)):
+        for line, preceding, stage, taps in ((shown, (prompt, geometry), "PANEL", 8 + extra + visit),
+                                             (hidden, (dismiss,), "UNCOVERED", 8 + extra + visit*2)):
             marker = re.fullmatch(re.escape(host + stage) + r"_FRAME seq=(\d+)", line)
             if not marker or not previous < int(marker[1]) <= frames:
                 return False
@@ -90,7 +138,10 @@ def panel_proof(text, pid, frames):
 
 
 def navigation_proof(text, pid, sequence, frames, version=2):
-    if version >= 11 and not panel_proof(text, pid, frames):
+    extra = 2 if version >= 29 else 0
+    if extra and not new_intent_proof(text, pid, sequence, frames):
+        return False
+    if version >= 11 and not panel_proof(text, pid, frames, extra):
         return False
     lines = text.splitlines()
     base = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag="
@@ -113,8 +164,8 @@ def navigation_proof(text, pid, sequence, frames, version=2):
     if results:
         transitions.append((2, True, 3))
         if nested:
-            transitions += [(3, True, 4), (3, False, 5), (4, True, 6), (4, False, 6)]
-        transitions.append((2, False, 7 if nested else 4))
+            transitions += [(3, True, 4), (3, False, 5 + extra), (4, True, 6 + extra), (4, False, 6 + extra)]
+        transitions.append((2, False, 7 + extra if nested else 4))
     expected_tasks = [rejected] * count
     expected_app = []
     rows = [i for i, line in enumerate(lines) if line.startswith("APK_TASK_OPEN ")
@@ -161,6 +212,11 @@ def navigation_proof(text, pid, sequence, frames, version=2):
             ack = step[9]
         # activityResumed is one-way. It may race with drawing, but must
         # follow the app callback and precede the next transition.
+        if extra and opening and visit == 3:
+            # Further pauses belong to the two in-place Intent deliveries.
+            if f"APK_NEW_INTENT seq={sequence} depth=2 step=10" not in block:
+                return False
+            block = block[:block.index(f"APK_NEW_INTENT seq={sequence} depth=2 step=10")]
         if ([line for line in block if line in ordered] != ordered
                 or block.count(ack) != 1 or block.index(resumed) >= block.index(ack)):
             return False

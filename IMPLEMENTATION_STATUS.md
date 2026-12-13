@@ -2,6 +2,37 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android singleTop delivery — December 13, 2026
+
+A resumed Activity can [receive another Intent in place](docs/milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity)
+when its manifest declares singleTop or its explicit Intent requests
+FLAG_ACTIVITY_SINGLE_TOP. The app manager verifies the current caller
+and pauses the existing Activity. Android's NewIntentItem and
+ResumeActivityItem target the same live token. The prior result
+recipient, attached window and caller state survive both callbacks.
+
+The [Rust lifecycle owner](crates/bndr-sm/src/application_lifecycle.rs)
+checks the peer, launch sequence, task depth, token and ordered
+acknowledgements. Its tests cover the root and all seven nested levels.
+The [package handoff](user/app-manager/README.md#package-lifecycle)
+now uses version 23 and allows parts to end between complete Activity
+records. A request for a result from the same resumed instance, a
+different task and arbitrary flag combinations remain unsupported.
+
+JNI Counter v29 in `check.nUqyBT` made four child visits and two
+in-place changes at depth two. Frames 29 and 33 showed the changed
+and restored step choices. Request 71 returned 5, then preserved it
+through cancellation. Request 43 returned 6 to the root. The 12 taps
+produced 13 screenshots and 57 display frames. All 30 workers exited.
+The earlier Counter v28 record still verifies. The host passed 131
+service manager tests and 225 Python tests.
+
+The [original Contacts regression](docs/milestones/androidbox/APK_MATRIX.md#foreground-activity-reuse)
+in `check.eUXXTS` exercised the same manager with a three-part
+installation, temporary vCards, search, detail and Back. The offline
+gallery now checks the retained manager executable against each guest
+manifest and labels reviews that combine different builds.
+
 ## Saved Android app files across fresh boots — December 13, 2026
 
 The launcher now offers [named profiles](docs/milestones/androidbox/APK_PREVIEW.md#keep-files-between-launches)

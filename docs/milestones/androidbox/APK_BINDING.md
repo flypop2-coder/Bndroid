@@ -461,7 +461,9 @@ The demo also checks both matching and incorrect certificate inputs.
 For discovery the parser matches the selected public MAIN Activity against
 the actual INFO and LAUNCHER filters. It serializes the resulting implicit
 queries with and without a package name, plus plain explicit Intents for the
-root and up to 24 eligible private or public same-process destinations.
+root and a list of up to 24 eligible same-process destinations. The
+list can include the root itself. An eligible destination uses standard
+or [singleTop](APK_PREVIEW.md#reusing-the-foreground-activity) mode.
 A [package-directed action](APK_PREVIEW.md#package-directed-activities)
 can also resolve to a single eligible Activity. The parser checks the
 default filters on every declared Activity for a no-data match, including

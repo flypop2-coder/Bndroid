@@ -12,7 +12,7 @@ struct local_provider {
 };
 #define MAX_TASK_TARGETS 24
 struct task_template {
-    AParcel *data;
+    AParcel *data, *intent_prefix;
     int32_t token_at[3];
     int32_t slots, field_at;
 };
@@ -23,12 +23,14 @@ struct task_filter {
 struct task_target {
     char name[512];
     AParcel *info;
-    struct task_filter filter;
+    struct task_filter filter, single_top;
+    bool reuse_top;
     struct task_template launch;
 };
 struct task_catalog {
     int32_t count;
-    struct task_template cover, stop, resume, delivery;
+    struct task_template cover, stop, resume, delivery, new_intent;
+    AParcel *placeholder;
     struct task_template child_pause, child_stop, child_destroy;
     struct task_target *targets;
     struct task_filter reply, entry;
@@ -37,7 +39,7 @@ struct task_call {
     struct task_target *target;
     AParcel *intent, *result;
     int32_t request;
-    bool nested;
+    bool nested, reuse_top;
 };
 struct input_devices {
     AParcel *keyboard, *touch;

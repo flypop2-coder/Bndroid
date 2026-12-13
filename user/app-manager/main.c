@@ -61,7 +61,7 @@ struct manager {
     AIBinder_Class *activity_token_type;
     // token remains the template token. A replacement root has its own
     // live token and callback. No permission or child result is inherited.
-    struct task_call pending_launch;
+    struct task_call pending_launch, pending_intent;
     uint32_t queued_pid, queued_uid, queued_profile;
     AIBinder *replacement, *replacement_started;
     const char *root_name;
@@ -657,6 +657,34 @@ static bool task_admit(struct manager *m, uint32_t event) {
                                   (uintptr_t)v->token, event) == 0;
 }
 
+// Retain the original task record and its result recipient. The second
+// Intent is owned by the manager until the same token acknowledges resume.
+static binder_status_t deliver_top(struct manager *m, uint32_t event, AParcel *out) {
+    uint32_t pid, uid, profile;
+    AIBinder *token = top_token(m);
+    struct task_call *call = &m->pending_intent;
+    if (!call->target || !peer(m, &pid, &uid, &profile) ||
+        bndroid_app_task_event(pid, uid, profile, m->sequence, (uintptr_t)token, (uintptr_t)token,
+                               event) != 0)
+        return event == TASK_INTENT_RESUMED ? STATUS_INVALID_OPERATION : platform_status(out, EX_ILLEGAL_STATE);
+    printf("APK_NEW_INTENT seq=%" PRIu64 " depth=%u step=%u\n", m->sequence, m->depth, event);
+    if (event == TASK_INTENT_RESUMED) {
+        package_release_call(call);
+        m->resumed = true;
+        return STATUS_OK;
+    }
+    m->resumed = false;
+    bool paused = event == TASK_INTENT_PAUSED;
+    const struct task_catalog *tasks = &m->pkg.tasks;
+    const struct task_template *step = paused ? &tasks->new_intent : &tasks->cover;
+    if (package_step(step, m->application, m->token, token, call) != STATUS_OK) {
+        m->failed = true;
+        return STATUS_FAILED_TRANSACTION;
+    }
+    TRY(platform_status(out, EX_NONE));
+    return paused ? STATUS_OK : AParcel_writeInt32(out, 3); // START_DELIVERED_TO_TOP
+}
+
 static binder_status_t task_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                         AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
@@ -671,9 +699,23 @@ static binder_status_t task_transaction(AIBinder *binder, transaction_code_t cod
     uint64_t state[5];
     bool starting = !m->resumed && !m->depth && !m->root_name && !m->pending_launch.target &&
                     m->pkg.screen && !bndroid_app_snapshot(state) && state[0] == APP_STARTING;
-    if (m->pending_launch.target || (!starting && !m->resumed) || m->depth == MAX_VISITS ||
-        m->visits == UINT32_MAX ||
-        !package_destination(&m->pkg, m->application, caller, in, starting, &call)) {
+    const char *top = m->depth ? top_visit(m)->call.target->name
+                              : (m->root_name ? m->root_name : m->pkg.launcher);
+    bool accepted = !m->pending_launch.target && !m->pending_intent.target && (starting || m->resumed) &&
+                    package_destination(&m->pkg, m->application, caller, in, starting, &call);
+    bool same = accepted && !strcmp(top, call.target->name);
+    if (same && !starting && call.reuse_top && call.request == -1) {
+        m->pending_intent = call;
+        binder_status_t status = deliver_top(m, TASK_NEW_INTENT, out);
+        if (m->resumed)
+            package_release_call(&m->pending_intent);
+        return status;
+    }
+    // A same-token result request cannot be redirected to the original
+    // caller. Until cancellation is implemented, reject it without a push.
+    if (!accepted || (same && (starting || call.reuse_top)) || m->depth == MAX_VISITS ||
+        m->visits == UINT32_MAX) {
+        package_release_call(&call);
         if (starting)
             printf("APK_ENTRY_REJECTED seq=%" PRIu64 " targets=%d\n", m->sequence, m->pkg.tasks.count);
         printf("APK_TASK_REJECTED seq=%" PRIu64 "\n", m->sequence);
@@ -958,6 +1000,8 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     case CLIENT_PAUSED:
         if (!END(in))
             return STATUS_BAD_VALUE;
+        if (m->pending_intent.target)
+            return deliver_top(m, TASK_INTENT_PAUSED, out);
         if (v)
             return task_report(m, v->child_on_top ? TASK_CHILD_PAUSED : TASK_PARENT_PAUSED, out);
         return advance_finish(m, FINISH_PAUSED, out);
@@ -982,6 +1026,8 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         TRY(AParcel_readBool(in, &splashExit));
         if (!m->pkg.screen || !m->pkg.pause || m->resumed || !END(in))
             return STATUS_BAD_VALUE;
+        if (m->pending_intent.target)
+            return deliver_top(m, TASK_INTENT_RESUMED, out);
         // ResumeActivityItem posts this report even when Activity.finish()
         // in onCreate prevented the application's onResume and first draw.
         if (!v && m->early_finish && !m->root_name) {
@@ -1466,6 +1512,7 @@ static bool start_activity_services(struct manager *m) {
 
 static void close_activity_services(struct manager *m) {
     package_release_call(&m->pending_launch);
+    package_release_call(&m->pending_intent);
     if (m->replacement)
         AIBinder_decStrong(m->replacement);
     if (m->replacement_started)

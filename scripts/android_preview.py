@@ -229,6 +229,16 @@ def capture(socket, artifacts, package, deadline):
                     picker = grab("steps")
                     if picker[:row*2160] == child[:row*2160]:
                         raise RuntimeError("Step picker did not replace the details screen")
+                    if version >= 29:
+                        from android_task import range_pixels
+                        changed = []
+                        for name in ("large", "small"):
+                            start = len(read())
+                            tap(qmp, *point(picker_log, "range"))
+                            picker_log = presented("TOP")
+                            changed.append(grab(name))
+                        if not range_pixels(picker, *changed):
+                            raise RuntimeError("Step range failed to change and return on the same Activity")
                     start = len(read())
                     tap(qmp, *point(picker_log, "five"))
                     child_log = presented("PARENT")

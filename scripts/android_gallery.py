@@ -107,11 +107,15 @@ def gallery(captures):
             subtitle = "从详情页选择增量，取消第二次选择，再把计数传回主页"
             scenes = scenes[:4] + (("steps", "选择增量"), ("chosen", "选中加 5"), ("kept", "取消后保留"),
                                    ("updated", "加 5 并返回"), ("reset", "清零"))
+            if "singleTop" in row["checks"]:
+                scenes = scenes[:5] + (("large", "切换到大增量"), ("small", "切回小增量")) + scenes[5:]
             if "panel" in row["checks"]:
                 scenes = scenes[:-1] + (("confirm", "清零确认"), ("retained", "返回保留计数"), ("reset", "确认清零"))
         if set(hashes) != {key + ".png" for key, _ in scenes}:
             raise ValueError(f"{title} 截图集合不完整")
         run = escape(row["run"], quote=True)
+        manager = row.get("manager_sha256")
+        build = "管理器 " + escape(manager[:12]) if manager else "管理器版本未复核"
         steps = []
         featured = "activity" if name == "contacts" and "vcard-import" in row["checks"] else FEATURED[name]
         if name == "address" and "content-view" in row["checks"]:
@@ -138,10 +142,13 @@ def gallery(captures):
           <header><small>{tech} · API {int(row['target'])}</small><h2>{title}</h2>
           <p>{subtitle}</p></header>
           <fieldset><legend>{title}的操作步骤</legend>{''.join(steps)}</fieldset>
-          <footer>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
+          <footer>{build}<br>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
         </article>""")
     flags = flag_note(captures)
     details = "<p>" + escape(flags) + "</p>" if flags else ""
+    managers = {row.get("manager_sha256") for row, _ in captures.values()}
+    if len(managers) > 1:
+        details += "<p>此页汇总不同版本的运行记录。每张卡片底部列出可核对的应用管理器版本。</p>"
     columns = 4 if len(cards) == 8 else (3 if len(cards) >= 6 else len(cards))
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">

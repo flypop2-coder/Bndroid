@@ -76,7 +76,7 @@ final class TaskStage {
 
     // The first item's final fields identify a patchable section. Android 16
     // ends LaunchActivityItem with Intent + ActivityInfo and ActivityResultItem
-    // with a typed list of ResultInfo. Verify the actual fields again in C.
+    // and NewIntentItem with typed lists. Verify the fields again in C.
     private void transaction(int tail, Object... items) throws Exception {
         String base = ActivityStage.TRANSACTIONS;
         Class<?> type = Class.forName(base + "ClientTransaction");
@@ -117,11 +117,25 @@ final class TaskStage {
         filter(target, new Intent(), true);
     }
 
+    // The typed ReferrerIntent begins with the typed Intent. Preserve its
+    // parser-owned referrer and null caller token when patching that prefix.
+    private void newIntent(String packageName, Object resume) throws Exception {
+        Intent plain = new Intent();
+        Parcelable record = (Parcelable)Class.forName("com.android.internal.content.ReferrerIntent")
+                .getConstructor(Intent.class, String.class).newInstance(plain, packageName);
+        Object delivery = Class.forName(ActivityStage.TRANSACTIONS + "NewIntentItem")
+                .getConstructor(IBinder.class, List.class, boolean.class)
+                .newInstance(token, Collections.singletonList(record), false);
+        PackageStage.writeItem(target, plain);
+        transaction(size(record), delivery, resume);
+    }
+
     static List<ActivityInfo> destinations(ActivityInfo[] installed, ActivityInfo root) {
         List<ActivityInfo> targets = new ArrayList<>();
         for (ActivityInfo info : installed) {
-            if (root.name.equals(info.name) || !info.enabled || info.targetActivity != null
-                    || info.permission != null || info.launchMode != ActivityInfo.LAUNCH_MULTIPLE
+            if (!info.enabled || info.targetActivity != null || info.permission != null
+                    || (info.launchMode != ActivityInfo.LAUNCH_MULTIPLE
+                        && info.launchMode != ActivityInfo.LAUNCH_SINGLE_TOP)
                     || info.applicationInfo.uid != root.applicationInfo.uid
                     || !root.packageName.equals(info.packageName) || !root.processName.equals(info.processName)
                     || info.name == null || info.name.length() > 255) continue;
@@ -132,7 +146,7 @@ final class TaskStage {
     }
 
     void write(ActivityInfo[] installed, ActivityInfo root, Intent entry, Object start, Object resume,
-               Object pause, Object stop, Object destroy) throws Exception {
+               Object pause, Object stop, Object destroy, List<Integer> boundaries) throws Exception {
         List<ActivityInfo> targets = destinations(installed, root);
         target.writeInt(targets.size());
         if (targets.isEmpty()) return;
@@ -146,11 +160,17 @@ final class TaskStage {
         transaction(0, stop);
         transaction(0, destroy);
         result(resume);
+        newIntent(root.packageName, resume);
         filter(target, new Intent(entry), false);
         for (ActivityInfo info : targets) {
+            // Keep the entire destination and both explicit Intent variants
+            // in one handoff part, including their Binder object tables.
+            boundaries.add(target.dataPosition());
             Intent intent = new Intent().setComponent(new ComponentName(info.packageName, info.name));
             target.writeString(info.name);
+            target.writeInt(info.launchMode);
             PackageStage.writeItem(target, info);
+            filter(target, new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), false);
             filter(target, intent, false);
             Object launch = ActivityStage.launch(token, controller, info, intent, 2);
             transaction(size(intent, ActivityStage.softwareInfo(info)), launch, start, resume);

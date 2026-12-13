@@ -303,6 +303,7 @@ public final class PackageStage {
 
     // The platform Binder window is shared with other transactions. Split large
     // catalogs only at complete record boundaries, never inside an FD or Binder.
+    private static final int HANDOFF_VERSION = 23;
     private static final int PART_BYTES = 512 * 1024;
 
     private static void publishParts(IBinder manager, Parcel data, List<Integer> boundaries) throws Exception {
@@ -321,7 +322,7 @@ public final class PackageStage {
             Parcel response = Parcel.obtain();
             try {
                 part.writeInterfaceToken(CONTROL);
-                part.writeInt(22);
+                part.writeInt(HANDOFF_VERSION);
                 part.writeInt(total);
                 part.writeInt(offset);
                 part.appendFrom(data, base + offset, end - offset);
@@ -347,7 +348,7 @@ public final class PackageStage {
             List<Integer> boundaries = new ArrayList<>();
             data.writeInterfaceToken(CONTROL);
             boundaries.add(data.dataPosition());
-            data.writeInt(22);
+            data.writeInt(HANDOFF_VERSION);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -400,7 +401,7 @@ public final class PackageStage {
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
                 ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
-                        Boolean.parseBoolean(spec.getProperty("explicit_main")));
+                        Boolean.parseBoolean(spec.getProperty("explicit_main")), boundaries);
             }
             if (data.dataSize() > PART_BYTES) {
                 publishParts(manager, data, boundaries);

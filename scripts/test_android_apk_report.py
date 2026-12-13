@@ -24,6 +24,21 @@ class ReportTests(unittest.TestCase):
                             disk_unchanged=True, apk_application_bound_verified=True)
         (self.folder / "serial.log").write_text("private app log\n")
 
+    def test_gallery_manager_digest_requires_matching_local_binary(self):
+        binary = self.folder / "bndroid-app-manager"
+        digest = hashlib.sha256(b"build").hexdigest()
+        self.root["owned_inputs_sha256"] = {"/system/bin/bndroid-app-manager": digest}
+        self.assertIsNone(self.read()["manager_sha256"])
+        binary.write_bytes(b"build")
+        self.assertEqual(self.read()["manager_sha256"], digest)
+        binary.write_bytes(b"other build")
+        with self.assertRaisesRegex(ValueError, "different app manager"):
+            self.read()
+        binary.unlink()
+        binary.symlink_to(self.folder / "summary.json")
+        with self.assertRaisesRegex(ValueError, "invalid app manager"):
+            self.read()
+
     def test_reusable_kernel_requires_policy_record_and_ordered_identity(self):
         from android_boot import digest, record
         wire, manifest = record(self.package), b"arg=@bndroid-apk-v1\n"

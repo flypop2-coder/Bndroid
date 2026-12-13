@@ -139,6 +139,31 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(status(log + "APK_FRAME seq=1 touches=0\n"), "invalid-before-frame")
         self.assertEqual(status(log.replace("app_pid=4", "app_pid=3")), "invalid-before-frame")
 
+    def test_single_top_intents_require_one_task_and_two_distinct_frames(self):
+        from android_task import counter_taps, new_intent_proof
+        self.assertEqual((counter_taps(28), counter_taps(29)), (10, 12))
+        prefix = "ANDROID_LOG pid=88 buffer=0 priority=4 tag=bndroid-"
+        app = prefix + "counter message=COUNTER_RANGE_"
+        window = prefix + "preview message=PREVIEW_"
+        change = "APK_NEW_INTENT seq=4 depth=2 step="
+        visit = "APK_TASK_STEP seq=4 visit=3 step="
+        rows = [visit + "4"]
+        for index in (1, 2):
+            rows.extend([change + "10", window + "PARENT_PAUSED", change + "11",
+                         app + f"CHANGED revision={index} large={index % 2}", app + f"RESUMED revision={index}",
+                         change + "12", window + "TOP_RESTORED", f"APK_FRAME seq={10+index} touches={4+index}",
+                         window + f"TOP_FRAME seq={10+index}"])
+        rows.append(visit + "5")
+        def valid(records):
+            return new_intent_proof("\n".join(records), "88", "4", 12)
+        self.assertTrue(valid(rows))
+        for i in range(len(rows)):
+            self.assertFalse(valid(rows[:i] + rows[i+1:]))
+        self.assertFalse(valid(rows + [change + "12"]))
+        for old, new in (("depth=2", "depth=1"), ("pid=88", "pid=87"), ("touches=6", "touches=5"),
+                         ("seq=12", "seq=11"), ("seq=11", "seq=15"), ("large=1", "large=0")):
+            self.assertFalse(valid([row.replace(old, new) for row in rows]))
+
     def test_package_actions_require_a_live_match_and_both_child_visits(self):
         from android_task import action_queries, action_visits
         app = "ANDROID_LOG pid=88 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"

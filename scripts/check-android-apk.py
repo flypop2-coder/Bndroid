@@ -55,7 +55,7 @@ def run(*arguments, crash=False):
                 or not result["counter_services_verified"] or not result["counter_device_verified"]
                 or not result["counter_observers_verified"] or not result["counter_alarm_verified"]
                 or set(shots) != {"activity.png", "increment.png", "details.png", "returned.png", "steps.png",
-                                  "chosen.png", "kept.png", "updated.png", "confirm.png", "retained.png", "reset.png"}
+                                  "large.png", "small.png", "chosen.png", "kept.png", "updated.png", "confirm.png", "retained.png", "reset.png"}
                 or any(hashlib.sha256((artifacts / name).read_bytes()).hexdigest() != digest
                        for name, digest in shots.items())):
             raise SystemExit("Missing or mismatched guest capture")

@@ -14,6 +14,7 @@ import android.view.Display;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.List;
 
 /** Platform-side parcel construction for a single supervised display and task. */
 final class ActivityStage {
@@ -160,7 +161,7 @@ final class ActivityStage {
 
     static void write(IBinder manager, Parcel target, ActivityInfo[] installed, ActivityInfo info,
                       int code, boolean preview,
-                      boolean explicitMain) throws Exception {
+                      boolean explicitMain, List<Integer> boundaries) throws Exception {
         Parcel req = Parcel.obtain(manager);
         Parcel reply = Parcel.obtain();
         try {
@@ -219,7 +220,7 @@ final class ActivityStage {
                     new PackageStage.ThreadWriter(target, code).schedule(step);
                 }
                 new TaskStage(token, controller, target, code).write(
-                        installed, info, intent, start, resume, pause, stop, destroy);
+                        installed, info, intent, start, resume, pause, stop, destroy, boundaries);
             }
         } finally {
             reply.recycle();

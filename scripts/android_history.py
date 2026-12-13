@@ -125,6 +125,8 @@ def label(row):
         return "编辑与版本搜索"
     if {"SQLite", "keyboard"} <= checks:
         return "编辑与存档"
+    if {"navigation", "results", "singleTop"} <= checks:
+        return "页面复用与结果回传"
     if {"navigation", "results", "taps"} <= checks:
         return "点击与回传"
     return {"application": "应用初始化", "activity": "页面启动",

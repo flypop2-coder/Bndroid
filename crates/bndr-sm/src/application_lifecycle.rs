@@ -52,6 +52,9 @@ pub enum TaskEvent {
     ChildStopped,
     ChildDestroyed,
     ParentResumed,
+    NewIntent,
+    IntentPaused,
+    IntentResumed,
 }
 
 // The C adapter retains a matching number of live Binder tokens. The root
@@ -321,7 +324,12 @@ impl Application {
         }
         let asynchronous = matches!(
             event,
-            ParentStopped | ChildResumed | ChildStopped | ChildDestroyed | ParentResumed
+            ParentStopped
+                | ChildResumed
+                | ChildStopped
+                | ChildDestroyed
+                | ParentResumed
+                | IntentResumed
         );
         if peer.uid != binding.peer.uid
             || peer.profile != binding.peer.profile
@@ -329,10 +337,30 @@ impl Application {
         {
             return Err(Error::PermissionDenied);
         }
+        let live = &self.visits[..self.depth];
+        // A new Intent consumes no stack slot. Keep the exact foreground token
+        // throughout pause, delivery and resume, including at the depth limit.
+        if matches!(event, NewIntent | IntentPaused | IntentResumed) {
+            if caller != live.last().copied().unwrap_or(root) || child != caller {
+                return Err(Error::Stale);
+            }
+            self.expected = match (self.expected, event) {
+                (Open | Close, NewIntent) => IntentPaused,
+                (IntentPaused, IntentPaused) => IntentResumed,
+                (IntentResumed, IntentResumed) => {
+                    if live.is_empty() {
+                        Open
+                    } else {
+                        Close
+                    }
+                }
+                _ => return Err(Error::InvalidState),
+            };
+            return Ok(());
+        }
         if child == 0 || child == root {
             return Err(Error::InvalidArgument);
         }
-        let live = &self.visits[..self.depth];
         if event == Open {
             if !matches!(self.expected, Open | Close) || live.len() == MAX_VISITS {
                 return Err(Error::InvalidState);
@@ -358,7 +386,7 @@ impl Application {
             return Err(Error::InvalidState);
         }
         self.expected = match event {
-            Open => unreachable!(),
+            Open | NewIntent | IntentPaused | IntentResumed => unreachable!(),
             ParentPaused => ParentStopped,
             ParentStopped => ChildResumed,
             ChildResumed => Close,
@@ -397,7 +425,7 @@ impl Application {
         {
             return Err(Error::PermissionDenied);
         }
-        if self.depth != 0 {
+        if self.depth != 0 || self.expected != TaskEvent::Open {
             return Err(Error::InvalidState);
         }
         self.phase = match (self.phase, event) {
@@ -619,6 +647,83 @@ mod tests {
         app.launch(7, 101, 301, 401).unwrap();
         app.started(APP, 7, 301, 401).unwrap();
         app
+    }
+
+    #[test]
+    fn a_new_intent_keeps_the_resumed_token_and_original_parent() {
+        use TaskEvent::*;
+        let mut app = started_application();
+        let asynchronous = Peer { pid: 0, ..APP };
+        for depth in 0..=MAX_VISITS {
+            let top = 301 + depth as u64;
+            let child = top + 1;
+            assert_eq!(
+                app.task_event(APP, 7, top, child, NewIntent),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, top - 1, top - 1, NewIntent),
+                Err(Error::Stale)
+            );
+            assert_eq!(
+                app.task_event(asynchronous, 7, top, top, NewIntent),
+                Err(Error::PermissionDenied)
+            );
+            assert_eq!(
+                app.task_event(APP, 6, top, top, NewIntent),
+                Err(Error::Stale)
+            );
+            app.task_event(APP, 7, top, top, NewIntent).unwrap();
+            assert_eq!(
+                app.finish_activity(APP, 7, 301, FinishEvent::Request),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, top, child, Open),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, top, top, NewIntent),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, top, top, IntentResumed),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(asynchronous, 7, top, top, IntentPaused),
+                Err(Error::PermissionDenied)
+            );
+            app.task_event(APP, 7, top, top, IntentPaused).unwrap();
+            assert_eq!(
+                app.task_event(APP, 7, top, top, IntentPaused),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(asynchronous, 7, child, child, IntentResumed),
+                Err(Error::Stale)
+            );
+            app.task_event(asynchronous, 7, top, top, IntentResumed)
+                .unwrap();
+            assert_eq!(app.depth, depth);
+            if depth < MAX_VISITS {
+                for event in [Open, ParentPaused, ParentStopped] {
+                    app.task_event(APP, 7, top, child, event).unwrap();
+                }
+                app.task_event(asynchronous, 7, child, child, ChildResumed)
+                    .unwrap();
+            }
+        }
+        for depth in (1..=MAX_VISITS).rev() {
+            let top = 301 + depth as u64;
+            for event in [Close, ChildPaused, ChildStopped, ChildDestroyed] {
+                app.task_event(APP, 7, top, top, event).unwrap();
+            }
+            app.task_event(asynchronous, 7, top - 1, top, ParentResumed)
+                .unwrap();
+        }
+        app.finish_activity(APP, 7, 301, FinishEvent::Request)
+            .unwrap();
     }
 
     #[test]

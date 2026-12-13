@@ -17,6 +17,19 @@ class WindowTests(unittest.TestCase):
                      root.replace("pid=42", "pid=43"), root.replace("height=1600", "height=0")]:
             self.assertFalse(window_proof(text, "42"))
 
+    def test_range_switch_requires_all_three_labels_and_ignores_clock_changes(self):
+        from android_task import range_pixels
+        original = bytearray(2160*1600)
+        large = original.copy()
+        restored = original.copy()
+        restored[380*2160] = 1
+        for center in (642, 778, 914):
+            self.assertFalse(range_pixels(original, large, restored))
+            large[center*2160 + 700] = 1
+        self.assertTrue(range_pixels(original, large, restored))
+        restored[914*2160 + 700] = 1
+        self.assertFalse(range_pixels(original, large, restored))
+
     def test_confirmation_requires_focused_centered_panel_and_both_dismissals(self):
         from android_task import counter_taps, panel_proof
         preview = prefix("42", "preview") + "PREVIEW_"

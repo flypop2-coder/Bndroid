@@ -120,9 +120,10 @@ same defaults for [target SDK permission splits](../../docs/milestones/androidbo
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 22 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 23 handoff includes a verified [session catalog](java/SessionCatalog.java).
 For larger apps [PackageStage](java/PackageStage.java) splits the completed
-handoff at record boundaries. Each part carries up to 512 KiB. The manager
+handoff at record boundaries, including between complete Activity
+destinations. Each part carries up to 512 KiB. The manager
 accepts up to eight consecutive parts from one authenticated parser PID,
 with a total limit of 2 MiB. It duplicates Binder references and descriptors
 with Parcel.appendFrom, verifies offsets and total bytes and runs the
@@ -513,8 +514,8 @@ posting, policy access or custom Toast window is provided.
 ## Same-package navigation
 
 In preview mode the manager also registers `activity_task`. The parser
-records up to 24 enabled, standard, non-alias Activities in the same
-package, UID and process. Targets requiring a permission are excluded.
+records up to 24 enabled, non-alias Activities with standard or
+singleTop launch mode in the same package, UID and process. Targets requiring a permission are excluded.
 Each record includes a Framework-serialized explicit Intent, ActivityInfo
 and a launch transaction. The manager validates the caller, package, foreground
 token and entire Intent before accepting a start. It returns Android's
@@ -542,7 +543,17 @@ match both sides of the parser's Bundle slot, including the component
 and flags. Startup, result and action-only templates stay separate.
 The manager logs a successful data start without its URI or values.
 
-Each visit gets a fresh child token. One foreground task admits the root
+For [singleTop](../../docs/milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity)
+delivery, the Rust owner requires the resumed token and an idle task.
+The manager holds one verified Intent through a pause and reuses the
+same token for NewIntentItem and ResumeActivityItem. The parser creates
+the ReferrerIntent with the installed package and a null caller token.
+The adapter replaces only its typed Intent prefix. The original launch
+and result request stay in the task. The existing software window gets
+focus again after resume. This works at the stack limit because no
+child is allocated. A second transition during delivery is rejected.
+
+Each new visit gets a fresh child token. One foreground task admits the root
 and up to seven more Activities. The Rust owner enforces one transition at
 a time and only allows pushes from the resumed top. The adapter checks
 every token slot against the parser template, including both slots of a

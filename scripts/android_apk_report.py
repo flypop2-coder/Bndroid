@@ -156,6 +156,22 @@ def inspect(folder, *, pending_summary=None):
     text = (folder / "serial.log").read_text(errors="replace")
     mode = package.get("screen") or ("activity" if package.get("activity") else "application")
     status = summary["status"]
+    # A reused kernel can run many app-manager builds. Identify the actual
+    # userspace binary independently, including for mixed historical reviews.
+    manager_digest = None
+    manager = folder / "bndroid-app-manager"
+    recorded = root.get("owned_inputs_sha256", {}).get("/system/bin/bndroid-app-manager")
+    if recorded is not None:
+        if not isinstance(recorded, str) or not re.fullmatch("[0-9a-f]{64}", recorded):
+            raise ValueError("invalid app manager digest")
+        if manager.is_symlink():
+            raise ValueError("invalid app manager artifact")
+        if manager.exists():
+            if not manager.is_file() or manager.stat().st_size > 16 * 1024**2:
+                raise ValueError("invalid app manager artifact")
+            manager_digest = hashlib.sha256(manager.read_bytes()).hexdigest()
+            if manager_digest != recorded:
+                raise ValueError("different app manager binary")
     kernel_digest = summary.get("kernel_sha256")
     if "boot_identity_sha256" in package:
         from android_boot import identity_proof, verify_files
@@ -488,6 +504,15 @@ def inspect(folder, *, pending_summary=None):
                             raise ValueError("missing nested Activity result capture")
                         checks.append("stack")
                         required.update(("steps.png", "chosen.png", "kept.png"))
+                        if version >= 29:
+                            from android_task import range_pixels
+                            from android_preview import capture_pixels
+                            ranges = ("steps.png", "large.png", "small.png")
+                            if not all(s in shots for s in ranges) or not range_pixels(
+                                    *(capture_pixels(folder / s) for s in ranges)):
+                                raise ValueError("missing in-place step selection")
+                            required.update(ranges)
+                            checks.append("singleTop")
                         if panel:
                             if shots.get("confirm.png") in {shots.get("updated.png"), shots.get("retained.png")}:
                                 raise ValueError("missing Counter reset confirmation")
@@ -636,6 +661,7 @@ def inspect(folder, *, pending_summary=None):
         raise ValueError("failed session cannot commit files")
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+                manager_sha256=manager_digest,
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
                 vcard=package.get("vcard"), contact_search=package.get("contact_search"),

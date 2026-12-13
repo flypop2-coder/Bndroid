@@ -168,6 +168,20 @@ class DemoTests(unittest.TestCase):
             panel = gallery({key: (row, shots) for key, row, shots in records})
             self.assertEqual(panel.count("<img "), 25)
             self.assertIn("确认清零", panel)
+            top = {key: (row, shots) for key, row, shots in records}
+            _, counter, images = records[2]
+            top["counter"] = (dict(counter, checks=[*counter["checks"], "singleTop"]), dict(images))
+            with self.assertRaisesRegex(ValueError, "截图集合"):
+                gallery(top)
+            top["counter"][1].update({"large.png": "1"*64, "small.png": "2"*64})
+            top["counter"][0]["manager_sha256"] = "c" * 64
+            ranges = gallery(top)
+            self.assertIn("不同版本的运行记录", ranges)
+            self.assertIn("管理器 " + "c" * 12, ranges)
+            self.assertEqual(ranges.count("<img "), 27)
+            self.assertLess(ranges.index("steps.png"), ranges.index("large.png"))
+            self.assertLess(ranges.index("large.png"), ranges.index("small.png"))
+            self.assertLess(ranges.index("small.png"), ranges.index("chosen.png"))
             records[2][1]["build"] = "build"
             clock = self.root / "check.clock"
             clock.mkdir()

@@ -59,6 +59,10 @@ class HistoryTests(unittest.TestCase):
             self.assertIn(fragment, html)
         self.assertTrue(history.passed(row(gaps=["Play Store missing"])))
 
+    def test_single_top_requires_verified_navigation_and_results(self):
+        self.assertEqual(history.label(row(checks=["navigation", "results", "singleTop"])), "页面复用与结果回传")
+        self.assertEqual(history.label(row(checks=["singleTop"])), "首屏与退出")
+
     def test_contacts_tabs_have_a_separate_profile_and_label(self):
         first = row(temporary_contacts=1, checks=["temporary-contacts"])
         tabs = row("check.tabs", temporary_contacts=1, contacts_demo=True,

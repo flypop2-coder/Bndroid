@@ -247,7 +247,7 @@ final class SessionCatalog {
         int count = 0;
         List<ActivityInfo> visible = TaskStage.destinations(pkg.activities, launcher);
         count += routes.write(data, visible);
-        visible.add(launcher);
+        if (visible.stream().noneMatch(info -> launcher.name.equals(info.name))) visible.add(launcher);
         for (ActivityInfo activity : visible) {
             Intent query = new Intent().setComponent(new ComponentName(pkg.packageName, activity.name));
             resolution(data, query, ACTIVITY, activity, null);

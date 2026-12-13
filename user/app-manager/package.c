@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define HANDOFF_VERSION 23
 #define OK(expr) ((expr) == STATUS_OK)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
 #define TRY(expr)                                                                                          \
@@ -74,6 +75,7 @@ static void close_tasks(struct task_catalog *tasks) {
         if (target->info)
             AParcel_delete(target->info);
         close_filter(&target->filter);
+        close_filter(&target->single_top);
         if (target->launch.data)
             AParcel_delete(target->launch.data);
     }
@@ -82,7 +84,7 @@ static void close_tasks(struct task_catalog *tasks) {
     close_filter(&tasks->entry);
     AParcel *items[] = {tasks->cover.data,        tasks->stop.data,        tasks->resume.data,
                         tasks->delivery.data,     tasks->child_pause.data, tasks->child_stop.data,
-                        tasks->child_destroy.data};
+                        tasks->child_destroy.data, tasks->new_intent.data, tasks->placeholder};
     for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i)
         if (items[i])
             AParcel_delete(items[i]);
@@ -500,7 +502,7 @@ static bool take_template(const AParcel *in, struct task_template *step, int32_t
 static bool take_step(const AParcel *in, struct task_template *step, int32_t count) {
     if (count < 1 || count > 3 || !take_template(in, step, count))
         return false;
-    // Launch and result templates have a variable-length field between
+    // Launch, new Intent and result templates have a variable-length field between
     // the first two tokens. Single lifecycle steps have only one token.
     if (count > 1 && (!OK(AParcel_readInt32(in, &step->field_at)) || step->field_at <= step->token_at[0] ||
                       (step->field_at & 3) || step->field_at >= step->token_at[1]))
@@ -547,8 +549,10 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
         !take_step(in, &tasks->resume, 1) || !take_step(in, &tasks->child_pause, 1) ||
         !take_step(in, &tasks->child_stop, 1) || !take_step(in, &tasks->child_destroy, 1) ||
         !take_step(in, &tasks->delivery, 2) || !take_filter(&tasks->reply, in) ||
+        !take_item(in, &tasks->placeholder) || !take_step(in, &tasks->new_intent, 2) ||
         !take_filter(&tasks->entry, in))
         return false;
+    tasks->new_intent.intent_prefix = tasks->placeholder;
     tasks->targets = calloc((size_t)count, sizeof(*tasks->targets));
     if (!tasks->targets)
         return false;
@@ -556,9 +560,13 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
     for (int32_t i = 0; i < count; ++i) {
         struct task_target *target = &tasks->targets[i];
         struct string name;
-        if (!read_string(in, &name) || !take_item(in, &target->info) || !take_filter(&target->filter, in) ||
-            !take_step(in, &target->launch, 3))
+        int32_t mode;
+        if (!read_string(in, &name) || !OK(AParcel_readInt32(in, &mode)) || (mode != 0 && mode != 1) ||
+            !take_item(in, &target->info) || !take_filter(&target->single_top, in) ||
+            !take_filter(&target->filter, in) || !take_step(in, &target->launch, 3))
             return false;
+        target->reuse_top = mode == 1;
+        target->launch.intent_prefix = target->filter.plain;
         for (int32_t j = 0; j < i; ++j)
             if (!strcmp(tasks->targets[j].name, name.text))
                 return false;
@@ -615,7 +623,7 @@ static binder_status_t register_package(struct package *pkg, uint32_t pid, uint6
                                         const AParcel *in, AParcel *out) {
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 22 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != HANDOFF_VERSION || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)expected_uid || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -670,7 +678,7 @@ static binder_status_t register_package(struct package *pkg, uint32_t pid, uint6
 static bool append_part(struct package *pkg, uint32_t pid, const AParcel *in) {
     const int32_t limit = 512 * 1024;
     int32_t protocol, total, offset;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 22 || !OK(AParcel_readInt32(in, &total)) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != HANDOFF_VERSION || !OK(AParcel_readInt32(in, &total)) ||
         total < 4 || total > 4 * limit || (total & 3) || !OK(AParcel_readInt32(in, &offset)) ||
         offset < 0 || offset >= total || (offset & 3) || pkg->pending_parts >= 8)
         return false;
@@ -1080,10 +1088,16 @@ binder_status_t package_step(const struct task_template *step, AIBinder *thread,
     if (!step || !step->data || !root || !token || step->slots < 1 || step->slots > 3)
         return STATUS_BAD_VALUE;
     if (step->slots == 3 &&
-        (token == root || !call || !call->target || step != &call->target->launch || !call->intent))
+        (token == root || !call || !call->target || step != &call->target->launch || !call->intent ||
+         !step->intent_prefix))
         return STATUS_BAD_VALUE;
-    if (step->slots == 2 && (!call || !call->result || call->request < 0))
-        return STATUS_BAD_VALUE;
+    if (step->slots == 2) {
+        if (step->intent_prefix) {
+            if (!call || !call->intent || !call->reuse_top || call->request != -1 || call->nested)
+                return STATUS_BAD_VALUE;
+        } else if (!call || !call->result || call->request < 0)
+            return STATUS_BAD_VALUE;
+    }
     AParcel *body = AParcel_create();
     if (!body)
         return STATUS_NO_MEMORY;
@@ -1103,8 +1117,8 @@ binder_status_t package_step(const struct task_template *step, AIBinder *thread,
             if (field < at || !OK(AParcel_setDataPosition(step->data, field)) ||
                 !OK(AParcel_appendFrom(step->data, body, at, field - at)))
                 goto done;
-            if (step->slots == 3) {
-                if (!flat_item_matches(step->data, call->target->filter.plain) ||
+            if (step->intent_prefix) {
+                if (!flat_item_matches(step->data, step->intent_prefix) ||
                     !OK(append(call->intent, body)))
                     goto done;
             } else {
@@ -1173,7 +1187,7 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
         if (!OK(AParcel_setDataPosition(in, start)))
             return false;
         AParcel *intent = NULL;
-        bool nested = false;
+        bool nested = false, single_top = false;
         if (route) {
             if (!match_intent(&route->launch, in, &route->delivery, &intent))
                 continue;
@@ -1181,9 +1195,15 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
             if (!read_prefixed(&target->filter, in, prefix, length, &intent))
                 continue;
         } else if (!read_intent(&target->filter, in, &intent)) {
-            if (!startup || !startup_intent(&target->filter, &pkg->tasks.entry, in, &intent))
-                continue;
-            nested = true;
+            if (startup) {
+                if (!startup_intent(&target->filter, &pkg->tasks.entry, in, &intent))
+                    continue;
+                nested = true;
+            } else {
+                if (!read_intent(&target->single_top, in, &intent))
+                    continue;
+                single_top = true;
+            }
         }
         if (!OK(AParcel_readInt32(in, &type)) || type != -1 || !same_binder(in, caller) ||
             !OK(AParcel_readInt32(in, &who)) || who != -1 || !OK(AParcel_readInt32(in, &request)) ||
@@ -1197,8 +1217,8 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
             printf("APK_ACTION_START result=%d\n", request >= 0);
         else if (length)
             printf("APK_CONTENT_START result=%d\n", request >= 0);
-        *call =
-            (struct task_call){.target = target, .request = request, .intent = intent, .nested = nested};
+        *call = (struct task_call){.target = target, .request = request, .intent = intent,
+                                   .nested = nested, .reuse_top = target->reuse_top || single_top};
         return true;
     }
     return false;

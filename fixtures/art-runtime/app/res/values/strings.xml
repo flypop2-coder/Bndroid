@@ -13,6 +13,8 @@
     <string name="steps">选择增量</string>
     <string name="choose">这次要加多少？</string>
     <string name="preview">加 %1$d，变为 %2$d</string>
+    <string name="large_steps">切换到 20、50、100</string>
+    <string name="small_steps">切换到 1、5、10</string>
     <string name="cancel_step">取消，返回详情</string>
     <string name="back">返回计数器</string>
     <string name="reset_prompt">将计数 %1$d 清零？</string>
