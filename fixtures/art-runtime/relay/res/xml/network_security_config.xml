@@ -3,6 +3,7 @@
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="false">
         <domain>board.bndroid.test</domain>
+        <domain>read.bndroid.test</domain>
         <trust-anchors>
             <certificates src="@raw/board_ca" />
         </trust-anchors>

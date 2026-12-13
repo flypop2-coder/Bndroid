@@ -663,8 +663,12 @@ def inspect(folder, *, pending_summary=None):
                 checks.append("hostname")
             if "cacerts" in package:
                 checks.append("factory CAs")
-            if tcp["host"]["sent"] and tcp["guest"]["received"]:
+            services = tcp.get("routes", [tcp])
+            exchanges = sum(bool(r["host"]["sent"] and r["guest"]["received"]) for r in services)
+            if exchanges:
                 checks.append("TCP exchange")
+            if exchanges > 1:
+                checks.append("multiple TCP services")
         from android_checkpoint import proof as checkpoint_proof
         app_files = checkpoint_proof(text, package, summary)
         if app_files:

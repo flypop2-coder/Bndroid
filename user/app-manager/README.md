@@ -198,9 +198,11 @@ before `bindApplication`. This permits an application's own threads
 to exchange streams. The default build keeps all traffic inside the
 guest. An explicit [TCP mapping](../../docs/milestones/androidbox/APK_BINDING.md#one-tcp-service)
 also requires this grant. The manager cannot add a destination or
-change the endpoint selected by the launcher. In that profile, the
-same grant permits Bionic to [resolve the selected name](../../docs/milestones/androidbox/APK_BINDING.md#host-names-and-https).
+change the endpoints selected by the launcher. In that profile, the
+same grant permits Bionic to [resolve the selected names](../../docs/milestones/androidbox/APK_BINDING.md#host-names-and-https).
 Android still owns TLS verification and app-specific trust rules.
+The manager reads aggregate [mapped traffic counts](../../docs/milestones/androidbox/APK_BINDING.md#traffic-accounting)
+from the kernel. Only the calling UID can query its per-UID counters.
 
 The session exposes its own process identity, a singleton running process
 list, no prior exits and up to 64 manifest ServiceInfo records. No Android

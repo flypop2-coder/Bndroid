@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 NAME = "board.bndroid.test"
+READER = "read.bndroid.test"
 
 
 def generate(work):
@@ -34,7 +35,7 @@ subjectKeyIdentifier = hash
 basicConstraints = critical,CA:false
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
-subjectAltName = DNS:{NAME}
+subjectAltName = DNS:{NAME},DNS:{READER}
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
 """)
@@ -55,14 +56,15 @@ authorityKeyIdentifier = keyid
             out.write(Path(temp, "server.key").read_bytes())
 
 
-def context(work):
+def context(work, expected=NAME, *, last=True):
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.minimum_version = ssl.TLSVersion.TLSv1_2
     server.load_cert_chain(work / "server.pem", work / "server.key")
-    (work / "server.key").unlink()
+    if last:
+        (work / "server.key").unlink()
 
     def check_name(sock, name, ctx):
-        if name != NAME:
+        if name != expected:
             return ssl.ALERT_DESCRIPTION_UNRECOGNIZED_NAME
     server.sni_callback = check_name
     server.set_alpn_protocols(["http/1.1"])

@@ -12,7 +12,8 @@ import threading
 from android_apk_report import inspect
 from android_flow import identity
 from android_inspect import inspect_apk
-from android_relay_tls import NAME, context
+from android_relay_tls import NAME, READER, context
+from android_tcp import routes
 
 PACKAGE = "org.bndroid.relay"
 ENTRY = PACKAGE + ".MessageActivity"
@@ -20,14 +21,18 @@ CERT = "e7412e1cc0ffbd21000ece5176d00837ce276e42e6b52bed99cb5e62857b77bf"
 EXAMPLE = "你好，Bndroid"
 
 
-class Board(HTTPServer):
-    def __init__(self, work):
-        self.context = context(work)
-        super().__init__(("127.0.0.1", 0), Handler)
-        self.message = "还没有留言"
-        self.token = secrets.token_hex(4)
+class Messages:
+    def __init__(self):
+        self.latest = (secrets.token_hex(4), "还没有留言")
         self.next_token = secrets.token_hex(4)
         self.events = []
+
+
+class Board(HTTPServer):
+    def __init__(self, work, name, messages):
+        self.name, self.messages = name, messages
+        self.context = context(work, name, last=name == READER)
+        super().__init__(("127.0.0.1", 0), Handler)
 
     def get_request(self):
         peer, client = super().get_request()
@@ -49,8 +54,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def respond(self, post):
         length = self.headers.get("Content-Length", None if post else "0")
-        if (len(self.headers.get_all("Content-Length", [])) > 1 or self.path != "/message"
-                or self.headers.get("Host") != NAME
+        messages = self.server.messages
+        token, message = messages.latest
+        reader = self.server.name == READER
+        path = f"/messages/{token}" if reader else "/message"
+        if (len(self.headers.get_all("Content-Length", [])) > 1 or self.path != path
+                or self.headers.get_all("Host") != [self.server.name] or (reader and post)
                 or self.headers.get("Origin") or not length or not length.isascii()
                 or len(length) > 3 or not length.isdecimal() or int(length) > 480
                 or bool(int(length)) != post or self.headers.get("Transfer-Encoding")):
@@ -65,11 +74,19 @@ class Handler(BaseHTTPRequestHandler):
             if len(data) != int(length) or not text.strip() or len(text) > 120:
                 self.send_error(400)
                 return
-            self.server.message = text
-            self.server.token, self.server.next_token = self.server.next_token, secrets.token_hex(4)
-        if len(self.server.events) < 3:
-            self.server.events.append([self.command, self.connection.version()])
-        data = (self.server.token + "\n" + ("" if post else self.server.message)).encode()
+            token, messages.next_token = messages.next_token, secrets.token_hex(4)
+            messages.latest = (token, text)
+        redirect = not reader and not post
+        if len(messages.events) < 4:
+            messages.events.append([self.server.name, self.command, 302 if redirect else 200, self.connection.version()])
+        if redirect:
+            self.send_response(302)
+            self.send_header("Location", f"https://{READER}/messages/{token}")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        data = (token + "\n" + ("" if post else message)).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -92,9 +109,9 @@ def plan(digest, token):
 
 def capture(row, summary):
     package = summary["package"]
-    return (row.get("package") == PACKAGE and row.get("version") == 2
+    return (row.get("package") == PACKAGE and row.get("version") in (2, 3)
             and row.get("component") == ENTRY and package.get("signer_sha256") == CERT
-            and (package.get("tcp") or {}).get("name") == NAME and "flow" in row["checks"])
+            and routes(package.get("tcp") or {})[0].get("name") == NAME and "flow" in row["checks"])
 
 
 def verify(row, summary, evidence, log):
@@ -102,7 +119,7 @@ def verify(row, summary, evidence, log):
         raise ValueError("未确认留言板签名和启动方式。")
     token = evidence["receipt"]
     tcp = row["tcp"]
-    policy = tcp["policy"]
+    policy = routes(tcp["policy"])[0]
     expected = plan(row["install_sha256"], token)
     pid, = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
                       r"message=Calling main entry android\.app\.ActivityThread *$", log, re.M)
@@ -114,16 +131,58 @@ def verify(row, summary, evidence, log):
             or not re.fullmatch("[0-9a-f]{8}", token) or identity(expected) != row["flow_sha256"]
             or "TCP exchange" not in row["checks"] or "hostname" not in row["checks"]
             or policy.get("name") != NAME or policy["port"] != 443 or not policy["target"].startswith("127.0.0.1:")
-            or not tcp["resolver"]["rejected"] or tcp["host"]["failed"] or tcp["guest"]["connected"] != 2
-            or tcp["host"]["attempts"] != 2 or tcp["guest"]["sent"] != tcp["host"]["sent"]
-            or len(events) != 2 or [event[0] for event in events] != ["POST", "GET"]
-            or any(ver not in ("TLSv1.2", "TLSv1.3") for _, ver in events)
-            or len(records) != 4 or records[1::2] != [f"ANDROID_CA_STORE count={count}"] * 2
-            or not all(re.fullmatch(rf"HTTPS_OK method={method} cipher=TLS_[A-Z0-9_]+", cipher)
-                       for (method, _), cipher in zip(events, records[::2]))):
+            or not tcp["resolver"]["rejected"] or tcp["host"]["failed"]):
         raise ValueError("未能核对域名、系统证书、TLS 会话和留言回执。")
+    if row["version"] == 2:
+        if (len(routes(tcp["policy"])) != 1 or tcp["guest"]["connected"] != 2 or tcp["host"]["attempts"] != 2
+                or tcp["guest"]["sent"] != tcp["host"]["sent"]
+                or len(events) != 2 or [event[0] for event in events] != ["POST", "GET"]
+                or any(ver not in ("TLSv1.2", "TLSv1.3") for _, ver in events)
+                or len(records) != 4 or records[1::2] != [f"ANDROID_CA_STORE count={count}"] * 2
+                or not all(re.fullmatch(rf"HTTPS_OK method={method} cipher=TLS_[A-Z0-9_]+", cipher)
+                           for (method, _), cipher in zip(events, records[::2]))):
+            raise ValueError("旧版留言板的 HTTPS 记录不完整。")
+        row["tls"] = [event[1] for event in events]
+    else:
+        verify_redirect(tcp, records, events, count)
+        row["tls"] = [event[3] for event in events]
+        row["checks"].extend(["HTTPS redirect", "TrafficStats"])
     row["checks"].append("HTTPS")
-    row["tls"] = [event[1] for event in events]
+
+
+def verify_redirect(tcp, records, events, count):
+    def require(condition):
+        if not condition:
+            raise ValueError("跨域跳转、服务端记录或 TrafficStats 字节数不一致。")
+
+    table = tcp["routes"]
+    require(len(table) == 2 and tcp["guest"]["connected"] == tcp["host"]["attempts"] == 3
+            and tcp["resolver"]["mapped"] >= 2 and len(records) == 6)
+    require([event[:3] for event in events] ==
+            [[NAME, "POST", 200], [NAME, "GET", 302], [READER, "GET", 200]])
+    require(all(len(event) == 4 and event[3] in ("TLSv1.2", "TLSv1.3") for event in events))
+    require(len({r["policy"]["target"] for r in table}) == 2)
+    for r, name, n in zip(table, (NAME, READER), (2, 1)):
+        policy = r["policy"]
+        require(policy["name"] == name and policy["port"] == 443 and policy["target"].startswith("127.0.0.1:")
+                and r["guest"]["connected"] == r["host"]["attempts"] == n
+                and r["guest"]["sent"] == r["host"]["sent"] > 0
+                and r["guest"]["received"] == r["host"]["received"] > 0)
+    previous = (0, 0)
+    for i, (method, name) in enumerate((("POST", NAME), ("GET", READER))):
+        result, roots, stats = records[i*3:i*3+3]
+        require(re.fullmatch(rf"HTTPS_OK method={method} host={re.escape(name)} cipher=TLS_[A-Z0-9_]+", result)
+                and roots == f"ANDROID_CA_STORE count={count}")
+        match = re.fullmatch(r"TRAFFIC uid=(\d+) rx=(\d+) tx=(\d+) total_rx=(\d+) total_tx=(\d+)", stats)
+        require(match and match[1] == "10000")
+        rx, tx, total_rx, total_tx = map(int, match.groups()[1:])
+        # This guest has a single app. Each sample follows disconnect().
+        # Only the board has seen traffic when the POST completes.
+        require(previous[0] < rx == total_rx and previous[1] < tx == total_tx)
+        if i == 0:
+            require(rx < table[0]["guest"]["received"] and tx < table[0]["guest"]["sent"])
+        previous = (rx, tx)
+    require(previous == (tcp["guest"]["received"], tcp["guest"]["sent"]))
 
 
 def launch(root, env, capture, run):
@@ -132,34 +191,40 @@ def launch(root, env, capture, run):
                        env=dict(env, BNDROID_ART_PROBE_DIR=work), check=True, timeout=120)
         apk = Path(work) / "relay.apk"
         info = inspect_apk(apk, env)
-        if (info["package"] != PACKAGE or info["version"] != 2 or info["default"] != ENTRY
+        if (info["package"] != PACKAGE or info["version"] != 3 or info["default"] != ENTRY
                 or info["issues"] or info["signers"] != [CERT]
                 or "android.permission.INTERNET" not in info["permissions"]):
             raise ValueError("留言板安装包未通过核对。")
-        with Board(Path(work)) as server:
+        messages = Messages()
+        with Board(Path(work), NAME, messages) as server, Board(Path(work), READER, messages) as reader:
             env = dict(env, BNDROID_ANDROID_LOCALE="zh-CN", BNDROID_APK_SHA256=info["apk_sha256"],
                        BNDROID_APK_SET_SHA256=info["install_sha256"],
-                       BNDROID_APK_TCP=f"{NAME}:443=127.0.0.1:{server.server_port}")
+                       BNDROID_APK_TCP=f"{NAME}:443=127.0.0.1:{server.server_port},"
+                                        f"{READER}:443=127.0.0.1:{reader.server_port}")
             env.pop("BNDROID_APK_STATIC_LAUNCH", None)
             if capture:
-                flow = plan(info["install_sha256"], server.next_token)
+                flow = plan(info["install_sha256"], messages.next_token)
                 env["BNDROID_APK_FLOW"] = json.dumps(flow, separators=(",", ":"))
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
+            threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in (server, reader)]
+            for thread in threads:
+                thread.start()
             try:
-                print("本次演示使用本机临时 HTTPS 服务和独立证书。请使用示例数据。", flush=True)
+                print("本次演示使用本机两个临时 HTTPS 服务和独立证书。请使用示例数据。", flush=True)
                 folder = run("relay", env, capture, apk, ENTRY)
             finally:
                 server.shutdown()
-                thread.join()
+                reader.shutdown()
+                for thread in threads:
+                    thread.join()
             if capture:
-                if server.message != EXAMPLE:
+                token, message = messages.latest
+                if message != EXAMPLE:
                     raise ValueError("临时服务未收到示例留言。")
                 row = inspect(folder)
-                evidence = dict(receipt=server.token, events=server.events)
+                evidence = dict(receipt=token, events=messages.events)
                 summary = json.loads((folder / "summary.json").read_text())
                 verify(row, summary, evidence, (folder / "serial.log").read_text(errors="replace"))
                 (folder / "relay.json").write_text(json.dumps(evidence) + "\n")
                 print(f"已核对域名解析、{row['cacerts']['count']} 张系统证书、"
-                      f"两次 HTTPS 请求（{'、'.join(row['tls'])}）和留言回执。")
+                      f"跨域跳转、流量和留言回执。三次 HTTPS 连接使用 {'、'.join(row['tls'])}。")
             return folder

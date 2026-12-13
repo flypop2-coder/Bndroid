@@ -38,6 +38,6 @@
             android:layout_marginTop="12dp" android:textSize="14sp" android:textColor="#B0DBBD"/>
     </LinearLayout>
     <TextView android:id="@+id/transport" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="board.bndroid.test" android:textSize="13sp" android:textColor="#47615C"
+        android:text="board.bndroid.test" android:textSize="13sp" android:lineSpacingExtra="4dp" android:textColor="#47615C"
         android:layout_marginTop="16dp"/>
 </LinearLayout>

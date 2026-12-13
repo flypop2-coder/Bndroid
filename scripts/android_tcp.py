@@ -1,4 +1,4 @@
-"""One explicit TCP mapping per guest. All host socket I/O lives in a child
+"""A fixed set of TCP endpoints per guest. All host socket I/O lives in a child
 process which never takes an address, port or path from the guest stream.
 """
 from contextlib import contextmanager
@@ -19,6 +19,7 @@ HEADER = struct.Struct("<3sBQI")
 NUMBER = struct.Struct("<I")
 OPEN, CONNECTED, DATA, CREDIT, FIN, CLOSE, ERROR = range(1, 8)
 WINDOW, CHUNK, LIMIT = 16384, 4080, 8
+MAX_ROUTES = 16
 COUNTS = ("attempts", "connected", "failed", "sent", "received", "closed")
 
 
@@ -45,7 +46,7 @@ def hostname(value):
     return name
 
 
-def launch_mapping(value):
+def launch_mapping(value, cache=None):
     """Resolve a user-entered DNS target exactly once, before starting a guest."""
     require(isinstance(value, str), "TCP 目标无效。")
     left, sep, _ = value.partition("=")
@@ -54,6 +55,8 @@ def launch_mapping(value):
         return mapping(value)
     name = hostname(name)
     _, port = endpoint(f"10.0.2.2:{port}")
+    if cache is not None and name in cache:
+        return mapping(f"{name}:{port}={cache[name]}:{port}")
     # Resolve an absolute name to avoid appending local search domains.
     try:
         addresses = socket.getaddrinfo(name + ".", port, socket.AF_INET, socket.SOCK_STREAM)
@@ -62,12 +65,56 @@ def launch_mapping(value):
     for *_, (ip, _) in addresses:
         address = ipaddress.IPv4Address(ip)
         if address.is_global and not address.is_multicast:
+            if cache is not None:
+                cache[name] = ip
             return mapping(f"{name}:{port}={ip}:{port}")
     raise ValueError("没有可用的公网 IPv4 地址。访问本地服务时请明确指定目标 IP 和端口。")
 
 
+def routes(policy):
+    return policy["routes"] if "routes" in policy else [policy]
+
+
 def specification(policy):
-    return f"{policy.get('name', policy.get('address'))}:{policy['port']}={policy.get('target')}"
+    return ",".join(f"{r.get('name', r['address'])}:{r['port']}={r['target']}" for r in routes(policy))
+
+
+def mappings(values, *, resolve=False):
+    """Pin named endpoints once. Reserve all explicit IPs before assigning virtual IPs."""
+    require(isinstance(values, (list, tuple)) and 1 <= len(values) <= MAX_ROUTES,
+            f"每次启动支持 1 到 {MAX_ROUTES} 个 TCP 服务。")
+    cache = {}
+    table = [launch_mapping(value, cache) if resolve else mapping(value) for value in values]
+    reserved = {r["address"] for r in table if "name" not in r}
+    addresses = {}
+    seen = set()
+    pool = (f"10.0.2.{n}" for n in range(2, 255) if n != 15 and f"10.0.2.{n}" not in reserved)
+    for r in table:
+        if name := r.get("name"):
+            if name not in addresses:
+                addresses[name] = next(pool)
+            r["address"] = addresses[name]
+        key = r["address"], r["port"]
+        require(key not in seen, "同一个应用地址和端口只能映射一次。")
+        seen.add(key)
+    return table[0] if len(table) == 1 else dict(routes=table)
+
+
+def pinned(value):
+    require(isinstance(value, str))
+    return mappings(value.split(","))
+
+
+def boot_record(table):
+    """Only guest-visible addresses, ports and names enter fw_cfg."""
+    out = bytearray(b"\xffBR2" + bytes([len(table)])) if len(table) > 1 else bytearray()
+    for route in table:
+        name = route.get("name", "").encode("ascii")
+        out.extend(socket.inet_aton(route["address"]) + route["port"].to_bytes(2, "big"))
+        if len(table) > 1:
+            out.append(len(name))
+        out.extend(name)
+    return bytes(out)
 
 
 def mapping(value):
@@ -90,8 +137,13 @@ def mapping(value):
 
 
 def check_policy(policy):
-    require(isinstance(policy, dict) and type(policy.get("port")) is int)
-    require(mapping(specification(policy)) == policy)
+    require(isinstance(policy, dict))
+    table = routes(policy)
+    require(isinstance(table, list) and 1 <= len(table) <= MAX_ROUTES)
+    for r in table:
+        require(isinstance(r, dict) and type(r.get("port")) is int
+                and isinstance(r.get("target"), str) and isinstance(r.get("address"), str))
+    require(pinned(specification(policy)) == policy)
 
 
 def packet(kind, stream, data=b""):
@@ -104,7 +156,8 @@ def error_number(code):
 
 
 class Stream:
-    def __init__(self):
+    def __init__(self, stats):
+        self.stats = stats
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setblocking(False)
         self.output = bytearray()
@@ -113,10 +166,17 @@ class Stream:
         self.connected = self.fin = self.fin_sent = self.eof = self.closing = False
 
 
-def serve(channel, target):
-    """Nonblocking per-stream windows bound both sides of the byte stream."""
-    counts = dict.fromkeys(COUNTS, 0)
+def totals(usage):
+    return {key: sum(r[key] for r in usage) for key in COUNTS}
+
+
+def serve(channel, targets):
+    """Only a bounded slot number can select an entry in this immutable table."""
+    require(1 <= len(targets) <= MAX_ROUTES)
+    usage = [dict.fromkeys(COUNTS, 0) for _ in targets]
     streams = {}
+    # Keep the slot until CLOSE even if an asynchronous connect failed.
+    active = {}
     incoming, outgoing = bytearray(), bytearray()
     channel.setblocking(False)
 
@@ -126,19 +186,27 @@ def serve(channel, target):
 
     def fail(key, code):
         outgoing.extend(packet(ERROR, key, NUMBER.pack(error_number(code))))
-        counts["failed"] += 1
+        stats = streams[key].stats if key in streams else active[key]
+        stats["failed"] += 1
         close(key)
 
     def receive(kind, key, data):
         if kind == OPEN:
-            require(not data and key and key not in streams)
-            counts["attempts"] += 1
+            if len(targets) == 1:
+                require(not data)
+                slot = 0
+            else:
+                require(len(data) == 1 and data[0] < len(targets))
+                slot = data[0]
+            require(key and key not in streams and key not in active and len(active) < LIMIT)
+            active[key] = usage[slot]
+            usage[slot]["attempts"] += 1
             if len(streams) >= LIMIT:
                 fail(key, errno.ECONNREFUSED)
                 return
             try:
-                streams[key] = item = Stream()
-                code = item.sock.connect_ex(target)
+                streams[key] = item = Stream(usage[slot])
+                code = item.sock.connect_ex(targets[slot])
             except OSError as error:
                 fail(key, error.errno)
                 return
@@ -146,8 +214,8 @@ def serve(channel, target):
                 fail(key, code)
             return
         if kind == CLOSE:
-            require(not data)
-            counts["closed"] += 1
+            require(not data and key in active)
+            active.pop(key)["closed"] += 1
         item = streams.get(key)
         if not item:
             return  # A failed connect or reset may cross a final close.
@@ -216,7 +284,7 @@ def serve(channel, target):
                             if code:
                                 fail(key, code)
                                 continue
-                            counts["connected"] += 1
+                            item.stats["connected"] += 1
                             item.connected = True
                             outgoing.extend(packet(CONNECTED, key))
                         if item.output:
@@ -225,7 +293,7 @@ def serve(channel, target):
                                 fail(key, errno.EPIPE)
                                 continue
                             del item.output[:n]
-                            counts["sent"] += n
+                            item.stats["sent"] += n
                             outgoing.extend(packet(CREDIT, key, NUMBER.pack(n)))
                     if not item.output:
                         if item.closing:
@@ -239,7 +307,7 @@ def serve(channel, target):
                         if data:
                             outgoing.extend(packet(DATA, key, data))
                             item.credit -= len(data)
-                            counts["received"] += len(data)
+                            item.stats["received"] += len(data)
                         else:
                             item.eof = True
                             outgoing.extend(packet(FIN, key))
@@ -252,7 +320,9 @@ def serve(channel, target):
     finally:
         for key in list(streams):
             close(key)
-    return counts
+    if len(targets) == 1:
+        return usage[0]
+    return dict(**totals(usage), routes=usage)
 
 
 @contextmanager
@@ -262,13 +332,13 @@ def broker(command, folder, package):
         yield None
         return
     check_policy(policy)
-    require(mapping(os.environ.get("BNDROID_APK_TCP")) == policy and package.get("boot_identity_sha256")
+    require(pinned(os.environ.get("BNDROID_APK_TCP")) == policy and package.get("boot_identity_sha256")
             and package.get("screen") in ("window", "capture") and not package.get("temporary_contacts"),
             "TCP 目标与本次授权不一致。")
     addr = folder / "tcp.sock"
     config = folder / "endpoint"
-    config.write_bytes(socket.inet_aton(policy["address"]) + policy["port"].to_bytes(2, "big")
-                       + policy.get("name", "").encode("ascii"))
+    table = routes(policy)
+    config.write_bytes(boot_record(table))
     result = {}
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(addr))
@@ -280,7 +350,7 @@ def broker(command, folder, package):
         descriptor = listener.fileno()
         # Use a minimal environment and inherit only the private listener.
         worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()),
-                                   str(descriptor), policy["target"]], pass_fds=(descriptor,),
+                                   str(descriptor), *(r["target"] for r in table)], pass_fds=(descriptor,),
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env={})
         try:
             yield result
@@ -295,56 +365,71 @@ def broker(command, folder, package):
                     result.update(json.loads(output))
 
 
-def guest_counts(text, package):
-    policy = package.get("tcp")
-    records = [line for line in text.splitlines() if line.startswith("APK_TCP_")]
-    if policy is None:
-        require(not records)
-        return None
-    check_policy(policy)
-    require(len(records) == 2 and records[0] ==
-            f"APK_TCP_READY address={policy['address']} port={policy['port']} queues=2")
-    require(re.fullmatch("APK_TCP_END " + " ".join(key + r"=[0-9]+" for key in COUNTS), records[1]))
-    require(not package.get("temporary_contacts") and package.get("boot_identity_sha256")
-            and package.get("screen") in ("capture", "window"))
-    grant, = re.findall(r"^LINUX_APK_LOOPBACK pid=[0-9]+ allowed=([01])$", text, re.M)
-    require(grant == "1" and text.index(records[0]) < text.index("LINUX_APK_LOOPBACK ")
-            < text.index(records[1]) < text.index("LINUX_POLL_OK "))
-    counts = {k: int(v) for k, v in (item.split("=") for item in records[1].split()[1:])}
+def read_counts(line, prefix):
+    require(re.fullmatch(re.escape(prefix) + " ".join(k + r"=[0-9]+" for k in COUNTS), line))
+    counters = {k: int(v) for k, v in (item.split("=") for item in line[len(prefix):].split())}
+    validate_counts(counters)
+    return counters
+
+
+def validate_counts(counts):
+    require(isinstance(counts, dict) and set(counts) == set(COUNTS)
+            and all(type(v) is int and 0 <= v < 2**64 for v in counts.values()))
     require(counts["closed"] == counts["attempts"] >= counts["connected"]
             and counts["failed"] <= counts["attempts"]
             and (counts["connected"] or not (counts["sent"] or counts["received"])))
-    return counts
 
 
-def resolver_counts(text, policy):
-    lines = [s for s in text.splitlines() if s.startswith("APK_RESOLVER")]
-    if not policy or "name" not in policy:
-        require(not lines)
-        return None
-    require(len(lines) == 1)
-    row = re.fullmatch(r"APK_RESOLVER name=(\S+) mapped=([0-9]+) local=([0-9]+) rejected=([0-9]+)", lines[0])
-    require(row and row[1] == policy["name"]
-            and text.index("LINUX_APK_LOOPBACK ") < text.index(lines[0]) < text.index("APK_TCP_END "))
-    return dict(mapped=int(row[2]), local=int(row[3]), rejected=int(row[4]))
+def compare(guest, host):
+    validate_counts(host)
+    require(host["attempts"] == guest["attempts"]
+            and guest["connected"] <= host["connected"] and guest["failed"] <= host["failed"]
+            and guest["sent"] >= host["sent"] and guest["received"] <= host["received"])
 
 
 def proof(text, package, host):
-    guest = guest_counts(text, package)
-    resolver = resolver_counts(text, package.get("tcp"))
-    if guest is None:
-        require(host is None)
+    policy = package.get("tcp")
+    records = [s for s in text.splitlines() if s.startswith(("APK_TCP_", "APK_RESOLVER"))]
+    if policy is None:
+        require(not records and host is None)
         return None
-    require(isinstance(host, dict) and set(host) == set(COUNTS)
-            and all(type(v) is int and v >= 0 for v in host.values()))
-    require(host["attempts"] == host["closed"] == guest["attempts"]
-            and guest["connected"] <= host["connected"] <= host["attempts"]
-            and guest["failed"] <= host["failed"] <= host["attempts"]
-            and guest["sent"] >= host["sent"] and guest["received"] <= host["received"]
-            and (host["connected"] or not (host["sent"] or host["received"])))
-    result = dict(policy=package["tcp"], guest=guest, host=host)
-    if resolver is not None:
-        result["resolver"] = resolver
+    check_policy(policy)
+    require(not package.get("temporary_contacts") and package.get("boot_identity_sha256")
+            and package.get("screen") in ("capture", "window"))
+    table = routes(policy)
+    multi = len(table) > 1
+    if multi:
+        expected = [f"APK_TCP_READY routes={len(table)} queues=2"]
+        expected.extend(f"APK_TCP_ROUTE index={i} address={r['address']} port={r['port']} name={r.get('name', '-')}"
+                        for i, r in enumerate(table))
+    else:
+        expected = [f"APK_TCP_READY address={policy['address']} port={policy['port']} queues=2"]
+    names = any("name" in r for r in table)
+    size = len(expected) + int(names) + (len(table) if multi else 0) + 1
+    require(len(records) == size and records[:len(expected)] == expected)
+    grants = re.findall(r"^LINUX_APK_LOOPBACK pid=[0-9]+ allowed=([01])$", text, re.M)
+    require(grants == ["1"] and text.index(expected[-1]) < text.index("LINUX_APK_LOOPBACK ")
+            < text.index(records[len(expected)]) <= text.index(records[-1]) < text.index("LINUX_POLL_OK "))
+    guest = read_counts(records[-1], "APK_TCP_END ")
+    require(isinstance(host, dict))
+    actual = dict(host)
+    usage = actual.pop("routes", None) if multi else None
+    compare(guest, actual)
+    result = dict(policy=policy, guest=guest, host=actual)
+    if names:
+        row = re.fullmatch(r"APK_RESOLVER name=(\S+) mapped=([0-9]+) local=([0-9]+) rejected=([0-9]+)",
+                           records[len(expected)])
+        require(row and row[1] == ("*" if multi else policy["name"]))
+        result["resolver"] = dict(mapped=int(row[2]), local=int(row[3]), rejected=int(row[4]))
+    if multi:
+        require(isinstance(usage, list) and len(usage) == len(table))
+        by_route = []
+        for i, (spec, counts) in enumerate(zip(table, usage)):
+            reported = read_counts(records[len(expected) + int(names) + i], f"APK_TCP_USAGE index={i} ")
+            compare(reported, counts)
+            by_route.append(dict(policy=spec, guest=reported, host=counts))
+        require(totals(usage) == actual and totals([r["guest"] for r in by_route]) == guest)
+        result["routes"] = by_route
     return result
 
 
@@ -352,4 +437,4 @@ if __name__ == "__main__":
     with socket.socket(fileno=int(sys.argv[1])) as server:
         connection, _ = server.accept()
     with connection:
-        print(json.dumps(serve(connection, endpoint(sys.argv[2]))))
+        print(json.dumps(serve(connection, tuple(endpoint(arg) for arg in sys.argv[2:]))))

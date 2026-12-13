@@ -67,7 +67,7 @@ def check_source(receipt, package):
     current = receipt.get("apk", {}).get("cacerts")
     if "tcp" not in package:
         require("cacerts" not in package)
-    elif current is None and "cacerts" not in package and "name" not in package["tcp"]:
+    elif current is None and "cacerts" not in package and not {"name", "routes"}.intersection(package["tcp"]):
         require(not any(k.startswith(PREFIX) for k in receipt["files"]))
     else:
         require(complete(receipt) and package.get("cacerts") == current)

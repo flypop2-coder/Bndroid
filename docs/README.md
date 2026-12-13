@@ -21,7 +21,7 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Feature APKs and the four-APK bill splitter](milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
 - [Automatic APKS selection for API 36, arm64, density and locale](milestones/androidbox/APK_BINDING.md#indexed-apks)
 - [Single-device APKS, XAPK and APKM archives](milestones/androidbox/APK_BINDING.md#single-device-archives)
-- [Host names and HTTPS](milestones/androidbox/APK_BINDING.md#host-names-and-https), [local message board](milestones/androidbox/APK_PREVIEW.md#local-message-board) and [one optional TCP service](milestones/androidbox/APK_BINDING.md#one-tcp-service)
+- [Host names and HTTPS](milestones/androidbox/APK_BINDING.md#host-names-and-https), [local message board](milestones/androidbox/APK_PREVIEW.md#local-message-board) and [multiple TCP services](milestones/androidbox/APK_BINDING.md#multiple-services)
 - [Application-local IPv4 and IPv6 streams](milestones/androidbox/APK_BINDING.md#process-private-loopback)
 - [Third-party OpenCalc and interaction scripts](milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts)
 - [Whitepaper](../WHITEPAPER.md)

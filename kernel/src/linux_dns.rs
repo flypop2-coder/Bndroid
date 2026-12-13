@@ -1,5 +1,5 @@
 //! Session-local Bionic dnsproxyd getaddrinfo replies. Only the configured
-//! name and localhost can resolve. No guest string is sent to a host resolver.
+//! names and localhost can resolve. No guest string is sent to a host resolver.
 use alloc::vec::Vec;
 
 pub const MAX_NAME: usize = 253;
@@ -14,6 +14,7 @@ pub fn valid_name(name: &[u8]) -> bool {
     !name.is_empty()
         && name.len() <= MAX_NAME
         && name.contains(&b'.')
+        && !name.ends_with(b".localhost")
         && name.iter().all(|b| !b.is_ascii_uppercase())
         && name
             .rsplit(|b| *b == b'.')
@@ -25,6 +26,97 @@ pub fn valid_name(name: &[u8]) -> bool {
                 && s[s.len() - 1] != b'-'
                 && s.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
         })
+}
+
+pub const MAX_ROUTES: usize = 16;
+pub const MAX_POLICY_BYTES: usize = 5 + MAX_ROUTES * (7 + MAX_NAME);
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Route<'a> {
+    pub ip: [u8; 4],
+    pub port: u16,
+    pub name: &'a [u8],
+}
+
+#[derive(Debug)]
+pub struct Routes<'a> {
+    entries: [Route<'a>; MAX_ROUTES],
+    count: usize,
+}
+
+impl<'a> Routes<'a> {
+    pub const fn empty() -> Self {
+        Self {
+            entries: [Route {
+                ip: [0; 4],
+                port: 0,
+                name: b"",
+            }; MAX_ROUTES],
+            count: 0,
+        }
+    }
+    pub fn entries(&self) -> &[Route<'a>] {
+        &self.entries[..self.count]
+    }
+
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, i64> {
+        let mut result = Self::empty();
+        // 0xff cannot be the first byte of a legacy unicast address.
+        if let Some(body) = bytes.strip_prefix(b"\xffBR2") {
+            let (&count, mut rest) = body.split_first().ok_or(22)?;
+            if !(2..=MAX_ROUTES).contains(&(count as usize)) {
+                return Err(22);
+            }
+            for _ in 0..count {
+                let n = 7 + *rest.get(6).ok_or(22)? as usize;
+                let entry = rest.get(..n).ok_or(22)?;
+                result.push(Route {
+                    ip: entry[..4].try_into().unwrap(),
+                    port: u16::from_be_bytes([entry[4], entry[5]]),
+                    name: &entry[7..],
+                })?;
+                rest = &rest[n..];
+            }
+            if !rest.is_empty() {
+                return Err(22);
+            }
+        } else {
+            if bytes.len() < 6 {
+                return Err(22);
+            }
+            result.push(Route {
+                ip: bytes[..4].try_into().unwrap(),
+                port: u16::from_be_bytes([bytes[4], bytes[5]]),
+                name: &bytes[6..],
+            })?;
+        }
+        Ok(result)
+    }
+    pub fn push(&mut self, route: Route<'a>) -> Result<(), i64> {
+        let Route { ip, port, name } = route;
+        if self.count >= MAX_ROUTES
+            || port == 0
+            || ip[0] == 0
+            || ip[0] == 127
+            || ip[0] >= 224
+            || ip == [10, 0, 2, 15]
+            || (!name.is_empty() && !valid_name(name))
+        {
+            return Err(22);
+        }
+        for old in self.entries() {
+            // No duplicate socket, no aliased names and no different
+            // addresses for the same DNS name on different ports.
+            if (ip == old.ip && (port == old.port || name != old.name))
+                || (!name.is_empty() && old.name == name && ip != old.ip)
+            {
+                return Err(22);
+            }
+        }
+        self.entries[self.count] = route;
+        self.count += 1;
+        Ok(())
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,12 +207,19 @@ fn add(out: &mut Vec<u8>, q: &Query<'_>, ip: &[u8], canonical: bool) {
     }
 }
 
-fn resolve(bytes: &[u8], name: &[u8], mapped: &[u8; 4], out: &mut Vec<u8>) -> Result<Answer, u32> {
+fn resolve(bytes: &[u8], routes: &Routes<'_>, out: &mut Vec<u8>) -> Result<Answer, u32> {
     let q = query(bytes)?;
     let local = q.name.eq_ignore_ascii_case("localhost");
-    if !local && (name.is_empty() || !q.name.as_bytes().eq_ignore_ascii_case(name)) {
-        return Err(NONAME);
-    }
+    let mapped = if local {
+        [127, 0, 0, 1]
+    } else {
+        routes
+            .entries()
+            .iter()
+            .find(|r| !r.name.is_empty() && q.name.as_bytes().eq_ignore_ascii_case(r.name))
+            .ok_or(NONAME)?
+            .ip
+    };
     if q.family == 10 && !local {
         return Err(7);
     }
@@ -131,12 +230,7 @@ fn resolve(bytes: &[u8], name: &[u8], mapped: &[u8; 4], out: &mut Vec<u8>) -> Re
         add(out, &q, &v6, true);
     }
     if q.family != 10 {
-        add(
-            out,
-            &q,
-            if local { &[127, 0, 0, 1] } else { mapped },
-            !local || q.family == 2,
-        );
+        add(out, &q, &mapped, !local || q.family == 2);
     }
     out.extend_from_slice(&0u32.to_be_bytes());
     Ok(if local { Answer::Local } else { Answer::Mapped })
@@ -145,8 +239,7 @@ fn resolve(bytes: &[u8], name: &[u8], mapped: &[u8; 4], out: &mut Vec<u8>) -> Re
 pub fn write(
     state: &mut crate::linux_control::State,
     bytes: &[u8],
-    name: &[u8],
-    ip: &[u8; 4],
+    routes: &Routes<'_>,
 ) -> Result<Option<Answer>, i64> {
     if state.response.is_some() {
         return Err(32);
@@ -166,7 +259,7 @@ pub fn write(
     };
     let mut out = Vec::new();
     out.try_reserve_exact(MAX_NAME + 128).map_err(|_| 12)?;
-    let result = resolve(request, name, ip, &mut out).unwrap_or_else(|code| {
+    let result = resolve(request, routes, &mut out).unwrap_or_else(|code| {
         out.extend_from_slice(b"401\0");
         out.extend_from_slice(&code.to_be_bytes());
         Answer::Rejected
@@ -179,25 +272,24 @@ pub fn write(
 mod tests {
     use super::*;
     use crate::linux_control::State;
-    const IP: [u8; 4] = [10, 0, 2, 2];
+    fn board() -> Routes<'static> {
+        Routes::parse(b"\x0a\x00\x02\x02\x01\xbbboard.bndroid.test").unwrap()
+    }
     const NAME: &[u8] = b"board.bndroid.test";
 
     fn reply(query: &[u8]) -> (Answer, Vec<u8>) {
         let mut state = State::default();
-        let answer = write(&mut state, query, NAME, &IP).unwrap().unwrap();
+        let answer = write(&mut state, query, &board()).unwrap().unwrap();
         (answer, state.response.unwrap())
     }
 
     #[test]
     fn libc_framing_supports_split_requests_and_canonical_names() {
         let mut state = State::default();
-        assert_eq!(
-            write(&mut state, b"getaddrinfo BoArD.", NAME, &IP),
-            Ok(None)
-        );
+        assert_eq!(write(&mut state, b"getaddrinfo BoArD.", &board()), Ok(None));
         assert!(state.response.is_none());
         assert_eq!(
-            write(&mut state, b"bndroid.test. 443 1026 0 1 0 0\0", NAME, &IP),
+            write(&mut state, b"bndroid.test. 443 1026 0 1 0 0\0", &board()),
             Ok(Some(Answer::Mapped))
         );
         let bytes = state.response.as_ref().unwrap();
@@ -211,7 +303,7 @@ mod tests {
         );
         assert_eq!(&bytes[44..48], &19u32.to_be_bytes());
         assert_eq!(&bytes[48..], b"BoArD.bndroid.test\0\0\0\0\0");
-        assert_eq!(write(&mut state, b"other", NAME, &IP), Err(32));
+        assert_eq!(write(&mut state, b"other", &board()), Err(32));
     }
 
     #[test]
@@ -250,6 +342,65 @@ mod tests {
     }
 
     #[test]
+    fn route_table_enforces_name_and_endpoint_uniqueness() {
+        let policy = b"\xffBR2\x02\x0a\0\x02\x02\x01\xbb\x06a.test\x0a\0\x02\x03\x01\xbb\x06b.test";
+        for i in 0..policy.len() {
+            assert!(Routes::parse(&policy[..i]).is_err());
+        }
+        let mut extra = policy.to_vec();
+        extra.push(0);
+        assert!(Routes::parse(&extra).is_err());
+        let mut routes = Routes::parse(policy).unwrap();
+        let mut state = State::default();
+        assert_eq!(
+            write(&mut state, b"getaddrinfo B.TEST 443 0 2 1 6 0\0", &routes),
+            Ok(Some(Answer::Mapped))
+        );
+        assert_eq!(state.response.unwrap()[32..36], [10, 0, 2, 3]);
+        let second = routes.entries()[1];
+        assert_eq!(routes.push(second), Err(22));
+        assert_eq!(
+            routes.push(Route {
+                port: 8443,
+                ..second
+            }),
+            Ok(())
+        );
+        assert_eq!(
+            routes.push(Route {
+                ip: [10, 0, 2, 4],
+                ..second
+            }),
+            Err(22)
+        );
+        assert_eq!(
+            routes.push(Route {
+                name: b"a.test",
+                port: 80,
+                ..second
+            }),
+            Err(22)
+        );
+        assert_eq!(
+            routes.push(Route {
+                name: b"",
+                port: 80,
+                ..second
+            }),
+            Err(22)
+        );
+        for i in 3..MAX_ROUTES {
+            routes
+                .push(Route {
+                    port: i as u16,
+                    ..second
+                })
+                .unwrap();
+        }
+        assert_eq!(routes.push(Route { port: 20, ..second }), Err(22));
+    }
+
+    #[test]
     fn bounded_records_and_boot_names() {
         assert!(valid_name(NAME));
         for bad in [
@@ -268,8 +419,8 @@ mod tests {
             assert!(!valid_name(bad.as_bytes()));
         }
         let mut state = State::default();
-        assert_eq!(write(&mut state, b"x\0y", NAME, &IP), Err(22));
-        assert_eq!(write(&mut state, &[5; MAX_REQUEST + 1], NAME, &IP), Err(90));
+        assert_eq!(write(&mut state, b"x\0y", &board()), Err(22));
+        assert_eq!(write(&mut state, &[5; MAX_REQUEST + 1], &board()), Err(90));
         assert!(state.request.is_empty());
     }
 }

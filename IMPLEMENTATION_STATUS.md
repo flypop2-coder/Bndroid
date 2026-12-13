@@ -2,6 +2,46 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Multiple Android services and byte counts — December 13, 2026
+
+A trusted APK declaring INTERNET can use [up to 16 TCP mappings](docs/milestones/androidbox/APK_BINDING.md#multiple-services)
+across eight simultaneous streams. A name uses one address across
+different ports. Distinct names can use the same port. A separate
+host process accepts a slot number for each connection and retains
+the numeric destinations. The kernel checks the address and port
+before opening a stream. The Android netstats service now returns
+[mapped stream bytes](docs/milestones/androidbox/APK_BINDING.md#traffic-accounting)
+for the attached app's UID and the single-app session.
+
+In Android 16 on QEMU with HVF, [message board v3](docs/milestones/androidbox/APK_MATRIX.md#https-redirect-and-android-traffic-counts)
+sent a message and followed an HTTPS redirect to a second local
+service in `check.Dp2i0Q`. Three TLS 1.3 connections closed successfully.
+The final app and device TrafficStats values matched the guest and
+host totals of 2,576 bytes sent and 5,284 received. The capture
+checked the server receipt and UTF-8 reply across three screenshots.
+
+With no mapping, Counter in `check.VWCH9P` reported zero bytes, used
+private IPv4 and IPv6 loopback, registered and released two default
+network callbacks and completed its 13-screen flow. Both guests
+exited with zero unsupported system calls, bad addresses and live
+native handles. Both temporary disks were released. XR flags remain
+unavailable. Neither run used a public endpoint. ConnectivityManager
+still reports no active network. General routing and UDP remain open.
+
+Formatting, 510 kernel tests, strict Clippy and 241 Python tests passed.
+The host tests cover two simultaneous connections, cross-service
+isolation, invalid slots and mismatched traffic records.
+
+```sh
+cargo fmt -p bndroid-kernel -- --check
+cargo test -p bndroid-kernel --lib --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint
+cargo clippy -p bndroid-kernel --lib --tests --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint -- -D warnings
+python3 -m unittest discover -s scripts -p 'test_*.py'
+./Bndroid.command --demo relay --capture
+./Bndroid.command --demo counter --capture
+./Bndroid.command --history
+```
+
 ## Android host names and HTTPS — December 13, 2026
 
 An APK declaring INTERNET can [resolve one configured service name](docs/milestones/androidbox/APK_BINDING.md#host-names-and-https)

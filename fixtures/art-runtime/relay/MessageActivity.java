@@ -2,6 +2,7 @@ package org.bndroid.relay;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.net.TrafficStats;
 import android.util.Log;
 import android.widget.Button;
 import android.widget.EditText;
@@ -24,6 +25,7 @@ public final class MessageActivity extends Activity {
     private Button send, fetch;
     private TextView latest, status, receipt, transport;
     private static final String HOST = "board.bndroid.test";
+    private static final String READER = "read.bndroid.test";
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -54,12 +56,20 @@ public final class MessageActivity extends Activity {
                 int anchors = systemRoots();
                 String reply = exchange(message);
                 Log.i("bndroid-relay", "ANDROID_CA_STORE count=" + anchors);
+                int uid = android.os.Process.myUid();
+                long rx = TrafficStats.getUidRxBytes(uid);
+                long tx = TrafficStats.getUidTxBytes(uid);
+                Log.i("bndroid-relay", "TRAFFIC uid=" + uid + " rx=" + rx + " tx=" + tx
+                        + " total_rx=" + TrafficStats.getTotalRxBytes()
+                        + " total_tx=" + TrafficStats.getTotalTxBytes());
                 int split = reply.indexOf('\n');
                 if (split < 1 || !reply.substring(0, split).matches("[0-9a-f]{8}"))
                     throw new IOException("Invalid receipt");
                 runOnUiThread(() -> {
                     if (!finishRequest()) return;
-                    transport.setText(HOST + "  ·  HTTPS  ·  系统证书 " + anchors + " 张");
+                    transport.setText((message == null ? HOST + "  →  " + READER : HOST)
+                            + "\n本次应用流量    发送 " + tx + " B    接收 " + rx + " B"
+                            + "\nHTTPS    ·    系统证书 " + anchors + " 张");
                     receipt.setText("回执  " + reply.substring(0, split));
                     if (message == null) {
                         latest.setText(reply.substring(split + 1));
@@ -107,7 +117,7 @@ public final class MessageActivity extends Activity {
             client.setConnectTimeout(8000);
             client.setReadTimeout(8000);
             client.setUseCaches(false);
-            client.setInstanceFollowRedirects(false);
+            client.setInstanceFollowRedirects(message == null);
             client.setRequestProperty("Connection", "close");
             if (message != null) {
                 byte[] body = message.getBytes(StandardCharsets.UTF_8);
@@ -121,8 +131,11 @@ public final class MessageActivity extends Activity {
             }
             if (client.getResponseCode() != HttpsURLConnection.HTTP_OK)
                 throw new IOException("HTTP " + client.getResponseCode());
+            String host = client.getURL().getHost();
+            if (!(message == null ? READER : HOST).equals(host))
+                throw new IOException("Unexpected reply host");
             Log.i("bndroid-relay", "HTTPS_OK method=" + client.getRequestMethod()
-                    + " cipher=" + client.getCipherSuite());
+                    + " host=" + host + " cipher=" + client.getCipherSuite());
             try (InputStream in = client.getInputStream()) {
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 byte[] chunk = new byte[1024];

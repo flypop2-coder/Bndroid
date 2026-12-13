@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 
 #define OK(expr) ((expr) == STATUS_OK)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
@@ -648,9 +649,18 @@ static binder_status_t statistics(transaction_code_t code, const AParcel *in, AP
         TRY(AParcel_writeInt32(out, 0));
         return AParcel_writeInt32(out, 0);
     }
+    // One app per boot. UID and total stats both exclude private loopback.
+    // The transport counts stream bytes, including TLS framing. IP packet
+    // counts are unsupported once a stream has carried bytes.
+    const int get_app_traffic = 0x424e5453;
+    int64_t bytes[2] = {0, 0};
+    if (prctl(get_app_traffic, (unsigned long)bytes, 0UL, 0UL, 0UL))
+        return STATUS_FAILED_TRANSACTION;
     TRY(AParcel_writeInt32(out, 36));
-    for (int i = 0; i < 4; ++i)
-        TRY(AParcel_writeInt64(out, 0));
+    for (int i = 0; i < 2; ++i) {
+        TRY(AParcel_writeInt64(out, bytes[i]));
+        TRY(AParcel_writeInt64(out, bytes[i] ? -1 : 0));
+    }
     return STATUS_OK;
 }
 

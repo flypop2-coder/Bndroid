@@ -428,11 +428,11 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if notes and (info["package"] != "org.bndroid.notes" or info["launcher"] != "org.bndroid.notes.NoteActivity"):
         raise ValueError("Unexpected notebook entry point")
     if "BNDROID_APK_TCP" in os.environ:
-        from android_tcp import mapping
+        from android_tcp import pinned
         if (not local or not info.get("screen") or info.get("temporary_contacts") or
                 not re.search(r"^uses-permission: name='android\.permission\.INTERNET'", badging, re.M)):
             raise ValueError("TCP 转发仅供声明 INTERNET 的本地窗口应用使用，不能同时导入通讯录。")
-        info["tcp"] = mapping(os.environ["BNDROID_APK_TCP"])
+        info["tcp"] = pinned(os.environ["BNDROID_APK_TCP"])
     info.update(installation_sizes(data, libraries, splits))
     info.update(selection)
     info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes and not os.environ.get("BNDROID_APK_PROFILE"),

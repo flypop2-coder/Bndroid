@@ -372,6 +372,29 @@ fn prctl(registers: &[u64; 31]) -> u64 {
         bndroid_kernel::linux_apk::SET_APP_LOOPBACK if registers[3..5] == [0; 2] => {
             crate::process::set_app_loopback(registers[1], registers[2]).unwrap_or_else(errno)
         }
+        #[cfg(feature = "apk-runtime")]
+        bndroid_kernel::linux_apk::GET_APP_TRAFFIC if registers[2..5] == [0; 3] => {
+            let Some(profile) = crate::process::linux_security_profile(None) else {
+                return errno(1);
+            };
+            if !bndroid_kernel::linux_apk::is_manager((
+                profile,
+                crate::process::linux_current_credentials(),
+            )) {
+                return errno(1);
+            }
+            #[cfg(feature = "apk-tcp")]
+            let bytes = bndroid_kernel::linux_poll::with(|h| {
+                let stats = h.bridge_counts();
+                let mut snapshot = [0u8; 16];
+                snapshot[..8].copy_from_slice(&stats.received.to_le_bytes());
+                snapshot[8..].copy_from_slice(&stats.sent.to_le_bytes());
+                snapshot
+            });
+            #[cfg(not(feature = "apk-tcp"))]
+            let bytes = [0u8; 16];
+            copy_out(registers[1], &bytes)
+        }
         55 if registers[1] & !1 == 0 && registers[2..5] == [0; 3] => {
             crate::process::linux_tagged_addresses(Some(registers[1] != 0));
             0

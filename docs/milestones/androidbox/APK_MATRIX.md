@@ -142,6 +142,27 @@ binaries and two launch policies. The new 320 MiB kernel SHA-256 is
 The new 352 MiB kernel SHA-256 is
 `4d25c3bbfad9bf1edf6802c07c4565afc590b578722a5b3b96d38066a4a1f537`.
 
+## HTTPS redirect and Android traffic counts
+
+[Message board](APK_PREVIEW.md#local-message-board) v3
+(`org.bndroid.relay`, min SDK 30, target 36) completed a POST, GET
+and automatic cross-host redirect with HttpsURLConnection in
+`check.Dp2i0Q`. The two local services checked the SNI name and Host
+header. The second returned the stored UTF-8 text for the receipt
+issued by the first.
+All three connections negotiated TLS 1.3. AndroidCAStore contained
+143 roots. The demo trusted a separate ephemeral issuer for both names.
+
+| Service | HTTP results | Android bytes sent | Android bytes received |
+| --- | --- | ---: | ---: |
+| board.bndroid.test | POST 200, GET 302 | 1,759 | 3,017 |
+| read.bndroid.test | GET 200 | 817 | 2,267 |
+| TrafficStats, kernel and host totals | 3 connections closed | 2,576 | 5,284 |
+
+These counts belong to this capture. TLS framing and receipts can
+vary between runs. The guest rejected both lookups for an unlisted
+name. This run used only IPv4 services on the Mac.
+
 ## HTTPS on a temporary server
 
 [Message board](APK_PREVIEW.md#local-message-board) v2

@@ -111,6 +111,8 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if "HTTPS redirect" in checks:
+        return "跨域 HTTPS 与流量核对"
     if "HTTPS" in checks:
         return "HTTPS 留言与读回"
     if "TCP exchange" in checks:
@@ -150,10 +152,13 @@ def element(row, latest):
     brief = " · ".join([row["abi"], mode, f'版本 {row["version"]}'])
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
     if tcp := row.get("tcp"):
-        policy = tcp["policy"]
-        details += (f" · TCP {policy.get('name', policy['address'])}:{policy['port']} → {policy['target']}"
-                    f" · 已连接 {tcp['guest']['connected']} 次 · 发送 {tcp['host']['sent']} B"
-                    f" · 接收 {tcp['guest']['received']} B")
+        for service in tcp.get("routes", [tcp]):
+            policy = service["policy"]
+            details += (f" · TCP {policy.get('name', policy['address'])}:{policy['port']} → {policy['target']}"
+                        f" · 已连接 {service['guest']['connected']} 次 · 发送 {service['host']['sent']} B"
+                        f" · 接收 {service['guest']['received']} B")
+            if service["host"].get("failed"):
+                details += f" · 失败 {service['host']['failed']} 次"
         if row.get("tls"):
             details += " · " + " / ".join(row["tls"])
         if resolver := tcp.get("resolver"):

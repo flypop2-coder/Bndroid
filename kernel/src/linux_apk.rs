@@ -19,22 +19,27 @@ const PREFIX: [&[u8]; 6] = [
 /// a live application description table can receive the one-shot decision.
 pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
 
-pub fn authorize_loopback(
-    manager: (usize, Credentials),
-    target: (usize, Credentials),
-    decision: &mut Option<bool>,
-    value: u64,
-) -> Result<(), i64> {
-    if manager
-        != (
+/// Manager-only snapshot of this boot's application stream counters.
+pub const GET_APP_TRAFFIC: u64 = 0x424e5453;
+
+pub fn is_manager(caller: (usize, Credentials)) -> bool {
+    caller
+        == (
             MANAGER,
             Credentials {
                 uid: 1001,
                 gid: 1001,
             },
         )
-        || target != (APPLICATION, Credentials::APPLICATION)
-    {
+}
+
+pub fn authorize_loopback(
+    manager: (usize, Credentials),
+    target: (usize, Credentials),
+    decision: &mut Option<bool>,
+    value: u64,
+) -> Result<(), i64> {
+    if !is_manager(manager) || target != (APPLICATION, Credentials::APPLICATION) {
         return Err(1);
     }
     if value > 1 {
@@ -238,7 +243,9 @@ mod tests {
         let manager = (MANAGER, profiles()[MANAGER].credentials);
         let app = (APPLICATION, Credentials::APPLICATION);
         let mut decision = None;
+        assert!(is_manager(manager));
         for caller in [app, (MANAGER, app.1), (4, manager.1)] {
+            assert!(!is_manager(caller));
             assert_eq!(authorize_loopback(caller, app, &mut decision, 1), Err(1));
         }
         for target in [manager, (APPLICATION, manager.1), (4, app.1)] {

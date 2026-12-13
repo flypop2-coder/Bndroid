@@ -854,6 +854,11 @@ def execute(artifacts, mode, timeout, package, files):
         try:
             result = tcp_proof(text, package, tcp_host)
             if result:
+                for r in result.get("routes", []):
+                    policy = r["policy"]
+                    print(f"  {policy.get('name', policy['address'])}:{policy['port']}  "
+                          f"连接 {r['host']['connected']} 次，发送 {r['host']['sent']} 字节，"
+                          f"接收 {r['guest']['received']} 字节，失败 {r['host']['failed']} 次。", flush=True)
                 print(f"TCP 转发结束。已连接 {tcp_host['connected']} 次，发送 {tcp_host['sent']} 字节，"
                       f"接收 {result['guest']['received']} 字节。", flush=True)
         except (ValueError, KeyError, TypeError) as error:

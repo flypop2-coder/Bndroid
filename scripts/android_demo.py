@@ -47,7 +47,7 @@ HINTS = {
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
     "notes": "保存后点「查找版本」，搜索关键词或留空查看全部，选择结果会替换当前草稿。轻点编辑框或按 F3 打开触摸键盘，点「英」切换中文。F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，可切换大小两组增量。选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
-    "relay": "编辑留言后点击「发送」，再点「读回」从本机临时服务取回。退出后临时服务停止。",
+    "relay": "编辑留言后点「发送」，再点「读回」。应用会跳转到第二个本机服务，显示原文、回执和本次流量。",
     "apk": "仅限你信任的签名 APK 和分包。依赖其他系统服务的应用可能无法启动。",
 }
 
@@ -383,11 +383,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             if "android.permission.INTERNET" not in info["permissions"]:
                 raise ValueError("应用没有声明 INTERNET，无法启用 TCP 转发。")
             env.pop("BNDROID_APK_STATIC_LAUNCH", None)
-            from android_tcp import launch_mapping, specification
-            policy = launch_mapping(tcp)
+            from android_tcp import mappings, routes, specification
+            policy = mappings([tcp] if isinstance(tcp, str) else tcp, resolve=True)
             env["BNDROID_APK_TCP"] = specification(policy)
-            print(f"仅向此应用开放 {policy.get('name', policy['address'])}:{policy['port']} → {policy['target']}。"
-                  "应用可读写该服务，连接记录会保留在本机。")
+            print("本次应用可读写以下 TCP 服务，连接记录会保留在本机。")
+            for route in routes(policy):
+                print(f"  {route.get('name', route['address'])}:{route['port']} → {route['target']}")
         if temporary_contacts:
             if "android.permission.READ_CONTACTS" not in info["permissions"]:
                 raise ValueError("应用没有声明读取联系人权限，无法启用临时通讯录。")
@@ -507,9 +508,10 @@ Bndroid  ·  Android 应用快速上手
   无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
   --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
   该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
-  默认离线。选 17 可体验本地留言板，使用本机临时 HTTPS 服务。
+  默认离线。选 17 可体验本地留言板，两个临时 HTTPS 服务随演示退出而停止。
   给自己的应用加 --tcp 10.0.2.2:8080=127.0.0.1:8080 可访问本机指定服务。
   域名可用 --tcp api.example.com:443，启动前固定一个公网 IPv4。内网服务请用域名:端口=IP:端口。
+  可重复使用 --tcp 指定至多 16 个服务，跨域跳转也要指定目标。
   应用需声明 INTERNET。仅连接可信服务，不提供通用联网、相机、GPU 或 Google Play 服务。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
@@ -588,7 +590,8 @@ def main():
     parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
     parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
-    parser.add_argument("--tcp", metavar="HOST:PORT[=IP:PORT]", help="只允许本地 APK 访问一个指定 TCP 服务")
+    parser.add_argument("--tcp", action="append", metavar="HOST:PORT[=IP:PORT]",
+                        help="为本地 APK 添加一个指定 TCP 服务，可重复使用，最多 16 个")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")

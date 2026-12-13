@@ -353,8 +353,9 @@ Choose 17 or run the first command below. Wait for the signed
 [Android client](../../../fixtures/art-runtime/relay/MessageActivity.java)
 to appear, edit the sample message and press 发送. The server assigns an
 eight-character receipt. Change the draft without sending it, then press
-读回. The dark panel shows the stored message and its receipt. F12 ends
-the guest and the server. Use sample text because screenshots and
+读回. The dark panel shows the original message and receipt. The footer
+shows both service names and cumulative app traffic. F12 ends the guest
+and both services. Use sample text because screenshots and
 application logs may remain on disk.
 
 ```sh
@@ -362,24 +363,28 @@ application logs may remain on disk.
 ./Bndroid.command --demo relay --capture
 ```
 
-The [launcher](../../../scripts/android_relay.py) creates a temporary
-HTTPS service bound to a random local port on 127.0.0.1. The APK opens
-`https://board.bndroid.test/message` over [one TCP mapping](APK_BINDING.md#one-tcp-service).
-The demo uses the local `openssl` command to generate a new key and
-certificate chain for each run. Only the public test CA is packaged in
-the signed demo. Its application policy limits trust in this CA to the
-board's exact name and disallows cleartext traffic. The service holds
-one UTF-8 message in memory and stops at the end of the session.
-This example contacts no public server and needs no public DNS lookup.
+The [launcher](../../../scripts/android_relay.py) starts two HTTPS
+services on random ports on 127.0.0.1. Android reaches each service
+through its own [TCP mapping](APK_BINDING.md#multiple-services). The
+demo uses the local `openssl` command to create a temporary issuer
+and a server certificate covering both names. Only the public issuer
+certificate enters the APK. The app trusts that issuer for the two
+exact names and disables cleartext traffic. The services share one
+UTF-8 message in memory. No request leaves the Mac.
 
-The capture sends 你好，Bndroid, checks the receipt against a random
-value issued for this run, reads the message over a second connection
-and checks the text on the Android screen. The launcher compares the
-HTTP methods, server contents, negotiated TLS versions, Android trust
-store count and connection totals. It saves the initial frame, receipt,
-final reply and a small `relay.json` record. The offline history rechecks
-these against the signed install, kernel resolver counters and app logs. This separate capture does not change
-the default suite.
+Sending posts the text to `https://board.bndroid.test/message`.
+Reading uses GET at the same URL. The server replies with a 302 redirect
+to `https://read.bndroid.test/messages/<receipt>`. Android follows
+the redirect automatically. Each service requires its own TLS SNI
+name and HTTP Host header.
+
+The capture sends 你好，Bndroid and checks the issued receipt and
+returned text on screen. It compares the three requests, TLS versions,
+system certificate count and [TrafficStats](APK_BINDING.md#traffic-accounting)
+with the app, kernel and host records. The initial frame, receipt and
+final reply are saved as screenshots. The `relay.json` file records the
+receipt and server events for offline replay in the local history.
+This optional capture runs separately from the default suite.
 
 ## Temporary address book
 

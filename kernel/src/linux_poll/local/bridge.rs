@@ -1,8 +1,9 @@
-//! Outbound stream transport. The guest receives one virtual IPv4 endpoint
-//! at boot. Only the host broker knows which actual service it maps to.
+//! Outbound stream transport. The guest receives virtual IPv4 endpoints
+//! at boot. Only the host broker knows their actual service addresses.
 //! Open-description IDs are never reused, even after a descriptor is closed.
 use super::inet::{IPV4, IPV6};
 use super::{ERR, Endpoint, HUP, Hub, IN, LOCAL_CAPACITY, OUT, RDHUP, VecDeque};
+use crate::linux_dns::{MAX_ROUTES, Routes};
 use alloc::vec::Vec;
 
 pub const HEADER: usize = 16;
@@ -27,13 +28,14 @@ pub struct Counters {
     pub closed: u64,
 }
 pub struct Bridge {
-    route: Option<([u8; 4], u16)>,
+    routes: Routes<'static>,
+    totals: [Counters; MAX_ROUTES],
     streams: Vec<Stream>,
     cursor: usize,
-    counts: Counters,
 }
 struct Stream {
     id: u64,
+    route: usize,
     opening: bool,
     connected: bool,
     closing: bool,
@@ -56,17 +58,17 @@ impl Endpoint {
 impl Bridge {
     pub(crate) const fn new() -> Self {
         Self {
-            route: None,
+            routes: Routes::empty(),
             streams: Vec::new(),
             cursor: 0,
-            counts: Counters {
+            totals: [Counters {
                 attempts: 0,
                 connected: 0,
                 failed: 0,
                 sent: 0,
                 received: 0,
                 closed: 0,
-            },
+            }; MAX_ROUTES],
         }
     }
     fn stream(&self, id: u64) -> Result<&Stream, i64> {
@@ -158,37 +160,54 @@ pub fn frame_size(header: &[u8]) -> Result<usize, i64> {
 }
 
 impl Hub {
-    pub fn bridge_configure(&mut self, ip: [u8; 4], port: u16) -> Result<(), i64> {
-        if self.bridge.route.is_some()
-            || port == 0
-            || ip[0] == 0
-            || ip[0] == 127
-            || ip[0] >= 224
-            || ip == [10, 0, 2, 15]
-        {
+    #[cfg(test)]
+    fn bridge_configure(&mut self, ip: [u8; 4], port: u16) -> Result<(), i64> {
+        let mut routes = Routes::empty();
+        routes.push(crate::linux_dns::Route {
+            ip,
+            port,
+            name: b"",
+        })?;
+        self.bridge_install(routes)
+    }
+    pub fn bridge_install(&mut self, routes: Routes<'static>) -> Result<(), i64> {
+        if !self.bridge.routes.entries().is_empty() || routes.entries().is_empty() {
             return Err(22);
         }
-        self.bridge.route = Some((ip, port));
+        self.bridge.routes = routes;
         Ok(())
+    }
+    pub fn bridge_routes(&self) -> &Routes<'static> {
+        &self.bridge.routes
+    }
+    pub fn bridge_totals(&self) -> &[Counters] {
+        &self.bridge.totals[..self.bridge.routes.entries().len()]
     }
 
     pub fn bridge_connect(&mut self, id: u64, addr: &[u8]) -> Result<(), i64> {
-        let (ip, port) = self.bridge.route.ok_or(101)?;
         let domain = self.tcp_domain(id)?;
-        if addr.get(..2) != Some(&domain.to_le_bytes())
-            || addr.get(2..4) != Some(&port.to_be_bytes())
-        {
+        if addr.get(..2) != Some(&domain.to_le_bytes()) {
             return Err(101);
         }
-        match domain {
-            IPV4 if addr.len() >= 16 && addr[4..8] == ip => {}
+        let ip: [u8; 4] = match domain {
+            IPV4 if addr.len() >= 16 => addr[4..8].try_into().unwrap(),
             IPV6 if addr.len() >= 28
                 && addr[8..18] == [0; 10]
                 && addr[18..20] == [255; 2]
-                && addr[20..24] == ip
-                && addr[24..28] == [0; 4] => {}
+                && addr[24..28] == [0; 4] =>
+            {
+                addr[20..24].try_into().unwrap()
+            }
             _ => return Err(101),
-        }
+        };
+        let port = u16::from_be_bytes([addr[2], addr[3]]);
+        let route = self
+            .bridge
+            .routes
+            .entries()
+            .iter()
+            .position(|r| r.ip == ip && r.port == port)
+            .ok_or(101)?;
         if let Ok(s) = self.bridge.stream(id) {
             return Err(if s.connected {
                 106
@@ -207,6 +226,7 @@ impl Hub {
         self.route(id, ip, port)?;
         self.bridge.streams.push(Stream {
             id,
+            route,
             output,
             opening: true,
             connected: false,
@@ -229,10 +249,19 @@ impl Hub {
         Ok(s.connected)
     }
     pub fn bridge_counts(&self) -> Counters {
-        self.bridge.counts
+        let mut sum = Counters::default();
+        for c in self.bridge_totals() {
+            sum.attempts += c.attempts;
+            sum.connected += c.connected;
+            sum.failed += c.failed;
+            sum.sent += c.sent;
+            sum.received += c.received;
+            sum.closed += c.closed;
+        }
+        sum
     }
     pub fn bridge_abort(&mut self) {
-        self.bridge.route = None;
+        self.bridge.routes = Routes::empty();
         for i in 0..self.bridge.streams.len() {
             let s = &mut self.bridge.streams[i];
             s.failed = true;
@@ -255,16 +284,21 @@ impl Hub {
             let id = self.bridge.streams[i].id;
             let available = self.local(id).map_or(0, |s| s.room());
             let s = &mut self.bridge.streams[i];
+            let route = s.route;
             let mut size = 0;
             let kind = if s.closing && (s.output.is_empty() || s.failed) {
                 self.bridge.streams.swap_remove(i);
-                self.bridge.counts.closed += 1;
+                self.bridge.totals[route].closed += 1;
                 CLOSE
             } else if s.failed {
                 continue;
             } else if s.opening {
                 s.opening = false;
-                self.bridge.counts.attempts += 1;
+                self.bridge.totals[route].attempts += 1;
+                if self.bridge.routes.entries().len() > 1 {
+                    buf[HEADER] = route as u8;
+                    size = 1;
+                }
                 OPEN
             } else if !s.connected {
                 continue;
@@ -280,7 +314,7 @@ impl Hub {
                     *byte = s.output.pop_front().unwrap();
                 }
                 s.credit -= size;
-                self.bridge.counts.sent += size as u64;
+                self.bridge.totals[route].sent += size as u64;
                 self.notify(id, OUT);
                 DATA
             } else if s.finish && !s.fin_sent && s.output.is_empty() {
@@ -310,10 +344,11 @@ impl Hub {
         if s.failed || s.closing && buf[3] != CREDIT && buf[3] != ERROR {
             return Ok(());
         }
+        let route = s.route;
         match buf[3] {
             CONNECTED if !s.opening && !s.connected => {
                 s.connected = true;
-                self.bridge.counts.connected += 1;
+                self.bridge.totals[route].connected += 1;
                 self.stats.connects += 1;
                 self.notify(id, OUT);
             }
@@ -324,7 +359,7 @@ impl Hub {
                 }
                 s.failed = true;
                 s.error = error;
-                self.bridge.counts.failed += 1;
+                self.bridge.totals[route].failed += 1;
                 self.notify(id, IN | OUT | ERR | HUP | RDHUP);
             }
             CREDIT if s.connected => {
@@ -343,7 +378,7 @@ impl Hub {
                 if !entry.shut_read {
                     entry.bytes.extend(data);
                 }
-                self.bridge.counts.received += data.len() as u64;
+                self.bridge.totals[route].received += data.len() as u64;
                 self.notify(id, IN);
             }
             FIN if s.connected && !s.read_eof => {
@@ -388,6 +423,45 @@ mod tests {
         assert!(send(&mut h, OPEN, id).is_empty());
         assert_eq!(h.mask_using(id, |_| 0), Ok(0));
         (h, id)
+    }
+
+    #[test]
+    fn multiple_destinations_keep_incoming_bytes_and_totals_separate() {
+        let mut h = Hub::new();
+        let table = Routes::parse(
+            b"\xffBR2\x02\x0a\0\x02\x02\x1f\x90\x06a.test\x0a\0\x02\x03\x1f\x90\x06b.test",
+        )
+        .unwrap();
+        h.bridge_install(table).unwrap();
+        let a = h.tcp(1, IPV4).unwrap();
+        let b = h.tcp(1, IPV4).unwrap();
+        let mut second = DEST;
+        second[7] = 3;
+        h.bridge_connect(a, &DEST).unwrap();
+        h.bridge_connect(b, &second).unwrap();
+        assert_eq!(send(&mut h, OPEN, a), [0]);
+        assert_eq!(send(&mut h, OPEN, b), [1]);
+        for (id, body) in [(b, &b"two"[..]), (a, &b"1"[..])] {
+            receive(&mut h, CONNECTED, id, &[]).unwrap();
+            receive(&mut h, DATA, id, body).unwrap();
+        }
+        let mut data = [0; 4];
+        assert_eq!(h.peek_local(a, &mut data), Ok(Some(1)));
+        assert_eq!(data[0], b'1');
+        h.close(a);
+        send(&mut h, CLOSE, a);
+        assert_eq!(h.peek_local(b, &mut data), Ok(Some(3)));
+        assert_eq!(&data[..3], b"two");
+        assert_eq!(h.write_local(b, b"second"), Ok(Some(6)));
+        assert_eq!(send(&mut h, DATA, b), b"second");
+        h.close(b);
+        send(&mut h, CLOSE, b);
+        assert_eq!(h.bridge_totals()[0].received, 1);
+        assert_eq!(h.bridge_totals()[1].received, 3);
+        assert_eq!(h.bridge_totals()[0].sent, 0);
+        assert_eq!(h.bridge_totals()[1].sent, 6);
+        assert_eq!(h.bridge_counts().received, 4);
+        assert_eq!(h.bridge_counts().closed, 2);
     }
 
     #[test]

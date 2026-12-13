@@ -204,7 +204,7 @@ static binder_status_t callback(AIBinder *binder, transaction_code_t code, const
     if (m->pkg.name) {
         // Only this manager can set the one-shot decision on this attached
         // process. The kernel permits private loopback and, only in a
-        // mapped boot, the single endpoint selected by the launcher.
+        // mapped boot, the endpoints selected by the launcher.
         const int set_app_loopback = 0x424e4c50;
         if (bndroid_app_begin_bind(m->sequence, (uintptr_t)m->application) != 0 ||
             prctl(set_app_loopback, (unsigned long)state[1], (unsigned long)m->pkg.catalog.loopback, 0UL, 0UL) ||

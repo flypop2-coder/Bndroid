@@ -496,12 +496,13 @@ can query ConnectivityManager and see the actual disconnected state.
 There are no active Android networks, external interfaces, routes or proxies.
 The optional [TCP mapping](#one-tcp-service) operates at the socket layer
 and does not register a network with ConnectivityManager.
-TrafficStats counts no external traffic and excludes local streams.
+TrafficStats excludes private loopback and reports [mapped stream bytes](#traffic-accounting).
+Sessions without a mapping return zero.
 The app may register up to 16 simultaneous default network callbacks.
 Each listener retains its Binder identities and an Android NetworkRequest
 with a fresh request ID. An exact release drops only the corresponding
 entry. All entries expire on process teardown. There is no transition
-to connected, active network request or external socket route.
+to connected or active network request.
 
 The Counter checks a declared normal permission, queries current and
 legacy network APIs and registers and releases two callbacks. The Notes
@@ -578,30 +579,57 @@ Use a disposable test service without sensitive data. Do not expose
 administrative ports. A saved profile can contain data from earlier
 sessions. The launcher rejects temporary contacts and vCards together
 with this option. Logs and reports retain the chosen endpoints and byte
-counts. The guest sees only the guest endpoint.
+counts. The guest sees only its virtual endpoints.
+
+## Multiple services
+
+Repeat `--tcp` for each endpoint used by the application, including
+redirects and separate asset servers. The following example assumes
+two development services on the Mac. Both appear on port 443 in
+Android. Configure each service with the matching TLS host name.
+
+```sh
+./Bndroid.command --apk /path/to/trusted.apk \
+  --tcp api.example.test:443=127.0.0.1:8443 \
+  --tcp static.example.test:443=127.0.0.1:9443
+```
+
+There are up to 16 mappings. Each distinct name receives a virtual
+IPv4 address starting at 10.0.2.2, skipping the guest's 10.0.2.15
+address and all explicitly mapped IPs. Multiple ports on one name
+share its address. The launcher rejects duplicate guest endpoints.
+Unknown names and unlisted ports fail locally. Private loopback
+continues to work independently.
 
 The launcher checks the manifest and verifies the install before boot.
 The [kernel socket layer](../../../kernel/src/linux_poll/local/bridge.rs)
-also requires the normal manager grant at socket creation. In the
-`apk-tcp` build the first six bytes of the boot record select a single IPv4
-address and port. An optional ASCII name occupies the remaining bytes. Matching IPv4-mapped IPv6 connects also work on dual-stack
-sockets. Private loopback remains separate. A [virtio console](../../../kernel/src/linux_tcp.rs)
-carries bounded records with stream IDs and no destination field.
-The [host process](../../../scripts/android_tcp.py) connects only to the
-preselected target. QEMU still runs with `-nic none`. Normal launches
-omit this console, policy and helper process.
+also requires the normal manager grant at socket creation. In an
+`apk-tcp` boot with one route, six bytes identify the guest IPv4 address
+and port in network order, followed by the optional ASCII name. A
+multi-route boot uses the marker `ff 42 52 32`, a one-byte count,
+then one record per slot. Each record has the same six address bytes,
+a one-byte name length and that many name bytes. The kernel validates
+the entire table before publication. Matching IPv4-mapped IPv6
+connections also work on dual-stack sockets.
+
+A [virtio console](../../../kernel/src/linux_tcp.rs) carries bounded
+records with stream IDs. The [host process](../../../scripts/android_tcp.py)
+connects only to preselected numeric targets. QEMU still runs with
+`-nic none`. Normal launches omit this console, policy and helper process.
 
 The private BN1 stream header is 16 bytes. It contains the three ASCII
 bytes BN1, a one-byte kind, a little-endian 64-bit open-description ID
-and a little-endian 32-bit body size. OPEN (1), CONNECTED (2), FIN (5)
-and CLOSE (6) have no body. DATA (3) contains raw stream bytes.
+and a little-endian 32-bit body size. OPEN (1) has an empty body for
+one mapping or a single zero-based slot byte for multiple mappings.
+The stream retains its slot until close. CONNECTED (2), FIN (5) and
+CLOSE (6) have no body. DATA (3) contains raw stream bytes.
 CREDIT (4) and ERROR (7) carry one little-endian 32-bit window increment
-or Linux errno. The host rejects an OPEN with a payload. The guest
+or Linux errno. The host rejects out-of-range slots. The guest
 reassembles split records and ignores late replies to a closed ID.
 Both sides discard the channel on invalid framing. This protocol is
 private to the optional console and adds no Android syscall numbers.
 
-At most eight simultaneous streams can use the mapping. Each direction
+The guest shares eight simultaneous streams across all mappings. Each direction
 uses a 16 KiB flow-control window and up to 4,080 data bytes per record.
 The bridge implements blocking and nonblocking connection completion,
 poll readiness, SO_ERROR, backpressure, half-close and EOF. The host
@@ -609,6 +637,24 @@ limits connection attempts to ten seconds each. The offline report
 compares the guest's permission, policy, connection and byte counters
 with the host record. Closed sockets may leave data in flight.
 A verified mapping with no traffic does not establish an exchange.
+
+## Traffic accounting
+
+The app manager's Android netstats service reads one kernel snapshot
+per query through a private `GET_APP_TRAFFIC` prctl. The kernel checks
+the manager profile and credentials. Binder checks the caller UID for
+per-UID queries. The current guest runs a single Android app, so the
+device and app byte totals refer to the same streams. The counters
+include TLS records and exclude private loopback, DNS lookups and
+virtio headers. They count outgoing stream bytes submitted by the
+kernel and incoming bytes accepted into the guest. There is no IP
+layer to count packets. Packet counts in each direction return zero
+before transfer and TrafficStats.UNSUPPORTED once bytes are present.
+
+The broker independently counts bytes written to and read from each
+server. The offline report checks every slot and its sum, including
+unused endpoints. It permits bytes in flight at close. The history
+keeps different mapping tables in separate groups.
 
 ## Host names and HTTPS
 
@@ -636,8 +682,8 @@ The mapping controls the destination socket, not the content of requests.
 In the mapped profile Bionic can connect to `/dev/socket/dnsproxyd`
 with the same INTERNET decision as stream creation. The
 [resolver](../../../kernel/src/linux_dns.rs) handles a bounded
-getaddrinfo exchange on the default network. It returns 10.0.2.2 for
-the chosen name and loopback addresses for localhost. All other names
+getaddrinfo exchange on the default network. It returns each configured
+name’s virtual address and loopback addresses for localhost. All other names
 fail locally. The guest cannot initiate a host DNS lookup. The bridge
 still checks the destination port separately. Reverse DNS, UDP, general
 IP routing, discovery and alternate networks are unavailable. Apps
@@ -653,7 +699,7 @@ carries TLS as ordinary stream data. Android handles server validation,
 the application's trust policy, SNI and the encrypted connection. The
 [message board](APK_PREVIEW.md#local-message-board) uses a fresh
 [domain-specific test issuer](../../../fixtures/art-runtime/relay/res/xml/network_security_config.xml)
-and checks the system store separately.
+for both local names and checks the system store separately.
 
 ## Session power and time
 

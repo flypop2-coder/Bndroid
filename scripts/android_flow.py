@@ -166,7 +166,9 @@ def play(qmp, read, grab, deadline, package):
     if read().splitlines().count(plan_record(pid, wire)) != 1:
         raise RuntimeError("本次运行没有确认脚本摘要。")
     for step in range(len(shots) + 1):
-        until = min(deadline, time.monotonic() + 12)
+        # The first HTTPS request can initialize Conscrypt and a redirect
+        # can require another handshake. Keep the overall guest deadline.
+        until = min(deadline, time.monotonic() + (30 if package.get("tcp") else 12))
         stable, since = None, 0
         while time.monotonic() < until:
             text = read().rpartition("\n")[0]
