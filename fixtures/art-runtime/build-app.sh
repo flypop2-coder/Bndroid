@@ -49,7 +49,13 @@ if [[ "${1:-}" == --address || "${1:-}" == --relay ]]; then
   sample="${1#--}"
   SOURCE="$ROOT/fixtures/art-runtime/$sample"
   mkdir -p "$OUT/generated" "$OUT/classes" "$OUT/dex"
-  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/res.zip"
+  resources="$SOURCE/res"
+  if [[ "$sample" == relay ]]; then
+    python3 "$ROOT/scripts/android_relay_tls.py" "$OUT"
+    cp -R "$resources/." "$OUT/relay-res/"
+    resources="$OUT/relay-res"
+  fi
+  "$TOOLS/aapt2" compile --dir "$resources" -o "$OUT/res.zip"
   "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
     --java "$OUT/generated" -I "$ANDROID" "$OUT/res.zip"
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/classes" \

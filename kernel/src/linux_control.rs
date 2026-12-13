@@ -11,9 +11,15 @@ pub enum Kind {
     Context,
     Property,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Stream {
+    Property,
+    #[cfg(feature = "apk-tcp")]
+    Resolver,
+}
 #[derive(Default)]
 pub struct State {
-    pub connected: bool,
+    pub stream: Option<Stream>,
     pub request: Vec<u8>,
     pub response: Option<Vec<u8>>,
     pub read: usize,

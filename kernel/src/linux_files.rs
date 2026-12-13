@@ -66,14 +66,23 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
         socket.target(),
         Target::Control(bndroid_kernel::linux_control::Kind::Property)
     ) {
-        if &path[..end] != b"/dev/socket/property_service" {
-            return Err(2);
-        }
+        use bndroid_kernel::linux_control::Stream;
+        let stream = match &path[..end] {
+            b"/dev/socket/property_service" => Stream::Property,
+            #[cfg(feature = "apk-tcp")]
+            b"/dev/socket/dnsproxyd" => {
+                if !process::with_linux_files(|t| t.loopback == Some(true)) {
+                    return Err(13);
+                }
+                Stream::Resolver
+            }
+            _ => return Err(2),
+        };
         return socket.control().with(|s| {
-            if s.connected {
+            if s.stream.is_some() {
                 return Err(106);
             }
-            s.connected = true;
+            s.stream = Some(stream);
             Ok(0)
         });
     }

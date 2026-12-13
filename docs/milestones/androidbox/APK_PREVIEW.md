@@ -363,17 +363,22 @@ application logs may remain on disk.
 ```
 
 The [launcher](../../../scripts/android_relay.py) creates a temporary
-HTTP service bound to a random local port on 127.0.0.1. The APK uses
-[one TCP mapping](APK_BINDING.md#one-tcp-service) at 10.0.2.2 port 8080.
-No service needs to be installed or started by hand. The service holds
-one UTF-8 message in memory. It stops at the end of the session.
+HTTPS service bound to a random local port on 127.0.0.1. The APK opens
+`https://board.bndroid.test/message` over [one TCP mapping](APK_BINDING.md#one-tcp-service).
+The demo uses the local `openssl` command to generate a new key and
+certificate chain for each run. Only the public test CA is packaged in
+the signed demo. Its application policy limits trust in this CA to the
+board's exact name and disallows cleartext traffic. The service holds
+one UTF-8 message in memory and stops at the end of the session.
+This example contacts no public server and needs no public DNS lookup.
 
 The capture sends 你好，Bndroid, checks the receipt against a random
 value issued for this run, reads the message over a second connection
 and checks the text on the Android screen. The launcher compares the
-HTTP methods, server contents and both TCP byte counts. It saves the
-initial frame, the receipt and the final reply. The offline history
-shows the verified TCP totals. This separate capture does not change
+HTTP methods, server contents, negotiated TLS versions, Android trust
+store count and connection totals. It saves the initial frame, receipt,
+final reply and a small `relay.json` record. The offline history rechecks
+these against the signed install, kernel resolver counters and app logs. This separate capture does not change
 the default suite.
 
 ## Temporary address book

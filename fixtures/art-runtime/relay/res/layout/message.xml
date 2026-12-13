@@ -3,13 +3,13 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="#F2F5F1" android:orientation="vertical" android:padding="24dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="BNDROID    /    HTTP" android:letterSpacing="0.08" android:textStyle="bold"
+        android:text="BNDROID    /    HTTPS" android:letterSpacing="0.08" android:textStyle="bold"
         android:textSize="13sp" android:textColor="#267061" android:layout_marginTop="26dp"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:text="本地留言板" android:textSize="32sp" android:textStyle="bold"
         android:layout_marginTop="8dp" android:textColor="#102F2C"/>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="留言只保留到本次演示结束。" android:textSize="15sp"
+        android:text="加密传输，留言只保留到本次演示结束。" android:textSize="15sp"
         android:layout_marginTop="8dp" android:textColor="#47615C"/>
     <EditText android:id="@+id/draft" android:layout_width="match_parent" android:layout_height="84dp"
         android:layout_marginTop="26dp" android:background="#FFFFFF" android:padding="14dp"
@@ -37,4 +37,7 @@
         <TextView android:id="@+id/receipt" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="12dp" android:textSize="14sp" android:textColor="#B0DBBD"/>
     </LinearLayout>
+    <TextView android:id="@+id/transport" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="board.bndroid.test" android:textSize="13sp" android:textColor="#47615C"
+        android:layout_marginTop="16dp"/>
 </LinearLayout>

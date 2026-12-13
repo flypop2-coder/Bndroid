@@ -95,8 +95,8 @@ digest. The report compares the APEX package mappings logged by the
 staging and application processes before attachment. Each must cover
 the same 23 modules and the same package names.
 The report also verifies the combined digest of all 108 sources and
-their guest paths. The kernel catalog reserves 640 entries in APK
-mode. The archive byte limits and temporary disk size are unchanged.
+their guest paths. The kernel catalog reserves 640 entries for normal APK
+launches and 896 for the optional TCP profile with system certificates. The archive byte limits and temporary disk size are unchanged.
 
 These are factory defaults. There is no runtime flag daemon, server
 override or OTA staging. The phone image has no `android.xr` package
@@ -568,8 +568,9 @@ must connect to 10.0.2.2 port 8080 in this example.
 ./Bndroid.command --apk /path/to/trusted.apk --tcp 10.0.2.2:8080=127.0.0.1:8080
 ```
 
-The syntax is `--tcp guest-ip:port=target-ip:port`. Omitting the equals
-sign and the right side uses the same numeric endpoint on both sides.
+The syntax is `--tcp guest-host:port=target-ip:port`. For a numeric
+guest IP, omitting the equals sign and right side uses the same endpoint
+on both sides. [A name](#host-names-and-https) can also select the endpoint.
 Only grant a service the app may fully read and write. The permission
 covers every request on that connection. The launcher does not filter
 URLs, apply encryption or prevent a service from relaying requests.
@@ -582,8 +583,8 @@ counts. The guest sees only the guest endpoint.
 The launcher checks the manifest and verifies the install before boot.
 The [kernel socket layer](../../../kernel/src/linux_poll/local/bridge.rs)
 also requires the normal manager grant at socket creation. In the
-`apk-tcp` build a six-byte boot record selects a single IPv4 address
-and port. Matching IPv4-mapped IPv6 connects also work on dual-stack
+`apk-tcp` build the first six bytes of the boot record select a single IPv4
+address and port. An optional ASCII name occupies the remaining bytes. Matching IPv4-mapped IPv6 connects also work on dual-stack
 sockets. Private loopback remains separate. A [virtio console](../../../kernel/src/linux_tcp.rs)
 carries bounded records with stream IDs and no destination field.
 The [host process](../../../scripts/android_tcp.py) connects only to the
@@ -609,12 +610,50 @@ compares the guest's permission, policy, connection and byte counters
 with the host record. Closed sockets may leave data in flight.
 A verified mapping with no traffic does not establish an exchange.
 
-DNS, UDP, inbound host connections, general IP routing and automatic
-service discovery are unavailable. Apps that require an active Android
-network may stay offline. The [message board](APK_PREVIEW.md#local-message-board)
-uses Android's HttpURLConnection and a numeric address. Its
-[network security configuration](../../../fixtures/art-runtime/relay/res/xml/network_security_config.xml)
-permits cleartext HTTP only for 10.0.2.2.
+## Host names and HTTPS
+
+A trusted APK can use its normal service name, including for HTTPS.
+Replace the example domain with the host your app uses. The second
+form directs a test name to a local development server. The server
+certificate must match the name in the app's URL and chain to an
+issuer the app trusts.
+
+```sh
+./Bndroid.command --apk /path/to/trusted.apk --tcp api.example.com:443
+./Bndroid.command --apk /path/to/trusted.apk --tcp api.example.test:443=127.0.0.1:8443
+```
+
+With no explicit destination the launcher asks the Mac's resolver for
+the absolute name once and selects the first public unicast IPv4 result.
+It passes the numeric target to the broker. For local and private servers
+use an explicit numeric destination. That form skips the host lookup.
+Names must have at least two ASCII labels. Use the ASCII form of
+internationalized names. The launcher records the normalized name,
+guest address and fixed destination. A single service may still serve
+several sites, and the app can connect to its virtual IP directly.
+The mapping controls the destination socket, not the content of requests.
+
+In the mapped profile Bionic can connect to `/dev/socket/dnsproxyd`
+with the same INTERNET decision as stream creation. The
+[resolver](../../../kernel/src/linux_dns.rs) handles a bounded
+getaddrinfo exchange on the default network. It returns 10.0.2.2 for
+the chosen name and loopback addresses for localhost. All other names
+fail locally. The guest cannot initiate a host DNS lookup. The bridge
+still checks the destination port separately. Reverse DNS, UDP, general
+IP routing, discovery and alternate networks are unavailable. Apps
+that require a connected Android network may stay offline.
+
+The launcher imports the [system CA directory](../../../scripts/android_cacerts.py)
+from the same local factory Conscrypt APEX as the boot jar. It records
+the image, payload, file names, sizes and digests and publishes the
+original read-only files at `/apex/com.android.conscrypt/cacerts` in
+mapped sessions. The phone SDK supplies the roots. There is no import
+from the Mac's keychain or remote certificate update. The transport
+carries TLS as ordinary stream data. Android handles server validation,
+the application's trust policy, SNI and the encrypted connection. The
+[message board](APK_PREVIEW.md#local-message-board) uses a fresh
+[domain-specific test issuer](../../../fixtures/art-runtime/relay/res/xml/network_security_config.xml)
+and checks the system store separately.
 
 ## Session power and time
 

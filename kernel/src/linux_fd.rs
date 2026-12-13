@@ -471,7 +471,7 @@ impl FileRef {
                 h.shutdown_local(self.poll().ok_or(EBADF)?.id, how)
             });
         }
-        if kind == 1 && !self.control().with(|state| state.connected) {
+        if kind == 1 && self.control().with(|state| state.stream.is_none()) {
             return Err(107);
         }
         // The mask belongs to the open description shared by dup and Binder.

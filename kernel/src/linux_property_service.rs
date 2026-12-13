@@ -72,11 +72,19 @@ fn set(name: &str, value: &str) -> Result<(), i64> {
 }
 pub fn write(file: &FileRef, bytes: &[u8]) -> Result<u64, i64> {
     file.control().with(|state| {
-        if !state.connected {
+        let Some(stream) = state.stream else {
             return Err(107);
-        }
+        };
         if file.socket_write_closed() || state.response.is_some() {
             return Err(32);
+        }
+        match stream {
+            #[cfg(feature = "apk-tcp")]
+            bndroid_kernel::linux_control::Stream::Resolver => {
+                crate::linux_tcp::resolve(state, bytes)?;
+                return Ok(bytes.len() as u64);
+            }
+            bndroid_kernel::linux_control::Stream::Property => {}
         }
         if state.request.len() + bytes.len() > 256 {
             return Err(90);
@@ -102,7 +110,7 @@ pub fn recv(file: &FileRef, address: u64, count: u64, flags: u64) -> Result<u64,
         return Err(95);
     }
     file.control().with(|state| {
-        if !state.connected {
+        if state.stream.is_none() {
             return Err(107);
         }
         if file.socket_read_closed() || count == 0 {

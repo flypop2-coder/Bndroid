@@ -2,6 +2,45 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android host names and HTTPS — December 13, 2026
+
+An APK declaring INTERNET can [resolve one configured service name](docs/milestones/androidbox/APK_BINDING.md#host-names-and-https)
+through the standard Bionic getaddrinfo path. A kernel adapter answers
+from the boot record and rejects other names locally. The host broker
+retains a numeric destination for the session. Mapped guests expose
+the local Android SDK's original Conscrypt CA directory. The extractor
+binds the certificate index to the same APEX payload as the boot jar.
+
+With Android 16 and HVF, [message board v2](docs/milestones/androidbox/APK_MATRIX.md#https-on-a-temporary-server)
+completed a POST and a GET in `check.SSNlsk`. Each negotiated TLS 1.3
+with a local server that required the correct SNI name. Android
+reported TLS_AES_256_GCM_SHA384 and 143 system certificates. The
+server used a separate temporary test CA packaged only in this APK.
+The guest resolved the authorized name twice and rejected two other
+lookups. Both sides recorded 1,759 bytes sent by Android and 3,004
+bytes received. Three screens covered the initial state, a fresh
+receipt and the retrieved message.
+
+Without a mapping, unmodified OpenCalc 3.2.1 completed its five-screen
+capture in `check.PapoVy`. The preview and committed result showed 42.
+Both guests exited normally, reported zero unsupported system calls
+and released their temporary disks. XR flags remain unavailable.
+Only the local HTTPS path was exercised. Public DNS selection used
+mocked resolver results in host tests. Public TLS services, multiple
+destinations, Android network registration and UDP remain unverified.
+
+The validation commands below passed 508 kernel tests, strict Clippy,
+236 Python tests, both captures and replay of the two local records.
+
+```sh
+cargo test -p bndroid-kernel --lib --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint
+cargo clippy -p bndroid-kernel --lib --tests --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint -- -D warnings
+python3 -m unittest discover -s scripts -p 'test_*.py'
+./Bndroid.command --demo relay --capture
+./Bndroid.command --demo opencalc --capture
+./Bndroid.command --history
+```
+
 ## Android HTTP over an optional TCP mapping — December 13, 2026
 
 A trusted APK with INTERNET can use [one selected TCP service](docs/milestones/androidbox/APK_BINDING.md#one-tcp-service).

@@ -153,6 +153,8 @@ def inspect(folder, *, pending_summary=None):
         raise ValueError("invalid activity identity")
     from android_aconfig import check_source
     check_source(root["source"], package)
+    from android_cacerts import check_source as check_trust
+    check_trust(root["source"], package)
     text = (folder / "serial.log").read_text(errors="replace")
     mode = package.get("screen") or ("activity" if package.get("activity") else "application")
     status = summary["status"]
@@ -657,6 +659,10 @@ def inspect(folder, *, pending_summary=None):
         tcp = tcp_proof(text, package, summary.get("tcp_host"))
         if tcp:
             checks.append("TCP mapping")
+            if tcp.get("resolver", {}).get("mapped"):
+                checks.append("hostname")
+            if "cacerts" in package:
+                checks.append("factory CAs")
             if tcp["host"]["sent"] and tcp["guest"]["received"]:
                 checks.append("TCP exchange")
         from android_checkpoint import proof as checkpoint_proof
@@ -666,7 +672,8 @@ def inspect(folder, *, pending_summary=None):
     elif "app_files" in summary:
         raise ValueError("failed session cannot commit files")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+    return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
+                app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 manager_sha256=manager_digest,
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),

@@ -249,6 +249,7 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(apk_inputs_complete(receipt))
         receipt["dependencies"] = {path: [] for path in APK_JNI_ENTRYPOINTS}
         self.assertTrue(apk_inputs_complete(receipt))
+        self.assertFalse(apk_inputs_complete(receipt, mapped=True))
         old = dict(receipt, apk=dict(receipt["apk"]))
         del old["apk"]["aconfig"]
         self.assertFalse(apk_inputs_complete(old))

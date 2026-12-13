@@ -11,6 +11,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from android_art_inputs import LIMIT
+import android_cacerts
 from android_aconfig import DESTINATIONS, valid_facts
 
 BASE_SERVICE_JARS = (
@@ -56,7 +57,7 @@ APK_INPUTS = (
 )
 
 
-def apk_inputs_complete(receipt):
+def apk_inputs_complete(receipt, *, mapped=False):
     if not activitythread_inputs_complete(receipt):
         return False
     source = receipt["services"].get("source_image_sha256")
@@ -70,7 +71,8 @@ def apk_inputs_complete(receipt):
             return False
         visited.add(path)
         pending.extend(dependencies[path])
-    return bool(source and valid_facts(receipt.get("apk", {}).get("aconfig"))
+    return bool(source and (not mapped or android_cacerts.complete(receipt))
+                and valid_facts(receipt.get("apk", {}).get("aconfig"))
                 and receipt["apk"].get("source_image_sha256") == source
                 and receipt["apk"].get("inputs") == list(APK_INPUTS)
                 and all(receipt["files"].get(path, {}).get("source_image_sha256") == source

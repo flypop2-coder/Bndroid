@@ -10,7 +10,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import javax.net.ssl.HttpsURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
@@ -18,7 +22,8 @@ import java.nio.charset.StandardCharsets;
 public final class MessageActivity extends Activity {
     private EditText draft;
     private Button send, fetch;
-    private TextView latest, status, receipt;
+    private TextView latest, status, receipt, transport;
+    private static final String HOST = "board.bndroid.test";
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -29,6 +34,7 @@ public final class MessageActivity extends Activity {
         status = findViewById(R.id.status);
         latest = findViewById(R.id.latest);
         receipt = findViewById(R.id.receipt);
+        transport = findViewById(R.id.transport);
         send = findViewById(R.id.send);
         fetch = findViewById(R.id.fetch);
         send.setOnClickListener(v -> request(draft.getText().toString().trim()));
@@ -45,12 +51,15 @@ public final class MessageActivity extends Activity {
         status.setText(message == null ? "正在读回…" : "正在发送…");
         new Thread(() -> {
             try {
+                int anchors = systemRoots();
                 String reply = exchange(message);
+                Log.i("bndroid-relay", "ANDROID_CA_STORE count=" + anchors);
                 int split = reply.indexOf('\n');
                 if (split < 1 || !reply.substring(0, split).matches("[0-9a-f]{8}"))
                     throw new IOException("Invalid receipt");
                 runOnUiThread(() -> {
                     if (!finishRequest()) return;
+                    transport.setText(HOST + "  ·  HTTPS  ·  系统证书 " + anchors + " 张");
                     receipt.setText("回执  " + reply.substring(0, split));
                     if (message == null) {
                         latest.setText(reply.substring(split + 1));
@@ -60,7 +69,7 @@ public final class MessageActivity extends Activity {
                         status.setText("已发送到本机服务");
                     }
                 });
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | GeneralSecurityException | RuntimeException e) {
                 Log.e("bndroid-relay", "Request failed", e);
                 runOnUiThread(() -> {
                     if (finishRequest()) status.setText("连接失败，请检查本机服务后重试");
@@ -76,9 +85,24 @@ public final class MessageActivity extends Activity {
         return true;
     }
 
+    private static int systemRoots() throws GeneralSecurityException, IOException {
+        // The ephemeral board CA belongs to the app's domain policy only.
+        KeyStore store = KeyStore.getInstance("AndroidCAStore");
+        store.load(null);
+        int count = store.size();
+        if (count == 0) throw new IOException("Empty system certificate store");
+        try {
+            InetAddress.getByName("other.bndroid.test");
+            throw new IOException("Unexpected resolver answer");
+        } catch (UnknownHostException expected) {
+            // This name is outside the mapping.
+        }
+        return count;
+    }
+
     private static String exchange(String message) throws IOException {
-        URL endpoint = new URL("http://10.0.2.2:8080/message");
-        HttpURLConnection client = (HttpURLConnection) endpoint.openConnection();
+        URL endpoint = new URL("https://" + HOST + "/message");
+        HttpsURLConnection client = (HttpsURLConnection) endpoint.openConnection();
         try {
             client.setConnectTimeout(8000);
             client.setReadTimeout(8000);
@@ -95,8 +119,10 @@ public final class MessageActivity extends Activity {
                     out.write(body);
                 }
             }
-            if (client.getResponseCode() != HttpURLConnection.HTTP_OK)
+            if (client.getResponseCode() != HttpsURLConnection.HTTP_OK)
                 throw new IOException("HTTP " + client.getResponseCode());
+            Log.i("bndroid-relay", "HTTPS_OK method=" + client.getRequestMethod()
+                    + " cipher=" + client.getCipherSuite());
             try (InputStream in = client.getInputStream()) {
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 byte[] chunk = new byte[1024];

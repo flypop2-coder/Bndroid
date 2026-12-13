@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tempfile
 
+import android_cacerts as trust
 from android_art_inputs import LIMIT
 from android_aconfig import DESTINATIONS, prepare
 from android_framework_inputs import (ACTIVITYTHREAD_JNI_ENTRYPOINTS, APK_INPUTS, APK_JNI_ENTRYPOINTS,
@@ -29,7 +30,7 @@ def main():
     parser.add_argument("--sdk", type=Path, default=Path.home() / "Library/Android/sdk")
     parser.add_argument("--dump-erofs", type=Path, default=Path(shutil.which("dump.erofs") or "/opt/homebrew/opt/erofs-utils/bin/dump.erofs"))
     parser.add_argument("--debugfs", type=Path, default=Path(shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"))
-    parser.add_argument("--include-apk", action="store_true", help="include View JNI, original fonts, factory flags and package policy")
+    parser.add_argument("--include-apk", action="store_true", help="include View JNI, original fonts, factory flags, system CAs and package policy")
     args = parser.parse_args()
     output = args.runtime.resolve()
     receipt = validate_inputs(output)
@@ -43,7 +44,7 @@ def main():
     if activitythread_inputs_complete(receipt):
         require(receipt["activitythread"]["source_image_sha256"] == source_hash,
                 "SDK image changed since ActivityThread extraction")
-        if not args.include_apk or apk_inputs_complete(receipt):
+        if not args.include_apk or apk_inputs_complete(receipt, mapped=True):
             print(f"ACTIVITYTHREAD_INPUTS_ALREADY_COMPLETE path={output}")
             return
     require(args.dump_erofs.is_file() and args.debugfs.is_file(), "erofs-utils and e2fsprogs debugfs are required")
@@ -110,6 +111,14 @@ def main():
         if args.include_apk:
             for path in APK_INPUTS:
                 pull(path)
+            # Read the complete factory directory from the anchored boot APEX.
+            paths = trust.files_in_image(args.debugfs, offline.apexes[trust.MODULE])
+            for path in paths:
+                cert = pull(path).read_bytes()
+                require(cert.count(b"-----BEGIN CERTIFICATE-----") == 1
+                        and cert.count(b"-----END CERTIFICATE-----") == 1, "invalid factory certificate")
+            require(sorted(p for p in files if p.startswith(trust.PREFIX)) == paths,
+                    "unexpected cached certificate")
             # Validate all tables together before switching the cache manifest.
             flags = prepare({dest: pull(path).read_bytes() for path, dest in DESTINATIONS.items()}).facts
             payloads = dict(receipt.get("apk", {}).get("apex_payloads", {}))
@@ -121,17 +130,22 @@ def main():
             source_image_sha256=source_hash, anchors=anchors,
             apex_payloads={module: digest(path) for module, path in offline.apexes.items()},
             acquisition="read-only GPT/liblp, EROFS, bounded APEX ZIP, ext4 debugfs; no mounts or source writes"))
+        if args.include_apk:
+            receipt["apk"]["cacerts"] = trust.facts(receipt)
         receipt["total_bytes"] = total
         receipt["framework"].update(total_files=len(files), total_bytes=total)
         require(activitythread_inputs_complete(receipt), "incomplete ActivityThread JNI dependency graph")
-        require(not args.include_apk or apk_inputs_complete(receipt), "incomplete APK inputs")
+        require(not args.include_apk or apk_inputs_complete(receipt, mapped=True), "incomplete APK inputs")
         staged = output / "art-provenance.activitythread.tmp"
         staged.write_text(json.dumps(receipt, indent=2) + "\n")
         staged.replace(output / "art-provenance.json")
         (output / "framework-inventory.json").write_text(json.dumps(receipt["framework"], indent=2) + "\n")
     print(f"ACTIVITYTHREAD_INPUTS_OK added={len(added)} files={len(files)} bytes={total} path={output}")
     for path in added:
-        print(path)
+        if not path.startswith(trust.PREFIX):
+            print(path)
+    if args.include_apk:
+        print(f"ANDROID_FACTORY_ROOTS count={receipt['apk']['cacerts']['count']}")
 
 
 if __name__ == "__main__":

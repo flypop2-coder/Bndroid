@@ -75,7 +75,7 @@ def environment():
     return env
 
 
-def preflight(env, sdk_demo, counter):
+def preflight(env, sdk_demo, counter, *, relay=False):
     sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
     ndk = Path(env.get("BNDROID_NDK_ROOT") or sdk / "ndk/27.1.12297006")
     image = Path(env.get("BNDROID_ANDROID_IMAGE") or sdk / "system-images/android-36.1/google_apis_playstore/arm64-v8a")
@@ -89,7 +89,9 @@ def preflight(env, sdk_demo, counter):
     required = [sdk / "platforms/android-36/android.jar"]
     receipt = runtime / "art-provenance.json"
     data = json.loads(receipt.read_text()) if receipt.is_file() else {}
-    cached = apk_inputs_complete(data)
+    cached = apk_inputs_complete(data, mapped=relay or bool(env.get("BNDROID_APK_TCP")))
+    if relay and not shutil.which("openssl", path=env["PATH"]):
+        missing.append("openssl")
     if not framework_inputs_complete(data):
         sdk_tools.extend([sdk / "emulator/emulator", sdk / "platform-tools/adb"])
     if sdk_demo or not cached:
@@ -105,8 +107,10 @@ def preflight(env, sdk_demo, counter):
     if cached:
         flags = data["apk"]["aconfig"]
         print(f"框架缓存  已有本地清单，构建时校验文件。含 {flags['flags']:,} 项系统开关默认值。")
+        if relay or env.get("BNDROID_APK_TCP"):
+            print(f"系统证书  已从本地 SDK 提取 {data['apk']['cacerts']['count']} 张，本次启动时校验。")
     elif framework_inputs_complete(data):
-        print("框架缓存  下次启动时会从同一 SDK 镜像补齐应用依赖和系统开关。")
+        print("框架缓存  下次启动时会从同一 SDK 镜像补齐应用依赖、系统开关和根证书。")
     else:
         print("框架缓存  首次运行时从本地 SDK 提取")
     if missing:
@@ -330,8 +334,6 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if tcp is not None:
         if name != "apk" or temporary_contacts or vcard is not None:
             raise ValueError("--tcp 只供本地 APK 使用，不能同时启用临时通讯录。")
-        from android_tcp import mapping
-        policy = mapping(tcp)
     if vcard is not None and name not in ("contacts", "apk"):
         raise ValueError("--vcard 仅适用于原版通讯录或本地 APK。")
     if name == "directory":
@@ -376,12 +378,15 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             if info["issues"] or not info["entries"]:
                 raise ValueError("未找到可直接启动的入口。")
             return
+        component = choose(info, component, interactive)
         if tcp is not None:
             if "android.permission.INTERNET" not in info["permissions"]:
                 raise ValueError("应用没有声明 INTERNET，无法启用 TCP 转发。")
             env.pop("BNDROID_APK_STATIC_LAUNCH", None)
-            env["BNDROID_APK_TCP"] = tcp
-            print(f"仅向此应用开放 {policy['address']}:{policy['port']} → {policy['target']}。"
+            from android_tcp import launch_mapping, specification
+            policy = launch_mapping(tcp)
+            env["BNDROID_APK_TCP"] = specification(policy)
+            print(f"仅向此应用开放 {policy.get('name', policy['address'])}:{policy['port']} → {policy['target']}。"
                   "应用可读写该服务，连接记录会保留在本机。")
         if temporary_contacts:
             if "android.permission.READ_CONTACTS" not in info["permissions"]:
@@ -389,7 +394,6 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             env["BNDROID_APK_TEMPORARY_CONTACTS"] = "1"
             if vcard is None:
                 print("已选择空白临时通讯录。按清单允许读写临时联系人并查询空账户列表。退出后清空，无法访问本机通讯录。")
-        component = choose(info, component, interactive)
         env["BNDROID_APK_SHA256"] = info["apk_sha256"]
         env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
         if flow is not None:
@@ -401,7 +405,8 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             check_identity(plan, info["package"], component or info["default"], info["install_sha256"])
             env["BNDROID_APK_FLOW"] = json.dumps(plan, separators=(",", ":"))
             print(f"已核对安装包与操作脚本，共 {len(plan['steps'])} 步操作。")
-    preflight(env, name in ("paint", "clock", "contacts", "suite", "check"), name in ("counter", "suite", "check"))
+    preflight(env, name in ("paint", "clock", "contacts", "suite", "check"),
+              name in ("counter", "suite", "check"), relay=name == "relay")
     if name == "check":
         return
     RUNS.mkdir(exist_ok=True, parents=True)
@@ -502,8 +507,9 @@ Bndroid  ·  Android 应用快速上手
   无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
   --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
   该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
-  默认离线。选 17 可体验本地留言板，使用本机临时 HTTP 服务。
+  默认离线。选 17 可体验本地留言板，使用本机临时 HTTPS 服务。
   给自己的应用加 --tcp 10.0.2.2:8080=127.0.0.1:8080 可访问本机指定服务。
+  域名可用 --tcp api.example.com:443，启动前固定一个公网 IPv4。内网服务请用域名:端口=IP:端口。
   应用需声明 INTERNET。仅连接可信服务，不提供通用联网、相机、GPU 或 Google Play 服务。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
@@ -544,7 +550,7 @@ def menu():
         print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
         print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
         print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
-        print(" 17  本地留言板      向临时 HTTP 服务发送留言并读回")
+        print(" 17  本地留言板      向临时 HTTPS 服务发送留言并读回")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -582,7 +588,7 @@ def main():
     parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
     parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
-    parser.add_argument("--tcp", metavar="IP:PORT[=IP:PORT]", help="只允许本地 APK 访问一个指定 TCP 服务")
+    parser.add_argument("--tcp", metavar="HOST:PORT[=IP:PORT]", help="只允许本地 APK 访问一个指定 TCP 服务")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")

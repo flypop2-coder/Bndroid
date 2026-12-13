@@ -48,6 +48,9 @@ def collect(directory):
                 import android_address
                 if android_address.demo_capture(row, receipt):
                     android_address.verify(row, receipt, log)
+                import android_relay
+                if android_relay.capture(row, receipt):
+                    android_relay.verify(row, receipt, json.loads((path / "relay.json").read_text()), log)
             stamp = datetime.fromtimestamp(summary.stat().st_mtime, timezone.utc)
             row["recorded"] = stamp.isoformat(timespec="microseconds")
             row["shots"] = sorted(receipt["screenshots"]) if row["mode"] == "capture" and row["status"] == PASS else []
@@ -77,7 +80,7 @@ def index(rows, skipped):
                                           "framework_sha256", "build", "locale", "timezone")) + (
             row.get("flow_sha256"), (row.get("aconfig") or {}).get("files_sha256"),
             (row.get("app_files") or {}).get("slot"),
-            json.dumps(row.get("tcp_policy"), sort_keys=True),
+            json.dumps(row.get("tcp_policy"), sort_keys=True), (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
         if identity in groups:
@@ -108,6 +111,8 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if "HTTPS" in checks:
+        return "HTTPS 留言与读回"
     if "TCP exchange" in checks:
         return "TCP 双向传输"
     if "typed-input" in checks:
@@ -146,9 +151,15 @@ def element(row, latest):
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
     if tcp := row.get("tcp"):
         policy = tcp["policy"]
-        details += (f" · TCP {policy['address']}:{policy['port']} → {policy['target']}"
+        details += (f" · TCP {policy.get('name', policy['address'])}:{policy['port']} → {policy['target']}"
                     f" · 已连接 {tcp['guest']['connected']} 次 · 发送 {tcp['host']['sent']} B"
                     f" · 接收 {tcp['guest']['received']} B")
+        if row.get("tls"):
+            details += " · " + " / ".join(row["tls"])
+        if resolver := tcp.get("resolver"):
+            details += f" · 域名命中 {resolver['mapped']} 次 · 拒绝 {resolver['rejected']} 次"
+        if roots := row.get("cacerts"):
+            details += f" · 系统证书 {roots['count']} 张"
     if state := row.get("app_files"):
         details += f" · 本地存档 {state['slot'][:8]} · 已保存 {state['output']['generation']} 次"
     if row.get("temporary_contacts"):

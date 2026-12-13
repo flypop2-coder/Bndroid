@@ -36,10 +36,51 @@ def endpoint(value):
     return ip, int(port)
 
 
+def hostname(value):
+    name = value.lower()
+    require(value.isascii() and 1 <= len(name) <= 253 and "." in name
+            and any(ch.isalpha() for ch in name.rsplit(".", 1)[1])
+            and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in name.split("."))
+            and not name.endswith(".localhost"), "请输入完整域名，例如 api.example.com。")
+    return name
+
+
+def launch_mapping(value):
+    """Resolve a user-entered DNS target exactly once, before starting a guest."""
+    require(isinstance(value, str), "TCP 目标无效。")
+    left, sep, _ = value.partition("=")
+    name, colon, port = left.partition(":")
+    if sep or not colon or not re.search("[a-zA-Z]", name):
+        return mapping(value)
+    name = hostname(name)
+    _, port = endpoint(f"10.0.2.2:{port}")
+    # Resolve an absolute name to avoid appending local search domains.
+    try:
+        addresses = socket.getaddrinfo(name + ".", port, socket.AF_INET, socket.SOCK_STREAM)
+    except socket.gaierror as error:
+        raise ValueError(f"主机无法解析 {name}，请检查域名或指定 IPv4 目标。") from error
+    for *_, (ip, _) in addresses:
+        address = ipaddress.IPv4Address(ip)
+        if address.is_global and not address.is_multicast:
+            return mapping(f"{name}:{port}={ip}:{port}")
+    raise ValueError("没有可用的公网 IPv4 地址。访问本地服务时请明确指定目标 IP 和端口。")
+
+
+def specification(policy):
+    return f"{policy.get('name', policy.get('address'))}:{policy['port']}={policy.get('target')}"
+
+
 def mapping(value):
-    """The host can map a virtual address or pass through a numeric target."""
+    """Parse a pinned policy without performing any network lookup."""
     require(isinstance(value, str), "TCP 目标无效。")
     guest, sep, target = value.partition("=")
+    host, colon, service = guest.partition(":")
+    if re.search("[a-zA-Z]", host):
+        name = hostname(host)
+        require(sep and colon, "域名需要先固定到 IPv4 地址。")
+        ip, port = endpoint("10.0.2.2:" + service)
+        endpoint(target)
+        return dict(address=ip, port=port, target=target, name=name)
     ip, port = endpoint(guest)
     require(not ip.startswith("127.") and ip != "10.0.2.15",
             "请使用虚拟机可访问的地址，例如 10.0.2.2:8080=127.0.0.1:8080。")
@@ -50,7 +91,7 @@ def mapping(value):
 
 def check_policy(policy):
     require(isinstance(policy, dict) and type(policy.get("port")) is int)
-    require(mapping(f"{policy.get('address')}:{policy['port']}={policy.get('target')}") == policy)
+    require(mapping(specification(policy)) == policy)
 
 
 def packet(kind, stream, data=b""):
@@ -226,7 +267,8 @@ def broker(command, folder, package):
             "TCP 目标与本次授权不一致。")
     addr = folder / "tcp.sock"
     config = folder / "endpoint"
-    config.write_bytes(socket.inet_aton(policy["address"]) + policy["port"].to_bytes(2, "big"))
+    config.write_bytes(socket.inet_aton(policy["address"]) + policy["port"].to_bytes(2, "big")
+                       + policy.get("name", "").encode("ascii"))
     result = {}
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         listener.bind(str(addr))
@@ -275,8 +317,21 @@ def guest_counts(text, package):
     return counts
 
 
+def resolver_counts(text, policy):
+    lines = [s for s in text.splitlines() if s.startswith("APK_RESOLVER")]
+    if not policy or "name" not in policy:
+        require(not lines)
+        return None
+    require(len(lines) == 1)
+    row = re.fullmatch(r"APK_RESOLVER name=(\S+) mapped=([0-9]+) local=([0-9]+) rejected=([0-9]+)", lines[0])
+    require(row and row[1] == policy["name"]
+            and text.index("LINUX_APK_LOOPBACK ") < text.index(lines[0]) < text.index("APK_TCP_END "))
+    return dict(mapped=int(row[2]), local=int(row[3]), rejected=int(row[4]))
+
+
 def proof(text, package, host):
     guest = guest_counts(text, package)
+    resolver = resolver_counts(text, package.get("tcp"))
     if guest is None:
         require(host is None)
         return None
@@ -287,7 +342,10 @@ def proof(text, package, host):
             and guest["failed"] <= host["failed"] <= host["attempts"]
             and guest["sent"] >= host["sent"] and guest["received"] <= host["received"]
             and (host["connected"] or not (host["sent"] or host["received"])))
-    return dict(policy=package["tcp"], guest=guest, host=host)
+    result = dict(policy=package["tcp"], guest=guest, host=host)
+    if resolver is not None:
+        result["resolver"] = resolver
+    return result
 
 
 if __name__ == "__main__":

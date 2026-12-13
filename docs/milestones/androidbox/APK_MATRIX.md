@@ -142,7 +142,21 @@ binaries and two launch policies. The new 320 MiB kernel SHA-256 is
 The new 352 MiB kernel SHA-256 is
 `4d25c3bbfad9bf1edf6802c07c4565afc590b578722a5b3b96d38066a4a1f537`.
 
-## Local HTTP outside the suite
+## HTTPS on a temporary server
+
+[Message board](APK_PREVIEW.md#local-message-board) v2
+(`org.bndroid.relay`, min SDK 30, target 36) used Android's
+HttpsURLConnection with [a pinned host name](APK_BINDING.md#host-names-and-https).
+In `check.SSNlsk` the service negotiated TLS 1.3 for both POST and GET.
+Android reported TLS_AES_256_GCM_SHA384. The signed APK trusted its
+own temporary issuer only for board.bndroid.test. AndroidCAStore
+separately enumerated all 143 factory roots. The kernel recorded
+two permitted lookups and rejected two lookups for another name.
+The screenshot and service records agreed on the receipt and UTF-8
+message. This verifies a local TLS exchange and system store discovery.
+Public CA validation against a remote server remains untested.
+
+## Earlier local HTTP outside the suite
 
 [Message board](APK_PREVIEW.md#local-message-board) v1
 (`org.bndroid.relay`, min SDK 30, target 36) used Android's

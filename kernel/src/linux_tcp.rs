@@ -5,6 +5,7 @@ use crate::driver::{fw_cfg::FwCfgMmio, virtio::mmio::MmioTransport};
 use bndroid_kernel::{
     fdt::VirtioMmioRegions,
     fw_cfg::find_unique_file,
+    linux_dns::{self, Answer, MAX_NAME},
     linux_poll::{
         self,
         bridge::{FRAME, HEADER, frame_size},
@@ -15,6 +16,7 @@ use bndroid_kernel::{
         STATUS_FEATURES_OK, SplitQueueLayout, UsedElement,
     },
 };
+use core::sync::atomic::{AtomicU64, Ordering};
 use core::{
     cell::UnsafeCell,
     ptr::{read_volatile, write_volatile},
@@ -30,8 +32,12 @@ struct Memory(UnsafeCell<[u8; AREA * 2]>);
 // Only queue owners access a buffer between descriptor ownership changes.
 unsafe impl Sync for Memory {}
 static DMA: Memory = Memory(UnsafeCell::new([0; AREA * 2]));
+static MAPPED: AtomicU64 = AtomicU64::new(0);
+static LOCAL: AtomicU64 = AtomicU64::new(0);
+static REJECTED: AtomicU64 = AtomicU64::new(0);
+
 struct Device {
-    route: UnsafeCell<[u8; 6]>,
+    route: UnsafeCell<[u8; 6 + MAX_NAME]>,
     port: UnsafeCell<Option<Port>>,
     partial: UnsafeCell<[u8; FRAME]>,
 }
@@ -39,7 +45,7 @@ struct Device {
 // No device or buffer reference escapes an operation.
 unsafe impl Sync for Device {}
 static DEVICE: Device = Device {
-    route: UnsafeCell::new([0; 6]),
+    route: UnsafeCell::new([0; 6 + MAX_NAME]),
     port: UnsafeCell::new(None),
     partial: UnsafeCell::new([0; FRAME]),
 };
@@ -48,14 +54,45 @@ pub fn configure(fw: &mut FwCfgMmio, directory: &[u8]) -> Result<(), &'static st
     let file = find_unique_file(directory, b"opt/bndroid/tcp")
         .map_err(|_| "duplicate TCP policy")?
         .ok_or("missing TCP policy")?;
-    if file.size != 6 {
+    if !(6..=6 + MAX_NAME).contains(&(file.size as usize)) {
         return Err("bad TCP policy length");
     }
-    fw.dma_read(file.selector, DEVICE.route.get() as usize, 6)
-        .map_err(|_| "TCP policy read failed")?;
-    let [a, b, c, d, x, y] = unsafe { *DEVICE.route.get() };
+    fw.dma_read(
+        file.selector,
+        DEVICE.route.get() as usize,
+        file.size as usize,
+    )
+    .map_err(|_| "TCP policy read failed")?;
+    let [a, b, c, d, x, y, ..] = unsafe { *DEVICE.route.get() };
+    let supplied = &route()[6..file.size as usize];
+    if !supplied.is_empty() && !linux_dns::valid_name(supplied) {
+        return Err("invalid TCP hostname");
+    }
     linux_poll::with(|h| h.bridge_configure([a, b, c, d], u16::from_be_bytes([x, y])))
         .map_err(|_| "invalid TCP endpoint")
+}
+
+fn route() -> &'static [u8] {
+    // SAFETY: boot has completed the sole DMA write before this is called.
+    unsafe { &*DEVICE.route.get() }
+}
+fn hostname() -> &'static str {
+    let bytes = &route()[6..];
+    let len = bytes.iter().position(|b| *b == 0).unwrap_or(MAX_NAME);
+    core::str::from_utf8(&bytes[..len]).unwrap()
+}
+
+pub fn resolve(state: &mut bndroid_kernel::linux_control::State, bytes: &[u8]) -> Result<(), i64> {
+    let ip = route()[..4].try_into().unwrap();
+    if let Some(result) = linux_dns::write(state, bytes, hostname().as_bytes(), &ip)? {
+        let counter = match result {
+            Answer::Mapped => &MAPPED,
+            Answer::Local => &LOCAL,
+            Answer::Rejected => &REJECTED,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(())
 }
 
 struct Queue {
@@ -286,7 +323,7 @@ pub fn init(regions: &VirtioMmioRegions, owned: [Option<usize>; 3]) -> Result<()
             filled: 0,
         });
     }
-    let [a, b, c, d, x, y] = unsafe { *DEVICE.route.get() };
+    let [a, b, c, d, x, y, ..] = unsafe { *DEVICE.route.get() };
     crate::kprintln!(
         "APK_TCP_READY address={}.{}.{}.{} port={} queues=2",
         a,
@@ -312,6 +349,15 @@ pub fn pump() {
 }
 pub fn evidence() {
     pump();
+    if !hostname().is_empty() {
+        crate::kprintln!(
+            "APK_RESOLVER name={} mapped={} local={} rejected={}",
+            hostname(),
+            MAPPED.load(Ordering::Relaxed),
+            LOCAL.load(Ordering::Relaxed),
+            REJECTED.load(Ordering::Relaxed)
+        );
+    }
     let s = linux_poll::with(|h| h.bridge_counts());
     crate::kprintln!(
         "APK_TCP_END attempts={} connected={} failed={} sent={} received={} closed={}",

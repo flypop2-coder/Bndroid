@@ -70,6 +70,7 @@ RUNTIME="${BNDROID_ART_RUNTIME_DIR:-$ROOT/.bndroid/runtime-inputs/framework}"
 IMAGE="${BNDROID_ANDROID_IMAGE:-$SDK/system-images/android-36.1/google_apis_playstore/arm64-v8a}"
 stage="$(PYTHONPATH="$ROOT/scripts" python3 - "$RUNTIME/art-provenance.json" <<'PY'
 import json
+import os
 from pathlib import Path
 import sys
 from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
@@ -79,7 +80,7 @@ if not framework_inputs_complete(data):
     print("framework")
 elif not service_inputs_complete(data):
     print("services")
-elif not apk_inputs_complete(data):
+elif not apk_inputs_complete(data, mapped=bool(os.environ.get("BNDROID_APK_TCP"))):
     print("apk")
 else:
     print("ready")
