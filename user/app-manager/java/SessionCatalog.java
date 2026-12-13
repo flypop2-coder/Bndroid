@@ -297,6 +297,10 @@ final class SessionCatalog {
 
     void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
         writeDevice(data);
+        // The manager inserts one validated String8 in place of the null
+        // action. Keep separate Android encodings for implicit and self.
+        TaskStage.filter(data, new Intent(), true);
+        TaskStage.filter(data, new Intent().setPackage(pkg.packageName), false);
         data.writeInt(wakeLock ? 1 : 0);
         if (pkg.services != null && pkg.services.length > 64)
             throw new IllegalStateException("Too many declared services");

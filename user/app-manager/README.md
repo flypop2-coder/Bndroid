@@ -216,9 +216,19 @@ clock and the app's scheduleRegisteredReceiver endpoint. The only sticky
 Intent is BATTERY_CHANGED. Querying it with a null receiver returns the
 same power source as the initial registered callback. The session uses
 external power and has no battery. Charge estimates and battery properties
-are unavailable. No host power information or other sender is connected.
+are unavailable. No host power information is connected.
 A TextClock registers for time and time-zone changes and for the read-only
 format setting. Its own Handler drives normal display updates.
+
+Local [broadcast filters](../../crates/bndr-sm/src/android_broadcast.rs)
+store exact action names under the attached package prefix. Each receiver
+can hold 64 actions within 4 KiB. Registering another filter extends the
+set atomically. One unregister releases the whole set. The parser supplies
+an implicit and a package-scoped Intent template. The manager substitutes
+a checked String8 action, validates the optional scalar Bundle and compares
+all other bytes. An unprivileged app cannot send a system event through
+this path. Only the attached application thread receives callbacks.
+The manager records counts without action names or extra values.
 
 The [alarm endpoint](alarms.c) supports up to 32 live one-shot listener
 alarms on RTC or elapsed time. The manager includes the nearest deadline

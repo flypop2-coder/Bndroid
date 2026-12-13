@@ -87,6 +87,8 @@ static void close_tasks(struct task_catalog *tasks) {
 }
 
 static void close_catalog(struct session_catalog *c) {
+    close_filter(&c->broadcast[0]);
+    close_filter(&c->broadcast[1]);
     if (c->network_request)
         AParcel_delete(c->network_request);
     for (int32_t i = 0; i < MAX_RESOLUTIONS; ++i) {
@@ -254,6 +256,7 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
     struct string name;
     int32_t granted;
     if (!take_item(in, &c->storage) || !take_item(in, &c->volume) || !take_item(in, &c->battery) ||
+        !take_filter(&c->broadcast[0], in) || !take_filter(&c->broadcast[1], in) ||
         !OK(AParcel_readBool(in, &c->wake_lock)) ||
         !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen))
         return false;
@@ -607,7 +610,7 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
         return false;
     }
 
-    // Only the Bundle slot can differ from the installed explicit Intent.
+    // Only the Bundle slot can differ from the verified Intent template.
     // Read a bounded extent first, then compare both sides of that slot.
     int32_t size = AParcel_getDataSize(filter->sample), before = filter->extra_at;
     int32_t after = size - before - filter->extra_length, map = 0;
@@ -637,6 +640,56 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
     else if (item)
         AParcel_delete(item);
     return valid;
+}
+
+// Android Intent writes a typed presence word followed by the String8
+// action. Replace just the null action. All later fields, including the
+// package name, come from the parser templates and the scalar Bundle check.
+static AParcel *with_action(AParcel *source, const uint8_t *bytes, int32_t length) {
+    uint8_t header[8];
+    const int32_t expected[] = {1, -1};
+    if (!flat_bytes(source, 0, 8, header) || memcmp(header, expected, sizeof(header)))
+        return NULL;
+    AParcel *body = AParcel_create();
+    if (!body)
+        return NULL;
+    if (!OK(AParcel_unmarshal(body, bytes, length)) || !OK(AParcel_setDataPosition(body, length)) ||
+        !OK(AParcel_appendFrom(source, body, 8, AParcel_getDataSize(source) - 8))) {
+        AParcel_delete(body);
+        return NULL;
+    }
+    return body;
+}
+
+bool package_broadcast_intent(const struct package *pkg, const AParcel *in, char action[256],
+                              AParcel **intent, bool *explicit_package) {
+    int32_t start = AParcel_getDataPosition(in), size;
+    if (!integer(in, 1) || !OK(AParcel_readInt32(in, &size)) || size <= 0 || size > 255 ||
+        !OK(AParcel_setDataPosition(in, start)))
+        return false;
+    uint8_t bytes[264];
+    int32_t length = 8 + ((size + 4) & ~3);
+    if (!flat_bytes(in, start, length, bytes) || !bndroid_broadcast_action(pkg->name, bytes, length))
+        return false;
+    memcpy(action, bytes + 8, (size_t)size + 1);
+    for (int i = 0; i < 2; ++i) {
+        const struct task_filter *base = &pkg->catalog.broadcast[i];
+        struct task_filter filter = {
+            .plain = with_action(base->plain, bytes, length),
+            .sample = with_action(base->sample, bytes, length),
+            .extra_at = base->extra_at + length - 8,
+            .extra_length = base->extra_length,
+        };
+        bool valid = filter.plain && filter.sample && read_intent(&filter, in, intent);
+        close_filter(&filter);
+        if (valid) {
+            *explicit_package = i != 0;
+            return true;
+        }
+        if (!OK(AParcel_setDataPosition(in, start)))
+            return false;
+    }
+    return false;
 }
 
 const struct named_item *package_service_intent(const struct session_catalog *c, const AParcel *in,

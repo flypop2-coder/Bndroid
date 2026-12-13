@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
         show(count);
         DeviceCheck.verify(this);
         PipeCheck.start();
+        BroadcastCheck.start(this);
         ContentCheck.start(this);
         PowerCheck.verify(this);
         AlarmCheck.start(this);

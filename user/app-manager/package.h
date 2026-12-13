@@ -64,6 +64,7 @@ struct service_target {
 };
 struct session_catalog {
     bool network_state, wake_lock;
+    struct task_filter broadcast[2];
     int32_t service_count;
     struct named_item *services;
     int32_t local_service_count;
@@ -118,6 +119,8 @@ binder_status_t package_report_optimization(AIBinder *application, const AParcel
 binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
                                          const AParcel *in, AParcel *out);
 bool package_application_thread(AIBinder *app, const AParcel *in);
+bool package_broadcast_intent(const struct package *pkg, const AParcel *in, char action[256],
+                              AParcel **intent, bool *explicit_package);
 const struct named_item *package_service_intent(const struct session_catalog *catalog, const AParcel *in,
                                                 AParcel **intent);
 bool package_has_authority(const struct package *pkg, const char *authority);

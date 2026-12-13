@@ -48,6 +48,10 @@ for interface, methods in {
         "getMyMemoryState": ("ACTIVITY_MEMORY", "(Landroid/app/ActivityManager$RunningAppProcessInfo;)V"),
         "getRunningAppProcesses": ("ACTIVITY_PROCESSES", "()Ljava/util/List;"),
         "getHistoricalProcessExitReasons": ("ACTIVITY_HISTORY", "(Ljava/lang/String;III)Landroid/content/pm/ParceledListSlice;"),
+        "broadcastIntentWithFeature": ("ACTIVITY_BROADCAST",
+            "(Landroid/app/IApplicationThread;Ljava/lang/String;Landroid/content/Intent;Ljava/lang/String;"
+            "Landroid/content/IIntentReceiver;ILjava/lang/String;Landroid/os/Bundle;[Ljava/lang/String;"
+            "[Ljava/lang/String;[Ljava/lang/String;ILandroid/os/Bundle;ZZI)I"),
         "registerReceiverWithFeature": ("ACTIVITY_RECEIVER", "(Landroid/app/IApplicationThread;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/content/IIntentReceiver;Landroid/content/IntentFilter;Ljava/lang/String;II)Landroid/content/Intent;"),
         "unregisterReceiver": ("ACTIVITY_UNREGISTER", "(Landroid/content/IIntentReceiver;)V"),
         "publishContentProviders": ("ACTIVITY_PUBLISH_PROVIDERS", "(Landroid/app/IApplicationThread;Ljava/util/List;)V"),

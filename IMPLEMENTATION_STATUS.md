@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android broadcasts within one application — December 13, 2026
+
+The [manager](user/app-manager/receivers.c) can send plain and
+package-scoped broadcasts through the original Android 16
+scheduleRegisteredReceiver transaction. [Action matching](crates/bndr-sm/src/android_broadcast.rs)
+is scoped to the attached package. The confirmed subset excludes manifest
+receivers, permissions, options, cross-package routing and ordered delivery.
+
+The [v17 Counter](fixtures/art-runtime/app/BroadcastCheck.java) capture
+check.rOEwdt verified deduplicated registrations, a two-receiver delivery
+of independent mixed-language payloads and a second action reaching one
+receiver. Unmatched and post-unregister broadcasts each reached none.
+Three invalid calls were rejected. The guest completed 46 frames, ten
+taps and ten keys with all 24 threads reaped. The service crate passed
+123 tests and Clippy. The Python suite passed 116 tests.
+
 ## Offline Mandarin input in Android editors — December 13, 2026
 
 The [preview keyboard](user/app-manager/preview/Keyboard.java) offers

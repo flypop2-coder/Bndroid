@@ -222,7 +222,8 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
             return platform_status(out, EX_SECURITY);
         return process_query(&m->pkg, m->resumed, m->uptime, code, in, out);
     }
-    if ((code == ACTIVITY_RECEIVER || code == ACTIVITY_UNREGISTER) && m->pkg.name) {
+    if ((code == ACTIVITY_RECEIVER || code == ACTIVITY_UNREGISTER || code == ACTIVITY_BROADCAST) &&
+        m->pkg.name) {
         if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
         return receivers_update(&m->receivers, &m->pkg, m->application, code, in, out);

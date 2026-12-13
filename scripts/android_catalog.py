@@ -46,6 +46,20 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def broadcast_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_BROADCAST_OK receivers=2 callbacks=3 rejected=3 removed=2")
+    sent = "APK_BROADCAST_SEND scoped={:d} delivered={:d}"
+    removed = "APK_BROADCAST_UNREGISTER removed=1"
+    expected = [f"APK_BROADCAST_REGISTER actions={size}" for size in (1, 2, 2, 1)]
+    expected.extend([sent.format(0, 0), sent.format(1, 2), removed, sent.format(0, 1),
+                     removed, sent.format(1, 0), marker])
+    events = [s for s in text.splitlines() if s.startswith("APK_BROADCAST_")
+              or "tag=bndroid-counter message=COUNTER_BROADCAST_" in s]
+    return (events == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
+            < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
 def pipe_proof(text, pid):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_PIPE_OK bytes=6 eof=1 poll=1 error=1 duplex=1")
@@ -246,6 +260,9 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 17 and package.get("screen") == "capture"
+                and not broadcast_proof(text, entries[1][0])):
+            return False
         if (int(package["version"]) >= 16 and package.get("screen") == "capture"
                 and not pipe_proof(text, entries[1][0])):
             return False

@@ -1,5 +1,7 @@
 #![no_std]
 // The same allocation-free owner is exercised by bndr-sm's host tests.
+#[path = "../../crates/bndr-sm/src/android_broadcast.rs"]
+mod android_broadcast;
 #[path = "../../crates/bndr-sm/src/android_channels.rs"]
 mod android_channels;
 #[path = "../../crates/bndr-sm/src/android_clip.rs"]
@@ -268,6 +270,49 @@ pub unsafe extern "C" fn bndroid_app_snapshot(output: *mut u64) -> i32 {
     }
     0
 }
+// All strings here are validated, NUL-terminated manager-owned buffers.
+// Action sets have no pointers or alignment requirements. Registrations
+// are staged in a private copy and only published after the full request.
+const _: () = assert!(core::mem::size_of::<android_broadcast::Actions>() == 4096);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_receiver_register(
+    actions: *mut android_broadcast::Actions,
+    package: *const core::ffi::c_char,
+    name: *const core::ffi::c_char,
+) -> i32 {
+    unsafe {
+        (&mut *actions)
+            .register(
+                core::ffi::CStr::from_ptr(package).to_bytes(),
+                core::ffi::CStr::from_ptr(name).to_bytes(),
+            )
+            .map_or(-1, |n| n as i32)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_receiver_matches(
+    actions: *const android_broadcast::Actions,
+    name: *const core::ffi::c_char,
+) -> bool {
+    unsafe { (&*actions).contains(core::ffi::CStr::from_ptr(name).to_bytes()) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_broadcast_action(
+    package: *const core::ffi::c_char,
+    data: *const u8,
+    size: usize,
+) -> bool {
+    unsafe {
+        android_broadcast::decode_action(
+            core::ffi::CStr::from_ptr(package).to_bytes(),
+            core::slice::from_raw_parts(data, size),
+        )
+        .is_some()
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bndroid_app_extras(data: *const u8, size: usize) -> bool {
     if data.is_null() || size > android_extras::MAX_BYTES {

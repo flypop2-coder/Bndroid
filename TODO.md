@@ -177,6 +177,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Verify the original Framework parser, installed package queries, application shared memory, main-Looper binding, and the signed Counter application's own DEX and Chinese resource lookup on a temporary disk.
 - [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
 - [x] Verify app-specific emulated storage, quota, Android volume discovery and isolation of external files, cache, OBB and media.
+- [x] Dispatch package-local unordered broadcasts to dynamic receivers with scalar extras, deduplicated actions, and unregister cleanup.
 - [x] Report a battery-free guest and verify fixed external power through BatteryManager and sticky broadcasts.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.

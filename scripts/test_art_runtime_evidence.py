@@ -20,6 +20,24 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_local_broadcast_requires_exact_matching_callbacks(self):
+        from android_catalog import broadcast_proof
+        log = ("APK_ACTIVITY_SENT pid=4\n"
+               "APK_BROADCAST_REGISTER actions=1\nAPK_BROADCAST_REGISTER actions=2\n"
+               "APK_BROADCAST_REGISTER actions=2\nAPK_BROADCAST_REGISTER actions=1\n"
+               "APK_BROADCAST_SEND scoped=0 delivered=0\nAPK_BROADCAST_SEND scoped=1 delivered=2\n"
+               "APK_BROADCAST_UNREGISTER removed=1\nAPK_BROADCAST_SEND scoped=0 delivered=1\n"
+               "APK_BROADCAST_UNREGISTER removed=1\nAPK_BROADCAST_SEND scoped=1 delivered=0\n"
+               "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-counter "
+               "message=COUNTER_BROADCAST_OK receivers=2 callbacks=3 rejected=3 removed=2\n"
+               "APK_SCREEN_CLOSED pid=5\n")
+        self.assertTrue(broadcast_proof(log, "42"))
+        for line in log.splitlines(keepends=True):
+            self.assertFalse(broadcast_proof(log.replace(line, "", 1), "42"))
+        for old, new in (("pid=42", "pid=14"), ("delivered=0", "delivered=1"), ("rejected=3", "rejected=0"),
+                         ("scoped=0", "scoped=1"), ("actions=2", "actions=3"), ("callbacks=3", "callbacks=4")):
+            self.assertFalse(broadcast_proof(log.replace(old, new), "42"))
+
     def test_local_pairs_have_balanced_endpoints_and_real_transfers(self):
         from android_catalog import pipe_proof
         from art_runtime_evidence import poll_closed

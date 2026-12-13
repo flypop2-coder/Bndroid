@@ -275,6 +275,22 @@ It checks both callback pairs against the displayed frames, compares the
 second toast with the clean editor and saves `toast.png`. The gallery
 also accepts older 19-image runs that predate the overlay.
 
+## Local Android broadcasts
+
+Use `Context.registerReceiver` with an action-only IntentFilter and
+`Context.RECEIVER_NOT_EXPORTED`. Each custom action starts with the app's
+package name and a dot, for example `org.example.notes.SAVED`. Send an
+ordinary unordered broadcast with the same action and an optional
+`setPackage(getPackageName())`. Each matching receiver gets a separate
+Intent on its Android handler. Repeated registrations share one delivery.
+`unregisterReceiver` removes all actions registered by that receiver.
+
+Actions are ASCII names up to 255 bytes. Extras use the same bounded
+scalar Bundle format as Activity results. There is no cross-app delivery,
+manifest receiver launch, data URI matching, protected custom broadcast,
+result callback or sticky app event. The guest remains the sole source of
+the battery snapshot and minute tick.
+
 ## Local Android services
 
 In a foreground window or capture, an app can start, stop and bind an
