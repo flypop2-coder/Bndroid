@@ -360,6 +360,17 @@ def poll_closed(poll):
     return int(poll["closed"]) == opened + local
 
 
+def apk_thread_pool(text, created, required=False):
+    try:
+        pool = parse_marker(text, "LINUX_THREAD_POOL")
+        if pool is None:
+            return not required  # older receipts
+        return (pool["capacity"] == "96" and pool["exhausted"] == "0"
+                and 0 < int(pool["peak"]) <= min(int(created), int(pool["capacity"])))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def completion_status(text, mode, package=None):
     try:
         proof = parse_marker(text, "BIONIC_DYNAMIC_RUNTIME_OK")
@@ -505,6 +516,10 @@ def completion_status(text, mode, package=None):
         return "invalid-process-proof"
     if not threads.get("created") or threads["created"] != threads.get("reaped"):
         return "invalid-thread-proof"
+    if mode == "framework-apk":
+        current = package.get("counter_demo") and int(package["version"]) >= 20
+        if not apk_thread_pool(text, threads["created"], current):
+            return "invalid-thread-pool"
     if mode == "poll":
         try:
             poll = parse_marker(text, "LINUX_POLL_OK")

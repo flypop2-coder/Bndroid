@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 15 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 16 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -210,6 +210,12 @@ rights. The content service requires the corresponding manifest-declared
 READ_SYNC_SETTINGS or READ_SYNC_STATS normal permission for protected reads.
 No write permission or external sync operation is supported.
 
+UserManager returns the sole enabled user with serial 0. RestrictionsManager
+and UserManager both expose empty restriction Bundles for the admitted
+application. The UI mode service mirrors the launch configuration and
+accepts the Framework's USER_NULL sentinel for global contrast. Mode changes
+and approval requests are unavailable. These services hold no host data.
+
 The parser records up to 512 distinct component class names before filtering
 launch targets. The manager accepts default, enabled and disabled settings only
 for these names, the calling package and user 0. Overrides affect matching
@@ -252,15 +258,30 @@ all other bytes. An unprivileged app cannot send a system event through
 this path. Only the attached application thread receives callbacks.
 The manager records counts without action names or extra values.
 
+An unordered package-targeted send with no installed recipient can complete
+without delivery. The Rust parser compares the binder-free parcel against
+the original external Intent template. It checks the two String8 fields,
+routing flags, null component and remaining fields. The normal broadcast
+tail must still name user 0 and exclude permissions and callbacks. This
+path never looks up a local receiver and cannot create a PendingIntent.
+
 The [alarm endpoint](alarms.c) supports up to 32 live one-shot listener
 alarms on RTC or elapsed time. The manager includes the nearest deadline
 in its Binder wait. It supports replacement and cancellation, delivers
 IAlarmListener.doAlarm and releases each in-flight callback on completion
 or timeout. Session exit drops all alarms.
 
+Explicit manifest broadcasts use the original scheduleReceiver transaction.
+The manager selects from a maximum of 64 same-process enabled receiver
+templates with no permission or split requirement. An explicit target
+replaces dynamic matching. The parser supplies both ActivityInfo and
+CompatibilityInfo. The Android framework constructs the receiver and
+posts it to the main Looper with unordered delivery and no result handshake.
+The receiver's enabled setting is checked again at delivery.
+
 [Immutable PendingIntent broadcasts](senders.c) use up to 32 independent
 Binder tokens owned by the same application manager. Request code, action,
-one-shot status and package scoping determine identity. Only an authenticated
+component, identifier, one-shot status and package scoping determine identity. Only an authenticated
 call from the attached app can obtain, cancel, query or send a token. The
 manager stores the verified flat Intent and looks up receivers at delivery.
 Each token may carry one non-wakeup, inexact RTC or elapsed-time deadline.
@@ -277,6 +298,12 @@ submission returns RESULT_FAILURE and releases the parcel without
 executing the target or retaining callbacks. An invalid job ID has reason
 -2. Dynamic and pinned shortcut lists are empty. The session cannot
 publish launcher shortcuts or accept a pin request.
+
+AppWidgetManager has no active host, enabled widget registry or RemoteViews
+cache. Same-package widget ID and option lookups are empty, and the manager
+does not accept pinning. The original Framework probes inheritance in a
+background task. The service accepts only the empty component array produced
+by an empty provider listing.
 
 ## Session configuration
 

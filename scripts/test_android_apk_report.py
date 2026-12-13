@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from android_apk_report import gaps, inspect, markdown
+from android_apk_report import gaps, inspect, markdown, runtime_progress, progress_text
 
 
 class ReportTests(unittest.TestCase):
@@ -183,12 +183,48 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read()
 
+    def test_failed_run_retains_only_completed_phases_and_bounded_kernel_counts(self):
+        log = ("APK_FRAME seq=1 touches=0\nANDROID_LOG pid=4 message=APK_REGISTERED fake\n"
+               "APK_REGISTERED package=org.example\nAPK_BIND_SENT pid=4\nAPK_BOUND pid=4\n"
+               "APK_ACTIVITY_SENT launcher=private\nAPK_SESSION_FAILED reason=application-exit\n"
+               "LINUX_THREAD_POOL capacity=96 peak=50 exhausted=2\n")
+        observed = runtime_progress(log)
+        self.assertEqual(observed, dict(stage="launching", thread_pool=dict(capacity=96, peak=50, exhausted=2)))
+        self.assertIn("50 / 96", progress_text(observed))
+        self.assertIn("上限 2 次", progress_text(observed))
+        self.assertEqual(progress_text(runtime_progress("no evidence")), "")
+        for bad in (log * 2, log.replace("50", "97"), log.replace("96", "64"), log.replace("50", "secret")):
+            with self.assertRaises(ValueError):
+                runtime_progress(bad)
+        self.assertEqual(runtime_progress(log + "APK_FRAME seq=1 touches=0\n")["stage"], "frame")
+
+    def test_thread_capacity_and_legacy_clone_diagnostics(self):
+        line = "LINUX_THREAD_POOL capacity=96 peak=96 exhausted="
+        self.assertEqual(gaps(line + "0\n"), [])
+        self.assertEqual(gaps(line + "2\n"), ["Thread limit reached"])
+        log = "ANDROID_LOG pid=4 buffer=0 priority=5 tag=libc message=pthread_create failed: clone failed: Try again"
+        self.assertEqual(gaps(log), ["Thread creation failed"])
+
     def test_collect_service_and_signing_diagnostics_without_app_details(self):
         registry = "ANDROID_LOG pid=7 buffer=0 priority=5 tag=SystemServiceRegistry message=No service published for: "
         text = (registry + "appops\n" + registry + "appops\n" + registry + "not a service\n"
                 + "ANDROID_LOG pid=4 buffer=0 priority=6 tag=bndroid-package message=Package preparation failed "
                   "java.lang.Exception: Failed to collect certificates from /private/path\n")
         self.assertEqual(gaps(text), ["Framework certificate verification failed", "Unavailable service appops"])
+
+    def test_reviewed_blocker_requires_the_same_installed_bytes_entry_and_capture(self):
+        from android_apk_report import REVIEWED_BLOCKERS, inspected_blocker
+        for (digest, entry, screen), reason in REVIEWED_BLOCKERS.items():
+            self.assertEqual(inspected_blocker(digest, entry, screen), reason)
+            self.assertIsNone(inspected_blocker("0" * 64, entry, screen))
+            self.assertIsNone(inspected_blocker(digest, "org.example.Other", screen))
+            self.assertIsNone(inspected_blocker(digest, entry, "a" * 64))
+
+    def test_missing_native_library_does_not_copy_private_paths(self):
+        line = ('ANDROID_LOG pid=4 buffer=0 priority=3 tag=nativeloader message=Load /private/example.so '
+                'using class loader ns clns-1: dlopen failed: library "libandroid.so" not found: needed by /data/demo')
+        self.assertEqual(gaps(line), ["Missing native library libandroid.so"])
+        self.assertEqual(gaps(line.replace("libandroid.so", "/private/libbad.so")), [])
 
     def test_unavailable_optional_play_dependency(self):
         line = ("ANDROID_LOG pid=4 buffer=0 priority=5 tag=GooglePlayServicesUtil "

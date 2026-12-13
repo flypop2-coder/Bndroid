@@ -2,6 +2,38 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Explicit receivers, worker capacity and reviewed blockers — December 13, 2026
+
+The [APK profile](docs/milestones/androidbox/APK_BINDING.md#thread-capacity)
+now allocates up to 96 worker slots, tracks their peak occupancy and
+uses one 128-bit wake mask across the scheduler, futex queues, Binder,
+signals and I/O. Both kernel configurations passed 476 tests each.
+The service suite passed 124 tests, the script suite passed 132, and
+host and ARM64 Clippy checks passed, including syscall tracing.
+
+[Counter v21](fixtures/art-runtime/app/ReminderReceiver.java) check.pjSlnN
+verified a direct manifest broadcast, two distinct sender identities and
+a canceled alarm followed by an updated one-shot delivery on the main
+thread. It also exercised an empty widget registry, management restrictions,
+UI mode and ordinary sends to an absent peer. The session presented 49
+frames, received ten touches and ten key events, peaked at 16 workers,
+and reaped all 26. Activity destruction preceded process cleanup. Offline review verified 34 images across Counter,
+Paint, Notes and the original SDK Clock.
+
+Calendar check.PyhVDx scheduled its own midnight broadcast and presented the
+original AllInOneActivity. It displayed a blocking Google Play services
+requirement in Chinese. The capture and teardown passed with six frames,
+53 concurrent workers and all 63 workers reaped. **Calendar functionality is
+blocked.** The [history report](scripts/android_history.py) distinguishes
+this reviewed screen from a working session and keeps its diagnostic image
+available locally. The mobile filter check covered 108 records, 47 groups,
+450 links and one reviewed blocker.
+
+Contacts check.8FHuzV initialized, created three notification channels and
+queried widget IDs before its AndroidX DataStore library failed to link
+libandroid.so. It reaped 38 workers without presenting the Activity.
+Neither SDK APK was changed or redistributed.
+
 ## Offline profile and component settings — December 13, 2026
 
 The [manager](user/app-manager/README.md#empty-user-profile-and-component-overrides)

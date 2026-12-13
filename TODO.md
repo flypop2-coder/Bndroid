@@ -177,6 +177,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Verify the original Framework parser, installed package queries, application shared memory, main-Looper binding, and the signed Counter application's own DEX and Chinese resource lookup on a temporary disk.
 - [x] Launch the installed MAIN/LAUNCHER with a platform client transaction, supervise Activity callbacks and exercise its View hierarchy with a software preview and virtual tablet input.
 - [x] Verify app-specific emulated storage, quota, Android volume discovery and isolation of external files, cache, OBB and media.
+- [x] Track up to [96 APK worker threads](docs/milestones/androidbox/APK_BINDING.md#thread-capacity) with bounded Binder client records, wide wake masks, high-water diagnostics and cleanup.
+- [x] Dispatch [explicit manifest broadcasts](docs/milestones/androidbox/APK_PREVIEW.md#explicit-manifest-receivers) in the current process, preserve PendingIntent identifiers and allow plain sends to absent peer packages to finish without delivery.
+- [x] Support single-user restriction queries, fixed UI mode and an empty widget host. Widget installation, RemoteViews and device policy management remain open.
 - [x] Implement immutable, session-local PendingIntent broadcasts with identity, updates, cancellation, one-shot delivery and inexact AlarmManager deadlines.
 - [x] Dispatch package-local unordered broadcasts to dynamic receivers with scalar extras, deduplicated actions, and unregister cleanup.
 - [x] Report a battery-free guest and verify fixed external power through BatteryManager and sticky broadcasts.

@@ -71,14 +71,13 @@ static binder_status_t obtain(struct senders *s, const struct package *pkg, cons
         strcmp(owner.data, pkg->name))
         return platform_status(out, EX_SECURITY);
 
-    // A single, untyped Intent with a local action and optional scalar extras.
+    // One local Intent with an optional explicit component and scalar extras.
     // Unsupported requests keep the offline profile's null-sender behavior.
-    char action[256];
-    bool scoped = false;
+    struct broadcast_route route;
     AParcel *intent = NULL;
     if (type != 1 || !read_name(in, &attribution, true) || !null_token(in) || !integer(in, -1) ||
         !OK(AParcel_readInt32(in, &request)) || !integer(in, 1) ||
-        !package_broadcast_intent(pkg, in, action, &intent, &scoped) || !integer(in, -1) ||
+        !package_broadcast_intent(pkg, in, &route, &intent) || !integer(in, -1) ||
         !OK(AParcel_readInt32(in, &flags)) || !(flags & IMMUTABLE) ||
         (flags & ~(IMMUTABLE | ONE_SHOT | NO_CREATE | UPDATE_CURRENT | CANCEL_CURRENT)) ||
         !integer(in, 0) || !integer(in, 0) || !END(in)) {
@@ -95,8 +94,10 @@ static binder_status_t obtain(struct senders *s, const struct package *pkg, cons
         if (!entry->token) {
             if (!free_slot)
                 free_slot = entry;
-        } else if (entry->request == request && entry->once == once && entry->scoped == scoped &&
-                   !strcmp(entry->action, action)) {
+        } else if (entry->request == request && entry->once == once &&
+                   entry->route.scoped == route.scoped && entry->route.target == route.target &&
+                   !strcmp(entry->route.action, route.action) &&
+                   !strcmp(entry->route.identifier, route.identifier)) {
             item = entry;
             break;
         }
@@ -135,8 +136,7 @@ static binder_status_t obtain(struct senders *s, const struct package *pkg, cons
     if (item)
         release(s, item);
     *slot = (struct pending_broadcast){
-        .token = token, .intent = intent, .request = request, .once = once, .scoped = scoped};
-    memcpy(slot->action, action, strlen(action) + 1);
+        .token = token, .intent = intent, .request = request, .once = once, .route = route};
     ++s->live;
     printf("APK_PENDING_CREATE once=%d replaced=%d live=%d\n", once, item != NULL, s->live);
     return status;
@@ -148,7 +148,7 @@ static int dispatch(struct senders *s, struct pending_broadcast *item, struct re
         return -1;
     if (alarm)
         unschedule(s, item);
-    int sent = receivers_send(receivers, app, item->action, item->intent, result);
+    int sent = receivers_send(receivers, app, &item->route, item->intent, result);
     if (item->once)
         release(s, item);
     printf("APK_PENDING_SEND alarm=%d delivered=%d live=%d\n", alarm, sent, s->live);

@@ -1,4 +1,4 @@
-// Dynamic action-only receivers within the attached process. The only
+// Dynamic and explicit manifest receivers in the attached process. The only
 // sticky state is the system's fixed power source. No cross-app traffic.
 #include "receivers.h"
 #include "parcel.h"
@@ -176,6 +176,32 @@ static binder_status_t deliver(AIBinder *app, AIBinder *target, const AParcel *i
     return status;
 }
 
+// Android sends optional broadcasts to peer apps even on single-package
+// devices. Compare against the trusted external template and consume the
+// Intent only if the destination cannot be the caller. No payload escapes.
+static bool absent_peer(const struct package *pkg, const AParcel *in, int32_t start) {
+    const AParcel *plain = pkg->catalog.broadcast[0].plain;
+    int32_t base = AParcel_getDataSize(plain), total = AParcel_getDataSize(in);
+    uint8_t reference[256], bytes[768];
+    if (base < 64 || base > (int32_t)sizeof(reference) || start < 0 || start > total - base)
+        return false;
+    // Each non-null String8 replaces a four-byte null length, adding
+    // its NUL-terminated bytes rounded up to a four-byte boundary.
+    int32_t length = base;
+    for (int32_t field = 4; field <= 28; field += 24) {
+        int32_t size;
+        if (!OK(AParcel_setDataPosition(in, start + field + length - base)) ||
+            !OK(AParcel_readInt32(in, &size)) || size <= 0 || size > 255)
+            return false;
+        length += (size + 4) & ~3;
+        if (length > total - start)
+            return false;
+    }
+    return flat_bytes(plain, 0, base, reference) && flat_bytes(in, start, length, bytes) &&
+           bndroid_absent_broadcast(pkg->name, bytes, length, reference, base) &&
+           OK(AParcel_setDataPosition(in, start + length));
+}
+
 // Only ordinary unordered broadcasts issued by Context.sendBroadcast
 // for user 0. No result endpoint, permissions, exclusions, options or AppOp.
 static bool broadcast_tail(const AParcel *in) {
@@ -199,28 +225,66 @@ static binder_status_t broadcast(struct receivers *s, const struct package *pkg,
     if (!package_application_thread(app, in) || !read_name(in, &attribution, true))
         return platform_status(out, EX_SECURITY);
     AParcel *intent = NULL;
-    char action[256];
-    bool scoped = false;
-    if (!package_broadcast_intent(pkg, in, action, &intent, &scoped))
-        return platform_status(out, EX_SECURITY);
+    struct broadcast_route route;
+    int32_t start = AParcel_getDataPosition(in);
+    if (!package_broadcast_intent(pkg, in, &route, &intent)) {
+        if (!absent_peer(pkg, in, start))
+            return platform_status(out, EX_SECURITY);
+        if (!broadcast_tail(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        printf("APK_BROADCAST_ABSENT delivered=0\n");
+        binder_status_t status = platform_status(out, EX_NONE);
+        return OK(status) ? AParcel_writeInt32(out, 0) : status;
+    }
     if (!broadcast_tail(in)) {
         AParcel_delete(intent);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     }
-    int sent = receivers_send(s, app, action, intent, -1);
+    int sent = receivers_send(s, app, &route, intent, -1);
     AParcel_delete(intent);
     if (sent < 0)
         return platform_status(out, EX_ILLEGAL_STATE);
-    printf("APK_BROADCAST_SEND scoped=%d delivered=%d\n", scoped, sent);
+    printf("APK_BROADCAST_SEND scoped=%d delivered=%d\n", route.scoped, sent);
     binder_status_t status = platform_status(out, EX_NONE);
     return OK(status) ? AParcel_writeInt32(out, 0) : status;
 }
 
-int receivers_send(struct receivers *s, AIBinder *app, const char *action, const AParcel *intent,
-                   int32_t result) {
+// Component and dynamic delivery are mutually exclusive. Pass the verified
+// ActivityInfo and CompatibilityInfo directly to the real ApplicationThread.
+// This foreground-only unordered dispatch needs no finishReceiver handshake.
+static int deliver_manifest(AIBinder *app, const struct manifest_receiver *target, const AParcel *intent,
+                            int32_t result) {
+    // An alarm may outlive a later disable operation. Check again at fire time.
+    if (target->component->state == 2)
+        return 0;
+    AParcel *request = NULL, *reply = NULL;
+    binder_status_t status = AIBinder_prepareTransaction(app, &request);
+    const AParcel *items[] = {intent, target->info, target->compatibility};
+    for (size_t i = 0; OK(status) && i < sizeof(items) / sizeof(items[0]); ++i)
+        status = AParcel_appendFrom(items[i], request, 0, AParcel_getDataSize(items[i]));
+    // No data or extras, unordered, assume delivered, user 0, top state,
+    // no shared origin UID or package.
+    const int32_t args[] = {result, -1, 0, 0, 1, 0, 2, -1, -1};
+    for (size_t i = 0; OK(status) && i < sizeof(args) / sizeof(args[0]); ++i)
+        status = AParcel_writeInt32(request, args[i]);
+    if (OK(status))
+        status = AIBinder_transact(app, APPLICATION_MANIFEST_RECEIVER, &request, &reply, FLAG_ONEWAY);
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
+    if (OK(status))
+        printf("APK_MANIFEST_RECEIVER scheduled=1\n");
+    return OK(status) ? 1 : -1;
+}
+
+int receivers_send(struct receivers *s, AIBinder *app, const struct broadcast_route *route,
+                   const AParcel *intent, int32_t result) {
+    if (route->target)
+        return deliver_manifest(app, route->target, intent, result);
     int sent = 0;
     for (int i = 0; i < MAX_RECEIVERS; ++i) {
-        if (!s->slots[i].actions || !bndroid_receiver_matches(s->slots[i].actions, action))
+        if (!s->slots[i].actions || !bndroid_receiver_matches(s->slots[i].actions, route->action))
             continue;
         if (!OK(deliver(app, s->slots[i].target, intent, false, result)))
             return -1;

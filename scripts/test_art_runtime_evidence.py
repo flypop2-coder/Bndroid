@@ -32,11 +32,59 @@ class EvidenceTests(unittest.TestCase):
                "message=COUNTER_BROADCAST_OK receivers=2 callbacks=3 rejected=3 removed=2\n"
                "APK_SCREEN_CLOSED pid=5\n")
         self.assertTrue(broadcast_proof(log, "42"))
+        miss = "APK_BROADCAST_ABSENT delivered=0\n"
+        peers = log.replace("APK_BROADCAST_SEND", miss * 2 + "APK_BROADCAST_SEND", 1)
+        self.assertTrue(broadcast_proof(peers, "42", peers=True))
+        self.assertFalse(broadcast_proof(log, "42", peers=True))
+        self.assertFalse(broadcast_proof(peers.replace(miss, "", 1), "42", peers=True))
+        self.assertFalse(broadcast_proof(peers.replace("ABSENT delivered=0", "ABSENT delivered=1"),
+                                         "42", peers=True))
         for line in log.splitlines(keepends=True):
             self.assertFalse(broadcast_proof(log.replace(line, "", 1), "42"))
         for old, new in (("pid=42", "pid=14"), ("delivered=0", "delivered=1"), ("rejected=3", "rejected=0"),
                          ("scoped=0", "scoped=1"), ("actions=2", "actions=3"), ("callbacks=3", "callbacks=4")):
             self.assertFalse(broadcast_proof(log.replace(old, new), "42"))
+
+    def test_configuration_evidence_requires_user_queries_and_display_agreement(self):
+        from android_catalog import configuration_proof
+        log = ("APK_SYNC_MASTER enabled=0\nAPK_USER_PROFILES count=1\nAPK_RESTRICTIONS_APP managed=0\n"
+               "APK_UI_MODE normal=1 night=0\nANDROID_LOG pid=4 buffer=0 priority=4 tag=bndroid-counter "
+               "message=COUNTER_CONFIG_OK users=1 managed=0 night=0 contrast=0\nAPK_COMPONENT_SET state=2")
+        self.assertTrue(configuration_proof(log, "4"))
+        for line in log.splitlines():
+            self.assertFalse(configuration_proof(log.replace(line, ""), "4"))
+        self.assertFalse(configuration_proof(log.replace("night=0", "night=1"), "4"))
+        self.assertFalse(configuration_proof(log, "14"))
+
+    def test_reminder_proof_checks_payload_identity_order_and_real_app_callback(self):
+        from android_catalog import reminder_proof
+        prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-counter message="
+        rows = ["APK_WIDGET_IDS count=0", prefix + "COUNTER_WIDGETS_OK ids=0 providers=0 pin=0",
+                "APK_MANIFEST_RECEIVER scheduled=1", "APK_BROADCAST_SEND scoped=0 delivered=1",
+                "APK_PENDING_CREATE once=1 replaced=0 live=1", "APK_PENDING_CREATE once=1 replaced=0 live=2",
+                "APK_PENDING_SCHEDULE elapsed=0 scheduled=1", "APK_PENDING_CANCEL live=1 scheduled=0",
+                "APK_PENDING_MISS", "APK_PENDING_REUSE updated=1", "APK_PENDING_SCHEDULE elapsed=1 scheduled=1",
+                "APK_MANIFEST_RECEIVER scheduled=1", "APK_PENDING_SEND alarm=1 delivered=1 live=0",
+                "APK_PENDING_MISS", prefix + "COUNTER_REMINDER_OK direct=1 alarm=1 identifiers=2 canceled=1",
+                "APK_SCREEN_CLOSED pid=5"]
+        log = "\n".join(rows)
+        self.assertTrue(reminder_proof(log, "42"))
+        self.assertFalse(reminder_proof(log, "4"))
+        for row in rows:
+            self.assertFalse(reminder_proof(log.replace(row, "", 1), "42"))
+        self.assertFalse(reminder_proof(log.replace("identifiers=2", "identifiers=1"), "42"))
+
+    def test_apk_thread_high_water_and_limit_failures(self):
+        from art_runtime_evidence import apk_thread_pool
+        log = "LINUX_THREAD_POOL capacity=96 peak=65 exhausted=0\n"
+        self.assertTrue(apk_thread_pool(log, "98", True))
+        self.assertTrue(apk_thread_pool("", "24"))
+        self.assertFalse(apk_thread_pool("", "24", True))
+        self.assertFalse(apk_thread_pool(log, "64"))
+        self.assertFalse(apk_thread_pool(log * 2, "98"))
+        for bad in ["0", "-1", "97", "x"]:
+            self.assertFalse(apk_thread_pool(log.replace("65", bad), "98"))
+        self.assertFalse(apk_thread_pool(log.replace("exhausted=0", "exhausted=1"), "98"))
 
     def test_profile_evidence_covers_accounts_sync_and_component_overrides(self):
         from android_catalog import profile_proof

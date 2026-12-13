@@ -46,6 +46,19 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def configuration_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_CONFIG_OK users=1 managed=0 night=0 contrast=0")
+    session = text.split("APK_SYNC_MASTER enabled=0\n", 1)
+    if len(session) != 2 or "APK_COMPONENT_SET state=2" not in session[1]:
+        return False
+    rows = session[1].split("APK_COMPONENT_SET state=2", 1)[0].splitlines()
+    records = [s for s in rows if s.startswith(("APK_USER_PROFILES ", "APK_UI_MODE ", "APK_RESTRICTIONS_APP "))
+               or "tag=bndroid-counter message=COUNTER_CONFIG_" in s]
+    return records == ["APK_USER_PROFILES count=1", "APK_RESTRICTIONS_APP managed=0",
+                       "APK_UI_MODE normal=1 night=0", marker]
+
+
 def profile_proof(text, pid):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_PROFILE_OK accounts=0 targets=0 sync=0 components=1")
@@ -58,6 +71,29 @@ def profile_proof(text, pid):
             or "tag=bndroid-counter message=COUNTER_PROFILE_" in line]
     return (rows == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
             < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
+def reminder_proof(text, pid):
+    source = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message="
+    widgets = source + "COUNTER_WIDGETS_OK ids=0 providers=0 pin=0"
+    reminder = source + "COUNTER_REMINDER_OK direct=1 alarm=1 identifiers=2 canceled=1"
+    send = "APK_MANIFEST_RECEIVER scheduled=1"
+    expected = [send, "APK_BROADCAST_SEND scoped=0 delivered=1",
+                "APK_PENDING_CREATE once=1 replaced=0 live=1", "APK_PENDING_CREATE once=1 replaced=0 live=2",
+                "APK_PENDING_SCHEDULE elapsed=0 scheduled=1", "APK_PENDING_CANCEL live=1 scheduled=0",
+                "APK_PENDING_MISS", "APK_PENDING_REUSE updated=1", "APK_PENDING_SCHEDULE elapsed=1 scheduled=1",
+                send, "APK_PENDING_SEND alarm=1 delivered=1 live=0", "APK_PENDING_MISS", reminder]
+    ids = "APK_WIDGET_IDS count=0"
+    rows = [line for line in text.splitlines() if line.startswith("APK_WIDGET_")
+            or "tag=bndroid-counter message=COUNTER_WIDGETS_" in line]
+    at = text.find(send)
+    if at < 0 or "APK_MANIFEST_" in text[:at] or "message=COUNTER_REMINDER_" in text[:at]:
+        return False
+    events = [line for line in text[at:].splitlines()
+              if line.startswith(("APK_MANIFEST_", "APK_BROADCAST_", "APK_PENDING_", "APK_SENDER_"))
+              or "tag=bndroid-counter message=COUNTER_REMINDER_" in line]
+    return (rows == [ids, widgets] and events == expected
+            and 0 <= text.find(send) < text.find(reminder) < text.find("APK_SCREEN_CLOSED "))
 
 
 def pending_proof(text, pid):
@@ -79,12 +115,20 @@ def pending_proof(text, pid):
             < text.rfind("APK_BROADCAST_UNREGISTER ") < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
 
 
-def broadcast_proof(text, pid, pending=False):
+def broadcast_proof(text, pid, pending=False, peers=False, manifest=False):
+    if manifest:
+        if not pending or not reminder_proof(text, pid):
+            return False
+        at = text.index("APK_MANIFEST_RECEIVER scheduled=1")
+        # The second sequence has its own verified sender and broadcast records.
+        text = text[:at] + text[text.index("APK_SCREEN_CLOSED ", at):]
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_BROADCAST_OK receivers=2 callbacks=3 rejected=3 removed=2")
     sent = "APK_BROADCAST_SEND scoped={:d} delivered={:d}"
     removed = "APK_BROADCAST_UNREGISTER removed=1"
     expected = [f"APK_BROADCAST_REGISTER actions={size}" for size in (1, 2, 2, 1)]
+    if peers:
+        expected.extend(["APK_BROADCAST_ABSENT delivered=0"] * 2)
     expected.extend([sent.format(0, 0), sent.format(1, 2), removed, sent.format(0, 1),
                      removed, sent.format(1, 0), marker])
     if pending:
@@ -297,12 +341,16 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 20 and package.get("screen") == "capture"
+                and not configuration_proof(text, entries[1][0])):
+            return False
         if (int(package["version"]) >= 19 and package.get("screen") == "capture"
                 and (stage.get("sync_settings") != "1" or stage.get("sync_stats") != "1"
                      or not profile_proof(text, entries[1][0]))):
             return False
         if (int(package["version"]) >= 17 and package.get("screen") == "capture"
-                and not broadcast_proof(text, entries[1][0], int(package["version"]) >= 18)):
+                and not broadcast_proof(text, entries[1][0], int(package["version"]) >= 18,
+                                        int(package["version"]) >= 20, int(package["version"]) >= 21)):
             return False
         if (int(package["version"]) >= 16 and package.get("screen") == "capture"
                 and not pipe_proof(text, entries[1][0])):

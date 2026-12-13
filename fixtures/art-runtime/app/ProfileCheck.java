@@ -1,14 +1,23 @@
 package org.bndroid.counter;
 
 import android.accounts.AccountManager;
+import android.app.UiModeManager;
+import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.RestrictionsManager;
 import android.content.pm.CrossProfileApps;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.os.Looper;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.UserManager;
 import android.util.Log;
+
+import java.util.Collections;
 
 /** Check an empty Android user with no external account or sync access. */
 final class ProfileCheck {
@@ -30,6 +39,8 @@ final class ProfileCheck {
         Object observer = ContentResolver.addStatusChangeListener(ContentResolver.SYNC_OBSERVER_TYPE_SETTINGS,
                 which -> { throw new IllegalStateException("Sync changed"); });
         ContentResolver.removeStatusChangeListener(observer);
+        configuration(context);
+        widgets(context);
         components(context);
         accounts.getAccountsByTypeAndFeatures("org.example", new String[]{"local"}, future -> {
             try {
@@ -40,6 +51,46 @@ final class ProfileCheck {
             }
             Log.i("bndroid-counter", "COUNTER_PROFILE_OK accounts=0 targets=0 sync=0 components=1");
         }, null);
+    }
+
+    private static void widgets(Context context) {
+        AppWidgetManager widgets = AppWidgetManager.getInstance(context);
+        ComponentName component = new ComponentName(context, ReminderReceiver.class);
+        if (widgets == null || widgets.isRequestPinAppWidgetSupported()
+                || !widgets.getInstalledProviders().isEmpty() || widgets.getAppWidgetIds(component).length != 0
+                || widgets.getAppWidgetInfo(1) != null || !widgets.getAppWidgetOptions(1).isEmpty())
+            throw new IllegalStateException("Unexpected widget host or provider");
+        Log.i("bndroid-counter", "COUNTER_WIDGETS_OK ids=0 providers=0 pin=0");
+    }
+
+    private static void configuration(Context context) {
+        UserManager users = context.getSystemService(UserManager.class);
+        UserHandle self = Process.myUserHandle();
+        if (users == null || !users.getUserProfiles().equals(Collections.singletonList(self))
+                || users.getSerialNumberForUser(self) != 0 || !self.equals(users.getUserForSerialNumber(0))
+                || users.getUserForSerialNumber(1) != null || !users.getUserRestrictions().isEmpty()
+                || users.hasUserRestriction(UserManager.DISALLOW_MODIFY_ACCOUNTS)
+                || !users.getApplicationRestrictions(context.getPackageName()).isEmpty())
+            throw new IllegalStateException("Inconsistent user profile");
+        try {
+            users.getApplicationRestrictions("org.example.absent");
+            throw new IllegalStateException("Read restrictions for another package");
+        } catch (SecurityException expected) {
+            // Only the current application is visible to this user.
+        }
+        RestrictionsManager restrictions = context.getSystemService(RestrictionsManager.class);
+        if (restrictions == null || restrictions.hasRestrictionsProvider()
+                || !restrictions.getApplicationRestrictions().isEmpty()
+                || !restrictions.getApplicationRestrictionsPerAdmin().isEmpty())
+            throw new IllegalStateException("Unexpected enterprise policy");
+        UiModeManager mode = context.getSystemService(UiModeManager.class);
+        int config = context.getResources().getConfiguration().uiMode;
+        if (mode == null || mode.getCurrentModeType() != Configuration.UI_MODE_TYPE_NORMAL
+                || mode.getNightMode() != UiModeManager.MODE_NIGHT_NO || mode.getContrast() != 0.0f
+                || (config & Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_NORMAL
+                || (config & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_NO)
+            throw new IllegalStateException("Inconsistent display mode");
+        Log.i("bndroid-counter", "COUNTER_CONFIG_OK users=1 managed=0 night=0 contrast=0");
     }
 
     private static void components(Context context) {

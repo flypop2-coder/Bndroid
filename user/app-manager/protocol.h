@@ -15,6 +15,8 @@
 
 // Internal native-owner ABI; Android callers cannot reach these entry points.
 bool bndroid_app_extras(const uint8_t *data, size_t size);
+bool bndroid_absent_broadcast(const char *package, const uint8_t *data, size_t size, const uint8_t *plain,
+                              size_t length);
 bool bndroid_broadcast_action(const char *package, const uint8_t *data, size_t size);
 int32_t bndroid_app_authorize(uint32_t uid, uint32_t profile, uint64_t sequence);
 int32_t bndroid_app_attach(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,

@@ -44,7 +44,12 @@ final class BroadcastCheck {
         register(left, changed);
         register(right, changed);
         rejected(new Intent(Intent.ACTION_TIME_TICK));
-        rejected(new Intent(changed).setPackage("org.example.absent"));
+        rejected(new Intent(Intent.ACTION_BATTERY_CHANGED).setPackage("org.example.absent"));
+        // Even a matching local action must not be delivered to us when
+        // the broadcast explicitly targets an uninstalled peer.
+        context.sendBroadcast(new Intent(changed).setPackage("org.example.absent"));
+        context.sendBroadcast(new Intent("org.example.library.PING").setPackage("org.example.absent")
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES));
         rejected(new Intent(changed).putExtra("nested", new Intent(next)));
         context.sendBroadcast(new Intent(changed + "_OTHER"));
         Intent request = new Intent(changed).setPackage(context.getPackageName())

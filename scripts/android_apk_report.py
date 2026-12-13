@@ -10,8 +10,58 @@ import sys
 from android_catalog import catalog_proof
 
 
+# These are observations from the manager and display broker. Reaching
+# a stage does not prove that the application behaves correctly.
+STAGES = (
+    ("APK_REGISTERED ", "registered", "已校验并注册安装包"),
+    ("APK_BIND_SENT ", "initializing", "已开始初始化应用"),
+    ("APK_BOUND ", "initialized", "应用初始化完成"),
+    ("APK_ACTIVITY_SENT ", "launching", "已请求启动页面"),
+    ("APK_FRAME seq=1 ", "frame", "已显示首帧"),
+    ("APK_SCREEN_CLOSED ", "closed", "已关闭显示窗口"),
+    ("APK_ACTIVITY_DESTROYED ", "destroyed", "页面已销毁"),
+)
+STAGE_LABELS = {key: label for _, key, label in STAGES}
+
+
+def runtime_progress(text):
+    """Retain only fixed phase labels and kernel counts, never app log messages."""
+    phase = 0
+    pool = None
+    for line in text.splitlines():
+        if phase < len(STAGES) and line.startswith(STAGES[phase][0]):
+            phase += 1
+        if line.startswith("LINUX_THREAD_POOL "):
+            hit = re.fullmatch(r"LINUX_THREAD_POOL capacity=(\d{1,3}) peak=(\d{1,3}) exhausted=(\d{1,20})", line)
+            if pool is not None or not hit:
+                raise ValueError("invalid thread pool record")
+            capacity, peak, exhausted = map(int, hit.groups())
+            if not 0 <= peak <= capacity == 96 or exhausted >= 2**64:
+                raise ValueError("invalid thread pool counts")
+            pool = dict(capacity=capacity, peak=peak, exhausted=exhausted)
+    return dict(stage=STAGES[phase - 1][1] if phase else None, thread_pool=pool)
+
+
+def progress_text(row):
+    fields = []
+    stage = STAGE_LABELS.get(row.get("stage"))
+    if stage:
+        fields.append(stage)
+    pool = row.get("thread_pool")
+    if pool:
+        fields.append(f'并发线程峰值 {pool["peak"]} / {pool["capacity"]}')
+        if pool["exhausted"]:
+            fields.append(f'达到线程上限 {pool["exhausted"]} 次')
+    return " · ".join(fields)
+
+
 def gaps(text):
     result = set()
+    if re.search(r"^LINUX_THREAD_POOL capacity=\d+ peak=\d+ exhausted=[1-9]\d*$", text, re.MULTILINE):
+        result.add("Thread limit reached")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=libc message=pthread_create failed: "
+                 r"clone failed: Try again", text, re.MULTILINE):
+        result.add("Thread creation failed")
     for name, code in re.findall(r"^APK_([A-Z_]+)_UNSUPPORTED code=(\d+)$", text, re.MULTILINE):
         result.add(f"Binder {name} #{int(code)}")
     for code in re.findall(r"^LINUX_SYSCALL_UNSUPPORTED pid=\d+ number=(\d+)$", text, re.MULTILINE):
@@ -23,6 +73,10 @@ def gaps(text):
                            r"Failed to registerForNotifications in waitForService for ([a-zA-Z0-9_./-]+):",
                            text, re.MULTILINE):
         result.add(f"Unavailable service {name}")
+    for soname in re.findall(r'^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=nativeloader message=Load '
+                             r'[^\n]+: dlopen failed: library "(lib[a-zA-Z0-9_.+-]{1,96}\.so)" not found',
+                             text, re.MULTILINE):
+        result.add(f"Missing native library {soname}")
     for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime "
                            r"message=FATAL EXCEPTION: .*? PID: \d+ ([a-zA-Z0-9_.$]+)", text, re.MULTILINE):
         result.add(f"Java {name}")
@@ -42,6 +96,19 @@ def gaps(text):
                              text, re.MULTILINE):
         result.add(f"Signal {int(number)}")
     return sorted(result)
+
+
+# Require the reviewed install, entry and independently re-hashed screen.
+# A Play Store warning alone also appears in working offline apps.
+REVIEWED_BLOCKERS = {
+    ("f838873683a9ae8517feee349aca117832c218a841e9e070a3192de3db20a8d1",
+     "com.android.calendar.AllInOneActivity",
+     "348f26979b5821490cd5da5b7cccd26df518985b28857bc310233c18f5a31393"): "Google Play services",
+}
+
+
+def inspected_blocker(digest, entry, screenshot):
+    return REVIEWED_BLOCKERS.get((digest, entry, screenshot))
 
 
 def inspect(folder):
@@ -67,6 +134,7 @@ def inspect(folder):
     if package["native"] not in ("true", "false") or not isinstance(package["counter_demo"], bool):
         raise ValueError("invalid package flags")
     checks = []
+    blocker = None
     sizes = {}
     if "rootfs_capacity" in root or "installed_bytes" in package:
         from android_apk_input import MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, archive_capacity
@@ -190,8 +258,17 @@ def inspect(folder):
             from android_catalog import broadcast_proof
             from linux_runtime_evidence import parse_marker
             process = parse_marker(text, "APK_PROCESS_END")
-            if not process or not broadcast_proof(text, process["pid"], pending):
+            peers = int(package["version"]) >= 20
+            manifest = int(package["version"]) >= 21
+            if not process or not broadcast_proof(text, process["pid"], pending, peers, manifest):
                 raise ValueError("missing local broadcast receipts")
+            if peers:
+                from android_catalog import configuration_proof
+                if not configuration_proof(text, process["pid"]):
+                    raise ValueError("missing user or UI mode evidence")
+                checks.extend(["user", "restrictions", "UI mode", "absent peer"])
+            if manifest:
+                checks.extend(["widget queries", "manifest receiver", "alarm identifiers"])
             checks.append("broadcast")
             if pending:
                 checks.append("PendingIntent")
@@ -347,6 +424,7 @@ def inspect(folder):
             if set(shots) != required or any(hashlib.sha256((folder / shot).read_bytes()).hexdigest()
                                              != shots[shot] for shot in required):
                 raise ValueError("missing or mismatched capture")
+            blocker = inspected_blocker(package.get("install_sha256", digest), entry, shots["activity.png"])
     contract = root["activitythread_contract"]["sha256"]
     if (not re.fullmatch("[0-9a-f]{64}", contract)
             or contract != root["source"]["files"]["/system/framework/framework.jar"]["sha256"]):
@@ -359,7 +437,7 @@ def inspect(folder):
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, storage=sizes, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
+    return dict(run=folder.name, storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),
                 minimum=int(package["minimum"]), target=int(package["target"]),
@@ -369,7 +447,7 @@ def inspect(folder):
                 timezone=package.get("timezone"), locale=package.get("locale"),
                 disk_unchanged=summary.get("disk_unchanged") is True,
                 linux_calls=int(runtime["linux_calls"]) if "linux_calls" in runtime else None,
-                elapsed_seconds=summary.get("elapsed_seconds"), gaps=gaps(text))
+                elapsed_seconds=summary.get("elapsed_seconds"), gaps=gaps(text), **runtime_progress(text))
 
 
 def markdown(rows):
@@ -378,12 +456,14 @@ def markdown(rows):
     yield "Each row describes one guest run. Empty checks indicate no verified pass."
     yield "Diagnostics include optional API calls. These observations do not establish general compatibility."
     yield ""
-    yield "| Run | Package | Activity | Install SHA-256 prefix | Min / target | Payload | Mode | Result | Verified | Diagnostics |"
-    yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    yield "| Run | Package | Activity | Install SHA-256 prefix | Min / target | Payload | Mode | Runtime | Blocked by | Last stage | Peak workers | Verified | Diagnostics |"
+    yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     for row in rows:
         activity = row["component"].removeprefix(row["package"] + ".") if row["mode"] != "application" else ""
         fields = [row["run"], row["package"], activity, row.get("install_sha256", row["sha256"])[:12], f"{row['minimum']} / {row['target']}",
-                  row["abi"], row["mode"], row["status"], ", ".join(row["checks"]), ", ".join(row["gaps"])]
+                  row["abi"], row["mode"], row["status"], row.get("blocker") or "", row.get("stage") or "",
+                  str(row["thread_pool"]["peak"]) if row.get("thread_pool") else "",
+                  ", ".join(row["checks"]), ", ".join(row["gaps"])]
         yield "| " + " | ".join(field.replace("|", r"\|").replace("\n", " ") or "—" for field in fields) + " |"
 
 

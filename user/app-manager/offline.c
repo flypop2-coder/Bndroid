@@ -54,6 +54,117 @@ static bool owner(const AParcel *in, const struct package *pkg) {
     return read_name(in, &name, false) && !strcmp(name.data, pkg->name);
 }
 
+// UserManager and RestrictionsManager describe the same unmanaged user.
+// A non-null empty Bundle is a presence word followed by a zero byte count.
+static binder_status_t empty_bundle(AParcel *out) {
+    TRY(answer(out, 1));
+    return AParcel_writeInt32(out, 0);
+}
+
+static binder_status_t restrictions(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                                    AParcel *out) {
+    switch (code) {
+    case RESTRICTIONS_PROVIDER:
+    case RESTRICTIONS_APPROVAL:
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case RESTRICTIONS_ADMINS:
+        return integer(in, 0) && owner(in, pkg) && END(in) ? answer(out, 0)
+                                                           : platform_status(out, EX_SECURITY);
+    case RESTRICTIONS_APP:
+        if (!owner(in, pkg) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        printf("APK_RESTRICTIONS_APP managed=0\n");
+        return empty_bundle(out);
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+}
+
+binder_status_t user_profile(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                             AParcel *out) {
+    struct name key;
+    int32_t user;
+    bool enabled;
+    switch (code) {
+    case USER_PROFILES:
+    case USER_VISIBLE_PROFILES:
+        if (!integer(in, 0) || !OK(AParcel_readBool(in, &enabled)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        printf("APK_USER_PROFILES count=1\n");
+        TRY(answer(out, 1));
+        return AParcel_writeInt32(out, 0);
+    case USER_SERIAL:
+    case USER_HANDLE:
+        if (!OK(AParcel_readInt32(in, &user)) || !END(in))
+            return STATUS_BAD_VALUE;
+        return answer(out, user == 0 ? 0 : -1);
+    case USER_SAME_GROUP:
+        if (!integer(in, 0) || !OK(AParcel_readInt32(in, &user)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        return answer(out, user == 0);
+    case USER_HEADLESS:
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case USER_RESTRICTED:
+        return read_name(in, &key, false) && integer(in, 0) && END(in) ? answer(out, 0)
+                                                                       : platform_status(out, EX_SECURITY);
+    case USER_RESTRICTIONS:
+    case USER_APP_RESTRICTIONS:
+    case USER_APP_RESTRICTIONS_FOR:
+        if ((code != USER_RESTRICTIONS && !owner(in, pkg)) ||
+            (code != USER_APP_RESTRICTIONS && !integer(in, 0)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        return empty_bundle(out);
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+}
+
+// The original Android 16 manager uses USER_NULL for the process-wide
+// contrast callback. The guest has only display 0 and no mutable mode.
+static bool ui_user(const AParcel *in) {
+    int32_t value;
+    return OK(AParcel_readInt32(in, &value)) && (value == 0 || value == -10000);
+}
+
+static binder_status_t ui_mode(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                               AParcel *out) {
+    int32_t types;
+    switch (code) {
+    case UI_CALLBACK_ADD:
+    case UI_CALLBACK_REMOVE: {
+        AIBinder *callback = NULL;
+        bool valid = OK(AParcel_readStrongBinder(in, &callback)) && callback &&
+                     AIBinder_isRemote(callback) && ui_user(in) && END(in);
+        if (callback)
+            AIBinder_decStrong(callback);
+        return platform_status(out, valid ? EX_NONE : EX_SECURITY);
+    }
+    case UI_CURRENT_MODE:
+    case UI_NIGHT_MODE:
+        if (!integer(in, 0) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        if (code == UI_CURRENT_MODE)
+            printf("APK_UI_MODE normal=1 night=0\n");
+        return answer(out, 1); // UI_MODE_TYPE_NORMAL and MODE_NIGHT_NO
+    case UI_CONTRAST:
+    case UI_INVERT:
+    case UI_INVERT_OVERRIDE:
+        if (!ui_user(in) || (code == UI_INVERT_OVERRIDE && !owner(in, pkg)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        TRY(platform_status(out, EX_NONE));
+        return code == UI_CONTRAST ? AParcel_writeFloat(out, 0.0f) : AParcel_writeInt32(out, 0);
+    case UI_LOCKED:
+    case UI_NIGHT_LOCKED:
+        return END(in) ? answer(out, 1) : STATUS_BAD_VALUE;
+    case UI_PROJECTIONS:
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case UI_PROJECTORS:
+        return OK(AParcel_readInt32(in, &types)) && END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+}
+
 static bool string_list(const AParcel *in) {
     int32_t count;
     struct name name;
@@ -191,6 +302,48 @@ static binder_status_t storage_query(const struct package *pkg, transaction_code
 static binder_status_t empty_slice(AParcel *out) {
     TRY(answer(out, 1));
     return AParcel_writeInt32(out, 0);
+}
+
+// No launcher widget host or enabled provider registry is installed. The
+// framework also makes a background inheritance notification on construction.
+static binder_status_t widgets(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                               AParcel *out) {
+    struct name name;
+    int32_t value;
+    switch (code) {
+    case WIDGET_BITMAP_LIMIT:
+        // No bitmap cache or rendered RemoteViews in this session.
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case WIDGET_PIN_SUPPORTED:
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case WIDGET_PROVIDERS:
+        if (!OK(AParcel_readInt32(in, &value)) || !integer(in, 0) || !read_name(in, &name, true) ||
+            !END(in))
+            return platform_status(out, EX_SECURITY);
+        // Both all-visible and package-filtered searches have no matches.
+        return empty_slice(out);
+    case WIDGET_INHERITANCE:
+        return integer(in, 0) && END(in) ? platform_status(out, EX_NONE)
+                                         : platform_status(out, EX_SECURITY);
+    case WIDGET_IDS:
+        if (!integer(in, 1) || !owner(in, pkg) || !read_name(in, &name, false) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        printf("APK_WIDGET_IDS count=0\n");
+        return answer(out, 0);
+    case WIDGET_BIND_PERMISSION:
+    case WIDGET_BOUND:
+        return owner(in, pkg) && integer(in, 0) && END(in) ? answer(out, 0)
+                                                           : platform_status(out, EX_SECURITY);
+    case WIDGET_HOST_IDS:
+    case WIDGET_INFO:
+    case WIDGET_CONFIG_PENDING:
+    case WIDGET_OPTIONS:
+        if (!owner(in, pkg) || !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        return code == WIDGET_OPTIONS ? empty_bundle(out) : answer(out, 0);
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
 }
 
 static binder_status_t jobs(const struct package *pkg, transaction_code_t code, const AParcel *in,
@@ -746,6 +899,15 @@ binder_status_t offline_query(struct offline_services *s, const struct package *
     } else if (binder == s->profiles) {
         name = "PROFILES";
         result = profiles(pkg, code, in, out);
+    } else if (binder == s->restrictions) {
+        name = "RESTRICTIONS";
+        result = restrictions(pkg, code, in, out);
+    } else if (binder == s->ui_mode) {
+        name = "UI_MODE";
+        result = ui_mode(pkg, code, in, out);
+    } else if (binder == s->widgets) {
+        name = "WIDGET";
+        result = widgets(pkg, code, in, out);
     } else if (binder == s->ops) {
         name = "APP_OPS";
         result = app_ops(pkg, code, in, out);
@@ -804,6 +966,12 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->accounts);
     if (s->profiles)
         AIBinder_decStrong(s->profiles);
+    if (s->restrictions)
+        AIBinder_decStrong(s->restrictions);
+    if (s->ui_mode)
+        AIBinder_decStrong(s->ui_mode);
+    if (s->widgets)
+        AIBinder_decStrong(s->widgets);
     if (s->mount)
         AIBinder_decStrong(s->mount);
     if (s->battery)

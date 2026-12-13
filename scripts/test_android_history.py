@@ -33,6 +33,25 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("首屏", history.label(rows[0]))
         self.assertEqual(history.label(rows[1]), "未通过")
 
+    def test_failed_launch_shows_last_observed_stage_and_worker_peak(self):
+        failed = row(status="apk-runtime-crash", stage="initializing",
+                     thread_pool=dict(peak=50, capacity=96, exhausted=0), shots=[], checks=[])
+        card = history.element(failed, True)
+        self.assertIn("已开始初始化应用", card)
+        self.assertIn("50 / 96", card)
+        self.assertIn("未通过", card)
+        self.assertNotIn("已显示首帧", card)
+
+    def test_blocked_capture_keeps_frame_evidence_without_counting_as_a_pass(self):
+        limited = row(blocker="Google Play services", gaps=["Play Store missing"])
+        report = history.index([limited], [])
+        self.assertEqual(report["targets"]["36"], dict(verified=0, failed=1, diagnostics=1))
+        self.assertEqual(report["diagnostics"]["Play Store missing"]["failed"], ["check.A"])
+        html = history.element(limited, True)
+        for fragment in ("依赖受阻", "Google Play services", 'data-blocked="1"', 'data-ok="0"', "activity.png"):
+            self.assertIn(fragment, html)
+        self.assertTrue(history.passed(row(gaps=["Play Store missing"])))
+
     def test_page_escapes_metadata_and_separates_modes(self):
         data = history.index([row(build="<script>alert(1)</script>", gaps=["Java <fault>"]),
                               row("check.Z", mode="application", shots=[])], [])

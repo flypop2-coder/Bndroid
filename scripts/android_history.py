@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from android_apk_report import inspect
+from android_apk_report import inspect, progress_text
 from art_runtime_evidence import completion_status
 
 PASS = "framework-apk-passed"
@@ -61,6 +61,10 @@ def collect(directory):
     return rows, sorted(skipped, key=lambda row: row["run"])
 
 
+def passed(row):
+    return row["status"] == PASS and not row.get("blocker")
+
+
 def index(rows, skipped):
     """Compare the same installation, entry point, mode, region and Framework only."""
     latest, issues, groups, api = [], {}, set(), {}
@@ -72,12 +76,12 @@ def index(rows, skipped):
         groups.add(identity)
         latest.append(row["run"])
         counts = api.setdefault(row["target"], dict(verified=0, failed=0, diagnostics=0))
-        passed = row["status"] == PASS
-        counts["verified" if passed else "failed"] += 1
+        verified = passed(row)
+        counts["verified" if verified else "failed"] += 1
         if row["gaps"]:
             counts["diagnostics"] += 1
         for gap in row["gaps"]:
-            issues.setdefault(gap, dict(verified=[], failed=[]))["verified" if passed else "failed"].append(row["run"])
+            issues.setdefault(gap, dict(verified=[], failed=[]))["verified" if verified else "failed"].append(row["run"])
     return dict(schema=1, runs=rows, skipped=skipped, latest=latest,
                 targets={str(key): value for key, value in sorted(api.items())},
                 diagnostics=dict(sorted(issues.items())))
@@ -85,6 +89,8 @@ def index(rows, skipped):
 
 def label(row):
     checks = set(row["checks"])
+    if row.get("blocker"):
+        return "依赖受阻"
     if row["status"] != PASS:
         return "未通过"
     if {"tabs", "stopwatch"} <= checks:
@@ -102,16 +108,19 @@ def label(row):
 def element(row, latest):
     run = row["run"]
     name, mode = escape(row["package"]), MODES[row["mode"]]
-    checked = row["status"] == PASS
+    checked = passed(row)
     status = escape(label(row))
     color = "ok" if checked else "fail"
     brief = " · ".join([row["abi"], mode, f'版本 {row["version"]}'])
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
     notes = "".join(f"<li>{escape(g)}</li>" for g in row["gaps"])
+    if row.get("blocker"):
+        notes = f"<li>已核对截图，应用要求 {escape(row['blocker'])} 才能继续。</li>" + notes
     result = escape(row["status"])
     time = datetime.fromisoformat(row["recorded"]).astimezone().strftime("%Y-%m-%d %H:%M:%S")
     images = "".join(f'<a href="../{run}/{escape(shot)}">{escape(shot[:-4])}</a>' for shot in row["shots"])
     evidence = " · ".join(escape(c) for c in row["checks"])
+    progress = escape(progress_text(row))
     sizes = row.get("storage")
     storage = ""
     if sizes:
@@ -120,10 +129,11 @@ def element(row, latest):
         storage = ("<p>安装包 {:.2f} MiB · 解压后 {:.2f} MiB · 提取库 {:.2f} MiB · 安装占用 {:.2f} MiB"
                    " · 只读镜像 {:.2f} / {:.0f} MiB</p>").format(*values)
     first = f'<a href="../{run}/activity.png">首屏 ↗</a>' if "activity.png" in row["shots"] else ""
-    return f"""<article data-latest="{int(latest)}" data-ok="{int(checked)}" data-gap="{int(bool(notes))}"
+    return f"""<article data-latest="{int(latest)}" data-ok="{int(checked)}" data-blocked="{int(bool(row.get('blocker')))}" data-gap="{int(bool(notes))}"
                        data-api="{row['target']}" data-mode="{row['mode']}">
         <div class="headline"><strong>{name}</strong><span class="{color}">{status}</span></div>
         <p>API {row['minimum']} → {row['target']} · {escape(brief)} · {escape(details)}</p>
+        {f'<p>{progress}</p>' if progress else ''}
         <div class="meta">{time} · {escape(run)} · {row['install_sha256'][:12]} {first}</div>
         {f'<ul>{notes}</ul>' if notes else ''}
         <details><summary>运行详情</summary><p>{escape(row['component'])}</p>
@@ -135,7 +145,7 @@ def page(data):
     latest = set(data["latest"])
     rows = data["runs"]
     total = len(latest)
-    passed = sum(r["run"] in latest and r["status"] == PASS for r in rows)
+    verified = sum(r["run"] in latest and passed(r) for r in rows)
     packages = len({r["package"] for r in rows})
     api = "".join(f'<option value="{t}">API {t}</option>' for t in data["targets"])
     modes = "".join(f'<option value="{k}">{v}</option>' for k, v in MODES.items())
@@ -161,7 +171,7 @@ input{flex:1;min-width:min(210px,100%)}select{max-width:100%}p{margin:.4em 0}for
 ul{padding-left:20px;margin:8px 0}table{width:100%;border-collapse:collapse}td,th{text-align:left;border-bottom:1px solid #dde5e0;padding:8px 4px}
 [hidden]{display:none!important}output{display:block;margin:14px 0}nav{gap:20px}
 </style><header><b>BNDROID</b><nav><a href="history.json">JSON</a><a href="report.md">明细表</a></nav></header>""" + f"""
-<h1>本机兼容性记录</h1><p>{packages} 个应用 · {len(rows)} 份记录 · 最近的 {total} 组中有 {passed} 组通过对应检查</p>
+<h1>本机兼容性记录</h1><p>{packages} 个应用 · {len(rows)} 份记录 · 最近的 {total} 组中有 {verified} 组通过对应检查</p>
 <p>每组按安装包、入口、框架、地区和运行方式区分，以本机记录修改时间排序。结果仅覆盖实际执行的步骤。</p>
 <p>未计入 {excluded['probe']} 次故障探针和 {excluded['incomplete']} 份无法复核的记录。</p>
 <section><details><summary>最近各组记录中的接口诊断 · {len(data['diagnostics'])} 项</summary>
@@ -173,7 +183,7 @@ ul{padding-left:20px;margin:8px 0}table{width:100%;border-collapse:collapse}td,t
 <select id="api" aria-label="目标 API"><option value="">目标 API</option>{api}</select>
 <select id="mode" aria-label="运行方式"><option value="">运行方式</option>{modes}</select>
 <select id="state" aria-label="筛选结果"><option value="">全部结果</option><option value="1">已通过</option>
-<option value="0">未通过</option><option value="gap">有诊断</option></select></form>
+<option value="0">未通过</option><option value="blocked">依赖受阻</option><option value="gap">有诊断</option></select></form>
 <output aria-live="polite"></output><main>{items}</main>
 """ + """<script>
 const find = s => document.querySelector(s), cards = Array.from(document.querySelectorAll('article'));
@@ -186,7 +196,7 @@ function filter() {
     card.hidden = (find('#scope').value && d.latest !== '1') ||
       (find('#api').value && d.api !== find('#api').value) ||
       (find('#mode').value && d.mode !== find('#mode').value) ||
-      (state && (state === 'gap' ? d.gap !== '1' : d.ok !== state)) ||
+      (state && (state === 'gap' ? d.gap !== '1' : state === 'blocked' ? d.blocked !== '1' : d.ok !== state)) ||
       !card.textContent.toLowerCase().includes(term);
     if (!card.hidden) count++;
   }

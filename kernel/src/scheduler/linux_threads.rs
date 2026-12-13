@@ -71,6 +71,8 @@ static SELECTED: [AtomicU64; LINUX_THREAD_CONTEXT_COUNT] =
     [const { AtomicU64::new(0) }; LINUX_THREAD_CONTEXT_COUNT];
 static NEXT_TID: AtomicU64 = AtomicU64::new(1024);
 static CREATED: AtomicU64 = AtomicU64::new(0);
+static PEAK_THREADS: AtomicU64 = AtomicU64::new(0);
+static THREAD_LIMIT_HITS: AtomicU64 = AtomicU64::new(0);
 static REAPED: AtomicU64 = AtomicU64::new(0);
 static WAITS: AtomicU64 = AtomicU64::new(0);
 static WAKES: AtomicU64 = AtomicU64::new(0);
@@ -423,7 +425,10 @@ fn clone_thread(frame: *mut TrapFrame, r: &[u64; 31]) -> Result<u64, i64> {
     }
     let context = (DYNAMIC_USER_CONTEXT_END..CONTEXT_COUNT)
         .find(|i| CONTEXTS[*i].state.load(Ordering::Relaxed) == STATE_INACTIVE)
-        .ok_or(11)?;
+        .ok_or_else(|| {
+            THREAD_LIMIT_HITS.fetch_add(1, Ordering::Relaxed);
+            linux_sync::EAGAIN
+        })?;
     let allocated = OwnedKernelStack::try_new().ok_or(12)?;
     let tid = NEXT_TID
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
@@ -476,7 +481,8 @@ fn clone_thread(frame: *mut TrapFrame, r: &[u64; 31]) -> Result<u64, i64> {
     selection_counter(context).store(0, Ordering::Relaxed);
     validate_frame_or_panic(context, child_frame);
     transition_state(context, ThreadState::Inactive, ThreadState::Runnable);
-    CREATED.fetch_add(1, Ordering::Relaxed);
+    let created = CREATED.fetch_add(1, Ordering::Relaxed) + 1;
+    PEAK_THREADS.fetch_max(created - REAPED.load(Ordering::Relaxed), Ordering::Relaxed);
     Ok(tid as u64)
 }
 
@@ -726,11 +732,12 @@ fn block(frame: *mut TrapFrame, state: ThreadState) -> *mut TrapFrame {
     BLOCK_DISPATCHES.fetch_add(1, Ordering::Relaxed);
     select_next_context(context)
 }
-fn wake(selected: u64, result: u64) {
-    for (context, state) in CONTEXTS.iter().enumerate().skip(USER_INIT_CONTEXT) {
-        if selected & (1 << context) == 0 {
-            continue;
-        }
+fn wake(mut selected: linux_sync::WakeMask, result: u64) {
+    while selected != 0 {
+        let context = selected.trailing_zeros() as usize;
+        selected &= selected - 1;
+        assert!(context >= USER_INIT_CONTEXT);
+        let state = &CONTEXTS[context];
         assert_eq!(state.state.load(Ordering::Relaxed), STATE_WAITING);
         let frame = state.saved_frame.load(Ordering::Relaxed);
         validate_frame_storage_or_panic(context, frame);
@@ -747,16 +754,16 @@ pub(super) fn wake_expired(now: u64) {
     io::wake_ready(now);
     #[cfg(feature = "art-runtime")]
     binder::wake_ready();
-    let selected = queue().expire(now);
-    for context in USER_INIT_CONTEXT..CONTEXT_COUNT {
-        if selected & (1 << context) != 0 {
-            let result = local(context).timeout_result;
-            wake(1 << context, result);
-            if result == 0 {
-                SLEEP_COMPLETIONS.fetch_add(1, Ordering::Relaxed);
-            } else {
-                TIMEOUTS.fetch_add(1, Ordering::Relaxed);
-            }
+    let mut selected = queue().expire(now);
+    while selected != 0 {
+        let context = selected.trailing_zeros() as usize;
+        selected &= selected - 1;
+        let result = local(context).timeout_result;
+        wake(1 << context, result);
+        if result == 0 {
+            SLEEP_COMPLETIONS.fetch_add(1, Ordering::Relaxed);
+        } else {
+            TIMEOUTS.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -986,6 +993,13 @@ pub fn evidence(marker: &str) {
             (0, 0, 0, 0, 0, 0, 0)
         );
     }
+    #[cfg(feature = "apk-runtime")]
+    crate::kprintln!(
+        "LINUX_THREAD_POOL capacity={} peak={} exhausted={}",
+        LINUX_THREAD_CONTEXT_COUNT,
+        PEAK_THREADS.load(Ordering::Relaxed),
+        THREAD_LIMIT_HITS.load(Ordering::Relaxed)
+    );
     crate::kprintln!(
         "{} created={} reaped={} live={} waiting={} waits={} wakes={} timeouts={} sleeps={}",
         marker,

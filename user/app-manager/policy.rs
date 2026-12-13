@@ -299,6 +299,26 @@ pub unsafe extern "C" fn bndroid_receiver_matches(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_absent_broadcast(
+    package: *const core::ffi::c_char,
+    data: *const u8,
+    size: usize,
+    template: *const u8,
+    length: usize,
+) -> bool {
+    if data.is_null() || template.is_null() || length > 256 || size > 768 {
+        return false;
+    }
+    unsafe {
+        android_broadcast::absent_peer(
+            core::ffi::CStr::from_ptr(package).to_bytes(),
+            core::slice::from_raw_parts(data, size),
+            core::slice::from_raw_parts(template, length),
+        )
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bndroid_broadcast_action(
     package: *const core::ffi::c_char,
     data: *const u8,

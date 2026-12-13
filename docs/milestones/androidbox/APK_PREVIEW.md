@@ -294,14 +294,32 @@ Intent on its Android handler. Repeated registrations share one delivery.
 
 Actions are ASCII names up to 255 bytes. Extras use the same bounded
 scalar Bundle format as Activity results. There is no cross-app delivery,
-manifest receiver launch, data URI matching, protected custom broadcast,
+implicit manifest resolution, data URI matching, protected custom broadcast,
 result callback or sticky app event. The guest remains the sole source of
 the battery snapshot and minute tick.
+
+An optional plain broadcast directed at another package can finish with
+zero recipients. This covers apps checking for a companion app at startup.
+The destination must be a distinct valid package name. Only a non-system
+dotted action and optional include/exclude-stopped flag are accepted in
+that case. No payload is forwarded or delivered locally.
+
+### Explicit manifest receivers
+
+In a foreground session, an explicit broadcast can target an enabled
+BroadcastReceiver in the same APK and process. The receiver must have no
+component permission or split dependency. The guest accepts up to 64 such
+targets. The original ActivityThread instantiates the class and runs its
+callback on the main thread. A receiver can have no action, or an action
+from the app's namespace. An optional printable ASCII Intent identifier
+without spaces can contain up to 255 bytes. The identifier and component
+are part of the PendingIntent identity. Data URI and MIME matching remain
+unsupported. An explicit target never also triggers a dynamic registration.
 
 ### Deferred broadcasts
 
 Use `PendingIntent.getBroadcast` with `FLAG_IMMUTABLE` and a local action
-as above. The preview supports `send()`, `send(code)`, `cancel()`, creator
+or an explicit manifest receiver as above. The preview supports `send()`, `send(code)`, `cancel()`, creator
 and type queries, `FLAG_NO_CREATE`, `FLAG_UPDATE_CURRENT`,
 `FLAG_CANCEL_CURRENT` and `FLAG_ONE_SHOT`. Calling `AlarmManager.set`
 with `RTC` or `ELAPSED_REALTIME` schedules an inexact, one-time broadcast
@@ -319,7 +337,12 @@ profile. AccountManager supports read-only discovery, including asynchronous
 queries by feature. CrossProfileApps exposes no target users. Synchronization
 is off. Apps that request the normal READ_SYNC_SETTINGS and READ_SYNC_STATS
 permissions can inspect the corresponding empty state. Host accounts are
-never imported into the guest.
+never imported into the guest. UserManager returns just the current user
+and RestrictionsManager exposes no managing administrators or restrictions.
+UiModeManager matches the resource configuration on display 0 with normal
+phone mode, light theme and default contrast. AppWidgetManager exposes
+an empty host and provider list. Pinning, placing and rendering launcher
+widgets are unsupported.
 
 PackageManager can change a declared component's enabled setting for this
 session. Counter checks that disabling a secondary Activity excludes it from
@@ -416,6 +439,19 @@ unmapped. MAP_POPULATE retains eager loading. The guest memory and
 resident page limits are unchanged.
 
 ## Compare local runs
+
+The launcher displays the last observed startup or teardown stage on failure.
+History cards and JSON also include the peak number of allocated worker
+threads and any requests rejected at the limit, when the guest records them.
+A request to start an Activity can appear before the first frame. Failed runs
+retain these observations and never receive a verified feature label.
+
+An app can draw a blocking message and exit cleanly. The report keeps the
+runtime result separate from reviewed blockers. A blocker requires an exact
+match on the install digest, component and verified capture digest. The
+launcher returns a nonzero result on those captures and history excludes
+them from passes. Missing optional services in the log alone never trigger
+this classification. Unreviewed first frames still require visual inspection.
 
 Choose option 9 or run `./Bndroid.command --history` to rebuild a searchable
 local index without booting QEMU or reading the SDK. It checks APK identity,

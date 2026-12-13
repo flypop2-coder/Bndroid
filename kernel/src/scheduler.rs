@@ -21,7 +21,9 @@ const KERNEL_CONTEXT_COUNT: usize = 3;
 const DYNAMIC_USER_CONTEXT_COUNT: usize = crate::limits::DYNAMIC_PROCESS_CAPACITY;
 #[cfg(feature = "bionic-dynamic-runtime")]
 pub mod linux_threads;
-const LINUX_THREAD_CONTEXT_COUNT: usize = if cfg!(feature = "bionic-dynamic-runtime") {
+const LINUX_THREAD_CONTEXT_COUNT: usize = if cfg!(feature = "apk-runtime") {
+    bndroid_kernel::linux_sync::APK_THREAD_SLOTS
+} else if cfg!(feature = "bionic-dynamic-runtime") {
     32
 } else {
     0

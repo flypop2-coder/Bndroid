@@ -20,7 +20,14 @@ use objects::{Control, Hold, Objects};
 use wire::*;
 
 const MAX_CONNECTIONS: usize = 16;
-const MAX_THREADS: usize = 32;
+// A client worker making a synchronous call also owns a Binder thread
+// record. This is separate from the requested number of service loopers.
+const MAX_LOOPERS: usize = 32;
+const MAX_THREADS: usize = if cfg!(feature = "apk-runtime") {
+    crate::linux_sync::APK_THREAD_SLOTS + 1 // including the process leader
+} else {
+    MAX_LOOPERS
+};
 const MAX_TRANSACTIONS: usize = 128;
 const MAX_BUFFERS: usize = 128;
 const MAX_EVENTS: usize = 128;
@@ -453,7 +460,7 @@ impl Router {
     }
     pub fn set_max_threads(&mut self, id: u64, maximum: u32) -> Result<(), i64> {
         self.changed();
-        if maximum as usize > MAX_THREADS {
+        if maximum as usize > MAX_LOOPERS {
             return Err(22);
         }
         let c = self.index(id)?;

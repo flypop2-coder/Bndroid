@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from android_apk_report import inspect, markdown
+from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
 from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
 from art_runtime_evidence import completion_status
@@ -162,15 +162,27 @@ def run(name, env, capture=False, apk=None, component=None):
         explanation = {
             "apk-package-rejected": "Android 未接受此包的签名、组件或安装信息。",
             "apk-runtime-crash": "应用在 Android 中发生异常。",
+            "invalid-thread-pool": "线程达到上限或回收记录异常，无法确认运行完整性。",
             "apk-application-exit": "应用进程提前退出。",
             "apk-manager-exit": "应用管理进程提前退出。",
             "qemu-exited": "虚拟机提前关闭，本次未完成正常退出流程。",
             "timeout": "运行超过了时限。",
             "capture-failed": "未取得完整的画面。",
         }.get(failure, "会话未通过完整性检查。")
+        try:
+            progress = progress_text(runtime_progress((folder / "serial.log").read_text(errors="replace")))
+        except (OSError, ValueError):
+            progress = ""
+        if progress:
+            explanation += f"\n{progress}"
         raise ValueError(f"{explanation}  {failure}\n运行日志  {folder / 'serial.log'}")
     if capture:
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
+        if name == "apk":
+            row = inspect(folder)
+            if row and row.get("blocker"):
+                raise ValueError(f"首屏要求 {row['blocker']}，应用无法继续。临时磁盘已释放。")
+            print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
 

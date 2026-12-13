@@ -113,7 +113,8 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(any("window_service" in name for _, name in profiles[2]["service_grants"]))
         for name in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
                      "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut",
-                     "mount", "batterystats", "batteryproperties", "account", "crossprofileapps"):
+                     "mount", "batterystats", "batteryproperties", "account", "crossprofileapps",
+                     "restrictions", "uimode", "appwidget"):
             service = f"u:object_r:{name}_service:s0"
             self.assertEqual([(p["uid"], mask) for p in profiles for mask, context in p["service_grants"]
                               if context == service], [(1001, 3), (10000, 2)])
@@ -128,6 +129,8 @@ class PackageTests(unittest.TestCase):
         package = dict(manifest(BADGING), sha256="a" * 64, activity=True, screen="capture")
         profiles = builder.service_profiles("framework-apk", package)
         manager, app, broker, parser = profiles[1:]
+        for profile in profiles:
+            self.assertLessEqual(len(profile["service_grants"]), 32)
         self.assertEqual(manager["args"][-1], "--screen")
         self.assertEqual(broker["args"], ["--capture"])
         self.assertEqual(set(broker["device_grants"]), {"pointer", "keyboard", "scanout"})

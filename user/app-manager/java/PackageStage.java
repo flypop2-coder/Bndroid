@@ -107,16 +107,6 @@ public final class PackageStage {
         // explicitly just as an installed package record would.
         if (app.processName == null) app.processName = name;
         require(name.equals(app.processName), "unsupported global process " + app.processName);
-        for (Object provider : (List<?>) type.getField("providers").get(parsed)) {
-            ProviderInfo info = (ProviderInfo) provider.getClass().getField("info").get(provider);
-            if (info.processName == null) info.processName = app.processName;
-        }
-
-        for (Object service : (List<?>) type.getField("services").get(parsed)) {
-            android.content.pm.ServiceInfo info =
-                    (android.content.pm.ServiceInfo) service.getClass().getField("info").get(service);
-            if (info.processName == null) info.processName = app.processName;
-        }
         // Include disabled declarations in the component settings directory.
         // This creates no execution template or capability for those entries.
         for (String kind : new String[] {"activities", "receivers", "services", "providers"}) {
@@ -125,6 +115,7 @@ public final class PackageStage {
                         value.getClass().getField("info").get(value);
                 require(name.equals(info.packageName) && info.name != null && !info.name.isEmpty()
                         && info.name.length() <= 255, "invalid component owner or class");
+                if (info.processName == null) info.processName = app.processName;
                 components.add(info.name);
                 require(components.size() <= 512, "too many component declarations");
             }
@@ -134,7 +125,6 @@ public final class PackageStage {
         Class<?> component = Class.forName("android.content.pm.PackageParser$Component");
         for (Object activity : (List<?>) type.getField("activities").get(parsed)) {
             ActivityInfo info = (ActivityInfo) activity.getClass().getField("info").get(activity);
-            if (info.processName == null) info.processName = app.processName;
             if (!launcher.equals(info.name) || !info.enabled || !info.exported
                     || info.permission != null || !name.equals(info.processName)) continue;
             for (Object item : (List<?>) component.getField("intents").get(activity)) {
@@ -315,7 +305,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(15);
+            data.writeInt(16);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));

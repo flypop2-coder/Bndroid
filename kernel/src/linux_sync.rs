@@ -145,6 +145,11 @@ pub struct Wait {
     pub deadline: Option<u64>,
 }
 
+// Context numbers include kernel workers and process leaders. The APK
+// profile can use slots above bit 63. Wait masks are internal to EL1.
+pub type WakeMask = u128;
+pub const APK_THREAD_SLOTS: usize = 96;
+
 pub struct FutexQueue<const N: usize> {
     slots: [Option<Wait>; N],
 }
@@ -155,7 +160,7 @@ impl<const N: usize> Default for FutexQueue<N> {
 }
 impl<const N: usize> FutexQueue<N> {
     pub const fn new() -> Self {
-        assert!(N <= 64);
+        assert!(N <= WakeMask::BITS as usize);
         Self { slots: [None; N] }
     }
     pub fn insert(&mut self, context: usize, wait: Wait) -> Result<(), i64> {
@@ -172,10 +177,10 @@ impl<const N: usize> FutexQueue<N> {
     pub fn cancel(&mut self, context: usize) -> bool {
         self.slots[context].take().is_some()
     }
-    pub fn wake(&mut self, process: u64, address: u64, count: u32, bitset: u32) -> u64 {
+    pub fn wake(&mut self, process: u64, address: u64, count: u32, bitset: u32) -> WakeMask {
         self.wake_key((false, process, address), count, bitset)
     }
-    pub fn wake_key(&mut self, key: (bool, u64, u64), count: u32, bitset: u32) -> u64 {
+    pub fn wake_key(&mut self, key: (bool, u64, u64), count: u32, bitset: u32) -> WakeMask {
         let (shared, process, address) = key;
         let mut selected = 0;
         let mut remaining = count;
@@ -205,7 +210,7 @@ impl<const N: usize> FutexQueue<N> {
         target: u64,
         wake_count: u32,
         move_count: u32,
-    ) -> (u64, u32) {
+    ) -> (WakeMask, u32) {
         self.requeue_keys(
             (false, process, source),
             (false, process, target),
@@ -219,7 +224,7 @@ impl<const N: usize> FutexQueue<N> {
         target: (bool, u64, u64),
         wake_count: u32,
         move_count: u32,
-    ) -> (u64, u32) {
+    ) -> (WakeMask, u32) {
         let selected = self.wake_key(source, wake_count, !0);
         let mut moved = 0;
         for wait in self.slots.iter_mut().flatten() {
@@ -233,7 +238,7 @@ impl<const N: usize> FutexQueue<N> {
         }
         (selected, moved)
     }
-    pub fn expire(&mut self, now: u64) -> u64 {
+    pub fn expire(&mut self, now: u64) -> WakeMask {
         let mut selected = 0;
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.is_some_and(|w| {
@@ -385,6 +390,29 @@ mod tests {
         assert!(q.cancel(2));
         assert!(q.is_empty());
     }
+    #[test]
+    fn high_contexts_remain_distinct_during_wake_requeue_timeout_and_reuse() {
+        let mut q = FutexQueue::<128>::new();
+        let wait = Wait {
+            shared: false,
+            process: 2,
+            address: 4096,
+            bitset: 3,
+            deadline: Some(100),
+        };
+        for i in [0, 63, 64, 95, 127] {
+            q.insert(i, wait).unwrap();
+        }
+        assert_eq!(q.insert(128, wait), Err(EINVAL));
+        assert_eq!(q.requeue(2, 4096, 8192, 2, 2), (1 | (1 << 63), 2));
+        assert_eq!(q.wake(2, 8192, 4, 2), (1 << 64) | (1 << 95));
+        assert_eq!(q.expire(99), 0);
+        assert_eq!(q.expire(100), 1 << 127);
+        q.insert(127, wait).unwrap();
+        assert!(q.cancel(127));
+        assert!(q.is_empty());
+    }
+
     #[test]
     fn deadlines_do_not_expire_early_or_reappear_after_cancel() {
         assert_eq!(deadline(0, 1, 62500000, 99, false), Ok(100));

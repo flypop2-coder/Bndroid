@@ -87,6 +87,14 @@ static void close_tasks(struct task_catalog *tasks) {
 }
 
 static void close_catalog(struct session_catalog *c) {
+    for (int i = 0; i < c->receiver_count; ++i) {
+        if (c->receivers[i].info)
+            AParcel_delete(c->receivers[i].info);
+        close_filter(&c->receivers[i].filter);
+    }
+    free(c->receivers);
+    if (c->receiver_compatibility)
+        AParcel_delete(c->receiver_compatibility);
     free(c->components);
     if (c->empty_accounts)
         AParcel_delete(c->empty_accounts);
@@ -284,6 +292,34 @@ static bool take_components(struct session_catalog *c, const AParcel *in) {
     return true;
 }
 
+static bool take_receivers(struct session_catalog *c, const AParcel *in, bool screen) {
+    int32_t count;
+    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > 64)
+        return false;
+    if (count == 0)
+        return true;
+    if (!screen || !take_item(in, &c->receiver_compatibility))
+        return false;
+    c->receivers = calloc((size_t)count, sizeof(*c->receivers));
+    if (!c->receivers)
+        return false;
+    c->receiver_count = count;
+    for (int i = 0; i < count; ++i) {
+        struct manifest_receiver *entry = &c->receivers[i];
+        struct string name;
+        int index;
+        if (!read_string(in, &name) || (index = component_index(c, name.text)) < 0 ||
+            !take_item(in, &entry->info) || !take_filter(&entry->filter, in))
+            return false;
+        entry->component = &c->components[index];
+        entry->compatibility = c->receiver_compatibility;
+        for (int j = 0; j < i; ++j)
+            if (entry->component == c->receivers[j].component)
+                return false;
+    }
+    return true;
+}
+
 static bool take_catalog(struct session_catalog *c, const AParcel *in, bool screen) {
     struct string name;
     int32_t granted;
@@ -292,7 +328,8 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
         !take_item(in, &c->empty_accounts) || !OK(AParcel_readBool(in, &c->sync_settings)) ||
         !OK(AParcel_readBool(in, &c->sync_stats)) || !take_components(c, in) ||
         !OK(AParcel_readBool(in, &c->wake_lock)) ||
-        !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen))
+        !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen) ||
+        !take_receivers(c, in, screen))
         return false;
     if (!OK(AParcel_readInt32(in, &granted)) || (granted != 0 && granted != 1))
         return false;
@@ -477,7 +514,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 15 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 16 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -677,52 +714,73 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
     return valid;
 }
 
-// Android Intent writes a typed presence word followed by the String8
-// action. Replace just the null action. All later fields, including the
-// package name, come from the parser templates and the scalar Bundle check.
-static AParcel *with_action(AParcel *source, const uint8_t *bytes, int32_t length) {
-    uint8_t header[8];
-    const int32_t expected[] = {1, -1};
-    if (!flat_bytes(source, 0, 8, header) || memcmp(header, expected, sizeof(header)))
+// Typed Intent prefix in the frozen Framework. Vary only the action and
+// optional identifier. URI and MIME must remain null. The component, package,
+// extended flags and allowed Bundle slot still come from the parser.
+static const int32_t empty_prefix[] = {1, -1, 0, -1, -1};
+
+static AParcel *with_prefix(AParcel *source, const uint8_t *bytes, int32_t length) {
+    uint8_t header[sizeof(empty_prefix)];
+    if (!flat_bytes(source, 0, sizeof(header), header) || memcmp(header, empty_prefix, sizeof(header)))
         return NULL;
     AParcel *body = AParcel_create();
     if (!body)
         return NULL;
     if (!OK(AParcel_unmarshal(body, bytes, length)) || !OK(AParcel_setDataPosition(body, length)) ||
-        !OK(AParcel_appendFrom(source, body, 8, AParcel_getDataSize(source) - 8))) {
+        !OK(AParcel_appendFrom(source, body, sizeof(header),
+                               AParcel_getDataSize(source) - sizeof(header)))) {
         AParcel_delete(body);
         return NULL;
     }
     return body;
 }
 
-bool package_broadcast_intent(const struct package *pkg, const AParcel *in, char action[256],
-                              AParcel **intent, bool *explicit_package) {
-    int32_t start = AParcel_getDataPosition(in), size;
-    if (!integer(in, 1) || !OK(AParcel_readInt32(in, &size)) || size <= 0 || size > 255 ||
-        !OK(AParcel_setDataPosition(in, start)))
+bool package_broadcast_intent(const struct package *pkg, const AParcel *in, struct broadcast_route *route,
+                              AParcel **intent) {
+    int32_t start = AParcel_getDataPosition(in), size, identifier;
+    if (!integer(in, 1) || !OK(AParcel_readInt32(in, &size)) || (size != -1 && (size < 1 || size > 255)))
         return false;
-    uint8_t bytes[264];
-    int32_t length = 8 + ((size + 4) & ~3);
-    if (!flat_bytes(in, start, length, bytes) || !bndroid_broadcast_action(pkg->name, bytes, length))
+    int32_t action_end = 8 + (size == -1 ? 0 : (size + 4) & ~3);
+    if (start < 0 || start > AParcel_getDataSize(in) - action_end - 12 ||
+        !OK(AParcel_setDataPosition(in, start + action_end)) || !integer(in, 0) || !integer(in, -1) ||
+        !OK(AParcel_readInt32(in, &identifier)) ||
+        (identifier != -1 && (identifier < 1 || identifier > 255)))
         return false;
-    memcpy(action, bytes + 8, (size_t)size + 1);
-    for (int i = 0; i < 2; ++i) {
-        const struct task_filter *base = &pkg->catalog.broadcast[i];
+    uint8_t bytes[sizeof(empty_prefix) + 512];
+    int32_t length = action_end + 12 + (identifier == -1 ? 0 : (identifier + 4) & ~3);
+    if (!flat_bytes(in, start, length, bytes) ||
+        (size != -1 && !bndroid_broadcast_action(pkg->name, bytes, action_end)))
+        return false;
+    *route = (struct broadcast_route){0};
+    if (size > 0)
+        memcpy(route->action, bytes + 8, (size_t)size);
+    if (identifier > 0) {
+        const uint8_t *id = bytes + action_end + 12;
+        for (int i = 0; i < length - action_end - 12; ++i)
+            if (i < identifier ? (id[i] < 0x21 || id[i] > 0x7e) : id[i] != 0)
+                return false;
+        memcpy(route->identifier, id, (size_t)identifier);
+    }
+    // Actionless and identified Intents require an explicit receiver.
+    int first = size == -1 || identifier != -1 ? 2 : 0;
+    for (int i = first; i < 2 + pkg->catalog.receiver_count; ++i) {
+        const struct manifest_receiver *target = i < 2 ? NULL : &pkg->catalog.receivers[i - 2];
+        const struct task_filter *base = target ? &target->filter : &pkg->catalog.broadcast[i];
+        if (!OK(AParcel_setDataPosition(in, start)) || base->extra_at < (int32_t)sizeof(empty_prefix))
+            return false;
         struct task_filter filter = {
-            .plain = with_action(base->plain, bytes, length),
-            .sample = with_action(base->sample, bytes, length),
-            .extra_at = base->extra_at + length - 8,
+            .plain = with_prefix(base->plain, bytes, length),
+            .sample = with_prefix(base->sample, bytes, length),
+            .extra_at = base->extra_at + length - (int32_t)sizeof(empty_prefix),
             .extra_length = base->extra_length,
         };
         bool valid = filter.plain && filter.sample && read_intent(&filter, in, intent);
         close_filter(&filter);
         if (valid) {
-            *explicit_package = i != 0;
+            route->scoped = i == 1;
+            route->target = target;
             return true;
         }
-        if (!OK(AParcel_setDataPosition(in, start)))
-            return false;
     }
     return false;
 }
@@ -1271,6 +1329,7 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
                                  code == PM_HAS_FEATURE && has_feature(&pkg->catalog, name.text, value));
     case PM_PROVIDER_INFO:
     case PM_SERVICE_INFO:
+    case PM_RECEIVER_INFO:
     case PM_ACTIVITY_INFO:
         TRY(AParcel_readInt32(in, &value));
         if (value != 1)
@@ -1286,7 +1345,8 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         fprintf(stderr, "APK_PM_UNSUPPORTED code=%u\n", code);
         return STATUS_UNKNOWN_TRANSACTION;
     }
-    bool named = code == PM_PROVIDER_INFO || code == PM_ACTIVITY_INFO || code == PM_SERVICE_INFO;
+    bool named = code == PM_RECEIVER_INFO || code == PM_PROVIDER_INFO || code == PM_ACTIVITY_INFO ||
+                 code == PM_SERVICE_INFO;
     if (!read_string(in, &name) || (named && !read_string(in, &component)) ||
         !OK(AParcel_readInt64(in, &flags)) || !OK(AParcel_readInt32(in, &value)) || !END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -1301,6 +1361,12 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         for (int32_t i = 0; i < pkg->tasks.count; ++i)
             if (!strcmp(component.text, pkg->tasks.targets[i].name))
                 return append(pkg->tasks.targets[i].info, out);
+    }
+    if (code == PM_RECEIVER_INFO) {
+        for (int32_t i = 0; found && i < pkg->catalog.receiver_count; ++i)
+            if (!strcmp(component.text, pkg->catalog.receivers[i].component->name))
+                return append(pkg->catalog.receivers[i].info, out);
+        return AParcel_writeInt32(out, 0);
     }
     if (code == PM_SERVICE_INFO) {
         for (int32_t i = 0; found && i < pkg->catalog.service_count; ++i)

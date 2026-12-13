@@ -504,6 +504,14 @@ static bool start_offline_services(struct manager *m) {
         m->api.add(s->accounts, "account") != EX_NONE ||
         m->api.add(s->profiles, "crossprofileapps") != EX_NONE)
         return false;
+    s->restrictions = endpoint(m, "android.content.IRestrictionsManager", offline_transaction);
+    s->ui_mode = endpoint(m, "android.app.IUiModeManager", offline_transaction);
+    if (!s->restrictions || !s->ui_mode || m->api.add(s->restrictions, "restrictions") != EX_NONE ||
+        m->api.add(s->ui_mode, "uimode") != EX_NONE)
+        return false;
+    s->widgets = endpoint(m, "com.android.internal.appwidget.IAppWidgetService", offline_transaction);
+    if (!s->widgets || m->api.add(s->widgets, "appwidget") != EX_NONE)
+        return false;
     s->mount = endpoint(m, "android.os.storage.IStorageManager", offline_transaction);
     s->battery = endpoint(m, "com.android.internal.app.IBatteryStats", offline_transaction);
     s->properties = endpoint(m, "android.os.IBatteryPropertiesRegistrar", offline_transaction);
@@ -1048,9 +1056,12 @@ static binder_status_t user_transaction(AIBinder *binder, transaction_code_t cod
     case USER_DEMO:
     case USER_QUIET:
         break;
-    default:
-        fprintf(stderr, "APK_USER_UNSUPPORTED code=%u\n", code);
-        return STATUS_UNKNOWN_TRANSACTION;
+    default: {
+        binder_status_t status = user_profile(&m->pkg, code, in, out);
+        if (status == STATUS_UNKNOWN_TRANSACTION)
+            fprintf(stderr, "APK_USER_UNSUPPORTED code=%u\n", code);
+        return status;
+    }
     }
     int32_t user;
     TRY(AParcel_readInt32(in, &user));

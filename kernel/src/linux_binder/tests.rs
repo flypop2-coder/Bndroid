@@ -2,6 +2,21 @@ use super::*;
 use alloc::vec;
 
 #[test]
+fn client_thread_capacity_recycles_slots_without_expanding_the_looper_limit() {
+    let (mut router, _, client) = setup();
+    for i in 1..=MAX_THREADS as u32 {
+        router.thread_index(client, i).unwrap();
+    }
+    let extra = MAX_THREADS as u32 + 1;
+    assert_eq!(router.thread_index(client, extra), Err(11));
+    router.thread_index(client, 1).unwrap();
+    router.thread_exit(client, 1);
+    router.thread_index(client, extra).unwrap();
+    assert_eq!(router.set_max_threads(client, 33), Err(22));
+    router.set_max_threads(client, 32).unwrap();
+}
+
+#[test]
 fn descriptor_flush_returns_idle_reads_without_releasing_connection_or_work() {
     let (mut r, s, c) = setup();
     assert!(r.read(s, 2, 256).unwrap().is_none());

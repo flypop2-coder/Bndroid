@@ -14,7 +14,11 @@ pub fn allowed(package: &[u8], name: &[u8]) -> bool {
     else {
         return false;
     };
-    suffix.split(|c| *c == b'.').all(|word| {
+    action_words(suffix)
+}
+
+fn action_words(name: &[u8]) -> bool {
+    name.split(|c| *c == b'.').all(|word| {
         !word.is_empty()
             && word
                 .iter()
@@ -90,6 +94,58 @@ pub fn decode_action(package: &[u8], bytes: &[u8]) -> Option<usize> {
         .then_some(size)
 }
 
+/// Plain package-directed broadcast to an uninstalled peer. The caller
+/// checks the AIDL envelope separately. Never relay this Intent or turn it
+/// into an implicit local send. Validate all fields against the platform's
+/// own empty external Intent except action, package and two routing flags.
+pub fn absent_peer(owner: &[u8], wire: &[u8], template: &[u8]) -> bool {
+    use crate::android_parcel::Cursor;
+    fn string8<'a>(cursor: &mut Cursor<'a>) -> Option<&'a [u8]> {
+        let n = usize::try_from(cursor.word()?).ok()?;
+        if !(1..=MAX_NAME).contains(&n) {
+            return None;
+        }
+        let bytes = cursor.take(n)?;
+        cursor
+            .take(4 - n % 4)?
+            .iter()
+            .all(|c| *c == 0)
+            .then_some(bytes)
+    }
+    fn parse<'a>(data: &'a [u8], plain: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
+        let mut original = Cursor(plain);
+        let mut incoming = Cursor(data);
+        if original.word()? != 1 || original.word()? != -1 || incoming.word()? != 1 {
+            return None;
+        }
+        let action = string8(&mut incoming)?;
+        // URI, MIME type, identifier, flags, extended flags, package.
+        if incoming.take(12)? != original.take(12)?
+            || original.word()? != 0
+            || !matches!(incoming.word()?, 0 | 0x10 | 0x20)
+            || incoming.word()? != original.word()?
+            || original.word()? != -1
+        {
+            return None;
+        }
+        let package = string8(&mut incoming)?;
+        (original.0.len() >= 32 && original.0 == incoming.0).then_some((action, package))
+    }
+    let Some((action, package)) = parse(wire, template) else {
+        return false;
+    };
+    !owner.is_empty()
+        && package != owner
+        && !action.starts_with(b"android.")
+        && action.contains(&b'.')
+        && action_words(action)
+        && package.contains(&b'.')
+        && package.split(|c| *c == b'.').all(|part| {
+            part.first().is_some_and(u8::is_ascii_alphabetic)
+                && part.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,6 +157,59 @@ mod tests {
         bytes.extend(s);
         bytes.resize(bytes.len() + 4 - s.len() % 4, 0);
         bytes
+    }
+
+    #[test]
+    fn absent_broadcast_requires_a_distinct_package_and_a_plain_external_intent() {
+        let words = |values: &[i32]| {
+            values
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>()
+        };
+        let suffix = words(&[-1, 0, 0, 0, 0, -2, -1, 0, 0]);
+        let mut template = words(&[1, -1, 0, -1, -1, 0, 0, -1]);
+        template.extend(&suffix);
+        let make = |action: &[u8], target: &[u8], flags| {
+            let mut bytes = wire(action);
+            bytes.extend(words(&[0, -1, -1, flags, 0]));
+            bytes.extend(&wire(target)[4..]);
+            bytes.extend(&suffix);
+            bytes
+        };
+        let accepted = |bytes: &[u8]| absent_peer(b"org.app", bytes, &template);
+        for flag in [0, 16, 32] {
+            let bytes = make(b"org.library.QUERY", b"org.missing", flag);
+            assert!(accepted(&bytes));
+            for end in 0..bytes.len() {
+                assert!(!accepted(&bytes[..end]));
+            }
+            for at in [0, 4, 25, 28, 44, 48, 63, 64, bytes.len() - 1] {
+                let mut altered = bytes.clone();
+                altered[at] ^= 128;
+                assert!(!accepted(&altered));
+            }
+        }
+        for target in [
+            "org.app",
+            "",
+            "org..other",
+            ".org",
+            "org.1app",
+            "foo",
+            "pkg.a/b",
+        ] {
+            assert!(!accepted(&make(b"org.app.TEST", target.as_bytes(), 0)));
+        }
+        for action in [
+            "android.intent.action.TIME_TICK",
+            "org..name",
+            "",
+            "org.\0name",
+        ] {
+            assert!(!accepted(&make(action.as_bytes(), b"org.other", 0)));
+        }
+        assert!(!accepted(&make(b"org.app.TEST", b"org.other", 1)));
     }
 
     #[test]

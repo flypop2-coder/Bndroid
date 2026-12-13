@@ -96,5 +96,6 @@ final class PendingCheck extends BroadcastReceiver {
         if (token(ONCE | FIND, 0) != null) throw new IllegalStateException("One-shot sender survived");
         context.unregisterReceiver(this);
         Log.i("bndroid-counter", "COUNTER_PENDING_OK direct=1 delayed=1 updated=1 stale=3");
+        ReminderReceiver.start(context);
     }
 }

@@ -236,6 +236,35 @@ final class SessionCatalog {
         }
     }
 
+    // Only an explicit component may select a manifest receiver. Do not
+    // infer implicit targets from the dynamic action registry or vice versa.
+    private void writeReceivers(Parcel data, PackageInfo pkg) throws Exception {
+        List<ActivityInfo> eligible = new ArrayList<>();
+        if (screen && pkg.receivers != null) {
+            for (ActivityInfo receiver : pkg.receivers) {
+                if (receiver.enabled && receiver.permission == null && receiver.splitName == null
+                        && receiver.targetActivity == null && receiver.name != null
+                        && receiver.name.length() <= 255 && pkg.packageName.equals(receiver.packageName)
+                        && pkg.applicationInfo.processName.equals(receiver.processName)
+                        && pkg.applicationInfo.uid == receiver.applicationInfo.uid
+                        && (receiver.flags & 0x60000000) == 0) { // system-only or single-user
+                    eligible.add(receiver);
+                    if (eligible.size() > 64)
+                        throw new IllegalStateException("Too many eligible broadcast receivers");
+                }
+            }
+        }
+        data.writeInt(eligible.size());
+        if (eligible.isEmpty()) return;
+        PackageStage.writeItem(data, PackageStage.compatibility(pkg.applicationInfo, PackageStage.configuration()));
+        for (ActivityInfo receiver : eligible) {
+            data.writeString(receiver.name);
+            PackageStage.writeItem(data, receiver);
+            Intent target = new Intent().setComponent(new ComponentName(pkg.packageName, receiver.name));
+            TaskStage.filter(data, target, false);
+        }
+    }
+
     // Metadata visibility does not grant startup rights. Only ordinary
     // services that use this exact app process may receive a lifecycle.
     private void writeLocalServices(Parcel data, PackageInfo pkg) throws Exception {
@@ -324,6 +353,7 @@ final class SessionCatalog {
             }
         }
         writeLocalServices(data, pkg);
+        writeReceivers(data, pkg);
         data.writeInt(networkState ? 1 : 0);
         if (networkState) writeDefaultRequest(data);
         writeResolutions(data, pkg, launcher);

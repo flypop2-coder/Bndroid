@@ -6,9 +6,9 @@
 struct pending_broadcast {
     AIBinder *token;
     AParcel *intent;
-    char action[256];
+    struct broadcast_route route;
     int32_t request;
-    bool once, scoped;
+    bool once;
     bool scheduled, elapsed;
     int64_t deadline;
 };

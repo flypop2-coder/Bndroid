@@ -15,8 +15,8 @@ struct receivers {
 
 binder_status_t receivers_update(struct receivers *s, const struct package *pkg, AIBinder *app,
                                  transaction_code_t code, const AParcel *in, AParcel *out);
-int receivers_send(struct receivers *s, AIBinder *app, const char *action, const AParcel *intent,
-                   int32_t result);
+int receivers_send(struct receivers *s, AIBinder *app, const struct broadcast_route *route,
+                   const AParcel *intent, int32_t result);
 int receivers_tick(struct receivers *s, const struct package *pkg, AIBinder *app, int64_t now);
 void receivers_close(struct receivers *s);
 #endif

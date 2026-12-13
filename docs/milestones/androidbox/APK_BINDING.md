@@ -216,14 +216,34 @@ policy. Android constructs PowerManager with both the power and thermal
 endpoints. The thermal status reflects the guest's absence of throttling.
 No sensor readings are available. The manager also reports the caller's process and package, an empty exit
 history and no active posted notifications. ServiceInfo lookup uses the
-app's manifest. The guest cannot launch a Service yet.
+app's manifest. Explicit same-package [started and bound Services](APK_PREVIEW.md#local-android-services)
+run inside the attached process.
 
 The AlarmManager adapter accepts up to 32 one-shot OnAlarmListener alarms.
 It tracks wall or elapsed time, updates the next wait when a listener is
 replaced or cancelled, and passes completion to Android's listener wrapper.
 An app can use a listener while its session is alive. No scheduled alarm
-survives exit. There is no PendingIntent scheduling, automatic restart,
-repeating alarm or exact-alarm permission grant.
+survives exit. [Immutable broadcast PendingIntents](APK_PREVIEW.md#deferred-broadcasts)
+support inexact one-shot alarms. Automatic restart, repeating alarms and
+exact-alarm permission grants remain unsupported.
+
+## Thread capacity
+
+APK guests share 96 additional Linux worker contexts across all native
+processes. Process leaders have separate slots. Other dynamic profiles keep
+their original 32 worker contexts. A bounded 128-bit wake mask covers the
+complete scheduler table, including the process and kernel slots. Futex
+wake, requeue, expiry, signal interruption, Binder and file readiness all
+use the same context numbers. The manager creates no additional process
+or memory privilege for a worker.
+
+Each Binder connection can track calls from one leader and every available
+worker, with a separate maximum of 32 requested service loopers. The
+kernel allocates a private exception stack on each successful clone and
+reclaims it before allowing reuse. LINUX_THREAD_POOL records the high
+water mark of allocated worker slots and the number of exhausted requests.
+The host rejects exhausted or inconsistent records even if the app exits
+normally. History reports earlier libc thread creation failures separately.
 
 ## Same-process providers
 

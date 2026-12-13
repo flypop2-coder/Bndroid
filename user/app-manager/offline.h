@@ -12,6 +12,7 @@ struct network_tracker {
 struct offline_services {
     AIBinder *connectivity, *stats, *ops, *legacy, *power, *jobs, *shortcuts;
     AIBinder *mount, *battery, *properties, *accounts, *profiles;
+    AIBinder *restrictions, *ui_mode, *widgets;
     AIBinder_Class *response_type;
     AIBinder *wake_locks[16], *thermal, *thermal_listeners[8];
     AIBinder_Class *thermal_type;
@@ -21,6 +22,8 @@ struct offline_services {
 
 binder_status_t process_query(const struct package *pkg, bool resumed, int64_t started,
                               transaction_code_t code, const AParcel *in, AParcel *out);
+binder_status_t user_profile(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                             AParcel *out);
 binder_status_t offline_query(struct offline_services *services, const struct package *pkg,
                               AIBinder *binder, transaction_code_t code, const AParcel *in, AParcel *out);
 void offline_close(struct offline_services *services);

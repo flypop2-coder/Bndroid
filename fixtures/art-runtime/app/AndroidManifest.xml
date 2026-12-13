@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.counter" android:versionCode="19" android:versionName="19.0">
+    package="org.bndroid.counter" android:versionCode="21" android:versionName="21.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <!-- Verify asynchronous denial in the offline guest. No camera access. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -12,6 +12,7 @@
     <application android:name=".CounterApplication" android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:hardwareAccelerated="false" android:allowBackup="false">
+        <receiver android:name=".ReminderReceiver" android:exported="false"/>
         <provider android:name=".StartupProvider" android:authorities="org.bndroid.counter.startup"
             android:exported="false" android:multiprocess="true" android:initOrder="10">
             <meta-data android:name="label" android:resource="@string/label"/>

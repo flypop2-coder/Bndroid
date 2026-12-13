@@ -66,12 +66,25 @@ struct component_setting {
     char name[512];
     int32_t state;
 };
+struct manifest_receiver {
+    const struct component_setting *component;
+    AParcel *info, *compatibility;
+    struct task_filter filter;
+};
+struct broadcast_route {
+    const struct manifest_receiver *target;
+    char action[256], identifier[256];
+    bool scoped;
+};
 struct session_catalog {
     bool network_state, wake_lock, sync_settings, sync_stats;
     AParcel *empty_accounts;
     int32_t component_count;
     struct component_setting *components;
     struct task_filter broadcast[2];
+    AParcel *receiver_compatibility;
+    int32_t receiver_count;
+    struct manifest_receiver *receivers;
     int32_t service_count;
     struct named_item *services;
     int32_t local_service_count;
@@ -126,8 +139,8 @@ binder_status_t package_report_optimization(AIBinder *application, const AParcel
 binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,
                                          const AParcel *in, AParcel *out);
 bool package_application_thread(AIBinder *app, const AParcel *in);
-bool package_broadcast_intent(const struct package *pkg, const AParcel *in, char action[256],
-                              AParcel **intent, bool *explicit_package);
+bool package_broadcast_intent(const struct package *pkg, const AParcel *in, struct broadcast_route *route,
+                              AParcel **intent);
 const struct named_item *package_service_intent(const struct session_catalog *catalog, const AParcel *in,
                                                 AParcel **intent, bool stopping);
 bool package_has_authority(const struct package *pkg, const char *authority);
