@@ -75,7 +75,8 @@ def index(rows, skipped):
     for row in rows:
         identity = tuple(row[k] for k in ("package", "component", "install_sha256", "mode",
                                           "framework_sha256", "build", "locale", "timezone")) + (
-            row.get("flow_sha256"), row.get("temporary_contacts"), row.get("contacts_demo"),
+            row.get("flow_sha256"), (row.get("aconfig") or {}).get("files_sha256"),
+            row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
         if identity in groups:
             continue
@@ -139,6 +140,11 @@ def element(row, latest):
         details += " · 临时通讯录"
         if row.get("vcard") and "vcard-import" in row["checks"]:
             details += f"（导入 {int(row['vcard']['count'])} 张）"
+    if row.get("aconfig"):
+        flags = row["aconfig"]
+        details += " · 系统开关 " + flags["files_sha256"][:12]
+        if "Aconfig" in row["checks"]:
+            details += f"（核对 {int(flags['samples'])} 项）"
     if row.get("flow_sha256"):
         details += " · 操作脚本 " + row["flow_sha256"][:12]
     notes = "".join(f"<li>{escape(g)}</li>" for g in row["gaps"])

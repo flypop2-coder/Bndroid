@@ -219,11 +219,16 @@ class PackageTests(unittest.TestCase):
     @patch("android_framework_inputs.activitythread_inputs_complete", return_value=True)
     def test_apk_inputs_must_share_the_service_source(self, _):
         receipt = dict(services=dict(source_image_sha256="a"),
-                       apk=dict(inputs=list(APK_INPUTS), source_image_sha256="a"),
+                       apk=dict(inputs=list(APK_INPUTS), source_image_sha256="a",
+                                aconfig=dict(containers=27, flags=2722, samples=45,
+                                             files_sha256="a" * 64, sample_sha256="b" * 64)),
                        files={path: dict(source_image_sha256="a") for path in APK_INPUTS})
         self.assertFalse(apk_inputs_complete(receipt))
         receipt["dependencies"] = {path: [] for path in APK_JNI_ENTRYPOINTS}
         self.assertTrue(apk_inputs_complete(receipt))
+        old = dict(receipt, apk=dict(receipt["apk"]))
+        del old["apk"]["aconfig"]
+        self.assertFalse(apk_inputs_complete(old))
         network = "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so"
         receipt["dependencies"].pop(network)
         self.assertFalse(apk_inputs_complete(receipt))

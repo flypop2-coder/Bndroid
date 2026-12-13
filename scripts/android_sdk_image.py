@@ -13,6 +13,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
+from android_aconfig import DESTINATIONS
+
 
 def require(condition, message):
     if not condition:
@@ -190,7 +192,7 @@ class OfflineFiles:
 
     def _platform(self, path):
         partition = path.split("/")[1]
-        require(partition in ("system", "system_ext"), "unsupported SDK partition")
+        require(partition in ("system", "system_ext") or path in DESTINATIONS, "unsupported SDK partition")
         if partition not in self.partitions:
             target = self.temporary / (partition + ".img")
             self.image.extract(partition, target)
@@ -242,7 +244,7 @@ class OfflineFiles:
         return payload
 
     def read(self, path):
-        require(re.fullmatch(r"/(system|system_ext|apex)/[A-Za-z0-9_./@+-]+", path)
+        require((path in DESTINATIONS or re.fullmatch(r"/(system|system_ext|apex)/[A-Za-z0-9_./@+-]+", path))
                 and not any(p in ("", ".", "..") for p in path.split("/")[1:]),
                 "noncanonical offline input path")
         if not path.startswith("/apex/"):

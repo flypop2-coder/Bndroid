@@ -2,6 +2,28 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Factory Aconfig defaults in Android 16 — December 13, 2026
+
+The APK runner reads 2,722 boolean defaults from the SDK image. Four
+partitions and 23 APEX modules supply 108 files (184,646 bytes). Package
+staging asks Android to read 45 named flags, using the opposite of the
+expected value as each fallback. The 26 enabled and 19 disabled results
+all matched. The guest maps the original data read-only.
+
+The [eight new runs](docs/milestones/androidbox/APK_MATRIX.md) in
+`suite.1h_7en0i` share one Framework and one Aconfig digest across
+two kernel capacities. All eight passed on fresh temporary disks.
+The logs show 413 frames, 77 touches and 2,784,653 Linux calls. All
+249 workers exited, every base disk was unchanged and all 82 screenshot
+hashes matched. No unsupported calls, bad addresses or storage mapping
+errors were recorded. The phone image still lacks the `android.xr`
+flag package. Play Store, role and text service gaps remain visible
+in the affected reports.
+
+The gallery loaded every image at widths of 430, 1050 and 1440 pixels.
+History reviewed 177 receipts in 80 groups. Host checks passed for 496
+kernel tests, 209 script tests, Rust formatting and kernel library Clippy.
+
 ## Copy-on-write for Android file mappings — December 13, 2026
 
 Android applications can now request [private views of mutable

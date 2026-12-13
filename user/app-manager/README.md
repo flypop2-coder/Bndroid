@@ -85,6 +85,13 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
+Before parsing, the staging VM checks [factory Aconfig defaults](../../docs/milestones/androidbox/APK_BINDING.md#factory-feature-flags).
+It reads a bounded sample from the SDK through the public Android
+flag API. This runs once in the short-lived parser. The target app
+starts its own Framework on the same read-only tables. The host checks
+that both processes report the same flag packages from all 23 APEX
+modules before application attachment.
+
 The version 22 handoff includes a verified [session catalog](java/SessionCatalog.java).
 For larger apps [PackageStage](java/PackageStage.java) splits the completed
 handoff at record boundaries. Each part carries up to 512 KiB. The manager

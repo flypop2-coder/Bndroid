@@ -95,27 +95,29 @@ IME, GPU, audio, background execution or physical-device support.
 | --- | --- |
 | SDK fingerprint | `google/sdk_gphone64_arm64/emu64a:16/BP41.250916.009.A1/14246511:user/release-keys` |
 | Framework SHA-256 | `d034b45d297fd6a113ed320ba39362e92acd93dcab2f9e49f14ce5cb2ebcd1d4` |
-| Counter, 320 MiB archive kernel SHA-256 | `b1784b8827818876bb01734fefabca2889a335128320cee1a797cd46ba2199a1` |
-| Earlier 320 MiB archive kernel SHA-256 | `9012e99a9498faa42fcbad0180bdc9964caaa3aff4ce1b64a252d0538faab9d3` |
-| 352 MiB archive kernel SHA-256 | `8b4c9de692558bf05942d3af83be78a395a6be4bf8021b169b9269fd174a8f55` |
+| [Factory flag tables](APK_BINDING.md#factory-feature-flags) SHA-256 | `9aeb9f4e1bd5cccdc479db02336f3341c18a0a644ecee8bded8f42aec344388e` |
+| 320 MiB archive kernel SHA-256 | `f447a1bb06b0e6098ce0e4f6ebf0b544d4367d2fefe3c8580301ab71d3198795` |
+| 352 MiB archive kernel SHA-256 | `828d9446ea6c807c75581eca95fcd93fd80c526ab908b52cce300c0cecdb7090` |
 | Launch policy SHA-256 | `5e51eb45c9beba48a3750820159299c4afe11f2de3764b95e29253ae72b00bbe` |
 
 The guest selects the [archive capacity](APK_BINDING.md#configuration-apks)
 from its actual read-only image size. Google Contacts uses the larger
 image. All use a 1 MiB initial user stack and a verified 40 MiB ART heap
-ceiling for display sessions. The review combines new Counter and
-Google Contacts captures with six earlier captures from the same
-Framework build. Only the two new runs use kernels with copy-on-write
-support for mutable files. A rerun creates new directories.
+ceiling for display sessions. The eight APKs ran in separate boots
+with the same Android 16 Framework and factory flags. Before APK parsing,
+Android read back the same 45 samples from 2,722 factory defaults on
+each boot. All eight runs logged that the phone image lacks the
+`android.xr` flag package. XR functionality is outside these workflows.
+A rerun creates new directories.
 APKs, disk images, screenshots and guest logs stay local.
 
 | Application | Local run | Install SHA-256 prefix | Locale | Screens | Guest seconds |
 | --- | --- | --- | --- | ---: | ---: |
-| Paint | check.wPZmEN | c1a8d15e2ccd | en-US | 2 | 46.6 |
-| Notebook | check.qLbfsB | ddcf76514a50 | en-US | 20 | 97.7 |
-| Counter | check.jFbVLV | 6c82b43c07ac | en-US | 11 | 133.9 |
-| Clock | check.n45OBi | 2aba6cf39d51 | zh-CN | 8 | 120.8 |
-| OpenCalc | check.XmvYij | 43b6befd1fec | zh-CN | 5 | 60.7 |
-| Bill splitter | check.sObGw8 | 1313f2d1f165 | zh-CN | 12 | 63.7 |
-| Contact card | check.duPMUX | d033b021ceaf | zh-CN | 15 | 86.5 |
-| Google Contacts | check.o6C2KS | 2b0d72b6af32 | zh-CN | 9 | 154.6 |
+| Paint | check.qQICoH | c1a8d15e2ccd | en-US | 2 | 42.0 |
+| Notebook | check.3rnVpJ | ddcf76514a50 | en-US | 20 | 87.8 |
+| Counter | check.y7NiNl | 6c82b43c07ac | en-US | 11 | 139.9 |
+| Clock | check.AhtCyE | 2aba6cf39d51 | zh-CN | 8 | 98.5 |
+| OpenCalc | check.KeRoWt | 43b6befd1fec | zh-CN | 5 | 61.9 |
+| Bill splitter | check.Gc0SFU | 1313f2d1f165 | zh-CN | 12 | 66.9 |
+| Contact card | check.dDEOD0 | d033b021ceaf | zh-CN | 15 | 88.1 |
+| Google Contacts | check.IS89zI | 2b0d72b6af32 | zh-CN | 9 | 125.1 |

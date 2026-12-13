@@ -282,6 +282,12 @@ class EvidenceTests(unittest.TestCase):
     def test_supervised_failure_requires_cleanup_and_expected_peer(self):
         cleanup = ("LINUX_RUNTIME_FAILURE_CLEANUP live_processes=1 faulted=0 reaped=5 "
                    "live_pages=0 live_tables=0 live_files=0\n")
+        stage = cleanup.replace("reaped=5", "reaped=3") + "APK_SESSION_FAILED reason=package-stage uid=1003\n"
+        flag = ("ANDROID_LOG pid=4 buffer=0 priority=6 tag=bndroid-package message=Package preparation failed "
+                "java.lang.IllegalStateException: Inconsistent feature flag test.key\n")
+        self.assertEqual(apk_failure(flag + stage), "apk-flag-storage")
+        self.assertEqual(apk_failure(flag.replace("bndroid-package", "other") + stage), "apk-package-rejected")
+        self.assertEqual(apk_failure(flag + stage.replace("live_pages=0", "live_pages=1")), "invalid-apk-failure")
         failure = cleanup + "APK_SESSION_FAILED reason=manager-exit uid=1001\n"
         self.assertEqual(apk_failure(failure), "apk-manager-exit")
         self.assertIsNone(apk_failure(cleanup))

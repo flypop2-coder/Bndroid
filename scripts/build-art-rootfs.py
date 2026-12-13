@@ -11,6 +11,7 @@ import zipfile
 
 from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
 from android_apk_input import archive_capacity, include_apk
+from android_aconfig import DESTINATIONS, install as install_flags
 from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS,
                                      framework_inputs_complete, service_inputs_complete)
 
@@ -144,7 +145,10 @@ def main():
         if len(data) != receipt["size"] or hashlib.sha256(data).hexdigest() != receipt["sha256"]:
             raise SystemExit(f"Runtime input changed since extraction: {name}")
         if bind_apk or name not in APK_INPUTS:
-            inputs[name.lstrip("/")] = data
+            destination = DESTINATIONS.get(name, name.lstrip("/"))
+            if destination in inputs:
+                raise SystemExit("Duplicate guest file " + destination)
+            inputs[destination] = data
     for name, receipt in provenance["source"]["files"].items():
         data = (args.runtime / name).read_bytes()
         if len(data) != receipt["size"] or hashlib.sha256(data).hexdigest() != receipt["sha256"]:
@@ -261,12 +265,14 @@ def main():
     if bind_apk:
         package = include_apk(inputs, args.dex.parent, contract, properties["persist.sys.timezone"],
                               properties["persist.sys.locale"])
+        install_flags(inputs, package, provenance)
         # The application gets a process-owned temporary volume. No writable
         # paths or private package directories are published in the archive.
         directories += ["data/user/0", "data/user_de/0", "data/data"]
         directories += ["data/app/" + package["package"] + "/lib/arm64"]
     file_count = len(inputs) + len(aliases) + len(directories)
-    if file_count + (24 if framework else 11) > (512 if framework else 128):
+    limit = 640 if bind_apk else 512 if framework else 128
+    if file_count + (24 if framework else 11) > limit:
         raise SystemExit("Rootfs exceeds catalog capacity")
     if any(len(name.encode()) > 100 for name in (*inputs, *aliases, *directories)):
         raise SystemExit("Runtime input exceeds the supported USTAR path field")
@@ -274,7 +280,8 @@ def main():
     with tarfile.open(args.output, "w", format=tarfile.USTAR_FORMAT) as archive:
         for name, data in sorted(inputs.items()):
             entry = tarfile.TarInfo(name)
-            entry.size, entry.mode = len(data), 0o555
+            entry.size = len(data)
+            entry.mode = 0o444 if name.startswith("metadata/aconfig/") else 0o555
             archive.addfile(entry, io.BytesIO(data))
         for name, destination in sorted(aliases.items()):
             entry = tarfile.TarInfo(name)

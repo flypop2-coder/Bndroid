@@ -40,6 +40,11 @@ def apk_failure(text):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-preview message=PREVIEW_EXCEPTION ", text, re.MULTILINE):
         return "apk-runtime-crash"
     if reason == "package-stage":
+        if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
+                     r"message=Package preparation failed (?:android\.os\.flagging\.AconfigStorageReadException:|"
+                     r"java\.lang\.IllegalStateException: (?:Invalid|Inconsistent|Incomplete) feature flag )",
+                     text, re.MULTILINE):
+            return "apk-flag-storage"
         return "apk-package-rejected"
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION",
                  text, re.MULTILINE):

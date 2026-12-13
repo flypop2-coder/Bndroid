@@ -41,6 +41,17 @@ def kernel_note(captures):
     return f"这些运行记录使用了 {len(kernels)} 份不同的内核镜像。"
 
 
+def flag_note(captures):
+    rows = [row for row, _ in captures.values()]
+    flags = [row.get("aconfig") for row in rows if "Aconfig" in row["checks"] and row.get("aconfig")]
+    if not flags:
+        return ""
+    if len(flags) != len(rows) or any(f != flags[0] for f in flags):
+        return "各次启动使用的系统开关配置不同，或部分旧记录缺少配置核对结果。"
+    return (f"同一套 Android 系统开关 · {flags[0]['flags']:,} 项出厂值"
+            f" · 每次启动抽查 {flags[0]['samples']} 项 · SHA-256 {flags[0]['files_sha256'][:12]}")
+
+
 def gallery(captures):
     cards = []
     cases = dict(SCENES)
@@ -129,6 +140,8 @@ def gallery(captures):
           <fieldset><legend>{title}的操作步骤</legend>{''.join(steps)}</fieldset>
           <footer>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
         </article>""")
+    flags = flag_note(captures)
+    details = "<p>" + escape(flags) + "</p>" if flags else ""
     columns = 4 if len(cards) == 8 else (3 if len(cards) >= 6 else len(cards))
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -163,7 +176,7 @@ figcaption{margin:14px 0 0}footer{margin-top:auto;padding-top:20px}footer a{colo
 <body><main><nav><b>Bndroid</b><div><a href="report.md">兼容性报告</a><a href="report.json">JSON</a></div></nav>
 <div class="head"><h1>Android 应用运行记录</h1><span class="status">✓ """ + str(len(cards)) + """ 项通过</span></div>
 <p>每个应用都在独立的临时磁盘里运行。选择步骤切换截图，点击图片查看原图。</p>
-<p>""" + escape(kernel_note(captures)) + """</p>
+<p>""" + escape(kernel_note(captures)) + """</p>""" + details + """
 <section class="cards""" + (" five" if columns == 5 else "") + """">""" + "".join(cards) + """</section>
 <p>这些结果只覆盖上面的应用和操作。运行记录可能含有本地路径和应用日志，请保留在本机。</p>
 </main></body></html>

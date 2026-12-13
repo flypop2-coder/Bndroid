@@ -2,6 +2,7 @@
 import re
 
 from linux_runtime_evidence import parse_marker
+from android_aconfig import loaded_packages, verified as verified_flags
 
 
 def split_proof(stage, package):
@@ -468,6 +469,8 @@ def catalog_proof(text, package, *, before_frame=False):
     stage = log(0, "bndroid-package", "PACKAGE_STAGE_OK")
     if (stage.get("signers") != package["signer_sha256"] or stage.get("uid") != "1003"
             or stage.get("sha256") != package["sha256"] or not split_proof(stage, package)
+            or not verified_flags(stage, package)
+            or "aconfig" in package and not loaded_packages(text, entries[0][0], entries[1][0])
             or not assembly_proof(text, stage.get("pid"))
             or ("message=PREVIEW_HEAP " in text and not heap_proof(text, entries[1][0]))
             or not contacts_proof(text, stage, entries[1][0], package)

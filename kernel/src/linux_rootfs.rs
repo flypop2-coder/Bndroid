@@ -163,7 +163,7 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
     // immutable for all remaining kernel and guest lifetimes.
     let bytes =
         unsafe { core::slice::from_raw_parts(STORAGE.0.get().cast::<u8>(), file.size as usize) };
-    // The 512-entry catalog is 24 KiB. Returning/copying several such values
+    // The APK catalog has 640 entries. Returning/copying several such values
     // crossed the fixed boot stack before the heap/scheduler were initialized.
     let catalog = unsafe { &mut *CATALOG.0.get() };
     catalog

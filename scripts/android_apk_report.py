@@ -98,6 +98,13 @@ def gaps(text):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=GooglePlayServicesUtil "
                  r"message=[A-Za-z0-9_.]+ requires the Google Play Store, but it is missing\.", text, re.MULTILINE):
         result.add("Play Store missing")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=5 tag=PlatformAconfigPackage "
+                 r"message=android\.os\.flagging\.AconfigStorageReadException: ERROR_CANNOT_READ_STORAGE_FILE:", text, re.M):
+        result.add("Platform flag storage unavailable")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=FeatureFlagsImplExport "
+                 r"message=android\.os\.flagging\.AconfigStorageReadException: ERROR_PACKAGE_NOT_FOUND: "
+                 r"package android\.xr cannot be found on the device$", text, re.M):
+        result.add("XR flags unavailable")
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
                  r"message=Package preparation failed .*?Failed to collect certificates from ", text, re.MULTILINE):
         result.add("Framework certificate verification failed")
@@ -143,6 +150,8 @@ def inspect(folder):
     entry = package["launcher"]
     if not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+", entry):
         raise ValueError("invalid activity identity")
+    from android_aconfig import check_source
+    check_source(root["source"], package)
     text = (folder / "serial.log").read_text(errors="replace")
     mode = package.get("screen") or ("activity" if package.get("activity") else "application")
     status = summary["status"]
@@ -220,6 +229,8 @@ def inspect(folder):
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
+            if "aconfig" in package:
+                checks.append("Aconfig")
             if "APK_PACKAGE_ASSEMBLED " in text:
                 checks.append("multipart")
             heap = root.get("boot_properties", {}).get("dalvik.vm.heapsize")
@@ -597,6 +608,7 @@ def inspect(folder):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+                aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
                 vcard=package.get("vcard"), contact_search=package.get("contact_search"),
                 contact_detail=package.get("contact_detail"),

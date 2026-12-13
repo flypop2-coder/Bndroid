@@ -185,6 +185,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Report a battery-free guest and verify fixed external power through BatteryManager and sticky broadcasts.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Read signed APK assets through the public NDK AssetManager and verify file changes, renames and cleanup through Android FileObserver on the temporary volume.
+- [x] Read [factory Aconfig flags](docs/milestones/androidbox/APK_BINDING.md#factory-feature-flags) from the verified SDK for APK sessions. Check platform and APEX lookups with Android APIs and separate history by configuration digest.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [x] Admit a directory of signed base and configuration APKs and verify language and density resources plus an arm64 library loaded from three splits.
 - [x] Support [install-time code modules](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), dependency and configuration validation, isolated class loaders and a feature-owned MAIN Activity.

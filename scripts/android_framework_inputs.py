@@ -11,6 +11,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from android_art_inputs import LIMIT
+from android_aconfig import DESTINATIONS, valid_facts
 
 REQUIRED_METADATA = ("/system/etc/init/netbpfload.rc",)
 # RuntimeInit installs TrafficStats through System.loadLibrary, so DT_NEEDED
@@ -37,6 +38,7 @@ APK_JNI_ENTRYPOINTS = (
 )
 APK_INPUTS = (
     *APK_JNI_ENTRYPOINTS,
+    *DESTINATIONS,
     "/system/etc/fonts.xml", "/system/etc/font_fallback.xml",
     "/system/etc/permissions/platform.xml",
     *("/system/fonts/" + name for name in (
@@ -61,7 +63,8 @@ def apk_inputs_complete(receipt):
             return False
         visited.add(path)
         pending.extend(dependencies[path])
-    return bool(source and receipt.get("apk", {}).get("source_image_sha256") == source
+    return bool(source and valid_facts(receipt.get("apk", {}).get("aconfig"))
+                and receipt["apk"].get("source_image_sha256") == source
                 and receipt["apk"].get("inputs") == list(APK_INPUTS)
                 and all(receipt["files"].get(path, {}).get("source_image_sha256") == source
                         for path in APK_INPUTS))
@@ -135,7 +138,7 @@ def validate_inputs(output):
 
 
 def canonical_path(name):
-    return (re.fullmatch(r"/(apex|system|system_ext)/[A-Za-z0-9_./@+-]+", name)
+    return (name in DESTINATIONS or re.fullmatch(r"/(apex|system|system_ext)/[A-Za-z0-9_./@+-]+", name)
             and not any(part in ("", ".", "..") for part in name.split("/")[1:]))
 
 

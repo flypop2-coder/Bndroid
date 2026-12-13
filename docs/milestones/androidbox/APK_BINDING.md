@@ -55,6 +55,53 @@ to retain both for debugging. The verified SDK inputs, example APK and logs
 remain local. Generated artifacts are excluded from Git.
 Use only trusted local applications on this experimental kernel.
 
+## Factory feature flags
+
+APK sessions use the SDK image's Android 16 Aconfig version 2 defaults.
+On the first launch after upgrading, the runner extends the existing
+Framework cache. It checks the source image and runtime anchors, extracts
+the tables locally and validates them before replacing the receipt.
+Keep the SDK image, `dump.erofs` and `debugfs` available for that step.
+Temporary partition copies can take several GiB during extraction.
+The SDK image is opened read-only. The new cached data files total
+184,646 bytes on build BP41.250916.009.A1.
+
+The [input list and decoder](../../../scripts/android_aconfig.py)
+cover the system, system_ext, product and vendor partitions and 23
+active factory APEX modules that supply boot jars and flag tables.
+The scheduling and sdkext boot modules have no such tables on this
+build. Only the four named Aconfig files are admitted from each of
+the product and vendor partitions. Guest copies use the original
+bytes at the paths read by the Framework.
+
+| Source name | Read-only guest location |
+| --- | --- |
+| `package.map` | `/metadata/aconfig/maps/<container>.package.map` |
+| `flag.map` | `/metadata/aconfig/maps/<container>.flag.map` |
+| `flag.val` | `/metadata/aconfig/boot/<container>.val` |
+| `flag.info` | `/metadata/aconfig/boot/<container>.info` |
+
+The host checks container names, types, lengths, offsets, record chains,
+package references, flag indices and boolean encodings. It selects both
+enabled and disabled values where available in each container, including
+the Conscrypt and profiling packages previously absent during startup.
+The [package parser](../../../user/app-manager/java/PackageStage.java)
+reads each sample through Android's `AconfigPackage` before parsing the
+APK. It supplies the opposite fallback value so a missing flag cannot
+pass. For this SDK, 26 enabled and 19 disabled samples must agree with
+the host. The `PACKAGE_STAGE_OK` record includes the count and sample
+digest. The report compares the APEX package mappings logged by the
+staging and application processes before attachment. Each must cover
+the same 23 modules and the same package names.
+The report also verifies the combined digest of all 108 sources and
+their guest paths. The kernel catalog reserves 640 entries in APK
+mode. The archive byte limits and temporary disk size are unchanged.
+
+These are factory defaults. There is no runtime flag daemon, server
+override or OTA staging. The phone image has no `android.xr` package
+in these tables, so its missing-package warning remains visible. Device
+feature declarations and permission grants are separate.
+
 ## Configuration APKs
 
 Use a folder containing `base.apk` and up to 16 matching configuration or
@@ -319,8 +366,10 @@ rejects a supplied boot record.
   manager agree on the package, target SDK, version, launcher, UID and digest.
   Its DEX is absent from the target application's classpath.
 * The manager supplies the original platform split-permission metadata
-  through the permission service. The profile enables no optional split
-  permission feature flags. The parser uses the original AIDL proxy to
+  through the permission service. The session still skips split
+  permission rules gated by a feature flag. Two BODY_SENSORS rules
+  in this SDK therefore remain outside the permission metadata even
+  though their factory flag is enabled. The parser uses the original AIDL proxy to
   serialize the bind request, including a read-only application shared
   memory descriptor populated with the session's device features.
   Binder duplicates that descriptor into the manager. The manager retains

@@ -106,6 +106,19 @@ class DemoTests(unittest.TestCase):
             self.assertTrue(all(call.kwargs["capture"] for call in run.call_args_list))
             report.assert_not_called()
 
+    def test_gallery_describes_only_verified_factory_defaults(self):
+        from android_gallery import flag_note
+        table = dict(files_sha256="b" * 64, flags=2722, samples=45)
+        item = dict(checks=["Aconfig"], aconfig=table)
+        old = dict(checks=[])
+        self.assertEqual(flag_note({"paint": (old, {})}), "")
+        cases = {"paint": (item, {}), "counter": (item, {})}
+        self.assertIn("抽查 45 项", flag_note(cases))
+        cases["counter"] = old, {}
+        self.assertIn("旧记录", flag_note(cases))
+        cases["counter"] = dict(item, aconfig=dict(table, files_sha256="c" * 64)), {}
+        self.assertIn("不同", flag_note(cases))
+
     def test_gallery_reviews_three_distinct_demos_on_one_framework(self):
         folders = [self.root / ("check." + key) for key in demo.DEMOS]
         for path in folders:

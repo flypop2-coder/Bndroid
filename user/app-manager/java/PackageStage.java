@@ -14,12 +14,15 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.Process;
+import android.os.flagging.AconfigPackage;
 import android.system.Os;
 import android.util.Log;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -403,12 +406,39 @@ public final class PackageStage {
         }
     }
 
+    // Verify Android's own lookup and the host's independently decoded SDK
+    // defaults agree. A missing flag must not pass via the default argument.
+    private static String verifyFlags(Properties spec) throws Exception {
+        File probe = new File("/system/etc/bndroid-aconfig.tsv");
+        String hash = spec.getProperty("aconfig_sha256");
+        require(probe.length() > 0 && probe.length() <= 65536 && sha256(probe).equals(hash),
+                "Invalid feature flag sample digest");
+        int count = 0;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream(probe), "US-ASCII"))) {
+            for (String line; (line = reader.readLine()) != null;) {
+                String[] fields = line.split("\\t", -1);
+                require(fields.length == 3 && ("0".equals(fields[2]) || "1".equals(fields[2])),
+                        "Invalid feature flag sample");
+                boolean expected = "1".equals(fields[2]);
+                AconfigPackage flags = AconfigPackage.load(fields[0]);
+                require(flags.getBooleanFlagValue(fields[1], !expected) == expected,
+                        "Inconsistent feature flag " + fields[0] + "." + fields[1]);
+                ++count;
+            }
+        }
+        require(count > 0 && count == Integer.parseInt(spec.getProperty("aconfig_count")),
+                "Incomplete feature flag sample");
+        return count + "/" + hash;
+    }
+
     public static void main(String[] args) throws Exception {
         try {
             Properties spec = new Properties();
             try (FileInputStream input = new FileInputStream("/system/etc/bndroid-package.properties")) {
                 spec.load(input);
             }
+            String flags = verifyFlags(spec);
             sessionLocale = Locale.forLanguageTag(spec.getProperty("locale"));
             require(sessionLocale.equals(Locale.US) || sessionLocale.equals(Locale.SIMPLIFIED_CHINESE),
                     "Unsupported session locale");
@@ -441,6 +471,7 @@ public final class PackageStage {
             Log.i(TAG, "PACKAGE_STAGE_OK pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
+                    + " aconfig=" + flags
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + " loopback=" + (catalog.loopback ? 1 : 0)
                     + " contact_grants=" + catalog.contactGrants

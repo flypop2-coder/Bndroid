@@ -101,7 +101,13 @@ def preflight(env, sdk_demo, counter):
     missing.extend(str(path) for path in required if not path.is_file())
     missing.extend(str(path) for path in sdk_tools if not path.is_file() or not os.access(path, os.X_OK))
     print(f"加速方式  {env['BNDROID_ART_ACCEL'].upper()}    Android SDK  {sdk}")
-    print("框架缓存  " + ("已有本地清单，构建时校验文件" if cached else "首次运行时从本地 SDK 提取"))
+    if cached:
+        flags = data["apk"]["aconfig"]
+        print(f"框架缓存  已有本地清单，构建时校验文件。含 {flags['flags']:,} 项系统开关默认值。")
+    elif framework_inputs_complete(data):
+        print("框架缓存  下次启动时会从同一 SDK 镜像补齐应用依赖和系统开关。")
+    else:
+        print("框架缓存  首次运行时从本地 SDK 提取")
     if missing:
         raise ValueError("缺少以下工具或文件\n  " + "\n  ".join(missing) +
                          "\n安装说明  " + str(ROOT / "docs/milestones/androidbox/APK_BINDING.md"))
@@ -181,6 +187,7 @@ def run(name, env, capture=False, apk=None, component=None):
         failure = results[0][0]
         explanation = {
             "invalid-apk-boot-record": "内核收到的应用身份与安装包不一致。",
+            "apk-flag-storage": "Android 系统开关未能通过核对。请检查本机 API 36.1 镜像与框架缓存是否匹配。",
             "apk-package-rejected": "Android 未接受此包的签名、组件或安装信息。",
             "apk-runtime-crash": "应用在 Android 中发生异常。",
             "invalid-thread-pool": "线程达到上限或回收记录异常，无法确认运行完整性。",
@@ -270,8 +277,10 @@ def report(folders):
     rows = [captures[name][0] for name in REVIEW_CASES if name in captures]
     if len({(r["framework_sha256"], r["build"]) for r in rows}) != 1:
         raise ValueError("运行记录使用了不同的 Android 框架。")
-    from android_gallery import gallery, kernel_note
+    from android_gallery import flag_note, gallery, kernel_note
     print(kernel_note(captures))
+    if flags := flag_note(captures):
+        print(flags)
     page = gallery(captures)
     output = Path(tempfile.mkdtemp(prefix="suite.", dir=RUNS))
     (output / "report.json").write_text(json.dumps({"schema": 1, "runs": rows}, indent=2) + "\n")
@@ -425,11 +434,13 @@ Bndroid  ·  Android 应用快速上手
   选 6 检查环境。需要仓库指定的 Rust、Python 3.10+、JDK、QEMU 和本机 Android SDK。
   SDK 使用平台 36、构建工具 36.1.0、NDK 27.1.12297006 及 API 36.1 的
   Google Play arm64-v8a 系统镜像。首次会读取 SDK、构建系统，请等待画面显示。
+  旧版缓存会自动补齐系统开关，需要 dump.erofs 和 debugfs，并临时占用数 GB 磁盘。
   在 Apple Silicon 上优先使用 HVF，软件模拟会更慢。一次只启动一个会话。
 
 体验应用
   选 1 用鼠标按住并拖动绘画。选 2 点编辑框或按 F3 打开触摸键盘。
   点「英」或按 F2 切到中文，输入 nihao 再选词。右下角的向下箭头可收起键盘。
+  选 2 保存两版后可点「查找版本」。输入前缀或留空搜索，选中一项会替换当前草稿。
   选 8 打开时钟，切到秒表后可开始、暂停或清零。退出后不会触发闹钟。
   选 10 打开本机原版 OpenCalc 3.2.1。按 6 × 7 = 可看到 42。
   选 11 打开「一起算」，输入 100，选 3 人，再输入 .02。点「暂存」，清空金额、

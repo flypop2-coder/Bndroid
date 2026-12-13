@@ -28,6 +28,10 @@ for tested versions, eight interactive workflows and known limitations.
 ./Bndroid.command --apk /path/to/application.apk
 ```
 
+The next run after an upgrade may extend the local SDK cache with
+[Android 16 feature flags](docs/milestones/androidbox/APK_BINDING.md#factory-feature-flags).
+It uses the installed SDK image and local extraction tools.
+
 An [indexed APKS](docs/milestones/androidbox/APK_BINDING.md#indexed-apks)
 can select its APKs for Android 16, arm64-v8a, 320 dpi and the requested
 language. Try `./Bndroid.command --inspect /path/to/app.apks --locale zh-CN`.

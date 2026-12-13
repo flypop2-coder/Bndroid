@@ -8,6 +8,7 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Interactive demo and smoke checks](DEMO.md)
 - [Signed Android APKs, temporary disks and local app demos](milestones/androidbox/APK_PREVIEW.md)
 - [Package-directed Activity lookup, launch and results](milestones/androidbox/APK_PREVIEW.md#package-directed-activities)
+- [Android 16 factory feature flags](milestones/androidbox/APK_BINDING.md#factory-feature-flags)
 - [Private file mappings in Java and native code](milestones/androidbox/APK_PREVIEW.md#private-file-mappings)
 - [Find and restore a saved note](milestones/androidbox/APK_PREVIEW.md#find-a-saved-version)
 - [Touch keyboard, Chinese candidates and editor shortcuts](milestones/androidbox/APK_PREVIEW.md#touch-keyboard)

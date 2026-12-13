@@ -77,7 +77,7 @@ A successful capture alone cannot establish that an app's features work.
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 30
+Framework build for all three. It prints a local `index.html` with 33
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
@@ -89,9 +89,11 @@ Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All eight current demos give 82 images. Older
-captures of Notebook v7 or the version 1 bill splitter have four fewer
-images per app.
+unavailable on older runs. A second note shows whether each of the
+reviewed applications used the same [factory flags](APK_BINDING.md#factory-feature-flags).
+All eight current demos give 82 images. Notebook v8 has three fewer
+images than v9 and v7 has seven fewer. The version 1 bill splitter
+has four fewer than v2.
 Replace the example directory names with the ones from your runs.
 
 ```sh
@@ -783,9 +785,11 @@ reports private when the package names or screens are sensitive.
 
 The default view selects the newest receipt by local summary modification
 time for each installation digest, package, entry point, Framework build,
-locale, time zone, execution mode, temporary contacts profile, import
+factory flag digest, locale, time zone, execution mode, temporary contacts profile, import
 digest and interaction script. SDK Contacts tab checks, sample searches
-and plain captures are grouped separately.
+and plain captures are grouped separately. Earlier runs without Aconfig
+storage have their own group. A missing XR package is recorded separately
+from a failure to read platform storage.
 Select all records to see earlier attempts. Filter by target API, mode, outcome or diagnostics. Diagnostics
 are counted separately for passing and failing runs. A warning alone does
 not establish a cause. Incomplete receipts and identified native termination

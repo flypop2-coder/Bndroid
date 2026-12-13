@@ -19,6 +19,13 @@ def row(run="check.A", **overrides):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_factory_defaults_are_part_of_the_runtime_profile(self):
+        flags = dict(files_sha256="a" * 64, samples=45)
+        changed = dict(flags, files_sha256="b" * 64)
+        rows = [row("check.new", aconfig=flags), row("check.repeat", aconfig=flags),
+                row("check.other", aconfig=changed), row("check.legacy")]
+        self.assertEqual(history.index(rows, [])["latest"], ["check.new", "check.other", "check.legacy"])
+
     def test_index_keeps_failures_and_scopes_diagnostics_to_latest(self):
         warning = "Unavailable service example"
         rows = [row(gaps=[warning]), row("check.B", status="guest-failure", gaps=["old"]),
