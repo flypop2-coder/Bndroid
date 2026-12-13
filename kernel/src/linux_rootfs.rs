@@ -302,9 +302,22 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
 pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
     assert!(READY.load(Ordering::Acquire));
     let node = unsafe { &*CATALOG.0.get() }.resolve(path, follow)?;
+    #[cfg(feature = "apk-runtime")]
+    if !candidate_visible(node.path) {
+        return Err(2);
+    }
     #[cfg(feature = "apk-pair")]
     let node = visible(node)?;
     Ok(node)
+}
+
+// Picker backing files are parsed by PackageStage (4) and reopened by
+// the primary application manager (1). The APK cannot bypass the provider
+// by looking up the staging path directly or enumerating its directory.
+#[cfg(feature = "apk-runtime")]
+fn candidate_visible(path: &str) -> bool {
+    !path.starts_with("system/etc/bndroid-pick-")
+        || matches!(crate::process::linux_security_profile(None), Some(1 | 4))
 }
 
 #[cfg(feature = "apk-pair")]
@@ -357,6 +370,12 @@ pub fn usage() -> (usize, usize) {
 pub fn children(path: &str) -> Result<alloc::vec::Vec<(&'static str, Node<'static>)>, i64> {
     assert!(READY.load(Ordering::Acquire));
     let entries = unsafe { &*CATALOG.0.get() }.children(path)?;
+    #[cfg(feature = "apk-runtime")]
+    let entries = {
+        let mut entries = entries;
+        entries.retain(|(_, node)| candidate_visible(node.path));
+        entries
+    };
     #[cfg(feature = "apk-pair")]
     let entries = {
         let mut entries = entries;

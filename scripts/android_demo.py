@@ -166,7 +166,10 @@ def run(name, env, capture=False, apk=None, component=None):
         label = {"demo": "随手记与计数器", "notes": "本地 APK 与随手记"}.get(env["BNDROID_APK_PAIR"], "两个本地 APK")
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     profile = env.get("BNDROID_APK_PROFILE")
-    if env.get("BNDROID_APK_SHARE_OUT"):
+    if env.get("BNDROID_APK_SAVE_TO"):
+        print("允许可信应用向指定目录导出一个新文件，最多 6 MiB。原文件不会被覆盖。")
+        print("在新建文档面板点保存，编辑完成后按 F12，等待终端显示导出路径。")
+    elif env.get("BNDROID_APK_SHARE_OUT"):
         print("仅对可信应用启用导出。应用和分享面板在同一进程内，可向指定目录写入一个不超过 6 MiB 的新文件。")
         if capture:
             print("正在自动点击分享并确认保存。截图会记录分享内容。")
@@ -179,6 +182,12 @@ def run(name, env, capture=False, apk=None, component=None):
             print("搜索词已传给原版通讯录。点搜索结果可查看详情，按 Esc 返回。")
         elif name == "contacts" and "BNDROID_APK_VCARD" in env:
             print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
+        elif env.get("BNDROID_APK_TEXTPAD") == "1":
+            print({"zh-CN": "输入文字后按 Ctrl+S。在文档选择器里点「保存」。再次按 Ctrl+S 可更新原文档。",
+                   "en-US": "Type your note, press Ctrl+S and choose Save. Press Ctrl+S again to update the document.",
+                   "ja-JP": "入力して Ctrl+S を押し、「保存」を選択します。再度 Ctrl+S で上書きします。",
+                   "ko-KR": "입력한 뒤 Ctrl+S를 누르고 저장을 선택하세요. 다시 Ctrl+S를 누르면 문서가 업데이트됩니다."}
+                  [env.get("BNDROID_ANDROID_LOCALE") or "zh-CN"])
         else:
             print(HINTS[name])
         print({"zh-CN": "顶部下拉控制中心，侧滑返回。底部短上滑看后台，长上滑回桌面。点应用图标继续。",
@@ -266,12 +275,36 @@ def run(name, env, capture=False, apk=None, component=None):
         spec = json.loads((folder / "summary.json").read_text())["package"]
         if not state or state["slot"] != profile_identity(spec, profile).hex():
             raise ValueError("无法核对本次存档。")
-    if "BNDROID_APK_SHARE_OUT" in env:
+    if env.get("BNDROID_APK_DOCUMENTS"):
+        row = inspect(folder)
+        if not row or "documents-ready" not in row["checks"]:
+            raise ValueError("未核实临时文档目录。")
+        if env.get("BNDROID_APK_TEXTPAD") and capture:
+            if "document-rewrite" not in row["checks"] or (env.get("BNDROID_APK_SAVE_TO") and not row.get("share")):
+                raise ValueError("未能核对 TextPad 新建和再次保存文档。")
+            print(f"已核实两次写入和读取。查看 TextPad  {(folder / 'rewritten.png').as_uri()}")
+    elif "BNDROID_APK_SHARE_OUT" in env:
         row = inspect(folder)
         if not row or not row.get("share_out") or capture and "share-export" not in row["checks"]:
             raise ValueError("无法核实分享导出结果。")
         if capture:
             print(f"查看分享面板  {(folder / 'share.png').as_uri()}")
+    if env.get("BNDROID_APK_NOTIFICATIONS"):
+        row = inspect(folder)
+        if not row or "notifications-ready" not in row["checks"]:
+            raise ValueError("未核对客机内的通知权限。")
+        if capture and name == "notes":
+            if "notification-action" not in row["checks"]:
+                raise ValueError("未核对通知点按和清除。")
+            print(f"已核实通知更新、点按和横滑清除。查看下拉通知  {(folder / 'updated.png').as_uri()}")
+    if "BNDROID_APK_PICKER" in env:
+        row = inspect(folder)
+        if not row or "picker-ready" not in row["checks"]:
+            raise ValueError("未取得文件选择器的运行记录。")
+        if capture and env.get("BNDROID_APK_PICKER_DEMO"):
+            if "picker-result" not in row["checks"]:
+                raise ValueError("未核对文件选择结果。")
+            print(f"已核对取消、多选和读取。查看导入结果  {(folder / 'imported.png').as_uri()}")
     if "BNDROID_APK_ENTRY" in env:
         from android_entry import receipt
         expected = receipt(env["BNDROID_APK_ENTRY"])
@@ -329,7 +362,7 @@ def run(name, env, capture=False, apk=None, component=None):
                     raise ValueError("未能核实全部指定的操作。")
                 result = folder / f"step_{len(plan['steps']):02d}.png"
                 print(f"逐步操作和文字核对已通过，查看最终画面  {result.as_uri()}")
-            elif "BNDROID_APK_SHARE_OUT" not in env and "BNDROID_APK_HOME_CHECK" not in env:
+            elif not any(env.get(k) for k in ("BNDROID_APK_SHARE_OUT", "BNDROID_APK_HOME_CHECK", "BNDROID_APK_TEXTPAD")):
                 print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
@@ -412,7 +445,41 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
            share_out=None, share_action=None, check_home=False, pair_with=None, pair_notes=False,
-           send_to_notes=None):
+           send_to_notes=None, picker_files=None, notifications=False, documents=False, save_to=None):
+    textpad = name == "textpad"
+    if textpad:
+        from android_documents import APK
+        name, apk, documents = "apk", APK, True
+        if not apk.is_file():
+            raise ValueError("请将 TextPad 1.31.4 官方 APK 保存为 " + str(apk))
+    if save_to is not None:
+        from android_share import directory
+        save_to = directory(save_to)
+        documents = True
+    if documents and (name != "apk" or pair_notes or pair_with is not None or temporary_contacts or temporary_media
+            or check_home or any(v is not None for v in (profile, tcp, flow, vcard, view, open_file, search,
+                                                        share_text, share_action, share_out, mime_type))
+            or (textpad and (component is not None or picker_files is not None))
+            or (picker_files is not None and len(picker_files) >= 8)
+            or (save_to is not None and capture and not textpad)):
+        raise ValueError("新建文档需要独立的临时 APK 会话，最多可附带 7 个只读文件。自动导出只适用于 --demo textpad。")
+    if name == "notifications":
+        name, notifications = "notes", True
+    if notifications and (name not in ("notes", "apk") or pair_notes or pair_with is not None
+            or (name == "notes" and any(v is not None for v in
+                (view, share_text, search, open_file, profile, picker_files, share_out, flow)))):
+        raise ValueError("通知需要单应用会话。通知演示请使用 --demo notifications。")
+    picker_demo = name == "picker"
+    if picker_demo or picker_files is not None:
+        from android_picker import SAMPLES, prepare
+        if (name not in ("picker", "notes", "apk") or picker_demo and picker_files is not None
+                or pair_notes or temporary_contacts or temporary_media or check_home
+                or any(v is not None for v in (view, share_text, search, mime_type, open_file, share_out,
+                                               share_action, flow, tcp, vcard, profile, pair_with))):
+            raise ValueError("文件选择器需要独立的临时随手记或本地 APK 会话。")
+        candidates = prepare(SAMPLES if picker_demo else picker_files)
+        if picker_demo:
+            name = "notes"
     paired = name == "pair" or pair_with is not None or pair_notes
     if pair_notes and (name != "apk" or pair_with is not None):
         raise ValueError("--pair-notes 需要一个本地 APK，不能与 --pair-with 同时使用。")
@@ -470,6 +537,30 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if documents:
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_DOCUMENTS"] = "1"
+        if textpad:
+            env["BNDROID_APK_TEXTPAD"] = "1"
+        if save_to is not None:
+            env["BNDROID_APK_SHARE_OUT"] = str(save_to)
+            env["BNDROID_APK_SAVE_TO"] = "1"
+        else:
+            print("新建文档保存在临时磁盘，退出后清空。加 --save-to 已有目录可导出一个新文件。")
+    if notifications:
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_NOTIFICATIONS"] = "1"
+        print("本次允许应用在虚拟机内显示通知，下拉查看，横滑清除。退出后清空。")
+        if name == "notes":
+            print("保存一份草稿后，从顶部下拉查看版本。点通知返回笔记。")
+    if picker_demo or picker_files is not None:
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_PICKER"] = candidates
+        if picker_demo:
+            env["BNDROID_APK_PICKER_DEMO"] = "1"
+        print("已准备只读候选文件。请选择可信应用，它有能力读取全部候选内容，文件名和内容可能出现在截图中。")
+        if name == "notes":
+            print("点随手记顶部的文件夹，选择文件后点打开。文字追加到草稿，图片仅供预览。")
     if paired:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
         env["BNDROID_APK_PAIR"] = "demo" if name == "pair" else "notes" if pair_notes else str(local_path(pair_with))
@@ -535,6 +626,9 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
+        if textpad:
+            from android_documents import verify
+            verify(info["package"], info["apk_sha256"], info["signers"])
         if pair_notes and info["package"] == "org.bndroid.notes":
             raise ValueError("请选择与随手记不同的 APK。")
         if pair_with is not None:
@@ -669,7 +763,14 @@ def guide():
 Bndroid  ·  Android 应用快速上手
 
 首次运行
-  选 25 在同一台虚拟机中打开随手记和计数器。底部长上滑后轻点切换卡片，F12 关闭两项任务。
+  选 28，使用原版 TextPad 1.31.4 编辑并按 Ctrl+S 保存。请先将 TextPad-v1.31.4.apk 放到 .bndroid/demos/。
+  也可用 --apk 编辑器.apk --documents。默认临时保存，指定 --save-to 现有目录后，按 F12 退出可导出一个新文件。
+  选 27，随手记保存版本后，从顶部下拉查看通知，点按返回应用或横滑清除。
+  本地 APK 可用 --notifications 接收虚拟机内的通知，需要在清单中声明通知权限。
+  选 26，在随手记里点文件夹，可多选导入示例文字和图片。
+  命令行使用 --demo notes 或 --apk 应用.apk，加 --picker-file 文件路径，每个文件指定一次。
+  选 25 在同一台虚拟机中打开随手记和计数器。沿底栏横滑直接切换，短上滑浏览后台，长上滑回桌面。
+  顶部下拉可调亮度、切换壁纸或系统语言。点桌面日期看日历，点时间用秒表。F12 关闭两项任务。
   命令行可用 --demo pair，也可用 --apk 主应用.apk --pair-with 第二个.apk。仅使用可信的不同包名。
   选 6 检查环境。需要仓库指定的 Rust、Python 3.10+、JDK、QEMU 和本机 Android SDK。
   SDK 使用平台 36、构建工具 36.1.0、NDK 27.1.12297006 及 API 36.1 的
@@ -813,11 +914,24 @@ def menu():
                         "en-US": "Two apps · Notes and Counter",
                         "ja-JP": "アプリの切り替え · メモとカウンター",
                         "ko-KR": "앱 전환 · 메모와 카운터"}[language])
+        print(" 26  " + {"zh-CN": "文件选择器      在随手记中选择文字和图片",
+                        "en-US": "Files · Choose text and images in Notes",
+                        "ja-JP": "ファイル · メモにテキストと画像を読み込む",
+                        "ko-KR": "파일 · 메모에서 텍스트와 이미지 선택"}[language])
+        print(" 27  " + {"zh-CN": "通知中心        保存笔记后下拉查看和点按",
+                        "en-US": "Notifications · Save a note and pull down",
+                        "ja-JP": "通知 · メモを保存して下にスワイプ",
+                        "ko-KR": "알림 · 메모 저장 후 아래로 밀기"}[language])
+        print(" 28  " + {"zh-CN": "TextPad         原版编辑器，新建临时文档",
+                        "en-US": "TextPad · Edit a temporary document",
+                        "ja-JP": "TextPad · 一時ファイルの編集",
+                        "ko-KR": "TextPad · 임시 문서 편집"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
-        if choice == "25":
+        if choice in ("25", "26", "27", "28"):
             try:
-                launch("pair", interactive=True, locale=locale)
+                launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad"}[choice],
+                       interactive=True, locale=locale)
             except ERRORS as error:
                 print(error, file=sys.stderr)
             continue
@@ -844,7 +958,7 @@ def menu():
                 print(error, file=sys.stderr)
             continue
         if choice not in {str(i) for i in range(1, len(options) + 1)}:
-            print("0 – 25")
+            print("0 – 26")
             continue
         try:
             name = options[int(choice) - 1]
@@ -869,7 +983,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -901,11 +1015,22 @@ def main():
     entry.add_argument("--view", metavar="URI", help="将链接传给声明 VIEW 的页面")
     entry.add_argument("--share-text", metavar="TEXT", help="向应用或随手记分享纯文本")
     entry.add_argument("--search", metavar="QUERY", help="通过系统 SEARCH 操作传入搜索词")
+    parser.add_argument("--documents", action="store_true", help="允许 APK 在临时磁盘中新建并编辑文档")
+    parser.add_argument("--save-to", type=Path, metavar="DIR", help="退出时将新建的一个文档导出到已有目录")
+    parser.add_argument("--notifications", action="store_true", help="允许在客机通知中心显示当前应用的通知")
+    parser.add_argument("--picker-file", action="append", type=Path, metavar="PATH",
+                        help="为应用内文件选择器添加一个只读文件，最多 8 个，合计 16 MiB")
     parser.add_argument("--mime-type", metavar="TYPE", help="为 --view 或 --open-file 指定 MIME 类型")
     parser.add_argument("--vcard", type=Path, metavar="FILE.vcf", help="向本次原版通讯录或受信 APK 导入临时名片")
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
+    if (args.documents or args.save_to) and not (args.apk or args.demo == "textpad"):
+        parser.error("--documents 和 --save-to 需要 --apk 或 --demo textpad")
+    if args.notifications and not (args.apk or args.demo in ("notes", "notifications")):
+        parser.error("--notifications 需要 --apk 或 --demo notes")
+    if args.picker_file and not (args.apk or args.demo == "notes"):
+        parser.error("--picker-file 需要 --apk 或 --demo notes")
     if args.pair_notes and not args.apk:
         parser.error("--pair-notes 需要 --apk")
     if args.send_to_notes is not None and not (args.pair_notes and args.capture and args.open_file):
@@ -972,7 +1097,9 @@ def main():
                    view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
                    open_file=args.open_file, temporary_media=args.temporary_media,
                    share_out=args.share_out, share_action=args.share_action, check_home=args.check_home,
-                   pair_with=args.pair_with, pair_notes=args.pair_notes, send_to_notes=args.send_to_notes)
+                   pair_with=args.pair_with, pair_notes=args.pair_notes, send_to_notes=args.send_to_notes,
+                   picker_files=args.picker_file, notifications=args.notifications, documents=args.documents,
+                   save_to=args.save_to)
         else:
             menu()
     except ERRORS as error:

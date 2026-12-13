@@ -1,9 +1,10 @@
-// Text toasts for one foreground display. No notification posting rights,
-// custom app windows, action Intents, or data shared with the host.
+// Text toasts plus opt-in notifications scoped to one package and one
+// display session. No host deliveries or cross-package parcel forwarding.
 #include "notification.h"
 #include "parcel.h"
 #include "activitythread-contract.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <inttypes.h>
 
 #define OK(x) ((x) == STATUS_OK)
@@ -105,8 +106,121 @@ static binder_status_t enqueue(struct notification *s, const AParcel *in, AParce
     return reply(out, 1);
 }
 
+// StatusBarNotification on the Android 16 runtime carries the application's
+// Notification parcel directly between initialPid and user. Retain one bounded
+// copy on behalf of the authenticated sender. Do not inflate app-defined
+// parcelables, render RemoteViews or execute PendingIntents in this service.
+#define ALERT_LIMIT (48 * 1024)
+#define ALERT_CLASS "android.service.notification.StatusBarNotification"
+struct alert {
+    int32_t id;
+    struct name tag;
+    int64_t when;
+    AParcel *body;
+};
+
+static int alert_index(const struct notification *s, const struct name *tag, int32_t id) {
+    for (int i = 0; i < s->active; ++i) {
+        struct alert *a = s->alerts[i];
+        if (a->id == id && a->tag.length == tag->length &&
+            (tag->length == -1 || !strcmp(tag->data, a->tag.data)))
+            return i;
+    }
+    return -1;
+}
+
+static void remove_alert(struct notification *s, int index) {
+    struct alert *a = s->alerts[index];
+    AParcel_delete(a->body);
+    free(a);
+    --s->active;
+    memmove(&s->alerts[index], &s->alerts[index + 1], (size_t)(s->active - index) * sizeof(a));
+    s->alerts[s->active] = NULL;
+}
+
+static void clear_alerts(struct notification *s) {
+    while (s->active)
+        remove_alert(s, s->active - 1);
+}
+
+static binder_status_t post(struct notification *s, const char *package, const AParcel *in, AParcel *out,
+                            int64_t now) {
+    struct name op, tag = {0};
+    int32_t id;
+    if (!read_name(in, &op, false) || strcmp(op.data, package))
+        return platform_status(out, EX_SECURITY);
+    if (!read_name(in, &tag, true) || !OK(AParcel_readInt32(in, &id)) || !integer(in, 1))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    int32_t at = AParcel_getDataPosition(in), end = AParcel_getDataSize(in);
+    if (at < 0 || end - at < 8 || !integer(in, 1) ||
+        !OK(AParcel_setDataPosition(in, end - 4)) || !integer(in, 0) || !END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    if (!s->enabled || !s->preview || !s->channels.count) {
+        printf("APK_NOTIFICATION_BLOCKED id=%d\n", id);
+        return platform_status(out, EX_NONE);
+    }
+    int index = alert_index(s, &tag, id);
+    int32_t bytes = end - at - 4;
+    if (bytes > ALERT_LIMIT)
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    int32_t total = bytes;
+    for (int i = 0; i < s->active; i++)
+        if (i != index)
+            total += AParcel_getDataSize(s->alerts[i]->body);
+    // A full queue must not destroy the previous valid revision of an alert.
+    if (total > ALERT_LIMIT || (index < 0 && s->active >= MAX_ALERTS))
+        return platform_status(out, EX_NONE);
+    struct alert *a = calloc(1, sizeof(*a));
+    if (!a)
+        return STATUS_NO_MEMORY;
+    a->id = id;
+    a->tag = tag;
+    a->when = now;
+    a->body = AParcel_create();
+    if (!a->body || !OK(AParcel_appendFrom(in, a->body, at, bytes))) {
+        if (a->body)
+            AParcel_delete(a->body);
+        free(a);
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
+    if (index >= 0)
+        remove_alert(s, index);
+    s->alerts[s->active++] = a;
+    printf("APK_NOTIFICATION_POST update=%d active=%d\n", index >= 0, s->active);
+    return platform_status(out, EX_NONE);
+}
+
+#define WRITE(expression) do { binder_status_t status_ = (expression); if (!OK(status_)) return status_; } while (0)
+
+static binder_status_t alerts(const struct notification *s, const char *package, AParcel *out) {
+    WRITE(reply(out, 1));
+    WRITE(AParcel_writeInt32(out, s->active));
+    if (!s->active)
+        return STATUS_OK;
+    WRITE(AParcel_writeString(out, ALERT_CLASS, sizeof(ALERT_CLASS) - 1));
+    for (int i = s->active - 1; i >= 0; --i) {
+        const struct alert *a = s->alerts[i];
+        WRITE(AParcel_writeInt32(out, 1));
+        WRITE(AParcel_writeString(out, package, strlen(package)));
+        WRITE(AParcel_writeString(out, package, strlen(package)));
+        WRITE(AParcel_writeInt32(out, a->id));
+        WRITE(AParcel_writeInt32(out, a->tag.length >= 0));
+        if (a->tag.length >= 0)
+            WRITE(AParcel_writeString(out, a->tag.data, a->tag.length - 1));
+        WRITE(AParcel_writeInt32(out, (int32_t)AIBinder_getCallingUid()));
+        WRITE(AParcel_writeInt32(out, (int32_t)AIBinder_getCallingPid()));
+        WRITE(AParcel_appendFrom(a->body, out, 0, AParcel_getDataSize(a->body)));
+        WRITE(AParcel_writeInt32(out, 0)); // user 0
+        WRITE(AParcel_writeInt64(out, a->when));
+        WRITE(AParcel_writeInt32(out, 0)); // override group
+        WRITE(AParcel_writeInt32(out, 0)); // instance ID
+    }
+    return STATUS_OK;
+}
+#undef WRITE
+
 binder_status_t notification_query(struct notification *s, const char *package, transaction_code_t code,
-                                   const AParcel *in, AParcel *out) {
+                                   const AParcel *in, AParcel *out, int64_t now) {
     switch (code) {
     case NOTIFY_CHANNELS:
     case NOTIFY_CHANNEL:
@@ -114,8 +228,8 @@ binder_status_t notification_query(struct notification *s, const char *package, 
     case NOTIFY_DELETE:
     case NOTIFY_GROUPS:
     case NOTIFY_GROUPS_EMPTY:
-    case NOTIFY_POST:
         return channels_query(&s->channels, package, code, in, out);
+    case NOTIFY_POST:
     case NOTIFY_ENABLED:
     case NOTIFY_PACKAGE:
     case NOTIFY_PAUSED:
@@ -136,9 +250,11 @@ binder_status_t notification_query(struct notification *s, const char *package, 
     struct name name;
     if (!read_name(in, &name, false) || strcmp(name.data, package))
         return platform_status(out, EX_SECURITY);
+    if (code == NOTIFY_POST)
+        return post(s, package, in, out, now);
     if (code == NOTIFY_DISMISS || code == NOTIFY_DISMISS_ALL || code == NOTIFY_ACTIVE) {
+        int32_t id = 0;
         if (code == NOTIFY_DISMISS) {
-            int32_t id;
             if (!read_name(in, &name, false) || strcmp(name.data, package))
                 return platform_status(out, EX_SECURITY);
             if (!read_name(in, &name, true) || !OK(AParcel_readInt32(in, &id)))
@@ -146,11 +262,18 @@ binder_status_t notification_query(struct notification *s, const char *package, 
         }
         if (!integer(in, 0) || !END(in))
             return platform_status(out, EX_SECURITY);
-        // Posting is unavailable, so there are no active notifications to remove.
-        if (code == NOTIFY_ACTIVE) {
-            binder_status_t status = reply(out, 1);
-            return status == STATUS_OK ? AParcel_writeInt32(out, 0) : status;
+        if (code == NOTIFY_ACTIVE)
+            return alerts(s, package, out);
+        int32_t count = s->active;
+        if (code == NOTIFY_DISMISS_ALL) {
+            clear_alerts(s);
+        } else {
+            int index = alert_index(s, &name, id);
+            if (index >= 0)
+                remove_alert(s, index);
         }
+        if (count != s->active)
+            printf("APK_NOTIFICATION_REMOVE count=%d active=%d\n", count - s->active, s->active);
         return platform_status(out, EX_NONE);
     }
     if (code == NOTIFY_TEXT)
@@ -176,7 +299,9 @@ binder_status_t notification_query(struct notification *s, const char *package, 
         return platform_status(out, EX_SECURITY);
     if (!END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
-    // IMPORTANCE_NONE, notifications disabled, no policy access, not paused.
+    if (s->enabled && (code == NOTIFY_PACKAGE || code == NOTIFY_ENABLED || code == NOTIFY_IMPORTANCE))
+        return reply(out, code == NOTIFY_IMPORTANCE ? 3 : 1);
+    // No policy access, bubbles or paused state.
     return reply(out, 0);
 }
 
@@ -212,6 +337,7 @@ binder_status_t notification_update(struct notification *s, transaction_code_t c
 }
 
 void notification_close(struct notification *s) {
+    clear_alerts(s);
     channels_close(&s->channels);
     while (s->count)
         erase(s, s->count - 1);

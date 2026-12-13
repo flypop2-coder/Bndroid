@@ -134,8 +134,12 @@ archive limit. The normal single-app configuration uses 1 GiB.
 Wait for both applications to load. A long swipe up from the bottom
 opens Home. The card above Resume becomes available when the other
 Activity has stopped and can be restored. Tap the card to change apps,
-or use the dock icon to return to the current task. The short swipe
-shows the current task's card. Closing a task removes it from the session.
+or use the dock icon to return to the current task. A short upward swipe
+opens Recents. Scroll horizontally between the two live task previews
+and tap the selected card. You can also swipe sideways along the bottom
+handle in either direction to switch directly. The manager waits for the
+outgoing Activity to stop before resuming its peer. A secure window
+uses a placeholder. Closing a task removes it from the session.
 F12 requests normal Activity shutdown on both sides.
 
 The apps use UIDs 10000 and 10001 with separate temporary data, ART
@@ -248,10 +252,23 @@ notebook, then swipe up from the bottom and tap the card to continue.
 Interactive APK windows offer the same controls. Coordinates below refer
 to the 720×1600 image before QEMU window scaling.
 
+In interactive sessions and the phone demonstrations the Android window
+publishes a 56-pixel status inset and 48-pixel navigation inset. Edge-to-edge
+apps can still use that space. The status line shows local time and external
+power. Its corner taps reach the Android window. The shell suppresses the
+line for full-screen windows, popups and the on-screen keyboard. Open the
+[wallpaper notes](ANDROID_ARTWORK.md) for the two backgrounds and icon sources.
+
 | Action | Gesture |
 | --- | --- |
 | Open Control Center | Pull down from the top 46 pixels. Switch the panel appearance, adjust software brightness or open the task card |
 | Dismiss the panel | Tap below it, swipe upward outside the slider, or go back |
+| Choose wallpaper or system language | Tap a shortcut on Home or in Control Center. Choose Alpine or Cove, English, 简体中文, 日本語 or 한국어 |
+| See the month | Tap Calendar, then swipe left or right, use the arrows, or tap Today |
+| Time something | Tap Clock, then Start, Pause or Reset. Elapsed time uses the monotonic clock |
+| Rest | Tap the padlock in Control Center. Swipe upward to return to the current screen. This display cover has no authentication |
+| Switch directly | In a paired session, drag at least 176 pixels horizontally along the bottom handle |
+| Browse paired apps | Swipe horizontally across the cards in Recents, then tap a card to bring that app forward |
 | Back | Drag inward from the left or right 30 pixels. Back closes the panel, keyboard or dialog first, then reaches the Activity |
 | Show Recents | From the bottom 48 pixels, swipe up 166–479 pixels |
 | Go Home | From the bottom 48 pixels, swipe up 480 pixels or more |
@@ -277,7 +294,11 @@ the display adapter. They use no extra Android task or host clipboard.
 Control Center changes the shell appearance and display brightness.
 The separate [offline desktop](../../DEMO.md) runs without an Android SDK.
 
-Only one installed APK can run in this session. The calculator uses
+The single APK session has one card. [Paired sessions](#paired-sessions)
+have two cards and share a display language, wallpaper, theme and software
+brightness. A language change updates the system UI immediately. Start the
+session with `--locale` to choose the application's resource language.
+The calculator uses
 12 significant decimal digits and immediate operations. Tap the keys or
 use the number row, keypad, +, −, *, /, %, Backspace and Enter.
 AC or C resets the calculation. Ctrl+C copies the displayed result.
@@ -302,6 +323,83 @@ region before and after the round trip. It sends no typing to the app.
 A screen with continuous animation, a new Activity or a modal that
 intercepts the system edge may need manual inspection. Other scripted
 captures keep the full touch area for app interactions.
+
+## File picker
+
+Choose **26** or use the following commands.
+
+```sh
+./Bndroid.command --demo picker --locale zh-CN
+./Bndroid.command --demo notes --picker-file /path/to/a.txt --picker-file /path/to/b.jpg
+./Bndroid.command --apk /path/to/app.apk --picker-file /path/to/example.pdf
+```
+
+Tap the folder in Notes. Select up to one supported picture and several
+plain text documents, then tap Open. Text is appended to the draft in
+selection order. Tap a selection again to remove it. Drag down or use
+Cancel to return without changing the draft. Saving a note saves text
+only. You can also use Up, Down, Space, Enter and Esc in the file sheet.
+
+The temporary package accepts up to eight unique regular files, 8 MiB
+per file and 16 MiB combined. File types are inferred from extensions.
+Photos, video, text and other recognized MIME types are filtered by the
+requesting app. Notes accepts UTF-8 text, PNG, JPEG and WebP and has a
+2,000 UTF-16 unit limit including the original draft.
+
+The picker handles implicit Android OPEN_DOCUMENT, GET_CONTENT, PICK_IMAGES
+and media PICK requests for a result. It never enumerates the Mac filesystem.
+Only use this feature with an app you trust to read **all** supplied files.
+The adapter and app share a process. Files, names and typed text might appear
+in local screenshots, logs or app data. Avoid sensitive inputs.
+
+## Editable documents
+
+Choose **28** to run the unmodified [TextPad 1.31.4 release](https://github.com/maxistar/TextPad/releases/tag/v1.31.4).
+Place the official `TextPad-v1.31.4.apk` in `.bndroid/demos/`.
+The launcher verifies the APK digest and signer. The repository does not
+redistribute the application. Use the release APK for this automated
+example. Other builds can use the regular `--apk` path.
+
+```sh
+./Bndroid.command --demo textpad --locale en-US
+./Bndroid.command --demo textpad --capture
+./Bndroid.command --apk /path/to/app.apk --documents
+./Bndroid.command --apk /path/to/editor.apk --documents --picker-file /path/to/source.txt
+```
+
+Type text. Press Ctrl+S and choose Save in the Android sheet. Edit and
+press Ctrl+S again. Apps using ACTION_CREATE_DOCUMENT get a private
+seekable content URI. Fresh files can be opened again during this session.
+Imported files stay read-only. Use Save As to write a new copy.
+`--documents` allows up to eight total slots with at least one reserved
+for a new document. They share the guest's temporary private storage
+budget with other app data. A normal exit discards these files.
+
+To keep **one** new document, add `--save-to /path/to/existing/directory`.
+The launch authorizes that APK to export a single file. Only enable this
+for trusted apps. The output is limited to 6 MiB and gets a new random name.
+The original Mac file and app-suggested name are never used as a write
+target. Finish editing before pressing F12. Wait for the launcher to print
+the saved path. The host validates the temporary volume and file length
+and digest before creating a private file. The export is unencrypted.
+Arbitrary local APKs require interactive confirmation. Only the pinned
+TextPad workflow can automate saving to a specified directory.
+
+## Notifications
+
+Choose **27** or run `./Bndroid.command --demo notifications`. Save a note
+twice, then pull down from the top. The latest saved revision replaces
+the previous one. Tap the notification to return to the note or swipe
+it sideways to dismiss. Scroll vertically within the notification area
+to browse more items. Clear removes dismissible notifications.
+
+Use `--apk /path/to/app.apk --notifications` for a trusted APK that declares
+POST_NOTIFICATIONS. The normal session leaves posting disabled. The
+guest displays plain titles and text for the active package. It supports
+only immutable local broadcast actions. There are no notification sounds,
+remote views, network push, host notifications or background launch rights.
+The notification list disappears when the guest exits.
+
 
 ## Open an app with a request
 
@@ -994,13 +1092,13 @@ After saving a revision, look for a short confirmation above the controls.
 Apps can show and cancel plain-text Android toasts on display 0. Up to
 five fit in the session queue. Each message is limited to 4096 encoded bytes
 including its TextUtils fields. The overlay shows up to two lines without
-changing focus. Custom toast windows, notification posting and
-notification actions are unavailable. The app has no notification grant.
+changing focus. Custom toast windows are unavailable. This default
+notebook session has no notification grant.
 
 Apps can create, query and delete [session notification channels](../../../user/app-manager/README.md#session-notification-channels).
 These metadata records are limited to 16 ungrouped channels and 48 KiB
 per app. They cannot bypass Do Not Disturb or enable notification posting.
-Notifications cannot launch a PendingIntent.
+To try an immutable broadcast action, use the [notification demo](#notifications).
 
 The notebook capture cancels a long toast and lets a short one expire.
 It checks both callback pairs against the displayed frames, compares the

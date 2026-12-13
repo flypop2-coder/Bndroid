@@ -40,6 +40,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private volatile Activity current;
     private Activity rootActivity;
     private ShareSheet share;
+    private DocumentPicker picker;
     private static final class Stopped {
         final Activity activity;
         final SoftwareWindow window;
@@ -61,7 +62,8 @@ public final class Preview extends Instrumentation implements Application.Activi
     private Flow flow;
     private PhoneShell shell;
     private boolean paired;
-    private boolean parking, parkedTask, resumePending, finishOnResume;
+    private int statusHeight, handleHeight;
+    private boolean parking, parkedTask, resumePending, finishOnResume, switchWhenStopped;
     private final Runnable overview = this::overviewTick;
     private String entryDigest;
     private final PanelHost panels = new PanelHost();
@@ -75,13 +77,18 @@ public final class Preview extends Instrumentation implements Application.Activi
         grant = options.getBinder("surface");
         PreviewLanguage language = new PreviewLanguage(options.getString("locale", "en-US"));
         keyboard = new Keyboard(language, !options.containsKey("flow"));
+        statusHeight = options.getInt("statusHeight");
+        handleHeight = options.getInt("handleHeight");
         paired = options.containsKey("peer");
         if (options.getBoolean("gestures") || paired)
             shell = new PhoneShell(language, options.getString("peer"), options.getString("peerTitle"));
+        if (options.getBoolean("notifications"))
+            shell.notifications(new NotificationShade(getTargetContext(), language));
         entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
         share = new ShareSheet(language, options, handler);
-        ShareIntents.install(getTargetContext(), options, () -> current, handler, share);
+        picker = new DocumentPicker(language, PickedFiles.install(getTargetContext(), options));
+        ShareIntents.install(getTargetContext(), options, () -> current, handler, share, picker);
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("document")) LocalDocument.install(getTargetContext(), options);
         if (options.containsKey("inbox")) ShareInbox.install(getTargetContext(), options);
@@ -219,8 +226,12 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, "PREVIEW_PARENT_RESTORED");
         } else {
             window = new SoftwareWindow(current, width, height);
+            android.graphics.Insets expected = android.graphics.Insets.of(0, statusHeight, 0, handleHeight);
+            if (!window.barInsets().equals(expected))
+                throw new IllegalStateException("Unexpected software window insets " + window.barInsets() + " expected " + expected);
             Log.i(TAG, "PREVIEW_METRICS width=" + width + " height=" + height
-                    + " density=320 insets=0 child=" + (current == rootActivity ? 0 : 1));
+                    + " density=320 insets=" + (statusHeight == 0 ? "0" : statusHeight + "," + handleHeight)
+                    + " child=" + (current == rootActivity ? 0 : 1));
             Log.i(TAG, current == rootActivity ? "PREVIEW_ATTACHED display=0 focus=1" :
                     "PREVIEW_CHILD_ATTACHED");
         }
@@ -258,7 +269,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (!window.prepare(width, height)) return false;
         hiddenFrame = (current.getWindow().getAttributes().flags
                 & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
-                || panels.hasSecurePanel() || (includeShell && share.visible());
+                || panels.hasSecurePanel() || (includeShell && (share.visible() || picker.visible()));
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
@@ -266,9 +277,16 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (!panels.draw(canvas, this, keyboard.visible(), ime)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
-            if (includeShell && shell != null)
+            if (includeShell && shell != null) {
+                shell.appStatus(canvas, bitmap, statusHeight > 0 && !keyboard.visible() && !panels.hasVisiblePanel()
+                        && (current.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN) == 0
+                        && (root.getSystemUiVisibility() & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0);
                 shell.overlay(canvas, bitmap.getPixel(width / 2, height - 25));
-            if (includeShell) share.draw(canvas);
+            }
+            if (includeShell) {
+                share.draw(canvas);
+                picker.draw(canvas);
+            }
             return true;
         } finally {
             canvas.setBitmap(null);
@@ -290,6 +308,10 @@ public final class Preview extends Instrumentation implements Application.Activi
         try {
             data.writeInterfaceToken(SURFACE);
             data.writeInt(++sequence);
+            if (paired) {
+                data.writeInt(root == null ? shell.peerPlacement() : 0);
+                data.writeInt(shell.preferences());
+            }
             if (!surface.transact(2, data, reply, 0)) throw new RemoteException("Present");
             reply.readException();
             if (reply.readInt() != sequence || reply.dataAvail() != 0)
@@ -304,6 +326,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             }
             if (flow != null) flow.presented(root, sequence, panels.hasVisiblePanel());
             share.presented(sequence);
+            picker.presented(sequence);
             panels.presented(sequence);
             toasts.presented(grant, sequence);
             switching = reusing = false;
@@ -322,8 +345,19 @@ public final class Preview extends Instrumentation implements Application.Activi
                     return;
                 }
                 parking = false;
-                drawOverview();
+                if (paired) {
+                    taskCommand(shell.publishCard(buffer));
+                    updatePeerIcon();
+                }
+                // Keep the last app frame on screen during a direct handoff.
+                // The broker only accepts a switch after both tasks have stopped.
+                if (!switchWhenStopped) drawOverview();
                 if (paired) taskCommand(6);
+                if (switchWhenStopped) {
+                    switchWhenStopped = false;
+                    if (taskCommand(5) == 1) Log.i(TAG, "PREVIEW_QUICK_SWITCH");
+                    else drawOverview(); // The peer closed during the gesture.
+                }
             }
             if ((input() || shell.clockChanged(true)) && !resumePending) drawOverview();
             if (!resumePending) handler.postDelayed(overview, 24);
@@ -339,12 +373,19 @@ public final class Preview extends Instrumentation implements Application.Activi
         present(null);
     }
 
-    private void taskCommand(int code) throws RemoteException {
+    private void updatePeerIcon() throws RemoteException {
+        if (shell.hasPeer() && taskCommand(10) == 1) shell.peerIcon(buffer);
+    }
+
+    private int taskCommand(int code) throws RemoteException {
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(SURFACE);
             if (!surface.transact(code, data, reply, 0)) throw new RemoteException("Task switch");
             reply.readException();
+            int result = code == 5 || code >= 8 ? reply.readInt() : 0;
+            if (reply.dataAvail() != 0) throw new RemoteException("Invalid task acknowledgement");
+            return result;
         } finally {
             data.recycle();
             reply.recycle();
@@ -384,6 +425,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (action == -1) return false;
             if (paired && action < -2) {
                 if (action == -3) {
+                    int preferences = reply.readInt();
+                    if (preferences >= 4096) shell.preferences(preferences - 4096);
                     if (parkedTask) unpark(false);
                     return true;
                 }
@@ -392,6 +435,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                     return false;
                 }
                 shell.peerAvailable(action == -5);
+                if (action == -5) updatePeerIcon();
                 return parkedTask;
             }
             if (action == 3) {
@@ -401,6 +445,10 @@ public final class Preview extends Instrumentation implements Application.Activi
                 if (parkedTask) {
                     if (scan == 1 && value == 1 && !shell.parkedBack()) unpark(false);
                     else if (scan != 1) shell.parkedKey(scan, meta, value == 2);
+                    return true;
+                }
+                if (picker.visible()) {
+                    picker.key(scan, value == 2);
                     return true;
                 }
                 if (share.visible()) {
@@ -422,10 +470,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             int x = reply.readInt(), y = reply.readInt();
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
-            if (share.touch(action, x, y)) return true;
+            if (picker.touch(action, x, y) || share.touch(action, x, y)) return true;
             if (shell != null) {
                 int decision = shell.touch(parkedTask, action, x, y);
-                if (decision == PhoneShell.PARK || decision == PhoneShell.HOME) {
+                if (decision == PhoneShell.PARK || decision == PhoneShell.HOME || decision == PhoneShell.QUICK_SWITCH) {
                     // Capture the app alone. The previous scanout may still
                     // include Control Center, its dimming or a drag indicator.
                     if (!paintWindow(current.getWindow().getDecorView(), false)) return true;
@@ -435,6 +483,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                         if (!current.moveTaskToBack(true))
                             Log.w(TAG, "PREVIEW_HOME_DECLINED");
                     } else {
+                        switchWhenStopped = decision == PhoneShell.QUICK_SWITCH;
                         shell.snapshot(current, bitmap, hiddenFrame, false);
                         parking = true;
                         shell.command(grant, PhoneShell.PARK_TASK);
@@ -510,7 +559,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (current == null || current.isFinishing()) return;
             boolean overlayChanged = toasts.poll(grant);
             boolean panelChanged = panels.invalidated();
-            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || share.changed()
+            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || share.changed() || picker.changed()
                     || (shell != null && shell.clockChanged(false)) || window.invalidated())
                 draw(root);
             pendingInput = false;
@@ -524,6 +573,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private void releaseSurface() throws RemoteException {
         handler.removeCallbacks(frame);
         handler.removeCallbacks(overview);
+        if (picker.files != null) picker.files.closeSession();
         if (shell != null) shell.reset();
         current = null;
         toasts.clear();
@@ -586,7 +636,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             // A normal child launch / singleTop delivery also pauses the top.
             // Only the manager knows if this pause is a move to the background.
             if (shell.command(grant, PhoneShell.APP_PARKING)) {
-                shell.snapshot(activity, bitmap, hiddenFrame || panels.hasSecurePanel() || share.visible(), true);
+                shell.snapshot(activity, bitmap, hiddenFrame || panels.hasSecurePanel() || share.visible() || picker.visible(), true);
                 parking = true;
                 Log.i(TAG, "PREVIEW_HOME_PARK");
             }
@@ -599,6 +649,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             keyboard.close();
             if (window != null) window.keyboardInset(false, 0, width, height);
             share.pause(activity);
+            picker.pause(activity);
             panels.pause(activity);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Panel pause failed", error);

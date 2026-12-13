@@ -270,6 +270,12 @@ def inspect(folder, *, pending_summary=None):
             checks.append("signers")
             if "entry_intent" in package:
                 checks.append("entry-" + package["entry_intent"]["kind"])
+            if package.get("create_document"):
+                checks.append("documents-ready")
+            if "notifications" in package:
+                checks.append("notifications-ready")
+            if "picker" in package:
+                checks.append("picker-ready")
             if "document" in package:
                 checks.append("document-ready")
                 if package.get("media_grants"):
@@ -386,7 +392,7 @@ def inspect(folder, *, pending_summary=None):
             from linux_runtime_evidence import parse_marker
             process = parse_marker(text, "APK_PROCESS_END")
             if (not metrics or "attached" not in checks or "devices" not in checks or not process
-                    or not window_proof(text, process["pid"])):
+                    or not window_proof(text, process["pid"], package.get("system_bars", 0))):
                 raise ValueError("missing window metrics")
             checks.append("insets")
             if focus:
@@ -607,6 +613,18 @@ def inspect(folder, *, pending_summary=None):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if package.get("textpad_demo"):
+                from android_documents import review as review_editor
+                required.update(review_editor(folder, text, package))
+                checks.append("document-rewrite")
+            if package.get("notification_demo"):
+                from android_notifications import review as review_notifications
+                required.update(review_notifications(folder, text))
+                checks.extend(["notification-action", "calendar", "stopwatch", "wallpaper", "system-languages"])
+            if package.get("picker_demo"):
+                from android_picker import review as review_picker
+                required.update(review_picker(folder, text))
+                checks.append("picker-result")
             if package.get("share_action"):
                 from android_share import screens
                 required.update(screens(folder))
@@ -754,7 +772,12 @@ def inspect(folder, *, pending_summary=None):
                 checks.append("multiple TCP services")
         from android_checkpoint import proof as checkpoint_proof
         app_files = checkpoint_proof(text, package, summary)
-        if "share_out" in package or "share_action" in package:
+        if "save_to" in package:
+            from android_documents import output
+            share = output(text, package, app_files)
+            if share:
+                checks.append("document-export")
+        elif "share_out" in package or "share_action" in package:
             from android_share import proof as share_proof
             share = share_proof(text, package, app_files)
             if share:
@@ -769,7 +792,7 @@ def inspect(folder, *, pending_summary=None):
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
                 share_out=package.get("share_out"), share=share, share_action=package.get("share_action"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
-                gestures=package.get("gestures"), home_check=package.get("home_check"),
+                gestures=package.get("gestures"), home_check=package.get("home_check"), picker=package.get("picker"),
                 entry_intent=package.get("entry_intent"), document=package.get("document"),
                 media_grants=package.get("media_grants"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),

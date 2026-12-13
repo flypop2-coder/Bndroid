@@ -46,6 +46,7 @@ final class SessionCatalog {
     int networkRoutes;
     ProviderInfo contacts;
     int contactGrants, mediaGrants;
+    boolean notifications;
     private final Set<String> components;
     private final ActivityRoutes routes;
     private final Signature[] history;
@@ -90,6 +91,17 @@ final class SessionCatalog {
         if (tcpAddresses != null && (!screen || !loopback || temporaryContacts))
             throw new IllegalStateException("Network policy requires an authorized screen app");
         if (temporaryContacts) enableContacts(pkg);
+    }
+
+    void enableNotifications(PackageInfo pkg) {
+        String permission = android.Manifest.permission.POST_NOTIFICATIONS;
+        PermissionInfo info = permissions.get(permission);
+        int index = pkg.requestedPermissions == null ? -1 : Arrays.asList(pkg.requestedPermissions).indexOf(permission);
+        if (!screen || index < 0 || info == null || !"android".equals(info.packageName)
+                || info.getProtection() != PermissionInfo.PROTECTION_DANGEROUS)
+            throw new IllegalStateException("No local notification permission");
+        pkg.requestedPermissionsFlags[index] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
+        notifications = true;
     }
 
     // Only the one-file temporary MediaStore can be visible. No general
@@ -436,6 +448,7 @@ final class SessionCatalog {
         data.writeInt(syncSettings ? 1 : 0);
         data.writeInt(syncStats ? 1 : 0);
         data.writeInt(loopback ? 1 : 0);
+        data.writeInt(notifications ? 1 : 0);
         data.writeInt(mediaGrants);
         data.writeInt(contactGrants);
         if (contacts != null) PackageStage.writeItem(data, contacts);

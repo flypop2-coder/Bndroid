@@ -102,7 +102,7 @@ struct session_catalog {
     AParcel *contacts;
     int32_t widget_count;
     struct widget_metadata *widgets;
-    bool network_state, wake_lock, sync_settings, sync_stats, loopback;
+    bool network_state, wake_lock, sync_settings, sync_stats, loopback, notifications;
     AParcel *empty_accounts;
     int32_t component_count;
     struct component_setting *components;

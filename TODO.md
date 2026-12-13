@@ -118,6 +118,10 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Implement a four-language Android Home and controls with live clock and calendar icons, wallpaper selection, brightness, display cover and Android system-bar insets.
+- [x] Browse two stopped Android tasks by touch, redact protected previews, switch directly along the handle and recover the original editor and counter state.
+- [ ] Restore or relaunch tasks after process death. Extend accessibility, focus navigation and measured motion latency to the Android shell.
+
 - [x] Add a shared mountain wallpaper, launcher artwork, Control Center and [real gesture captures](docs/DEMO.md) on temporary disks.
 - [x] Park and resume the current Android Activity through its own manager callbacks and verify a typed draft after restoration.
 
@@ -229,6 +233,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Support broader Intent resolution, additional launch modes, multiple tasks and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
 - [x] Serve a session-only Android plain-text clipboard with change listeners. Verify copy, cut, paste, undo and redo through the real editor.
+- [x] Post and replace opt-in Android notifications, inspect active records, invoke same-package immutable broadcast actions and dismiss by gesture.
+- [x] Return ordered read-only files via the system picker. Create, rewrite, reopen and export one temporary document in the original TextPad editor.
+- [ ] Support folders, cross-session grants, more document providers and additional notification actions and styles.
 - [x] Admit bounded, ungrouped notification channel metadata and verify list, readback and deletion. Block posting and bypass-DND requests in the unprivileged foreground profile.
 - [x] Render Android text toasts in the software preview, deliver callbacks after presentation and check cancellation and expiry.
 - [x] Report a full-screen window frame, dispatch Android insets and verify keyboard focus, button activation and touch handoff on the software display.

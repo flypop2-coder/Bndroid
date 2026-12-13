@@ -19,30 +19,32 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Android 16 local implicit SEND receiver. No URI grant leaves this app process. */
+/** Inline handlers for implicit SEND and document requests from the foreground Activity. */
 final class ShareIntents {
     private final String packageName, document;
     private final Supplier<Activity> foreground;
     private final Handler handler;
     private final ShareSheet sheet;
+    private final DocumentPicker picker;
     private final Object thread, caller;
     private final Method token, sendResult;
     private final Set<String> authorities;
 
     static void install(Context context, Bundle options, Supplier<Activity> foreground,
-                        Handler handler, ShareSheet sheet) {
+                        Handler handler, ShareSheet sheet, DocumentPicker picker) {
         try {
-            new ShareIntents(context, options, foreground, handler, sheet);
+            new ShareIntents(context, options, foreground, handler, sheet, picker);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Cannot install local SEND receiver", error);
         }
     }
 
     private ShareIntents(Context context, Bundle options, Supplier<Activity> foreground,
-                         Handler handler, ShareSheet sheet) throws ReflectiveOperationException {
+                         Handler handler, ShareSheet sheet, DocumentPicker picker) throws ReflectiveOperationException {
         this.foreground = foreground;
         this.handler = handler;
         this.sheet = sheet;
+        this.picker = picker;
         packageName = context.getPackageName();
         document = options.getString("documentUri");
         authorities = new HashSet<>(options.getStringArrayList("shareAuthorities"));
@@ -57,7 +59,8 @@ final class ShareIntents {
         sendResult.setAccessible(true);
         if (caller == null) throw new IllegalStateException("Missing application thread");
         wrap("ActivityTaskManager");
-        if (document != null || !authorities.isEmpty()) wrap("ActivityManager");
+        if (picker.files != null) wrap("UriGrantsManager");
+        if (document != null || !authorities.isEmpty() || options.containsKey("picker")) wrap("ActivityManager");
     }
 
     private void wrap(String name) throws ReflectiveOperationException {
@@ -73,6 +76,18 @@ final class ShareIntents {
                 (proxy, method, args) -> {
                     try {
                         if ("startActivity".equals(method.getName()) && route(args)) return 0;
+                        if (picker.files != null && name.equals("UriGrantsManager")) {
+                            String call = method.getName();
+                            boolean take = call.equals("takePersistableUriPermission");
+                            if ((take || call.equals("releasePersistableUriPermission")) && args.length == 4
+                                    && picker.local((Uri)args[0]) && args[2] == null && Integer.valueOf(0).equals(args[3])) {
+                                picker.files.persist((Uri)args[0], (int)args[1], take);
+                                return null;
+                            }
+                            if (call.equals("getUriPermissions") && args.length == 3 && packageName.equals(args[0])
+                                    && Boolean.TRUE.equals(args[1]))
+                                return picker.files.permissions((boolean)args[2]);
+                        }
                         // Some apps grant read permission to the system chooser before
                         // launching it. The inline chooser already has the app's access.
                         if ("grantUriPermission".equals(method.getName()) && args.length == 5
@@ -91,7 +106,7 @@ final class ShareIntents {
 
     private boolean local(Uri uri) {
         return uri != null && "content".equals(uri.getScheme()) && uri.getUserInfo() == null
-                && (uri.toString().equals(document) || authorities.contains(uri.getAuthority()));
+                && (uri.toString().equals(document) || authorities.contains(uri.getAuthority()) || picker.local(uri));
     }
 
     private static boolean implicit(Intent intent) {
@@ -102,10 +117,9 @@ final class ShareIntents {
     private boolean route(Object[] args) throws ReflectiveOperationException {
         if (args.length != 11 || args[0] != caller || !packageName.equals(args[1])) return false;
         Intent request = (Intent)args[3];
-        if (!implicit(request)) return false;
+        if (request == null) return false;
         boolean chooser = Intent.ACTION_CHOOSER.equals(request.getAction());
-        if (!chooser && !Intent.ACTION_SEND.equals(request.getAction())) return false;
-        Log.i("bndroid-preview", "PREVIEW_CHOOSER_REQUEST");
+        if (chooser && !implicit(request)) return false;
         Activity source = foreground.get();
         IBinder binder = (IBinder)args[5];
         if (source == null || binder == null || binder != token.invoke(source)) return false;
@@ -113,9 +127,26 @@ final class ShareIntents {
         int code = (int)args[7];
         try {
             Intent send = chooser ? request.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class) : request;
+            PickerRequest selection = code < 0 ? null : picker.resolve(send);
+            if (selection != null) {
+                Consumer<Intent> result = data -> {
+                    try {
+                        sendResult.invoke(thread, binder, who, code,
+                                data == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK, data);
+                    } catch (ReflectiveOperationException failure) {
+                        throw new IllegalStateException("File result delivery failed", failure);
+                    }
+                };
+                return handler.post(() -> {
+                    if (source.isFinishing() || source.isDestroyed()) return;
+                    if (foreground.get() != source || picker.visible() || sheet.visible()) result.accept(null);
+                    else picker.show(source, selection, result);
+                });
+            }
             if (!implicit(send) || !Intent.ACTION_SEND.equals(send.getAction())
                     || (send.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0)
                 return false;
+            Log.i("bndroid-preview", "PREVIEW_CHOOSER_REQUEST");
             ClipData clip = send.getClipData();
             if (clip != null && clip.getItemCount() != 1) return false;
             ClipData.Item item = clip == null ? null : clip.getItemAt(0);
@@ -154,7 +185,7 @@ final class ShareIntents {
                 }
             };
             return handler.post(() -> {
-                if (source != foreground.get() || source.isFinishing() || sheet.visible()) {
+                if (source != foreground.get() || source.isFinishing() || sheet.visible() || picker.visible()) {
                     finish.accept(false);
                     return;
                 }

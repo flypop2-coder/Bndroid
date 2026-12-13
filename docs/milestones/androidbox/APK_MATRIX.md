@@ -135,6 +135,29 @@ Both workflows use the [local input bridge](../../../user/app-manager/preview/Wi
 on the pinned Android 16 framework. These results do not cover externally
 installed IMEs, custom editors on other threads or other Android releases.
 
+## Files and notifications
+
+Each command uses a new temporary guest. See the [editor setup](APK_PREVIEW.md#editable-documents)
+for the original, locally supplied [TextPad 1.31.4 release](https://github.com/maxistar/TextPad/releases/tag/v1.31.4).
+The launcher checks both the APK hash and its signer.
+
+~~~sh
+./Bndroid.command --demo picker --locale zh-CN --capture
+./Bndroid.command --demo notifications --locale zh-CN --capture
+./Bndroid.command --demo textpad --locale en-US --capture
+~~~
+
+| Run on December 14 | Evidence |
+| --- | --- |
+| Notes 15, API 35, `check.WuMm1i` | Typed `abc`. Cancelled a selection and kept the draft. Selected three files in reverse order and checked the names, contents, URI modes and final text digest. The [result](../../assets/bndroid-picker-imported.png) includes the PNG. |
+| Notes 15, API 35, `check.i2e00F` | Saved three versions, replaced one [card](../../assets/bndroid-session-notifications.png), opened version 2 by broadcast action and dismissed a new notification by swiping. The same session exercised calendar navigation, a stopwatch, both wallpapers, four shell languages, dimming and display sleep. |
+| TextPad 65, API 36, `check.XZqZ0z` | Typed `alpine`, used Ctrl+S and accepted the [document sheet](../../assets/bndroid-textpad-create.png). Replaced the text with `cove` and saved again. Each write was reopened and hashed. The second write truncated the old contents. |
+| TextPad 65 with `--save-to`, `check.ZbusU8` | The explicitly selected host directory received a new mode 0600 file containing exactly the four bytes `cove` after a normal shutdown. |
+
+These results cover one app, one temporary volume and explicit input
+files. The Android document permissions in this session expire on exit.
+The notification run covers a local broadcast action and text only.
+
 ## Two resident tasks
 
 These December 14 runs used the [paired configuration](APK_PREVIEW.md#paired-sessions)
@@ -145,7 +168,7 @@ package parsers. Each session used a new temporary disk.
 | Apps and version codes | Locale | Observed behavior |
 | --- | --- | --- |
 | Notes 15 and JNI Counter 29 | zh-CN | Copied 41, typed `alpine`, pasted 41 into Counter, incremented and copied 42. The restored draft accepted the paste and undo. |
-| OpenCalc 54 and Fossify Gallery 52 | ja-JP | Switched from the calculator to the gallery's photo-access prompt and back. No photo permission or media was supplied. |
+| OpenCalc 54 and Fossify Gallery 52 | ja-JP, en-US | Switched from the calculator to the gallery's photo-access prompt and back. No photo permission or media was supplied. The English run `check.FI71lZ` also returned through Recents and switched twice along the handle. |
 
 ```sh
 ./Bndroid.command --demo pair --locale zh-CN --capture
@@ -168,7 +191,20 @@ cards for [44](../../assets/bndroid-pair-picture.png) and
 opened through Android's `ContentResolver`. Notes checked that writing
 and opening an unknown path failed, two readers had independent offsets
 and the first URI expired. All eight switches and 22 screens passed
-review. The OpenCalc and Gallery pair was tested for Home switching only.
+review. That earlier run used Home for switching.
+
+In `check.pmq3Rb` the revised Notes and Counter run recorded **10 task
+switches and 26 captures**. The two cards showed distinct icons and
+previews. The gesture from one card to the other preserved the contents
+of the foreground and background windows. Swiping along the bottom bar
+twice also brought back the draft and the count of 42. The clipboard,
+text and file checks all completed in the same boot.
+
+<p>
+  <img width="29%" src="../../assets/bndroid-pair-overview.png" alt="Counter at the center of recent apps">
+  <img width="29%" src="../../assets/bndroid-pair-other-card.png" alt="Swipe to the Notes draft">
+  <img width="29%" src="../../assets/bndroid-pair-restored.png" alt="Draft after switching back">
+</p>
 
 ### Gallery to Notes
 

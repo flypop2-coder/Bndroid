@@ -12,6 +12,7 @@
 #include <time.h>
 #include "activitythread-contract.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <poll.h>
 #include <stdio.h>
@@ -506,7 +507,8 @@ static binder_status_t notification_transaction(AIBinder *binder, transaction_co
     struct manager *m = AIBinder_getUserData(binder);
     if (!app_caller(m, false))
         return platform_status(out, EX_SECURITY);
-    return notification_query(&m->notification, m->pkg.name, code, in, out);
+    m->notification.enabled = m->pkg.catalog.notifications;
+    return notification_query(&m->notification, m->pkg.name, code, in, out, millis(CLOCK_REALTIME));
 }
 
 static binder_status_t content_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
@@ -1641,6 +1643,27 @@ static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, co
         return AParcel_writeBool(out, accepted);
     }
 #endif
+    // Read-only, fixed numeric slots staged for this session. Never
+    // interpret caller-supplied paths or share a seek position across opens.
+    if (code == 14) {
+        if (!app_caller(m, false) || !m->pkg.screen || !m->pkg.pause)
+            return platform_status(out, EX_SECURITY);
+        int32_t index;
+        if (AParcel_readInt32(in, &index) != STATUS_OK || index < 0 || index >= 8 || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        char path[64];
+        snprintf(path, sizeof(path), "/system/etc/bndroid-pick-%d.bin", index);
+        int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (fd < 0)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        binder_status_t status = platform_status(out, EX_NONE);
+        if (status == STATUS_OK)
+            status = AParcel_writeParcelFileDescriptor(out, fd);
+        close(fd);
+        if (status == STATUS_OK)
+            printf("APK_PICKER_FD slot=%d mode=r\n", index);
+        return status;
+    }
     if (code >= 4 && code <= 8) {
         if (!END(in) || !app_caller(m, false) || !m->pkg.screen || !m->pkg.pause)
             return platform_status(out, EX_SECURITY);

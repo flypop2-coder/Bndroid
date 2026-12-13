@@ -92,6 +92,8 @@ def install_peer(inputs, package, directories, work, contract, provenance, facto
         inputs[path] = data
     directories.append("data/app/" + peer["package"] + "/lib/arm64")
     package["peer"] = peer
+    package["pair_recents"] = True
+    package["pair_quick"] = True
 
 
 def check(condition, message):
@@ -171,11 +173,25 @@ def proof(text, package, capture):
     check(len(pids | brokers) == 4 and all(int(v) > 0 for v in pids | brokers), "Duplicate tasks")
     if capture:
         rounds = 4 if package.get("pair_files") else 2 if package.get("pair_send") else 1
+        if package.get("pair_quick"):
+            rounds += 1
+            check(text.count("message=PREVIEW_QUICK_SWITCH\n") == 2, "Missing direct task switch")
         check(rows("APK_PAIR_SWITCH") == [{"from": "0", "to": "1"}, {"from": "1", "to": "0"}] * rounds,
               "Unexpected task switches")
         check([r["lane"] for r in rows("APK_PAIR_PARKED")] == ["1"] + ["0", "1"] * rounds, "Task parking order")
         check(len(rows("APK_OVERVIEW_RESUMED")) >= 2*rounds and len(rows("APK_OVERVIEW_STOPPED")) == 2*rounds + 1,
               "Missing pause/resume")
+        if package.get("pair_recents"):
+            cards = rows("APK_PAIR_CARD")
+            check([r["lane"] for r in cards] == ["1"] + ["0", "1"] * rounds
+                  and all(r["visible"] in ("0", "1") for r in cards), "Missing task card")
+            if package.get("pair_demo"):
+                check(all(r["visible"] == "1" for r in cards), "Missing task preview")
+            page = r"message=PREVIEW_RECENT_PAGE peer=1\n.*?message=PREVIEW_OVERVIEW_FRAME seq=\d+\n"
+            check(text.count("message=PREVIEW_RECENT_PAGE peer=") == 1
+                  and re.search(r"APK_PAIR_SWITCH from=0 to=1\n.*?APK_PAIR_PARKED lane=1\n.*?"
+                                r"message=PREVIEW_OVERVIEW_FRAME seq=\d+\n.*?" + page +
+                                r".*?APK_PAIR_SWITCH from=1 to=0\n", text, re.S), "Missing carousel switch")
         if package.get("pair_clipboard"):
             transfer_proof(text, package.get("pair_send", False))
             if package.get("pair_send"):
@@ -321,6 +337,36 @@ def send_screens(images):
           == line("send-reference", 404, 127, 166), "Sharing overwrote the clipboard")
 
 
+def recents_screens(images, demo):
+    def crop(name, left, top, width, height):
+        return b"".join(images[name][y*2160+left*3:y*2160+(left+width)*3] for y in range(top, top+height))
+
+    # The same card travels exactly 502 px. Verify clipped and centred
+    # graphics in both directions, independent of wallpaper and locale.
+    check(crop("overview", 630, 360, 90, 914) == crop("other-card", 128, 360, 90, 914)
+          and crop("overview", 502, 360, 90, 914) == crop("other-card", 0, 360, 90, 914)
+          and crop("overview", 136, 209, 450, 70) != crop("other-card", 136, 209, 450, 70),
+          "Card or icon did not travel with the gesture")
+    if not demo:
+        return
+    # Compare a sparse sample away from the insertion point. The software
+    # filter averages neighbouring colours, so compare flat runs only.
+    for screen, preview in (("primary", "other-card"), ("second", "overview")):
+        colors = set()
+        hits = total = 0
+        for y in range(64, 940, 7):
+            for x in range(38, 430, 5):
+                left, top = int((x + .5) / .65), int((y + .5) / .65)
+                area = crop(screen, left-1, top-1, 3, 3)
+                if area != area[:3] * 9:
+                    continue
+                colors.add(area[:3])
+                total += 1
+                hits += area[:3] == crop(preview, 126+x, 301+y, 1, 1)
+        check(total > 1500 and len(colors) > 3 and hits >= total * .97,
+              "Stale or hidden preview of " + screen)
+
+
 def review(folder, capture):
     from android_preview import capture_pixels
     summary = json.loads((folder / "summary.json").read_text())
@@ -337,6 +383,10 @@ def review(folder, capture):
             names += TRANSFER_FRAMES
         if package.get("pair_action"):
             names += ("file-chooser",)
+        if package.get("pair_recents"):
+            names += ("overview", "other-card")
+        if package.get("pair_quick"):
+            names += ("quick-other", "quick-back")
         if package.get("pair_send"):
             names += SEND_FRAMES
         if package.get("pair_files"):
@@ -348,12 +398,20 @@ def review(folder, capture):
         overlay = images["file-chooser" if package.get("pair_action") else "home"]
         check(images["primary"] != images["second"] and images["primary"] != overlay
               and images["second"] != images["second-home"], "Missing app screens")
+        if package.get("pair_recents"):
+            recents_screens(images, package.get("pair_demo"))
         if package.get("pair_demo"):
             # Ignore status, clock and a blinking caret. Compare the editor body.
             original, restored = (images[k][2160*180:2160*880] for k in ("primary", "restored"))
             check(sum(x != y for x, y in zip(original, restored)) < 1200, "Editor contents changed")
         if package.get("pair_clipboard"):
             transfer_screens(images)
+            if package.get("pair_quick"):
+                check(sum(a != b for a, b in zip(images["quick-back"][2160*250:2160*610],
+                                                 images["restored"][2160*250:2160*610])) < 1200,
+                      "Quick switch lost the draft")
+                check(images["quick-other"][2160*305:2160*655] == images["second"][2160*305:2160*655],
+                      "Quick switch lost the count")
         if package.get("pair_send"):
             send_screens(images)
         if package.get("pair_files"):
@@ -444,8 +502,20 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
         wait(rf"^APK_PAIR_PARKED lane={lane}\n", start, 35)
         time.sleep(0.45)
         grab(frame or ("second-home" if lane else "home"))
+        carousel = lane == 1 and package.get("pair_recents")
+        if carousel:
+            start = len(read())
+            tap(qmp, 440, 1418)
+            wait(r"message=PREVIEW_OVERVIEW_FRAME seq=\d+\n", start, 18)
+            time.sleep(.4)
+            grab("overview")
+            start = len(read())
+            drag(qmp, 540, 875, 145, 875)
+            wait(r"message=PREVIEW_RECENT_PAGE peer=1\n.*?message=PREVIEW_OVERVIEW_FRAME seq=\d+\n",
+                 start, 18)
+            grab("other-card")
         start = len(read())
-        tap(qmp, 360, 1070)
+        tap(qmp, 360, 775 if carousel else 1070)
         wait(rf"^APK_PAIR_SWITCH from={lane} to={1-lane}\n.*?^APK_OVERVIEW_RESUMED .*?message=PREVIEW_PARENT_FRAME seq=\d+\n",
              start, 35)
         time.sleep(0.6)
@@ -484,6 +554,14 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
             grab("second")
             switch(1)
             grab("restored")
+            if package.get("pair_quick"):
+                for lane, name, x, end in ((0, "quick-other", 467, 178), (1, "quick-back", 175, 545)):
+                    start = len(read())
+                    drag(qmp, x, 1578, end, 1572)
+                    wait(rf"^APK_PAIR_PARKED lane={lane}\n.*?^APK_PAIR_SWITCH from={lane} to={1-lane}\n"
+                         r".*?^APK_OVERVIEW_RESUMED .*?message=PREVIEW_PARENT_FRAME seq=\d+\n", start, 35)
+                    time.sleep(.5)
+                    grab(name)
             if package.get("pair_clipboard"):
                 editor("ctrl+v")
                 grab("pasted")
@@ -529,7 +607,7 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
                 grab("closed")
             key_press(qmp, "f12")
         else:
-            print("等待应用加载。底部长上滑回桌面，轻点切换卡片。F12 关闭两个应用。", flush=True)
+            print("等待应用加载。沿底栏横滑可直接切换，短上滑后横滑浏览后台卡片，长上滑回桌面。F12 关闭两个应用。", flush=True)
         wait(r"^BIONIC_DYNAMIC_RUNTIME_OK [^\n]+\n", limit=timeout)
         summary["switches"] = proof(read(), package, capture)
         summary["disk_unchanged"] = original_hash == digest((folder / "storage.raw").read_bytes())

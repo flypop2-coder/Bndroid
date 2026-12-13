@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android task switching, files and alerts — December 14, 2026
+
+The [phone shell](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)
+now publishes Android window insets, offers a calendar and stopwatch,
+and lets the user choose a wallpaper or change shell language on screen.
+Swipe a card in Recents or swipe along the handle to switch between
+two resident apps. The display broker composites the other task on
+scanout. Secure windows publish an icon without a preview.
+
+The [file and notification runs](docs/milestones/androidbox/APK_MATRIX.md#files-and-notifications)
+cover ordered multi-select, cancellation and notification replacement
+in Notes. The original TextPad editor created, reopened, replaced and
+exported a document. The Korean phone run `check.YgBlIw` captured 19
+screens. The [two-task run](docs/milestones/androidbox/APK_MATRIX.md#two-resident-tasks)
+captured 26, retaining the draft across ten switches. The original
+Gallery 52 sent a file to Notes in `check.RqEpie`. The receiver saw the
+same image digest. All of these runs used temporary disks.
+
 ## Languages and Android editor focus — December 13, 2026
 
 The desktop, launcher and Android guest support [English, Simplified

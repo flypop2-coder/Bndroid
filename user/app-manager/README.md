@@ -148,7 +148,7 @@ The provider exposes a single row with ID 1 and an alias for the same
 read-only snapshot. It supports a small set of equality predicates.
 No host gallery is mounted.
 
-## Single-task overview
+## Task overview
 
 [PhoneShell](preview/PhoneShell.java) owns the edge gestures in interactive
 windows and in the dedicated gesture capture. The bottom swipe requests
@@ -165,7 +165,41 @@ spurious resumes. The stopped window returns to the same Activity and
 editor. A card dismissal resumes and then finishes
 that Activity through the normal lifecycle. The preview keeps a scaled
 in-memory thumbnail unless the window or an active panel uses FLAG_SECURE. It releases the
-thumbnail on return or detach. There is one card per display session.
+thumbnail on return or detach.
+
+In a paired session each task has its own display broker. The broker
+submits a 128 × 128 icon and an optional 468 × 1040 RGBA preview. Only
+the icon can be read by the other owner. The kernel copies the preview
+directly to the [device scene](../../kernel/src/linux_recents.rs) after
+the app buffer has been consumed. It clips the rounded corners, applies
+the same dimming and restricts the other card to the carousel track.
+Presentation requires both tasks to be stopped. Resuming, retiring or
+replacing a task clears its retained preview. This protects the other
+task's memory from the foreground APK. A compromised app could still
+forge its own preview because the adapter runs in its process.
+
+## Session document picker
+
+The [document panel](preview/DocumentPicker.java) routes implicit
+OPEN_DOCUMENT, GET_CONTENT and image selections with a result request
+from the current Activity. It uses ActivityThread to deliver the result
+to the original token, result recipient and request code. Filtered slots
+keep the original ordering in the list. Multiple choices preserve tap
+order in ClipData. Cancellation returns no URI.
+
+PackageStage verifies up to eight explicit source snapshots against their
+size, digest, display name and MIME type. The APK cannot enumerate the
+backing paths. Only the manager reopens a numbered input for reading.
+The chooser, provider and APK share a process, so any selected APK must
+be trusted with **every** staged file even when the chooser is dismissed.
+
+With temporary document creation enabled, the private provider can return
+a new read/write URI. Android mode flags apply to a fresh private file.
+Grants retained by the provider last until process exit. They never extend
+to an imported file's host path, nor are they reloaded across boots.
+Optional export uses one fixed temporary volume leaf and the same
+independent size and digest validation as outgoing shares. User-supplied
+display names and APK-supplied titles never become host file paths.
 
 ## Package lifecycle
 
@@ -612,9 +646,19 @@ boundaries and list terminator. The adapter clears the bypass-DND field and
 rejects remote list retrieval, objects, conversation metadata, nested bundles
 and vibration effects. Reusing an ID replaces its in-session record. There
 are no persistent user settings or deleted-channel history. Queries and
-deletion are package-local for user 0. Posted notifications are discarded
-with no visible or audible side effects. Channel records are released with
-the package. Notification actions remain unavailable.
+deletion are package-local for user 0. Posting stays disabled by default.
+
+An explicit local notification session requires the installed manifest
+to request Android's POST_NOTIFICATIONS permission. The native service
+checks calling credentials, package, operation package and user, then
+stores up to eight notifications and 48 KiB total. Replacement uses the
+nullable tag and ID. Only this app can query its records through
+NotificationManager. The service forwards the original parcel to that
+same caller, so application objects are decoded in the app process.
+The [shade](preview/NotificationShade.java) filters channels, shows
+plain text and can invoke immutable in-package broadcast tokens.
+It never inflates RemoteViews or forwards data to the host. All records
+are released when the package exits.
 
 ## Foreground text toasts
 
@@ -627,8 +671,9 @@ after the app decor and never creates another input target. The preview
 grant reports only changed text. Acknowledging presentation starts a
 monotonic two or three-and-a-half second timer. Cancellation or expiry
 requires a clean frame before onToastHidden and queue advancement. The
-manager drops pending tokens on cancellation or teardown. No notification
-posting, policy access or custom Toast window is provided.
+manager drops pending tokens on cancellation or teardown. Toast delivery
+does not confer posting rights or policy access. Custom Toast windows are
+unavailable.
 
 ## Same-package navigation
 

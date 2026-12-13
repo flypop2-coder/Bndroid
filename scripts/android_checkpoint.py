@@ -226,7 +226,7 @@ class Session:
 
 @contextmanager
 def session(package, name):
-    if package and package.get("share_out"):
+    if package and (package.get("share_out") or package.get("save_to")):
         require(name is None and not package.get("tcp"), "导出需要独立的临时会话。")
         yield Session(None, package["package"], identity(package, "share-out"))
         return

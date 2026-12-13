@@ -8,7 +8,7 @@ struct event {
 };
 struct surface {
     struct platform_api *api;
-    int fd, poll_fd, sequence;
+    int fd, poll_fd, sequence, preferences;
     pid_t pid;
     uid_t uid;
     bool paired, foreground, initial_park, peer_ready;
@@ -118,8 +118,13 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
     if (!sid || strcmp(sid, "u:r:bndroid_profile_2:s0") || AIBinder_getCallingPid() != s->pid ||
         s->pid <= 0 || AIBinder_getCallingUid() != s->uid)
         return platform_status(out, EX_SECURITY);
-    int32_t sequence = 0;
+    int32_t sequence = 0, placement = 0, preferences = 0;
     if ((code == 2 || code == 4) && AParcel_readInt32(in, &sequence) != STATUS_OK)
+        return STATUS_BAD_VALUE;
+    if (s->paired && code == 2 && (AParcel_readInt32(in, &placement) != STATUS_OK ||
+        placement < 0 || (placement >> 10) > 156 || (placement & 1023) > 503 ||
+        (placement != 0 && (placement & 1023) == 0) ||
+        AParcel_readInt32(in, &preferences) != STATUS_OK || preferences < 0 || preferences > 4095))
         return STATUS_BAD_VALUE;
     if (AParcel_getDataSize(in) != AParcel_getDataPosition(in))
         return STATUS_BAD_VALUE;
@@ -137,7 +142,11 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
     if (code == 2) {
         if (s->sequence == INT32_MAX || sequence != s->sequence + 1)
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
-        CHECK(ioctl(s->fd, SCANOUT, 0) == 0);
+        if (s->paired && s->foreground && s->preferences != (preferences | 4096)) {
+            s->preferences = preferences | 4096;
+            CHECK(ioctl(s->fd, TASK, (unsigned long)s->preferences) == 1);
+        }
+        CHECK(ioctl(s->fd, SCANOUT, (unsigned long)placement) == 0);
         s->sequence = sequence;
         if (sequence <= 3 || s->touches || s->key_events != s->drawn_keys)
             printf("APK_FRAME seq=%d touches=%u\n", sequence, s->touches);
@@ -176,7 +185,11 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
             action = next_key(s);
         CHECK(platform_status(out, EX_NONE) == STATUS_OK);
         CHECK(AParcel_writeInt32(out, action) == STATUS_OK);
-        if (action == 3) {
+        if (action == -3) {
+            s->preferences = ioctl(s->fd, TASK, 9);
+            CHECK(s->preferences >= 0);
+            CHECK(AParcel_writeInt32(out, s->preferences) == STATUS_OK);
+        } else if (action == 3) {
             CHECK(AParcel_writeInt32(out, s->key_code) == STATUS_OK);
             CHECK(AParcel_writeInt32(out, s->key_meta) == STATUS_OK);
             CHECK(AParcel_writeInt32(out, s->key_value) == STATUS_OK);
@@ -186,6 +199,15 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
         }
         return STATUS_OK;
     }
+    // 8 = publish preview + icon, 9 = icon only (protected content),
+    // 10 = read the parked peer's icon. There is no preview read command.
+    if (s->paired && code >= 8 && code <= 10) {
+        int result = ioctl(s->fd, TASK, (unsigned long)(code - 2));
+        if (result < 0)
+            return platform_status(out, EX_ILLEGAL_STATE);
+        CHECK(platform_status(out, EX_NONE) == STATUS_OK);
+        return AParcel_writeInt32(out, result);
+    }
     if (s->paired && code >= 5 && code <= 7) {
         int changed = ioctl(s->fd, TASK, code == 5 ? 1 : code == 6 ? 4 : 5);
         CHECK(changed >= 0);
@@ -193,7 +215,8 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
             s->foreground = false;
             s->left_shift = s->right_shift = s->left_ctrl = s->right_ctrl = false;
         }
-        return platform_status(out, EX_NONE);
+        CHECK(platform_status(out, EX_NONE) == STATUS_OK);
+        return code == 5 ? AParcel_writeInt32(out, changed) : STATUS_OK;
     }
     if (code == 4) {
         if (sequence != s->sequence)

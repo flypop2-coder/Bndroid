@@ -216,7 +216,7 @@ def apk_status(text, package, attached, client, exits):
             ordered.append(devices[-1])
         if package.get("window_metrics"):
             from android_window import window_proof
-            if not window_proof(text, entries[1][0]):
+            if not window_proof(text, entries[1][0], package.get("system_bars", 0)):
                 return "missing-window-metrics"
         ordered.extend([connected, "APK_FRAME seq=1 "])
         if package.get("notes_demo") and package["screen"] == "capture":
@@ -255,6 +255,18 @@ def apk_status(text, package, attached, client, exits):
             ordered.extend([editor, "APK_KEY_FRAME ", "message=NOTE_FIRST", "message=NOTE_SAVED", sample,
                             "message=NOTE_CLEARED", "message=NOTE_RESTORED", "message=NOTE_PREVIOUS",
                             "message=NOTE_LATEST", "message=NOTE_SQLITE_OK"])
+        if package.get("textpad_demo") and package["screen"] == "capture":
+            from android_documents import proof as document_edits
+            if not document_edits(text, entries[1][0], closed, package):
+                return "missing-document-rewrite"
+        if package.get("notification_demo") and package["screen"] == "capture":
+            from android_notifications import proof as notification_proof
+            if not notification_proof(text, entries[1][0], closed):
+                return "missing-notification-proof"
+        if package.get("picker_demo") and package["screen"] == "capture":
+            from android_picker import proof as picker_proof
+            if not picker_proof(text, entries[1][0], closed):
+                return "missing-picker-proof"
         if package.get("home_check"):
             from android_home import proof as home_proof
             if not home_proof(text, entries[1][0], closed, package["home_check"]):

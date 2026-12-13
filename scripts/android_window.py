@@ -14,12 +14,15 @@ def prefix(pid, tag):
     return f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-{tag} message="
 
 
-def window_proof(text, pid):
+def window_proof(text, pid, bars=0):
     # Every newly attached window must agree with both WindowMetrics queries.
     # A parked parent retains its existing ViewRootImpl.
     log = prefix(pid, "preview")
-    expected = [log + METRICS + "0", log + "PREVIEW_ATTACHED display=0 focus=1"]
-    child = [log + METRICS + "1", log + "PREVIEW_CHILD_ATTACHED"]
+    if type(bars) is not int or bars not in (0, 1):
+        return False
+    metrics = METRICS if not bars else METRICS.replace("insets=0", "insets=56,48")
+    expected = [log + metrics + "0", log + "PREVIEW_ATTACHED display=0 focus=1"]
+    child = [log + metrics + "1", log + "PREVIEW_CHILD_ATTACHED"]
     rows = [row for row in text.splitlines() if re.match(
         r"^ANDROID_LOG pid=\d+ .*? tag=bndroid-preview message=PREVIEW_(?:METRICS|ATTACHED|CHILD_ATTACHED)", row)]
     return (rows == expected + child * text.count("\nAPK_TASK_OPEN ")

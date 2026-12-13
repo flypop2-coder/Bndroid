@@ -26,7 +26,7 @@ def directory(value):
 
 @contextmanager
 def destination(package):
-    if not package or not package.get("share_out"):
+    if not package or not (package.get("share_out") or package.get("save_to")):
         yield None
         return
     path = directory(os.environ.get("BNDROID_APK_SHARE_OUT"))

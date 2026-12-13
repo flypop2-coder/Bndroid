@@ -1,0 +1,22 @@
+# Android phone artwork
+
+[Home](APK_PREVIEW.md#phone-gestures) uses the existing alpine scene by
+default. Select the second background on the Wallpaper page to see the
+coast. Both images fill the guest screen. App names, shadows, icons, the
+clock, status and home handle are drawn separately, so they keep updating
+as you change languages, switch tasks or adjust brightness.
+
+| Asset | Use |
+| --- | --- |
+| [Alpine](../../../user/app-manager/preview/assets/alpine.webp) | Default wallpaper |
+| [Coast](../../../user/app-manager/preview/assets/coast.webp) | Second wallpaper, encoded as WebP |
+| [Icon atlas](../../../user/app-manager/preview/assets/launcher_icons.png) | Dock tools and controls |
+| [DeskIcons.java](../../../user/app-manager/preview/DeskIcons.java) | Live clock hands and date, language globe, lock and controls |
+| [TaskHome.java](../../../user/app-manager/preview/TaskHome.java) | APK drawables and fallback artwork |
+
+The capture gallery uses the pixels of QEMU's software display. The
+wallpaper itself contains no controls. The new coast scene was generated
+with the built-in `image_gen` tool, then encoded with FFmpeg for the guest.
+The generation prompt was
+
+> Use case: photorealistic-natural. Original full-bleed smartphone wallpaper, a tall vertical 9:20 canvas. Straight-down aerial fine art photograph of a quiet Pacific cove. The top 36% is a very clean deep sapphire ocean with gentle subtle ripples fading into turquoise and translucent sea glass. A single graceful diagonal arc of finely textured white surf curves through the middle of the picture from the lower left to the upper right, rolling onto a smooth apricot and rose sand beach. Long soft violet shadows of palm fronds enter only at the lower right edge of the sand, creating a calm dark lower quarter. Airy sunlit golden morning, luminous but natural colour, elegant simplicity, real foam, no clutter. Compose for a narrow vertical centre crop, with the strongest curve near the centre and quiet dark top region. Full bleed image only. No typography, logos, interface, phone, borders, people, boats or buildings.

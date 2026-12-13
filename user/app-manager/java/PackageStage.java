@@ -383,6 +383,55 @@ public final class PackageStage {
         }
     }
 
+    private static void picker(Properties spec, PackageInfo pkg, List<ProviderInfo> providers,
+                               Bundle preview) throws Exception {
+        int count = Integer.parseInt(spec.getProperty("picker_count"));
+        boolean create = "1".equals(spec.getProperty("create_document"));
+        require((count > 0 || (count == 0 && create)) && count <= 8 && preview != null && !spec.containsKey("entry_wire")
+                && !spec.containsKey("tcp_addresses") && !spec.containsKey("peer"), "picker mode");
+        ProviderInfo info = new ProviderInfo();
+        info.packageName = pkg.packageName;
+        info.processName = pkg.applicationInfo.processName;
+        info.applicationInfo = pkg.applicationInfo;
+        info.authority = "org.bndroid.session.picker";
+        info.name = "org.bndroid.preview.PickedFiles";
+        info.exported = false;
+        for (ProviderInfo provider : providers)
+            require(!info.name.equals(provider.name) && !Arrays.asList(provider.authority.split(";"))
+                    .contains(info.authority), "picker conflict");
+        String[] labels = new String[count], types = new String[count];
+        long[] lengths = new long[count];
+        long total = 0;
+        for (int i = 0; i < count; ++i) {
+            String key = "pick_" + i + "_";
+            File file = new File("/system/etc/bndroid-pick-" + i + ".bin");
+            long size = file.length();
+            total += size;
+            require(size > 0 && size <= 8388608 && total <= 16777216
+                    && size == Long.parseLong(spec.getProperty(key + "size"))
+                    && sha256(file).equals(spec.getProperty(key + "sha256")), "picker snapshot mismatch");
+            byte[] raw = android.util.Base64.decode(spec.getProperty(key + "name"), android.util.Base64.NO_WRAP);
+            String label = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+            String mime = spec.getProperty(key + "mime");
+            require(raw.length > 0 && raw.length <= 255 && !label.contains("/") && !label.contains("\\")
+                    && !".".equals(label) && !"..".equals(label) && !label.matches("(?s).*\\p{C}.*")
+                    && hex(MessageDigest.getInstance("SHA-256").digest(raw)).equals(spec.getProperty(key + "name_sha256"))
+                    && mime.matches("[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}"),
+                    "picker metadata mismatch");
+            labels[i] = label;
+            types[i] = mime;
+            lengths[i] = size;
+        }
+        preview.putBoolean("createDocument", create);
+        preview.putBoolean("saveTo", "1".equals(spec.getProperty("save_to")));
+        preview.putBoolean("verifyWrites", "capture".equals(spec.getProperty("screen"))
+                && "1".equals(spec.getProperty("verify_writes")));
+        preview.putParcelable("picker", info);
+        preview.putStringArray("pickLabels", labels);
+        preview.putStringArray("pickTypes", types);
+        preview.putLongArray("pickSizes", lengths);
+    }
+
     private static void publish(Properties spec, PackageInfo pkg, SessionCatalog catalog, FileDescriptor fd, Intent entry)
             throws Exception {
         IBinder manager = (IBinder) Class.forName("android.os.ServiceManager")
@@ -456,9 +505,15 @@ public final class PackageStage {
                         preview.putStringArray("shareExtensions", TaskStage.EXTENSIONS);
                     }
                 }
-                preview.putBoolean("gestures", "window".equals(spec.getProperty("screen"))
-                        || "1".equals(spec.getProperty("gestures")));
+                preview.putBoolean("notifications", catalog.notifications);
+                boolean bars = "1".equals(spec.getProperty("system_bars"));
+                preview.putBoolean("gestures", bars);
+                if (bars) {
+                    preview.putInt("statusHeight", ActivityStage.STATUS_HEIGHT);
+                    preview.putInt("handleHeight", ActivityStage.HANDLE_HEIGHT);
+                }
             }
+            if (spec.containsKey("picker_count")) picker(spec, pkg, providers, preview);
             if (entry != null) preview.putString("entryDigest", spec.getProperty("entry_sha256"));
             if (spec.containsKey("document_sha256")) {
                 String authority = "org.bndroid.session.files";
@@ -524,6 +579,7 @@ public final class PackageStage {
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
                 ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
+                        preview != null && preview.getBoolean("gestures"),
                         Boolean.parseBoolean(spec.getProperty("explicit_main")), entry, boundaries,
                         spec.getProperty("peer"), receive, inbox);
             }
@@ -592,6 +648,7 @@ public final class PackageStage {
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
                     spec.getProperty("signer_sha256"), mainFilters, declared, routes,
                     "1".equals(spec.getProperty("temporary_contacts")), spec.getProperty("tcp_addresses"));
+            if ("1".equals(spec.getProperty("notifications"))) catalog.enableNotifications(pkg);
             if (spec.containsKey("media_grants")) {
                 require(spec.containsKey("document_sha256") && entry != null && entry.getType() != null,
                         "missing media snapshot");
@@ -620,10 +677,13 @@ public final class PackageStage {
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + (spec.containsKey("tcp_addresses") ? " network_routes=" + catalog.networkRoutes : "")
                     + " loopback=" + (catalog.loopback ? 1 : 0)
+                    + (catalog.notifications ? " notifications=1" : "")
                     + " contact_grants=" + catalog.contactGrants
                     + (catalog.mediaGrants == 0 ? "" : " media_grants=" + catalog.mediaGrants)
                     + (spec.containsKey("vcard_sha256") ? " vcard=" + spec.getProperty("vcard_sha256") : "")
                     + (spec.containsKey("document_sha256") ? " document=" + spec.getProperty("document_sha256") : "")
+                    + (spec.containsKey("picker_count") ? " picker=" + spec.getProperty("picker_count") : "")
+                    + (spec.containsKey("create_document") ? " create_document=1" : "")
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)

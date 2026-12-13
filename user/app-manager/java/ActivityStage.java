@@ -53,12 +53,29 @@ final class ActivityStage {
         return (Parcelable) value;
     }
 
-    private static Parcelable insets() throws Exception {
-        // No status bar, navigation bar, cutout or IME surface on this
-        // display. Let the installed Framework serialize the empty state.
+    static final int STATUS_HEIGHT = 56, HANDLE_HEIGHT = 48;
+
+    private static void bar(Object state, int type, Rect frame) throws Exception {
+        Class<?> source = Class.forName("android.view.InsetsSource");
+        int id = (int)source.getMethod("createId", Object.class, int.class, int.class)
+                .invoke(null, null, 0, type);
+        Object band = state.getClass().getMethod("getOrCreateSource", int.class, int.class)
+                .invoke(state, id, type);
+        source.getMethod("setFrame", Rect.class).invoke(band, frame);
+        source.getMethod("setVisible", boolean.class).invoke(band, true);
+    }
+
+    private static Parcelable insets(boolean bars) throws Exception {
+        // Let the installed Framework serialize the same display frame and
+        // sources for the attached root and both WindowMetrics queries.
         Class<?> type = Class.forName("android.view.InsetsState");
         Object state = type.getConstructor().newInstance();
         type.getMethod("setDisplayFrame", Rect.class).invoke(state, new Rect(0, 0, WIDTH, HEIGHT));
+        if (bars) {
+            bar(state, android.view.WindowInsets.Type.statusBars(), new Rect(0, 0, WIDTH, STATUS_HEIGHT));
+            bar(state, android.view.WindowInsets.Type.navigationBars(),
+                    new Rect(0, HEIGHT - HANDLE_HEIGHT, WIDTH, HEIGHT));
+        }
         return (Parcelable) state;
     }
 
@@ -160,7 +177,7 @@ final class ActivityStage {
     }
 
     static void write(IBinder manager, Parcel target, ActivityInfo[] installed, ActivityInfo info,
-                      int code, boolean preview,
+                      int code, boolean preview, boolean bars,
                       boolean explicitMain, Intent entry, List<Integer> boundaries, String sender,
                       int receive, String inbox) throws Exception {
         Parcel req = Parcel.obtain(manager);
@@ -202,9 +219,9 @@ final class ActivityStage {
                 InputStage.write(target, WIDTH, HEIGHT);
             }
             PackageStage.writeItem(target, display());
-            PackageStage.writeItem(target, insets());
+            PackageStage.writeItem(target, insets(bars));
             PackageStage.writeItem(target, new android.graphics.Point(WIDTH, HEIGHT));
-            PackageStage.writeItem(target, new Rect());
+            PackageStage.writeItem(target, bars ? new Rect(0, STATUS_HEIGHT, 0, HANDLE_HEIGHT) : new Rect());
             PackageStage.writeItem(target, settings(provider));
             Bundle scale = new Bundle();
             scale.putString("value", "1.0");

@@ -1,5 +1,5 @@
 // Session-local NotificationChannel metadata for the one admitted package.
-// No POST_NOTIFICATIONS grant or delivery to a launcher or the host.
+// Only channel configuration is handled here. Posts go to the session notification service.
 #include "channels.h"
 #include "parcel.h"
 #include "activitythread-contract.h"
@@ -145,16 +145,6 @@ binder_status_t channels_query(struct channel_list *s, const char *package, tran
         if (!integer(in, 0) || !END(in))
             return platform_status(out, EX_SECURITY);
         return list(s, out);
-    }
-    if (code == NOTIFY_POST) {
-        int32_t id;
-        if (!read_name(in, &name, true) || !OK(AParcel_readInt32(in, &id)) || !integer(in, 1) ||
-            AParcel_getDataSize(in) - AParcel_getDataPosition(in) < 8 ||
-            !OK(AParcel_setDataPosition(in, AParcel_getDataSize(in) - 4)) || !integer(in, 0))
-            return platform_status(out, EX_ILLEGAL_ARGUMENT);
-        // Like a package with notifications disabled, discard the content.
-        printf("APK_NOTIFICATION_BLOCKED id=%d\n", id);
-        return platform_status(out, EX_NONE);
     }
     if (!read_name(in, &name, false) || !END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);

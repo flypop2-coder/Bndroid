@@ -427,6 +427,7 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
         !take_filter(&c->broadcast[0], in) || !take_filter(&c->broadcast[1], in) ||
         !take_item(in, &c->empty_accounts) || !OK(AParcel_readBool(in, &c->sync_settings)) ||
         !OK(AParcel_readBool(in, &c->sync_stats)) || !OK(AParcel_readBool(in, &c->loopback)) ||
+        !OK(AParcel_readBool(in, &c->notifications)) || (c->notifications && !screen) ||
         !OK(AParcel_readInt32(in, &c->media_grants)) ||
         (c->media_grants && (!screen || (c->media_grants & ~3))) ||
         !OK(AParcel_readInt32(in, &c->contact_grants)) ||
@@ -1496,7 +1497,8 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
 static bool granted(const struct package *pkg, const char *permission) {
     int contacts = pkg->catalog.contact_grants;
     int media = pkg->catalog.media_grants;
-    return ((media & 1) && !strcmp(permission, "android.permission.READ_MEDIA_IMAGES")) ||
+    return (pkg->catalog.notifications && !strcmp(permission, "android.permission.POST_NOTIFICATIONS")) ||
+           ((media & 1) && !strcmp(permission, "android.permission.READ_MEDIA_IMAGES")) ||
            ((media & 2) && !strcmp(permission, "android.permission.READ_MEDIA_VIDEO")) ||
            ((contacts & CONTACTS_READ) && !strcmp(permission, "android.permission.READ_CONTACTS")) ||
            ((contacts & CONTACTS_WRITE) && !strcmp(permission, "android.permission.WRITE_CONTACTS")) ||

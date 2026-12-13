@@ -22,12 +22,13 @@ public final class NoteActivity extends Activity {
     private EditText body;
     private TextView state, count, version;
     private View previous, next, save, restore, clear, find;
-    private static final int CHOOSE_REVISION = 71;
+    private static final int CHOOSE_REVISION = 71, PICK_FILES = 72;
     private long selected;
     private int number, total;
     private boolean busy, checkTouchInput, checkLanguages;
     private int edits;
     private ClipCheck clips;
+    private SaveAlerts alerts;
     private android.widget.ImageView attachment;
     private android.net.Uri previousPicture;
     private int incoming;
@@ -97,12 +98,23 @@ public final class NoteActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 30) followKeyboard();
         count = findViewById(R.id.count);
         state = findViewById(R.id.state);
+        if (BuildConfig.NOTICES) alerts = new SaveAlerts(this, state);
         version = findViewById(R.id.version);
         previous = findViewById(R.id.previous);
         next = findViewById(R.id.next);
         clear = findViewById(R.id.clear);
         restore = findViewById(R.id.restore);
         save = findViewById(R.id.save);
+        if (BuildConfig.PICKER) {
+            View picker = findViewById(R.id.pick_files);
+            picker.setVisibility(View.VISIBLE);
+            picker.setOnClickListener(v -> {
+                Intent request = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/plain", "image/png", "image/jpeg", "image/webp"});
+                startActivityForResult(request, PICK_FILES);
+            });
+        }
         View share = findViewById(R.id.share);
         share.setEnabled(false);
         share.setAlpha(0.36f);
@@ -233,6 +245,29 @@ public final class NoteActivity extends Activity {
         Log.i(TAG, "NOTE_SEND_RECEIVED");
     }
 
+    private String documentText(android.net.Uri uri) throws java.io.IOException {
+        android.content.ContentResolver resolver = getContentResolver();
+        if (!"text/plain".equals(resolver.getType(uri))) throw new java.io.IOException();
+        byte[] bytes = new byte[8193];
+        int length = 0;
+        try (java.io.InputStream stream = resolver.openInputStream(uri)) {
+            if (stream == null) throw new java.io.IOException();
+            while (length < bytes.length) {
+                int n = stream.read(bytes, length, bytes.length - length);
+                if (n < 0) break;
+                if (n == 0) throw new java.io.IOException();
+                length += n;
+            }
+        }
+        if (length == bytes.length) throw new java.io.IOException();
+        String raw = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .decode(java.nio.ByteBuffer.wrap(bytes, 0, length)).toString();
+        String text = raw.startsWith("\ufeff") ? raw.substring(1) : raw;
+        if (text.isEmpty() || text.length() > 2000 || text.indexOf(0) >= 0)
+            throw new java.io.IOException();
+        return text;
+    }
+
     private void readDocument(android.net.Uri uri, boolean append) {
         busy = true;
         buttons();
@@ -240,30 +275,118 @@ public final class NoteActivity extends Activity {
         state.setText(R.string.reading);
         worker.execute(() -> {
             try {
-                android.content.ContentResolver resolver = getContentResolver();
-                if (!"text/plain".equals(resolver.getType(uri))) throw new java.io.IOException();
-                byte[] bytes = new byte[8193];
-                int length = 0;
-                try (java.io.InputStream stream = resolver.openInputStream(uri)) {
-                    if (stream == null) throw new java.io.IOException();
-                    while (length < bytes.length) {
-                        int n = stream.read(bytes, length, bytes.length - length);
-                        if (n < 0) break;
-                        if (n == 0) throw new java.io.IOException();
-                        length += n;
-                    }
-                }
-                if (length == bytes.length) throw new java.io.IOException();
-                String raw = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
-                        .decode(java.nio.ByteBuffer.wrap(bytes, 0, length)).toString();
-                String text = raw.startsWith("\ufeff") ? raw.substring(1) : raw;
-                if (text.isEmpty() || text.length() > 2000 || text.indexOf(0) >= 0)
-                    throw new java.io.IOException();
+                String text = documentText(uri);
                 runOnUiThread(() -> showDocument(text, append));
             } catch (java.io.IOException | RuntimeException failure) {
                 runOnUiThread(() -> showDocument(null, append));
             }
         });
+    }
+
+    // Validate the complete result before touching the draft. Selection order
+    // determines the order of the paragraphs, with a single image preview.
+    private void importSelection(Intent data) {
+        if (busy) return;
+        busy = true;
+        buttons();
+        body.setEnabled(false);
+        state.setText(R.string.reading);
+        worker.execute(() -> {
+            Selection selection = new Selection();
+            int error = 0;
+            try {
+                android.content.ClipData clip = data.getClipData();
+                int count = clip == null ? 1 : clip.getItemCount();
+                if (count < 1 || count > 8 || (clip != null && data.getData() != null))
+                    throw new java.io.IOException();
+                java.util.Set<android.net.Uri> seen = new java.util.HashSet<>();
+                for (int i = 0; i < count; ++i) {
+                    android.net.Uri uri = clip == null ? data.getData() : clip.getItemAt(i).getUri();
+                    if (uri == null || !"content".equals(uri.getScheme()) || !seen.add(uri))
+                        throw new java.io.IOException();
+                    String mime = getContentResolver().getType(uri);
+                    if (BuildConfig.PICKER_CHECK) checkItem(data, uri);
+                    if ("text/plain".equals(mime)) {
+                        if (selection.text.length() > 0) selection.text.append('\n');
+                        selection.text.append(documentText(uri));
+                        ++selection.paragraphs;
+                    } else if (mime != null && mime.startsWith("image/")) {
+                        if (selection.bitmap != null) {
+                            error = R.string.one_picture;
+                            break;
+                        }
+                        selection.bitmap = SharedPicture.read(getContentResolver(), uri,
+                                new Intent().setType(mime), null);
+                    } else throw new java.io.IOException();
+                }
+            } catch (java.io.IOException | RuntimeException failure) {
+                if (BuildConfig.PICKER_CHECK) Log.e(TAG, "NOTE_PICK_FAILED", failure);
+                error = R.string.invalid_file;
+            }
+            int reason = error;
+            runOnUiThread(() -> applySelection(selection, reason));
+        });
+    }
+
+    private static final class Selection {
+        android.graphics.Bitmap bitmap;
+        StringBuilder text = new StringBuilder();
+        int paragraphs;
+    }
+
+    private void applySelection(Selection selection, int error) {
+        if (isFinishing() || isDestroyed()) {
+            if (selection.bitmap != null) selection.bitmap.recycle();
+            return;
+        }
+        busy = false;
+        buttons();
+        body.setEnabled(true);
+        body.requestFocus();
+        int extra = selection.text.length() + (selection.paragraphs > 0 && body.length() > 0 ? 1 : 0);
+        if (error == 0 && body.length() + extra > 2000) error = R.string.share_full;
+        if (error != 0) {
+            if (selection.bitmap != null) selection.bitmap.recycle();
+            state.setText(error);
+            return;
+        }
+        if (selection.paragraphs > 0) appendText(selection.text);
+        if (selection.bitmap != null) {
+            attachment.setImageBitmap(selection.bitmap);
+            attachment.setVisibility(View.VISIBLE);
+        }
+        state.setText(selection.bitmap == null ? R.string.imported : R.string.picture_preview);
+        if (BuildConfig.PICKER_CHECK) {
+            try {
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(body.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder hash = new StringBuilder();
+                for (byte b : digest) hash.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+                Log.i(TAG, "NOTE_PICK_APPLIED texts=" + selection.paragraphs
+                        + " images=" + (selection.bitmap == null ? 0 : 1) + " draft=" + hash);
+            } catch (java.security.NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        }
+    }
+
+    // Automated sample files only. Never probe writes to an arbitrary provider.
+    private void checkItem(Intent data, android.net.Uri uri) throws java.io.IOException {
+        if (!"org.bndroid.session.picker".equals(uri.getAuthority())
+                || (data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)) != Intent.FLAG_GRANT_READ_URI_PERMISSION
+                || new java.io.File("/system/etc/bndroid-pick-0.bin").exists())
+            throw new java.io.IOException("Unexpected picker grant");
+        android.content.ContentResolver resolver = getContentResolver();
+        try (android.database.Cursor cursor = resolver.query(uri,
+                new String[]{"_display_name", "_size", "_data"}, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst() || cursor.getString(0).isEmpty()
+                    || cursor.getLong(1) <= 0 || !cursor.isNull(2) || cursor.moveToNext()) throw new java.io.IOException();
+        }
+        for (String mode : new String[]{"rw", "r"}) {
+            android.net.Uri target = "r".equals(mode) ? uri.buildUpon().appendPath("other").build() : uri;
+            try (android.os.ParcelFileDescriptor file = resolver.openFileDescriptor(target, mode)) {
+                if (file != null) throw new java.io.IOException("Unexpected access");
+            } catch (java.io.FileNotFoundException | SecurityException expected) {}
+        }
     }
 
     private void showDocument(String text, boolean append) {
@@ -281,6 +404,7 @@ public final class NoteActivity extends Activity {
     }
 
     private void buttons() {
+        if (BuildConfig.PICKER) findViewById(R.id.pick_files).setEnabled(!busy);
         previous.setEnabled(!busy && number > 1);
         next.setEnabled(!busy && number < total);
         restore.setEnabled(!busy && total != 0);
@@ -309,6 +433,14 @@ public final class NoteActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (BuildConfig.PICKER && request == PICK_FILES) {
+            if (result != RESULT_OK || data == null) {
+                Log.i(TAG, "NOTE_PICK_CANCELLED");
+                return;
+            }
+            importSelection(data);
+            return;
+        }
         if (BuildConfig.CAPTURE && request == CHOOSE_REVISION && result == RESULT_OK) checkResume = true;
         if (request != CHOOSE_REVISION || result != RESULT_OK || data == null) return;
         long id = data.getLongExtra("revision", 0);
@@ -405,6 +537,10 @@ public final class NoteActivity extends Activity {
     }
 
     private void savedNotice(int revision) {
+        if (alerts != null) {
+            alerts.update(revision);
+            return;
+        }
         boolean cancel = BuildConfig.CAPTURE && revision == 1;
         Toast notice = Toast.makeText(this, getString(R.string.saved_notice, revision),
                 cancel ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT);
@@ -423,6 +559,7 @@ public final class NoteActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (alerts != null) alerts.close();
         if (clips != null) clips.close();
         worker.shutdown();
         super.onDestroy();

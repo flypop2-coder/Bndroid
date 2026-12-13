@@ -349,6 +349,12 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
             info.update(screen=screen[2:], input_devices=True, window_metrics=True)
+    # Standalone input scripts can still exercise the original full display.
+    # Every phone session uses the same status and navigation band geometry.
+    if info.get("screen") and (info["screen"] == "window" or uid == 10001 or any(
+            "BNDROID_APK_" + field in env for field in ("GESTURES", "PAIR", "HOME_CHECK",
+                    "DOCUMENTS", "PICKER", "NOTIFICATIONS"))):
+        info["system_bars"] = 1
     if env.get("BNDROID_APK_TEMPORARY_CONTACTS") == "1":
         if not local or not info.get("screen"):
             raise ValueError("Temporary contacts require a local APK with a screen")
@@ -444,17 +450,47 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if members:
         info.update(metadata)
         props += f"split_count={len(members)}\ninstall_sha256={install}\n"
+    if env.get("BNDROID_APK_NOTIFICATIONS") == "1":
+        if (not (local or notes) or not info.get("screen") or not re.search(
+                r"^uses-permission: name='android\.permission\.POST_NOTIFICATIONS'", badging, re.M)):
+            raise ValueError("请确认应用在清单中声明了 POST_NOTIFICATIONS 权限。")
+        props += "notifications=1\n"
+        info["notifications"] = True
+        if notes and info["screen"] == "capture":
+            info["notification_demo"] = True
     if notes and env.get("BNDROID_APK_GESTURES") == "1" and info.get("screen") == "capture":
         info.update(gestures=True, home_check="draft")
-        props += "gestures=1\n"
     if env.get("BNDROID_APK_HOME_CHECK") == "1":
         if (not local or info.get("screen") != "capture" or any("BNDROID_APK_" + key in env for key in
                 ("PROFILE", "TCP", "TEMPORARY_CONTACTS", "VCARD", "FLOW", "GESTURES", "SHARE_OUT",
                  "SDK_CONTACTS", "SDK_CLOCK", "SDK_PAINT"))):
             raise ValueError("Invalid Home capture request")
         info["home_check"] = "apk"
-        props += "gestures=1\n"
-    if "BNDROID_APK_SHARE_OUT" in env:
+    if "BNDROID_APK_DOCUMENTS" in env:
+        save_to = env.get("BNDROID_APK_SAVE_TO") == "1"
+        if (not local or not info.get("screen") or intent or save_to != ("BNDROID_APK_SHARE_OUT" in env)
+                or any("BNDROID_APK_" + k in env for k in ("PROFILE", "FLOW", "TCP", "GESTURES", "HOME_CHECK",
+                         "PAIR", "SHARE_ACTION", "TEMPORARY_CONTACTS", "TEMPORARY_MEDIA", "VCARD"))):
+            raise ValueError("Invalid temporary document session")
+        info["create_document"] = True
+        props += "create_document=1\n"
+        if save_to:
+            props += "save_to=1\n"
+            info["save_to"] = True
+        if "BNDROID_APK_TEXTPAD" in env:
+            from android_documents import verify
+            verify(info["package"], checksum, certificates)
+            if members or "BNDROID_APK_PICKER" in env:
+                raise ValueError("TextPad workflow expects one APK and an empty directory")
+            info["textpad_demo"] = True
+            if info["screen"] == "capture":
+                props += "verify_writes=1\n"
+        if save_to and info["screen"] == "capture" and not info.get("textpad_demo"):
+            raise ValueError("Invalid automated document export")
+        if "BNDROID_APK_PICKER" not in env:
+            info["picker"] = []
+            props += "picker_count=0\n"
+    elif "BNDROID_APK_SHARE_OUT" in env:
         from android_share import validate_action
         if (not (local or notes) or info.get("screen") not in ("capture", "window")
                 or any("BNDROID_APK_" + key in env for key in
@@ -491,6 +527,20 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         "system/etc/bndroid-package.properties": props.encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"], defaults),
     }
+    if "BNDROID_APK_PICKER" in env:
+        from android_picker import stage
+        if (not (local or notes) or not info.get("screen") or intent or info.get("share_out") or
+                any("BNDROID_APK_" + k in env for k in ("FLOW", "TCP", "PROFILE", "GESTURES",
+                    "HOME_CHECK", "PAIR", "TEMPORARY_CONTACTS", "TEMPORARY_MEDIA", "VCARD"))):
+            raise ValueError("Invalid picker session")
+        info["picker"], picker_props = stage(env["BNDROID_APK_PICKER"], files)
+        if info.get("create_document") and len(info["picker"]) >= 8:
+            raise ValueError("No slot for new documents")
+        files["system/etc/bndroid-package.properties"] += picker_props.encode("ascii")
+        if "BNDROID_APK_PICKER_DEMO" in env:
+            if not notes:
+                raise ValueError("Only Notes supports the automatic picker check")
+            info["picker_demo"] = True
     if document is not None:
         files[DOCUMENT_PATH] = document
     if contact_data is not None:
@@ -515,7 +565,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         raise ValueError("Unexpected notebook entry point")
     info.update(installation_sizes(data, libraries, splits))
     info.update(selection)
-    notebook = notes and not info.get("share_out") and not info.get("gestures") and "entry_intent" not in info
+    notebook = notes and not any(k in info for k in ("notifications", "picker", "share_out", "gestures", "entry_intent"))
     info.update(certificates=certificates, offline_services=True, loopback_policy=1,
                 counter_demo=not local and not notes, notes_demo=notebook and not env.get("BNDROID_APK_PROFILE"),
                 native_demo=not local and not notes and bool(libraries),

@@ -43,4 +43,6 @@
     <string name="share">Share</string>
     <string name="share_full">Not enough room to add shared text</string>
     <string name="picture_preview">Preview only · Tap to close</string>
+    <string name="pick_files">Import files</string>
+    <string name="one_picture">Choose just one image</string>
 </resources>

@@ -35,7 +35,7 @@ for Home. Tap the app icon in the dock to resume the same Activity.
 Add `--capture` to either command to run a guided check without a window.
 
 <p>
-  <img width="28%" src="docs/assets/bndroid-session-home.png" alt="Android Home with a live December calendar and the notebook in the dock">
+  <img width="28%" src="docs/assets/bndroid-session-home.png" alt="Android Home with the live date, clock, wallpaper and language tools">
   <img width="28%" src="docs/assets/bndroid-session-calculator.png" alt="Calculator with a product copied to the session clipboard">
   <img width="28%" src="docs/assets/bndroid-session-pasted.png" alt="The original notebook draft after pasting the result">
 </p>
@@ -46,6 +46,43 @@ press **Ctrl+V**. The dock has one installed Android application and
 local tools. See the [gesture guide](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)
 for controls and the [APK checks](docs/milestones/androidbox/APK_MATRIX.md#android-home)
 for reproducible examples.
+
+Swipe down from the top to change brightness, choose the mountain or
+coast wallpaper and switch the shell language. Tap the date for a
+calendar or the time for a stopwatch. The [wallpaper and icon notes](docs/milestones/androidbox/ANDROID_ARTWORK.md)
+describe the original artwork and how app icons reach the display.
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-session-walls.png" alt="Select mountain or coast wallpaper">
+  <img width="23%" src="docs/assets/bndroid-session-coast.png" alt="Full screen aerial beach wallpaper">
+  <img width="23%" src="docs/assets/bndroid-session-month.png" alt="Monthly calendar">
+  <img width="23%" src="docs/assets/bndroid-session-notifications.png" alt="Control Center with a live save notification">
+</p>
+
+## Open and edit documents
+
+Choose **26** to try the [Android file picker](docs/milestones/androidbox/APK_PREVIEW.md#file-picker).
+The Notes example opens selected text and a picture while preserving your
+draft. Option **27** enables [in-guest notifications](docs/milestones/androidbox/APK_PREVIEW.md#notifications).
+Save a revision and pull down to see it.
+
+For a third-party editor, put the official [TextPad 1.31.4 APK](https://github.com/maxistar/TextPad/releases/tag/v1.31.4)
+in `.bndroid/demos/`. Choose **28** to edit a new document. Press Ctrl+S
+to save. Files stay on a temporary disk unless you select an existing
+output folder with [`--save-to`](docs/milestones/androidbox/APK_PREVIEW.md#editable-documents).
+
+```sh
+./Bndroid.command --demo picker --locale zh-CN
+./Bndroid.command --demo notifications --locale ko-KR
+./Bndroid.command --demo textpad --locale en-US
+```
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-picker-chosen.png" alt="Three read-only files selected">
+  <img width="23%" src="docs/assets/bndroid-picker-imported.png" alt="Text and picture in Notes">
+  <img width="23%" src="docs/assets/bndroid-textpad-create.png" alt="Create a new file from the original TextPad editor">
+  <img width="23%" src="docs/assets/bndroid-textpad-saved.png" alt="Updated file in TextPad">
+</p>
 
 ## Switch between two Android apps
 
@@ -69,7 +106,9 @@ the bottom edge to the middle and tap the Counter card. Tap **Paste**,
 **Add one** and **Copy**. Return to Notes through Home and press
 **Ctrl+A** and **Ctrl+V** to replace 41 with 42. Both tasks remain
 resident. The foreground task can read copied text inside this guest.
-Use mutually trusted APKs. F12 ends the session. The [paired session guide](docs/milestones/androidbox/APK_PREVIEW.md#paired-sessions)
+Swipe sideways along the bottom bar to switch directly between apps.
+For a preview, swipe up a short distance, scroll sideways and tap the
+card. Use mutually trusted APKs. F12 ends the session. The [paired session guide](docs/milestones/androidbox/APK_PREVIEW.md#paired-sessions)
 covers resource limits, supported inputs and the automated round trip.
 
 You can also tap **Share** in Counter, then **Send to Notes**. Android

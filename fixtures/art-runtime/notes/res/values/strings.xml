@@ -44,4 +44,6 @@
     <string name="share">分享</string>
     <string name="share_full">剩余字数不足，未添加分享内容</string>
     <string name="picture_preview">临时图片 · 轻点关闭</string>
+    <string name="pick_files">导入文件</string>
+    <string name="one_picture">每次只能预览一张图片</string>
 </resources>

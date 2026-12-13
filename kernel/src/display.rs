@@ -1625,7 +1625,10 @@ fn with_display<R>(
 /// XRGB8888 scene. The display broker has exclusive scanout authority.
 /// All application execution is quiescent on this CPU during the copy.
 #[cfg(feature = "apk-display")]
-pub fn present_rgba(memory: &bndroid_kernel::linux_memfd::MemoryFile) -> Result<u64, i64> {
+pub fn present_rgba(
+    memory: &bndroid_kernel::linux_memfd::MemoryFile,
+    compose: impl FnOnce(&mut [u32; PIXEL_COUNT]),
+) -> Result<u64, i64> {
     with_display(|state, scene, pixels| {
         if !state.ready || memory.len() != BYTE_COUNT as u64 {
             return Err(22);
@@ -1640,6 +1643,7 @@ pub fn present_rgba(memory: &bndroid_kernel::linux_memfd::MemoryFile) -> Result<
         for pixel in scene.iter_mut() {
             *pixel = pixel.swap_bytes() >> 8;
         }
+        compose(scene);
         pixels.copy_from_slice(scene);
         dma::publish_to_device();
         state.scene_commits = state.scene_commits.wrapping_add(1);

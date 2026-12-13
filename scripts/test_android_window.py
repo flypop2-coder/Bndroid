@@ -12,6 +12,11 @@ class WindowTests(unittest.TestCase):
         visit = "APK_TASK_OPEN seq=1 visit=1\n" + base + METRICS + "1\n" + base + "PREVIEW_CHILD_ATTACHED\n"
         self.assertTrue(window_proof(root, "42"))
         self.assertTrue(window_proof(root + visit, "42"))
+        with_bars = (root + visit).replace("insets=0", "insets=56,48")
+        self.assertTrue(window_proof(with_bars, "42", 1))
+        self.assertFalse(window_proof(with_bars, "42"))
+        self.assertFalse(window_proof(root, "42", 1))
+        self.assertFalse(window_proof(with_bars.replace("56,48", "56,32", 1), "42", 1))
         for text in [root + root, visit + root, root + visit.split("\n")[0],
                      (root + visit).replace("child=1", "child=0"),
                      root.replace("pid=42", "pid=43"), root.replace("height=1600", "height=0")]:

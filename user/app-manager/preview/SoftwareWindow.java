@@ -37,6 +37,8 @@ final class SoftwareWindow {
     private final Object info;
     private final Object insetState;
     private int keyboardHeight;
+    private Insets barInsets = Insets.NONE;
+    Insets barInsets() { return barInsets; }
     private boolean keyboardVisible;
     private final Rect dirty;
     private final Field drawingTime;
@@ -140,7 +142,9 @@ final class SoftwareWindow {
         dispatchInsets.invoke(root, decor);
         if (panel) return;
         WindowManager windows = activity.getWindowManager();
-        verifyMetrics(windows.getCurrentWindowMetrics(), frame, decor.getRootWindowInsets());
+        WindowInsets applied = decor.getRootWindowInsets();
+        barInsets = applied.getInsets(WindowInsets.Type.systemBars());
+        verifyMetrics(windows.getCurrentWindowMetrics(), frame, applied);
         verifyMetrics(windows.getMaximumWindowMetrics(), frame, decor.getRootWindowInsets());
     }
 
@@ -151,8 +155,10 @@ final class SoftwareWindow {
         if (!metrics.getBounds().equals(frame) || metrics.getDensity() != 2f || attached == null
                 || reported.getFrame().getWidth() != frame.width() || reported.getFrame().getHeight() != frame.height()
                 || !reported.getFrame().equals(attached.getFrame())
-                || !reported.getInsets(controls).equals(Insets.NONE)
-                || !attached.getInsets(controls).equals(Insets.NONE))
+                || !reported.getInsets(controls).equals(attached.getInsets(controls))
+                || !reported.getInsets(WindowInsets.Type.statusBars()).equals(attached.getInsets(WindowInsets.Type.statusBars()))
+                || !reported.getInsets(WindowInsets.Type.navigationBars()).equals(attached.getInsets(WindowInsets.Type.navigationBars()))
+                || !reported.getInsets(WindowInsets.Type.displayCutout() | WindowInsets.Type.ime()).equals(Insets.NONE))
             throw new IllegalStateException("Inconsistent Android software window metrics");
     }
 

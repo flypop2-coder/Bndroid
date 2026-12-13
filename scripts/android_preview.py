@@ -110,6 +110,18 @@ def capture(socket, artifacts, package, deadline):
                         raise RuntimeError("The expected contact name, phone or email did not appear")
                     time.sleep(0.5)
                     first = first_frame(grab, read, until)
+        if package.get("textpad_demo"):
+            from android_documents import play
+            play(qmp, read, grab, deadline)
+            return records
+        if package.get("notification_demo"):
+            from android_notifications import play
+            play(qmp, read, grab, deadline)
+            return records
+        if package.get("picker_demo"):
+            from android_picker import play
+            play(qmp, read, grab, deadline)
+            return records
         if package.get("share_action"):
             from android_share import play
             play(qmp, read, grab, package, deadline)

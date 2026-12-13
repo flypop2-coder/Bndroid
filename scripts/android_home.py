@@ -170,9 +170,14 @@ def screens(images, mode):
         return b"".join(pixels[y*2160+left*3:y*2160+right*3] for y in range(top, bottom))
 
     dock = lambda name: area(name, 32, 1352, 688, 1535)
-    month = lambda name: area(name, 80, 420, 640, 660)
-    if (dock("home") != dock("home_back") or month("home") != month("home_back")
-            or month("home") == month("home_controls") or dock("home") == dock("returned")):
+    # The clock hand changes between captures across a minute boundary,
+    # and the calendar tile at midnight. Still compare the labels, icon
+    # surrounds, both right-hand shortcuts and the entire dock exactly.
+    def shortcuts(name):
+        return (area(name, 80, 518, 640, 660) + area(name, 338, 420, 640, 518)
+                + area(name, 185, 420, 220, 518))
+    if (dock("home") != dock("home_back") or shortcuts("home") != shortcuts("home_back")
+            or shortcuts("home") == shortcuts("home_controls") or dock("home") == dock("returned")):
         return False
     if mode == "apk":
         # A clock or cursor may change. Require a meaningful stationary body,
@@ -181,7 +186,7 @@ def screens(images, mode):
         b = area("returned", 24, 170, 696, 1370)
         sample = a[::21]
         return (len(set(sample)) >= 3 and dock("dock") == dock("home") != dock("recent")
-                and month("home") != month("recent") and month("home") != month("activity")
+                and shortcuts("home") != shortcuts("recent") and shortcuts("home") != shortcuts("activity")
                 and sum(x != y for x, y in zip(sample, b[::21])) <= len(sample)//20)
     draft = lambda name: area(name, 84, 323, 153, 380)
     # Ignore the blinking insertion bars after "alpine" and "alpine42".
@@ -190,8 +195,8 @@ def screens(images, mode):
     return (draft("activity") != draft("draft")
             and all(draft(n) == draft("draft") for n in ("cancelled", "back", "resumed", "returned", "pasted"))
             and result("pasted") == result("reference") != result("returned") == result("undo")
-            and month("shade") != month("back") == month("draft")
-            and dock("home_again") == dock("home") and month("overview") != month("home")
+            and shortcuts("shade") != shortcuts("back") == shortcuts("draft")
+            and dock("home_again") == dock("home") and shortcuts("overview") != shortcuts("home")
             and area("calculator", 60, 260, 660, 364) != area("product", 60, 260, 660, 364)
             and area("product", 460, 399, 655, 464) != area("copied", 460, 399, 655, 464)
             and area("from_shade", 181, 521, 242, 547) == area("overview", 181, 521, 242, 547)
