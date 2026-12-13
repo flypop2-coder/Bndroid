@@ -15,6 +15,7 @@ PROPS = "system/etc/bndroid-package.properties"
 PERMISSIONS = "system/etc/permissions/platform.xml"
 FRAMES = ("primary", "home", "second", "second-home", "restored")
 TRANSFER_FRAMES = ("source", "received", "pasted", "undo", "reference")
+SEND_FRAMES = ("send-home", "chooser", "shared", "separate", "send-reference")
 FAIL = ("kernel panic:", "panicked at", "boot error:", "fatal exception:", "FATAL EXCEPTION",
         "APK_SESSION_FAILED ", "LINUX_RUNTIME_FAILURE_CLEANUP ", "PREVIEW_EXCEPTION ")
 
@@ -50,6 +51,7 @@ def install_peer(inputs, package, directories, work, contract, provenance, facto
         subprocess.run(["bash", build], env=env, check=True, timeout=150)
         package["pair_demo"] = True
         package["pair_clipboard"] = True
+        package["pair_send"] = True
     else:
         env.update(BNDROID_APK=source, BNDROID_APK_COMPONENT=os.environ["BNDROID_APK_PAIR_COMPONENT"],
                    BNDROID_APK_SET_SHA256=os.environ["BNDROID_APK_PAIR_HASH"])
@@ -139,13 +141,16 @@ def proof(text, package, capture):
                 check(row["pid"] == broker and row["seq"] == "1", "Wrong controller")
     check(len(pids | brokers) == 4 and all(int(v) > 0 for v in pids | brokers), "Duplicate tasks")
     if capture:
-        check(rows("APK_PAIR_SWITCH") == [{"from": "0", "to": "1"}, {"from": "1", "to": "0"}],
-              "Expected two switches")
-        check([r["lane"] for r in rows("APK_PAIR_PARKED")] == ["1", "0", "1"], "Task parking order")
-        check(len(rows("APK_OVERVIEW_RESUMED")) >= 2 and len(rows("APK_OVERVIEW_STOPPED")) == 3,
+        rounds = 2 if package.get("pair_send") else 1
+        check(rows("APK_PAIR_SWITCH") == [{"from": "0", "to": "1"}, {"from": "1", "to": "0"}] * rounds,
+              "Unexpected task switches")
+        check([r["lane"] for r in rows("APK_PAIR_PARKED")] == ["1"] + ["0", "1"] * rounds, "Task parking order")
+        check(len(rows("APK_OVERVIEW_RESUMED")) >= 2*rounds and len(rows("APK_OVERVIEW_STOPPED")) == 2*rounds + 1,
               "Missing pause/resume")
         if package.get("pair_clipboard"):
-            transfer_proof(text)
+            transfer_proof(text, package.get("pair_send", False))
+            if package.get("pair_send"):
+                send_proof(text)
         elif package.get("pair_demo"):
             check("message=Displayed count=1\n" in text and " events=6\n" in text, "Missing app interaction")
     binder = parse_marker(text, "LINUX_BINDER_OK")
@@ -162,7 +167,22 @@ def proof(text, package, capture):
     return len(rows("APK_PAIR_SWITCH"))
 
 
-def transfer_proof(text):
+def send_proof(text):
+    markers = ("message=Displayed count=43", "message=PREVIEW_SHARE_TARGET_AVAILABLE",
+               "message=PREVIEW_SHARE_FRAME state=ready", "APK_PAIR_SEND from=1 to=0",
+               "APK_OVERVIEW_PAUSED", "APK_OVERVIEW_STOPPED", "APK_PAIR_SWITCH from=1 to=0",
+               "APK_PAIR_DELIVER target=org.bndroid.notes", "message=NOTE_SEND_RECEIVED",
+               "APK_OVERVIEW_RESUMED", "message=PREVIEW_PARENT_FRAME")
+    start = 0
+    for marker in markers:
+        index = text.find(marker, start)
+        check(index >= 0, "Missing Android SEND step " + marker)
+        start = index + len(marker)
+    for marker in ("APK_PAIR_SEND ", "APK_PAIR_DELIVER ", "message=NOTE_SEND_RECEIVED"):
+        check(text.count(marker) == 1, "Repeated Android SEND")
+
+
+def transfer_proof(text, shared=False):
     # Both callback delivery and visible changes must follow the handoff.
     markers = ("APK_KEY_FRAME", "APK_PAIR_SWITCH from=0 to=1", "message=COUNTER_CLIP_CHANGED",
                "message=Displayed count=41", "message=COUNTER_CLIP_PASTED",
@@ -176,7 +196,7 @@ def transfer_proof(text):
     check("APK_CLIP_REFRESH_FAILED" not in text and text.count("message=COUNTER_CLIP_CHANGED\n") == 2,
           "Clipboard listener did not receive both changes")
     check([int(n) for n in re.findall(r"^APK_KEY_FRAME seq=\d+ events=(\d+)$", text, re.M)]
-          == list(range(1, 16)), "Unexpected editor keystrokes")
+          == list(range(1, 20 if shared else 16)), "Unexpected editor keystrokes")
 
 
 def transfer_screens(images):
@@ -193,6 +213,22 @@ def transfer_screens(images):
           "Counter did not change after paste")
 
 
+def send_screens(images):
+    # The first caret occupies x=230..233. The second moves from x=123
+    # to x=167 after the paste. Compare only the separate glyph runs.
+    def line(name, y, left, right):
+        return b"".join(images[name][r*2160+left*3:r*2160+right*3] for r in range(y, y + 39))
+    draft = line("pasted", 337, 77, 230)
+    check(all(line(n, 337, 77, 230) == draft for n in ("shared", "separate", "send-reference")),
+          "Sharing changed the original line")
+    received = line("shared", 404, 76, 122)
+    check(received != line("reference", 404, 76, 122)
+          and received == line("separate", 404, 76, 122) == line("send-reference", 404, 76, 122),
+          "Missing or changed second line")
+    check(line("shared", 404, 127, 166) != line("separate", 404, 127, 166)
+          == line("send-reference", 404, 127, 166), "Sharing overwrote the clipboard")
+
+
 def review(folder, capture):
     from android_preview import capture_pixels
     summary = json.loads((folder / "summary.json").read_text())
@@ -204,7 +240,10 @@ def review(folder, capture):
     check(switches == summary["switches"], "Switch count")
     if capture:
         images = {}
-        for name in FRAMES + (TRANSFER_FRAMES if package.get("pair_clipboard") else ()):
+        names = FRAMES + (TRANSFER_FRAMES if package.get("pair_clipboard") else ())
+        if package.get("pair_send"):
+            names += SEND_FRAMES
+        for name in names:
             path = folder / (name + ".png")
             check(digest(path.read_bytes()) == summary["screenshots"][path.name], "Screenshot digest")
             images[name] = capture_pixels(path)
@@ -216,6 +255,8 @@ def review(folder, capture):
             check(sum(x != y for x, y in zip(original, restored)) < 1200, "Editor contents changed")
         if package.get("pair_clipboard"):
             transfer_screens(images)
+        if package.get("pair_send"):
+            send_screens(images)
     return switches
 
 
@@ -296,12 +337,12 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
         wait(r"message=" + re.escape(marker) + r"\n", start, 20)
         time.sleep(0.6)
 
-    def switch(lane):
+    def switch(lane, frame=None):
         start = len(read())
         drag(qmp, *HOME)
         wait(rf"^APK_PAIR_PARKED lane={lane}\n", start, 35)
         time.sleep(0.45)
-        grab("second-home" if lane else "home")
+        grab(frame or ("second-home" if lane else "home"))
         start = len(read())
         tap(qmp, 360, 1070)
         wait(rf"^APK_PAIR_SWITCH from={lane} to={1-lane}\n.*?^APK_OVERVIEW_RESUMED .*?message=PREVIEW_PARENT_FRAME seq=\d+\n",
@@ -337,6 +378,23 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
                 grab("undo")
                 editor("4", "2")
                 grab("reference")
+            if package.get("pair_send"):
+                switch(0, "send-home")
+                button("increment", "Displayed count=43")
+                start = len(read())
+                point = wait(r"message=PREVIEW_CONTROL id=share_count x=(\d+) y=(\d+)\n", limit=10)
+                tap(qmp, *map(int, point.groups()))
+                wait(r"PREVIEW_SHARE_TARGET_AVAILABLE.*?PREVIEW_SHARE_FRAME state=ready", start, 20)
+                grab("chooser")
+                start = len(read())
+                tap(qmp, 350, 1326)
+                wait(r"APK_PAIR_SWITCH from=1 to=0.*?NOTE_SEND_RECEIVED.*?PREVIEW_PARENT_FRAME", start, 35)
+                time.sleep(0.65)
+                grab("shared")
+                editor("ctrl+v")
+                grab("separate")
+                editor("ctrl+z", "4", "2")
+                grab("send-reference")
             key_press(qmp, "f12")
         else:
             print("等待应用加载。底部长上滑回桌面，轻点切换卡片。F12 关闭两个应用。", flush=True)

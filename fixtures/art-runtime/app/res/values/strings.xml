@@ -28,4 +28,5 @@
     <string name="clip_pasted">已粘贴</string>
     <string name="clip_number">请先复制 0 至 9999 的整数</string>
     <string name="clip_failed">剪贴板暂时不可用</string>
+    <string name="share_count">分享</string>
 </resources>

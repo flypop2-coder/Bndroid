@@ -138,7 +138,7 @@ installed IMEs, custom editors on other threads or other Android releases.
 ## Two resident tasks
 
 These December 14 runs used the [paired configuration](APK_PREVIEW.md#paired-sessions)
-and two foreground changes in one QEMU boot per row. Both apps completed
+with one QEMU boot per row. Both apps completed
 the Binder lifecycle and released all ten child processes, including both
 package parsers. Each session used a new temporary disk.
 
@@ -157,7 +157,12 @@ In the bundled run the counter received one change callback on returning
 to the foreground and a second after publishing the new count. The
 [restored draft](../../assets/bndroid-pair-restored.png) remained editable.
 The [pasted result](../../assets/bndroid-pair-pasted.png) and the reference
-frame after undo and typing `42` had identical PNG hashes.
+frame after undo and typing `42` had identical PNG hashes in the
+clipboard run. A second round trip used **[Send to Notes](../../assets/bndroid-pair-chooser.png)**.
+The manager delivered exactly one `ACTION_SEND` to the same resident Notes
+Activity. The [editor](../../assets/bndroid-pair-shared.png) retained
+`alpine42`, appended `43` on its own line and still pasted `42` from
+the clipboard. The two external apps were tested for Home switching only.
 
 The two external APK SHA-256 digests were
 `43b6befd1fecc686ba1611bbda18896cc26d966047e788be995def569a4510f3` and

@@ -369,6 +369,10 @@ pub(crate) fn user_address(address: u64) -> u64 {
 fn prctl(registers: &[u64; 31]) -> u64 {
     match registers[0] {
         #[cfg(feature = "apk-pair")]
+        crate::linux_share::TRANSFER => {
+            crate::linux_share::transfer(registers).unwrap_or_else(errno)
+        }
+        #[cfg(feature = "apk-pair")]
         crate::linux_clipboard::TRANSFER => {
             crate::linux_clipboard::transfer(registers).unwrap_or_else(errno)
         }

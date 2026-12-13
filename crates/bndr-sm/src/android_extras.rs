@@ -14,6 +14,30 @@ pub fn valid(bytes: &[u8]) -> bool {
     bytes.len() <= MAX_BYTES && validate(Cursor(bytes), None).is_some()
 }
 
+/// Only the text value crosses a paired task boundary. Validate the exact
+/// Framework Bundle shape, including its final hasIntent bit. The receiver
+/// supplies action, MIME type, flags, destination and referrer independently.
+pub fn share_text(bytes: &[u8]) -> bool {
+    fn parse(mut input: Cursor<'_>) -> Option<()> {
+        let size = usize::try_from(input.word()?).ok()?;
+        if input.word()? != BUNDLE_MAGIC || size % 4 != 0 {
+            return None;
+        }
+        let mut map = Cursor(input.take(size)?);
+        if input.word()? != 0
+            || !input.0.is_empty()
+            || map.word()? != 1
+            || !units(map.string(64)?).eq("android.intent.extra.TEXT".encode_utf16())
+            || map.word()? != 0
+        {
+            return None;
+        }
+        let value = map.string(8000)?;
+        (!value.is_empty() && units(value).all(|c| c != 0) && map.0.is_empty()).then_some(())
+    }
+    bytes.len() <= MAX_BYTES && parse(Cursor(bytes)).is_some()
+}
+
 /// Only a startup call can carry an embedded Intent. The trusted template
 /// comes from the verified launcher's Framework encoding, excluding its
 /// typed-object presence word. No nested objects, grants or extra flags.
@@ -91,6 +115,45 @@ fn validate<'a>(
 mod tests {
     use super::*;
     use std::vec::Vec;
+
+    #[test]
+    fn share_is_one_string_with_no_extra_capabilities() {
+        fn item(key: &str, value: &str) -> Vec<u8> {
+            let mut data = Vec::new();
+            for word in [0, BUNDLE_MAGIC, 1] {
+                data.extend(word.to_le_bytes());
+            }
+            for s in [key, value] {
+                data.extend((s.encode_utf16().count() as i32).to_le_bytes());
+                data.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
+                data.resize((data.len() + 5) & !3, 0);
+                if s == key {
+                    data.extend(0_i32.to_le_bytes());
+                }
+            }
+            let size = (data.len() - 8) as i32;
+            data[..4].copy_from_slice(&size.to_le_bytes());
+            data.extend(0_i32.to_le_bytes());
+            data
+        }
+        let name = "android.intent.extra.TEXT";
+        let mut data = item(name, "a中 한국어 日本語🌻");
+        assert!(share_text(&data));
+        assert!(share_text(&item(name, &"a".repeat(8000))));
+        for invalid in ["", "a\0b", &"x".repeat(8001)] {
+            assert!(!share_text(&item(name, invalid)));
+        }
+        assert!(!share_text(&item("android.intent.extra.STREAM", "file")));
+        for i in 0..data.len() {
+            assert!(!share_text(&data[..i]));
+        }
+        let n = data.len();
+        data[n - 4] = 1;
+        assert!(!share_text(&data));
+        data[n - 4] = 0;
+        data[8] = 2;
+        assert!(!share_text(&data));
+    }
 
     fn bundle(entries: &[(i32, i32, &[i32])]) -> Vec<u8> {
         let mut words = std::vec![0i32, BUNDLE_MAGIC, entries.len() as i32];

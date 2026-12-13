@@ -41,4 +41,5 @@
     <string name="result_number">버전 %1$d</string>
     <string name="blank">(비어 있음)</string>
     <string name="share">공유</string>
+    <string name="share_full">글자 수 한도를 초과했습니다</string>
 </resources>

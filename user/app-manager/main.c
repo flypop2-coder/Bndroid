@@ -966,13 +966,46 @@ static bool overview_available(struct manager *m) {
            !m->pause_pending && !m->pending_launch.target && !m->pending_intent.target;
 }
 
+#if BNDROID_APK_PAIR
+enum { SHARE_TRANSFER = 0x424e5348 };
+enum { REGISTER_TARGET = 0, QUERY_TARGET = 1, SEND_TEXT = 2, RECEIVE_TEXT = 3, CANCEL_TEXT = 4 };
+
+static bool share_destination(struct manager *m) {
+    return !m->depth && !m->root_name && !m->replacement && package_accepts_text(&m->pkg);
+}
+
+static binder_status_t resume_or_receive(struct manager *m) {
+    uint8_t *bytes = malloc(16384);
+    if (!bytes)
+        return STATUS_NO_MEMORY;
+    int size = prctl(SHARE_TRANSFER, (unsigned long)RECEIVE_TEXT, bytes, 16384UL, 0UL);
+    binder_status_t result = STATUS_BAD_VALUE;
+    if (size == 0) {
+        result = package_step(&m->pkg.tasks.resume, m->application, m->token, top_token(m), NULL);
+    } else if (size > 0 && share_destination(m)) {
+        result = package_deliver_text(&m->pkg, m->application, m->token, bytes, size);
+        if (result == STATUS_OK)
+            printf("APK_PAIR_DELIVER target=%s\n", m->pkg.name);
+    }
+    free(bytes);
+    return result;
+}
+#endif
+
 static binder_status_t overview_transition(struct manager *m, bool park) {
     const struct task_template *step = park ? &m->pkg.tasks.cover : &m->pkg.tasks.resume;
     if (!park)
         clipboard_resume(&m->clipboard);
     m->overview = park ? SHELL_PAUSING : SHELL_RESUMING;
     m->resumed = false;
-    if (package_step(step, m->application, m->token, top_token(m), NULL) != STATUS_OK) {
+    binder_status_t result;
+#if BNDROID_APK_PAIR
+    if (!park)
+        result = resume_or_receive(m);
+    else
+#endif
+        result = package_step(step, m->application, m->token, top_token(m), NULL);
+    if (result != STATUS_OK) {
         m->failed = true;
         return STATUS_FAILED_TRANSACTION;
     }
@@ -1064,6 +1097,10 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
             return STATUS_BAD_VALUE;
         if (m->overview == SHELL_STOPPING) {
             m->overview = SHELL_PARKED;
+#if BNDROID_APK_PAIR
+            if (prctl(SHARE_TRANSFER, (unsigned long)REGISTER_TARGET, (unsigned long)share_destination(m), 0UL, 0UL))
+                return STATUS_FAILED_TRANSACTION;
+#endif
             printf("APK_OVERVIEW_STOPPED depth=%u\n", m->depth);
             return STATUS_OK;
         }
@@ -1517,6 +1554,33 @@ static binder_status_t settings_transaction(AIBinder *binder, transaction_code_t
 static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                    AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
+#if BNDROID_APK_PAIR
+    if (code == 9 || code == 10) {
+        if (!app_caller(m, false) || !m->home_ready || !overview_available(m) ||
+            m->overview != SHELL_ACTIVE || !m->resumed)
+            return platform_status(out, EX_SECURITY);
+        bool accepted = prctl(SHARE_TRANSFER, (unsigned long)QUERY_TARGET, 0UL, 0UL, 0UL) == 1;
+        if (code == 9 && !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        if (code == 10 && accepted) {
+            int32_t at = AParcel_getDataPosition(in), size = AParcel_getDataSize(in) - at;
+            if (at < 0 || size <= 0 || size > 16384)
+                return platform_status(out, EX_ILLEGAL_ARGUMENT);
+            uint8_t *bytes = malloc((size_t)size);
+            if (!bytes)
+                return STATUS_NO_MEMORY;
+            accepted = flat_bytes(in, at, size, bytes) &&
+                       !prctl(SHARE_TRANSFER, (unsigned long)SEND_TEXT, bytes, (unsigned long)size, 0UL);
+            free(bytes);
+            if (accepted && overview_transition(m, true) != STATUS_OK) {
+                prctl(SHARE_TRANSFER, (unsigned long)CANCEL_TEXT, 0UL, 0UL, 0UL);
+                return STATUS_FAILED_TRANSACTION;
+            }
+        }
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeBool(out, accepted);
+    }
+#endif
     if (code >= 4 && code <= 8) {
         if (!END(in) || !app_caller(m, false) || !m->pkg.screen || !m->pkg.pause)
             return platform_status(out, EX_SECURITY);

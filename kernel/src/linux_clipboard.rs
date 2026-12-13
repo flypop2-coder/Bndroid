@@ -35,7 +35,7 @@ pub(crate) fn reset() {
 
 pub(crate) fn transfer(r: &[u64; 31]) -> Result<u64, i64> {
     assert!(crate::arch::aarch64::irq_is_masked());
-    let lane = bndroid_kernel::linux_apk::clipboard_lane((
+    let lane = bndroid_kernel::linux_apk::manager_lane((
         process::linux_security_profile(None).ok_or(1)?,
         process::linux_current_credentials(),
     ))?;

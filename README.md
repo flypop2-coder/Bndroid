@@ -71,6 +71,15 @@ resident. The foreground task can read copied text inside this guest.
 Use mutually trusted APKs. F12 ends the session. The [paired session guide](docs/milestones/androidbox/APK_PREVIEW.md#paired-sessions)
 covers resource limits, supported inputs and the automated round trip.
 
+You can also tap **Share** in Counter, then **Send to Notes**. Android
+delivers the number directly to the open note. The new line leaves the
+clipboard and the rest of the draft intact. See the [receiver requirements](docs/milestones/androidbox/APK_PREVIEW.md#share-text-directly).
+
+<p>
+  <img width="28%" src="docs/assets/bndroid-pair-chooser.png" alt="Android share sheet offering the running Notes app">
+  <img width="28%" src="docs/assets/bndroid-pair-shared.png" alt="Notes with 43 received on a new line below the original draft">
+</p>
+
 ## Choose a language
 
 Choose **23** in the launcher, or pass a language tag to a single session.

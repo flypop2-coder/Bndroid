@@ -146,7 +146,7 @@ final class TaskStage {
     }
 
     void write(ActivityInfo[] installed, ActivityInfo root, Intent entry, Object start, Object resume,
-               Object pause, Object stop, Object destroy, List<Integer> boundaries) throws Exception {
+               Object pause, Object stop, Object destroy, List<Integer> boundaries, String sender) throws Exception {
         List<ActivityInfo> targets = destinations(installed, root);
         target.writeInt(targets.size());
         Object cover = Class.forName(ActivityStage.TRANSACTIONS + "PauseActivityItem")
@@ -161,6 +161,16 @@ final class TaskStage {
         transaction(0, destroy);
         result(resume);
         newIntent(root.packageName, resume);
+        // Use a separate Framework-generated ReferrerIntent so a received
+        // SEND can never inherit the task's own package as the caller.
+        target.writeInt(sender == null ? 0 : 1);
+        if (sender != null) {
+            newIntent(sender, resume);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .setComponent(new ComponentName(root.packageName, root.name))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            encode(target, send, new Intent(send).putExtra(Intent.EXTRA_TEXT, "text"));
+        }
         // The forwarded-entry template learns the extra slot using its
         // own scalar sample. Never copy the caller's shared text into it.
         filter(target, new Intent(entry).replaceExtras((android.os.Bundle)null), false);

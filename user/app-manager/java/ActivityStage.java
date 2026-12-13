@@ -161,7 +161,7 @@ final class ActivityStage {
 
     static void write(IBinder manager, Parcel target, ActivityInfo[] installed, ActivityInfo info,
                       int code, boolean preview,
-                      boolean explicitMain, Intent entry, List<Integer> boundaries) throws Exception {
+                      boolean explicitMain, Intent entry, List<Integer> boundaries, String sender) throws Exception {
         Parcel req = Parcel.obtain(manager);
         Parcel reply = Parcel.obtain();
         try {
@@ -225,7 +225,7 @@ final class ActivityStage {
                     new PackageStage.ThreadWriter(target, code).schedule(step);
                 }
                 new TaskStage(token, controller, target, code).write(
-                        installed, info, intent, start, resume, pause, stop, destroy, boundaries);
+                        installed, info, intent, start, resume, pause, stop, destroy, boundaries, sender);
             }
         } finally {
             reply.recycle();

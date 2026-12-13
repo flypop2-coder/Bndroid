@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define HANDOFF_VERSION 25
+#define HANDOFF_VERSION 26
 #define OK(expr) ((expr) == STATUS_OK)
 #define END(p) (AParcel_getDataPosition(p) == AParcel_getDataSize(p))
 #define TRY(expr)                                                                                          \
@@ -82,6 +82,11 @@ static void close_tasks(struct task_catalog *tasks) {
     free(tasks->targets);
     close_filter(&tasks->reply);
     close_filter(&tasks->entry);
+    close_filter(&tasks->share_filter);
+    if (tasks->share.data)
+        AParcel_delete(tasks->share.data);
+    if (tasks->share_placeholder)
+        AParcel_delete(tasks->share_placeholder);
     AParcel *items[] = {tasks->cover.data,        tasks->stop.data,        tasks->resume.data,
                         tasks->delivery.data,     tasks->child_pause.data, tasks->child_stop.data,
                         tasks->child_destroy.data, tasks->new_intent.data, tasks->placeholder};
@@ -583,8 +588,18 @@ static bool take_tasks(struct task_catalog *tasks, const AParcel *in) {
     if (!take_step(in, &tasks->child_pause, 1) ||
         !take_step(in, &tasks->child_stop, 1) || !take_step(in, &tasks->child_destroy, 1) ||
         !take_step(in, &tasks->delivery, 2) || !take_filter(&tasks->reply, in) ||
-        !take_item(in, &tasks->placeholder) || !take_step(in, &tasks->new_intent, 2) ||
-        !take_filter(&tasks->entry, in))
+        !take_item(in, &tasks->placeholder) || !take_step(in, &tasks->new_intent, 2))
+        return false;
+    int32_t accepts;
+    if (!OK(AParcel_readInt32(in, &accepts)) || (accepts != 0 && accepts != 1))
+        return false;
+    if (accepts) {
+        if (!take_item(in, &tasks->share_placeholder) || !take_step(in, &tasks->share, 2) ||
+            !take_filter(&tasks->share_filter, in))
+            return false;
+        tasks->share.intent_prefix = tasks->share_placeholder;
+    }
+    if (!take_filter(&tasks->entry, in))
         return false;
     tasks->new_intent.intent_prefix = tasks->placeholder;
     tasks->targets = calloc((size_t)count, sizeof(*tasks->targets));
@@ -1104,6 +1119,35 @@ const struct named_item *package_service_intent(const struct session_catalog *c,
             return target->installed;
     }
     return NULL;
+}
+
+bool package_accepts_text(struct package *pkg) {
+    return pkg->tasks.share.data && pkg->launcher && !disabled(&pkg->catalog, pkg->launcher);
+}
+
+// Replace only the Bundle field of the verified receiver's own typed Intent.
+// Everything else, including the two token slots and referrer, comes from
+// the PackageStage templates. The kernel validated the single string extra.
+binder_status_t package_deliver_text(struct package *pkg, AIBinder *thread, AIBinder *token,
+                                     const uint8_t *bytes, int32_t size) {
+    if (!package_accepts_text(pkg) || !bytes || size < 16 || size > 16384 || (size & 3))
+        return STATUS_BAD_VALUE;
+    const struct task_filter *filter = &pkg->tasks.share_filter;
+    AParcel *extras = AParcel_create(), *intent = AParcel_create();
+    int32_t tail = filter->extra_at + filter->extra_length;
+    int32_t remaining = AParcel_getDataSize(filter->sample) - tail;
+    binder_status_t status = STATUS_BAD_VALUE;
+    if (intent && extras && OK(AParcel_unmarshal(extras, bytes, size)) &&
+        OK(AParcel_appendFrom(filter->sample, intent, 0, filter->extra_at)) && OK(append(extras, intent)) &&
+        (!remaining || OK(AParcel_appendFrom(filter->sample, intent, tail, remaining)))) {
+        struct task_call call = {.intent = intent, .request = -1, .reuse_top = true};
+        status = package_step(&pkg->tasks.share, thread, token, token, &call);
+    }
+    if (intent)
+        AParcel_delete(intent);
+    if (extras)
+        AParcel_delete(extras);
+    return status;
 }
 
 void package_release_call(struct task_call *call) {

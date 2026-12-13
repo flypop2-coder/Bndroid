@@ -33,7 +33,7 @@ pub fn is_manager(caller: (usize, Credentials)) -> bool {
 }
 
 #[cfg(feature = "apk-pair")]
-pub fn clipboard_lane(caller: (usize, Credentials)) -> Result<usize, i64> {
+pub fn manager_lane(caller: (usize, Credentials)) -> Result<usize, i64> {
     if !is_manager(caller) {
         return Err(1);
     }
@@ -310,8 +310,8 @@ mod tests {
         assert_eq!(peer.apply(1, profiles[1]).arguments[2], b"10001");
         assert_eq!(other.1.uid, 10001);
         assert!(!is_manager((11, first.1)));
-        assert_eq!(clipboard_lane(first), Ok(0));
-        assert_eq!(clipboard_lane(second), Ok(1));
+        assert_eq!(manager_lane(first), Ok(0));
+        assert_eq!(manager_lane(second), Ok(1));
         for caller in [
             app,
             other,
@@ -320,7 +320,7 @@ mod tests {
             (3, first.1),
             (11, first.1),
         ] {
-            assert_eq!(clipboard_lane(caller), Err(1));
+            assert_eq!(manager_lane(caller), Err(1));
         }
         for (manager, target) in [
             (first, other),

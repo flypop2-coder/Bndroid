@@ -141,8 +141,8 @@ The apps use UIDs 10000 and 10001 with separate temporary data, ART
 processes, package catalogs, property areas and Binder service managers.
 A native broker on each side submits frames. Only the active broker can
 publish to the display or consume input. Each app sees its own package
-and services. The pair has no shared launcher database or cross-package
-intents. Only run two apps you trust with each other's copied text.
+and services. The pair has no shared installation database. Only run
+two apps you trust with each other's copied text.
 This experimental kernel does not provide a production isolation boundary.
 
 ### Copy text between tasks
@@ -158,18 +158,36 @@ digits. It leaves the previous count intact if the clipboard contains
 other text. The [session clipboard](#session-clipboard) is also available
 to other compatible APKs, including the calculator on Home.
 
+### Share text directly
+
+In Counter tap **Share** and choose **Send to Notes**. Notes opens
+and appends the number on a new line, leaving your clipboard unchanged.
+An existing draft is preserved. Notes rejects an insertion that would
+exceed the editor limit of 2,000 UTF-16 units.
+
+The sheet offers a second task for implicit `ACTION_SEND` with
+`text/plain` when that task is stopped on its public launcher Activity.
+Its Android manifest must accept the action, MIME type and DEFAULT
+category without a permission. Only standard and singleTop launchers in
+the primary app process are eligible. The receiver gets `onNewIntent`
+with a single `EXTRA_TEXT` String, bounded to 8,000 UTF-16 units.
+Apps that only process startup intents may ignore it. Streams, URI
+grants, other extras and delivery to a different component are unsupported.
+
 Both launch paths accept `--locale` and `--capture`. The first APK can
 also take `--component`. Use the regular single-app mode for persistent
 profiles, forwarded TCP, document import, export, contacts and custom
 flows. Interactive sessions do not require a switch. Automatic capture
-switches twice and checks registration, process identities, lifecycle,
+checks registration, process identities, lifecycle transitions,
 disk and resource cleanup. A local pair produces five PNGs with the
 two foreground apps, both Home screens and the restored first task.
 The bundled capture copies 41, types a new draft `alpine`, sends 41
 to Counter via Paste and copies the incremented value back to the
 end of the draft. It saves five additional frames to verify the source,
 recipient, pasted text, undo and independently typed reference.
-The captures and logs can reveal private text. Keep them private.
+The final round trip shares 43 through the chooser, appends it to
+the original draft and verifies that Paste still inserts 42. Five more
+PNGs record this delivery. The captures and logs can reveal private text. Keep them private.
 
 ## Phone gestures
 
@@ -309,10 +327,11 @@ The foreground Activity can launch an implicit `ACTION_SEND` directly or
 inside `ACTION_CHOOSER`. The local sheet accepts plain text up to 8,000
 UTF-16 code units or a single `content:` stream from a provider in the
 app process or the exact [document snapshot](#open-a-read-only-file).
-It reads the stream once and previews decodable images. The chooser
-does not contact other apps or grant an outside process access. Explicit
-recipients, multiple attachments, `file:` URIs and general cross-app
-routing are outside this implementation.
+It reads the stream once and previews decodable images. No outside
+process receives access to that stream. The [paired text action](#share-text-directly)
+requires a compatible receiving Activity and is separate from file export.
+Explicit recipients, multiple attachments, `file:` URIs and general
+cross-app routing are outside this implementation.
 
 An export session uses a fresh temporary disk. The host opens the chosen
 directory before boot. The guest receives a boolean and can queue one

@@ -143,7 +143,7 @@ decodes UTF-8 on a worker and checks the restored text after a save.
 
 An explicit temporary media request also registers the media authority
 for the session. The package parser verifies the declared platform
-permissions and passes the read grants through the version 25 handoff.
+permissions and passes the read grants through the version 26 handoff.
 The provider exposes a single row with ID 1 and an alias for the same
 read-only snapshot. It supports a small set of equality predicates.
 No host gallery is mounted.
@@ -188,7 +188,7 @@ same defaults for [target SDK permission splits](../../docs/milestones/androidbo
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 25 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 26 handoff includes a verified [session catalog](java/SessionCatalog.java).
 For larger apps [PackageStage](java/PackageStage.java) splits the completed
 handoff at record boundaries, including between complete Activity
 destinations. Each part carries up to 512 KiB. The manager
@@ -579,6 +579,28 @@ spans. The manager timestamps accepted writes, marks classification as
 unavailable and keeps only the typed clip. It sends change notifications
 to at most eight distinct Binder listeners. Clear and process teardown
 release the value. No host clipboard or shared device file is involved.
+
+In paired sessions the [guest clipboard](../../kernel/src/linux_clipboard.rs)
+authorizes only the active task's manager. An object-free copy goes into
+a versioned snapshot. The other manager receives a pending change when
+its task is restored. The kernel drops the snapshot with the last guest
+process.
+
+## Paired text sharing
+
+The parser checks the launcher against Android's DEFAULT, SEND and
+`text/plain` filter rules. A matching exported, permission-free root gets
+a separate NewIntentItem template with the peer as its referrer. Only
+the receiving manager can register this destination on a stopped root.
+The sending manager can submit a single Bundle containing a String with
+the key `android.intent.extra.TEXT`. Both the Binder adapter and the
+[kernel handoff](../../kernel/src/linux_share.rs) exclude object transfers.
+The kernel validates the complete Bundle, holds one pending payload and
+waits for the sender to stop before switching foreground ownership.
+The receiving manager consumes the payload once. It patches its own
+template and schedules NewIntentItem followed by ResumeActivityItem.
+The [share sheet](preview/ShareSheet.java) runs inside the sending app.
+Use trusted software since this UI is not a separate security boundary.
 
 ## Session notification channels
 

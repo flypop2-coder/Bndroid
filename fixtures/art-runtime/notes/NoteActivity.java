@@ -161,6 +161,23 @@ public final class NoteActivity extends Activity {
         }
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (text == null || text.length() == 0) return;
+        String separator = body.length() == 0 ? "" : "\n";
+        if (body.length() + separator.length() + text.length() > 2000) {
+            state.setText(R.string.share_full);
+            return;
+        }
+        setIntent(intent);
+        body.append(separator + text);
+        body.setSelection(body.length());
+        state.setText(R.string.shared);
+        Log.i(TAG, "NOTE_SEND_RECEIVED");
+    }
+
     private void readDocument(android.net.Uri uri) {
         busy = true;
         buttons();

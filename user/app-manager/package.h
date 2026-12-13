@@ -33,7 +33,9 @@ struct task_catalog {
     AParcel *placeholder;
     struct task_template child_pause, child_stop, child_destroy;
     struct task_target *targets;
-    struct task_filter reply, entry;
+    struct task_filter reply, entry, share_filter;
+    struct task_template share;
+    AParcel *share_placeholder;
 };
 struct task_call {
     struct task_target *target;
@@ -159,6 +161,9 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
 bool package_result(const struct task_catalog *catalog, struct task_call *call, const AParcel *in,
                     int32_t result, int32_t present);
 void package_release_call(struct task_call *call);
+bool package_accepts_text(struct package *pkg);
+binder_status_t package_deliver_text(struct package *pkg, AIBinder *thread, AIBinder *token,
+                                     const uint8_t *bytes, int32_t size);
 binder_status_t package_schedule(AParcel **item, AIBinder *thread);
 binder_status_t package_report_optimization(AIBinder *application, const AParcel *in);
 binder_status_t package_check_permission(const struct package *pkg, transaction_code_t code,

@@ -20,6 +20,12 @@ pub(crate) fn foreground(lane: usize) -> bool {
     STATE.load(Ordering::Relaxed) & 3 == lane
 }
 
+#[cfg(feature = "apk-pair")]
+pub(crate) fn can_send(lane: usize) -> bool {
+    let state = STATE.load(Ordering::Relaxed);
+    state & 3 == lane && state & (4 << lane) == 0 && state & (4 << (lane ^ 1)) != 0
+}
+
 // One input owner. All updates run under the same IRQ mask as device I/O.
 // Bits 0/1 are the active/quit flags. Bits 2/3 mark tasks with a stopped
 // Activity ready to restore. Only the two native display brokers have grants.
@@ -62,18 +68,27 @@ fn pair(code: u64, arg: u64) -> Result<Option<u64>, i64> {
         }
         1 => return Ok(Some(0)),
         2 => {
+            crate::linux_share::reset();
             state &= !(4 << lane);
             if active {
                 state ^= 1;
                 state &= !(4 << other);
             }
         }
-        3 if active => state |= 2,
+        3 if active => {
+            crate::linux_share::reset();
+            state |= 2;
+        }
         4 => {
             if state & (4 << lane) == 0 {
                 crate::kprintln!("APK_PAIR_PARKED lane={}", lane);
             }
             state |= 4 << lane;
+            if active && enabled && state & 2 == 0 && crate::linux_share::activate(other) {
+                state ^= 1;
+                state &= !(4 << other);
+                crate::kprintln!("APK_PAIR_SWITCH from={} to={}", lane, other);
+            }
         }
         5 => state &= !(4 << lane),
         _ => return Err(22),

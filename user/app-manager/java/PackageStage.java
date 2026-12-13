@@ -154,6 +154,12 @@ public final class PackageStage {
                 routes.collect(info, filter);
                 if (!launcher.equals(info.name) || !info.enabled || !info.exported
                         || info.permission != null || !name.equals(info.processName)) continue;
+                if (spec.containsKey("peer") && info.targetActivity == null
+                        && (info.launchMode == ActivityInfo.LAUNCH_MULTIPLE
+                            || info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP)
+                        && filter.hasCategory(Intent.CATEGORY_DEFAULT)
+                        && filter.match(Intent.ACTION_SEND, "text/plain", null, null, null, TAG) >= 0)
+                    spec.setProperty("receive_text", "1");
                 if (entry != null && filter.hasCategory(Intent.CATEGORY_DEFAULT)
                         && filter.match(entry.getAction(), entry.getType(), entry.getScheme(),
                             entry.getData(), entry.getCategories(), TAG) >= 0)
@@ -339,7 +345,7 @@ public final class PackageStage {
 
     // The platform Binder window is shared with other transactions. Split large
     // catalogs only at complete record boundaries, never inside an FD or Binder.
-    private static final int HANDOFF_VERSION = 25;
+    private static final int HANDOFF_VERSION = 26;
     private static final int PART_BYTES = 512 * 1024;
 
     private static void publishParts(IBinder manager, Parcel data, List<Integer> boundaries) throws Exception {
@@ -491,7 +497,8 @@ public final class PackageStage {
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
                 ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
-                        Boolean.parseBoolean(spec.getProperty("explicit_main")), entry, boundaries);
+                        Boolean.parseBoolean(spec.getProperty("explicit_main")), entry, boundaries,
+                        "1".equals(spec.getProperty("receive_text")) ? spec.getProperty("peer") : null);
             }
             if (data.dataSize() > PART_BYTES) {
                 publishParts(manager, data, boundaries);

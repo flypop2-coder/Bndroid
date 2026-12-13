@@ -19,6 +19,10 @@
             android:layout_height="match_parent" android:backgroundTint="#E1EFEA"
             android:textAllCaps="false" android:textColor="#155449" android:text="@string/paste_count"/>
         <Space android:layout_width="10dp" android:layout_height="1dp"/>
+        <Button android:id="@+id/share_count" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:backgroundTint="#E1EFEA"
+            android:textAllCaps="false" android:textColor="#155449" android:text="@string/share_count"/>
+        <Space android:layout_width="8dp" android:layout_height="1dp"/>
         <Button android:id="@+id/copy_count" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:backgroundTint="#E1EFEA"
             android:textAllCaps="false" android:textColor="#155449" android:text="@string/copy_count"/>

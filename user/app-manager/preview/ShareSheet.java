@@ -12,6 +12,9 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
 import android.os.Handler;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -30,11 +33,14 @@ import java.util.function.Consumer;
 final class ShareSheet {
     private static final int LIMIT = 6 * 1024 * 1024;
     private static final int INK = 0xff162239, MUTED = 0xff647189, BLUE = 0xff1265ed, GREEN = 0xff008464;
-    private static final int CLOSE = 1, COPY = 2, SAVE = 3;
+    private static final int CLOSE = 1, COPY = 2, SAVE = 3, SEND = 4;
     private final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final PreviewLanguage language;
     private final Handler handler;
     private final boolean enabled;
+    private final IBinder grant;
+    private final String peerTitle;
+    private boolean offerPeer, sent, sendFailed;
     private Activity owner;
     private Consumer<Boolean> completion;
     private String text, phase;
@@ -47,13 +53,37 @@ final class ShareSheet {
         this.language = language;
         this.handler = handler;
         enabled = options.getBoolean("shareOut");
+        grant = options.getBinder("surface");
+        peerTitle = options.getString("peerTitle");
     }
 
-    void show(Activity source, String body, Uri stream, Consumer<Boolean> finish) {
+    private boolean shareRequest(String body) {
+        Parcel request = Parcel.obtain(grant), reply = Parcel.obtain();
+        try {
+            request.writeInterfaceToken(ToastOverlay.GRANT);
+            if (body != null) {
+                Bundle extras = new Bundle();
+                extras.putString(android.content.Intent.EXTRA_TEXT, body);
+                request.writeBundle(extras);
+            }
+            if (!grant.transact(body == null ? 9 : 10, request, reply, 0)) return false;
+            reply.readException();
+            return reply.readBoolean() && reply.dataAvail() == 0;
+        } catch (RemoteException | RuntimeException failure) {
+            return false;
+        } finally {
+            request.recycle();
+            reply.recycle();
+        }
+    }
+
+    void show(Activity source, String body, Uri stream, boolean plain, Consumer<Boolean> finish) {
         owner = source;
         completion = finish;
         text = body;
-        copied = queued = failed = false;
+        copied = queued = failed = sent = sendFailed = false;
+        offerPeer = plain && body != null && peerTitle != null && !enabled && shareRequest(null);
+        if (offerPeer) Log.i("bndroid-preview", "PREVIEW_SHARE_TARGET_AVAILABLE");
         drag = pressed = 0;
         if (body != null) {
             bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -142,7 +172,7 @@ final class ShareSheet {
         if (thumbnail != null) thumbnail.recycle();
         thumbnail = null;
         signal("closed");
-        callback.accept(copied || queued);
+        callback.accept(copied || queued || sent);
     }
 
     private void copy() {
@@ -187,6 +217,7 @@ final class ShareSheet {
         if (bytes == null || x < 50 || x > 670) return 0;
         if (text != null && y >= 1170 && y <= 1274 && !copied) return COPY;
         int center = text == null ? 1274 : 1326;
+        if (offerPeer && Math.abs(y - center) <= 52) return SEND;
         return enabled && !used && Math.abs(y - center) <= 52 ? SAVE : 0;
     }
 
@@ -211,6 +242,16 @@ final class ShareSheet {
             if (y - startY > 146 || (startX < 40 && x - startX > 154) || choice == CLOSE) dismiss();
             else if (choice == COPY) copy();
             else if (choice == SAVE) queue();
+            else if (choice == SEND) {
+                sent = shareRequest(text);
+                if (sent) {
+                    Log.i("bndroid-preview", "PREVIEW_SHARE_TO_TASK");
+                    dismiss();
+                } else {
+                    sendFailed = true;
+                    signal("unavailable");
+                }
+            }
             drag = pressed = 0;
         }
         dirty = true;
@@ -246,6 +287,10 @@ final class ShareSheet {
         } else if (action == CLOSE) {
             p.moveTo(-10, -10); p.lineTo(10, 10);
             p.moveTo(10, -10); p.lineTo(-10, 10);
+        } else if (action == SEND) {
+            p.moveTo(-17, -2); p.lineTo(17, -16); p.lineTo(5, 17);
+            p.lineTo(-2, 5); p.close();
+            p.moveTo(-2, 5); p.lineTo(16, -15);
         } else if (action == COPY) {
             c.drawRoundRect(-15, -7, 8, 17, 5, 5, paint);
             p.moveTo(-7, -14); p.quadTo(-7, -17, -2, -17);
@@ -309,7 +354,10 @@ final class ShareSheet {
                     copied, true);
             box(c, 0xffe6eaf1, 166, 1273, 486, 2, 1);
         }
-        row(c, SAVE, text == null ? 1274 : 1326,
+        if (offerPeer) {
+            String prefix = language.text("Send to ", "发送给", "送信先　", "보내기　");
+            row(c, SEND, 1326, prefix + peerTitle, false, true);
+        } else row(c, SAVE, text == null ? 1274 : 1326,
                 queued ? language.text("Queued for export", "已加入导出队列", "書き出しを予約済み", "내보내기 예약됨")
                 : language.text("Save to Mac", "保存到 Mac", "Mac に保存", "Mac에 저장"),
                 queued, enabled && !used && bytes != null);
@@ -318,6 +366,9 @@ final class ShareSheet {
                 : used && !queued ? language.text("One export per session", "每个会话可导出一次",
                 "書き出しは 1 回まで", "세션당 한 번만 내보낼 수 있습니다")
                 : language.text("Export on normal exit with F12", "按 F12 正常退出时导出", "F12 で正常終了時に保存", "F12로 정상 종료 시 저장");
+        if (offerPeer) hint = sendFailed
+                ? language.text("App unavailable", "应用暂不可用", "アプリを利用できません", "앱을 사용할 수 없습니다")
+                : language.text("Only the text will be sent", "只发送上方的纯文本", "テキストのみ送信します", "텍스트만 전송됩니다");
         label(c, hint, MUTED, 24, 360, 1412, 620, false);
         box(c, pressed == CLOSE ? 0xffe0e9ff : 0xffffffff, 50, 1436, 620, 98, 30);
         label(c, copied || queued ? language.text("Done", "完成", "完了", "완료")

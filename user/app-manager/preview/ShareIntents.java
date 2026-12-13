@@ -139,6 +139,10 @@ final class ShareIntents {
             // Snapshot immutable fields before returning to potentially off-main callers.
             final Uri stream = uri;
             final String body = text;
+            final boolean plain = "text/plain".equals(send.getType())
+                    && !send.hasExtra(Intent.EXTRA_HTML_TEXT)
+                    && (send.getCategories() == null || send.getCategories().isEmpty())
+                    && (item == null || (item.getIntent() == null && item.getHtmlText() == null));
             Consumer<Boolean> finish = success -> {
                 if (code < 0) return;
                 try {
@@ -155,7 +159,7 @@ final class ShareIntents {
                 }
                 Log.i("bndroid-preview", "PREVIEW_SHARE_OPEN chooser=" + (chooser ? 1 : 0)
                         + " kind=" + (stream == null ? "text" : "stream"));
-                sheet.show(source, body, stream, finish);
+                sheet.show(source, body, stream, plain, finish);
             });
         } catch (RuntimeException invalid) {
             Log.w("bndroid-preview", "PREVIEW_CHOOSER_REJECT " + invalid.getClass().getSimpleName());

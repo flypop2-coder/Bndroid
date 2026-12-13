@@ -27,4 +27,5 @@
     <string name="clip_pasted">Pasted</string>
     <string name="clip_number">Copy a whole number from 0 to 9999</string>
     <string name="clip_failed">Clipboard unavailable</string>
+    <string name="share_count">Share</string>
 </resources>

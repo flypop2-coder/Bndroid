@@ -2,7 +2,7 @@ import base64
 import unittest
 
 from android_boot import digest, record
-from android_pair import display_label, proof, transfer_proof
+from android_pair import display_label, proof, send_proof, send_screens, transfer_proof
 
 
 class PairEvidence(unittest.TestCase):
@@ -67,6 +67,42 @@ class PairEvidence(unittest.TestCase):
         lines[11], lines[12] = lines[12], lines[11]
         with self.assertRaises(ValueError):
             transfer_proof("\n".join(lines) + "\n")
+
+    def test_send_requires_one_delivery_after_stop_and_before_resume(self):
+        lines = ["message=Displayed count=43", "message=PREVIEW_SHARE_TARGET_AVAILABLE",
+                 "message=PREVIEW_SHARE_FRAME state=ready seq=26", "APK_PAIR_SEND from=1 to=0",
+                 "APK_OVERVIEW_PAUSED", "APK_OVERVIEW_STOPPED", "APK_PAIR_SWITCH from=1 to=0",
+                 "APK_PAIR_DELIVER target=org.bndroid.notes", "message=NOTE_SEND_RECEIVED",
+                 "APK_OVERVIEW_RESUMED", "message=PREVIEW_PARENT_FRAME"]
+        send_proof("\n".join(lines))
+        for i in range(len(lines)):
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                send_proof("\n".join(lines[:i] + lines[i+1:]))
+        with self.assertRaises(ValueError):
+            send_proof("\n".join(lines + [lines[8]]))
+        lines[7], lines[9] = lines[9], lines[7]
+        with self.assertRaises(ValueError):
+            send_proof("\n".join(lines))
+
+    def test_only_carets_may_differ_across_share_and_paste(self):
+        frames = {n: bytearray(2160*450) for n in ("pasted", "shared", "separate", "reference", "send-reference")}
+
+        def pixel(name, x, y):
+            frames[name][y*2160+x*3] ^= 255
+
+        pixel("pasted", 230, 340)
+        for name in ("shared", "separate", "send-reference"):
+            pixel(name, 90, 420)
+        pixel("shared", 124, 420)
+        pixel("separate", 167, 420)
+        for name in ("separate", "send-reference"):
+            pixel(name, 140, 420)
+        send_screens(frames)
+        for name, x, y in [("shared", 90, 420), ("separate", 140, 420), ("shared", 147, 345)]:
+            pixel(name, x, y)
+            with self.assertRaises(ValueError):
+                send_screens(frames)
+            pixel(name, x, y)
 
     def test_single_boot_two_distinct_tasks(self):
         self.assertEqual(proof(self.log, self.package, True), 2)

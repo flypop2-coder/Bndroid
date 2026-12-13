@@ -56,6 +56,11 @@ public class MainActivity extends Activity {
         clipboard = getSystemService(ClipboardManager.class);
         clipboard.addPrimaryClipChangedListener(clipListener);
         findViewById(R.id.copy_count).setOnClickListener(v -> copyCount());
+        findViewById(R.id.share_count).setOnClickListener(v -> {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, Integer.toString(count));
+            startActivity(Intent.createChooser(send, getString(R.string.share_count)));
+        });
         findViewById(R.id.paste_count).setOnClickListener(v -> pasteCount());
         count = state == null ? readCount() : state.getInt("count");
         for (int id : new int[] {R.id.increment, R.id.reset, R.id.details}) {

@@ -41,4 +41,5 @@
     <string name="result_number">Version %1$d</string>
     <string name="blank">(Blank)</string>
     <string name="share">Share</string>
+    <string name="share_full">Not enough room to add shared text</string>
 </resources>
