@@ -467,6 +467,17 @@ The manager links the row to an existing task destination and checks the
 current component state at every start. The startup exception for a nested
 MAIN Intent applies only to a direct component call.
 
+An explicit child of a resumed Activity can also receive a
+[local content URI](../../docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses).
+The adapter isolates the flat action, address, MIME and identifier
+prefix. The [Rust decoder](../../crates/bndr-sm/src/android_content.rs)
+checks the Android 16 String8 encodings, padding, URI kind and path.
+The manager matches the authority to an enabled installed provider
+or an admitted temporary provider. The remaining bytes still have to
+match both sides of the parser's Bundle slot, including the component
+and flags. Startup, result and action-only templates stay separate.
+The manager logs a successful data start without its URI or values.
+
 Each visit gets a fresh child token. One foreground task admits the root
 and up to seven more Activities. The Rust owner enforces one transition at
 a time and only allows pushes from the resumed top. The adapter checks

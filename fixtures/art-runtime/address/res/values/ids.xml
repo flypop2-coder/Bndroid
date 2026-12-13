@@ -11,4 +11,12 @@
     <item name="editor" type="id" />
     <item name="phone" type="id" />
     <item name="email" type="id" />
+    <item name="details" type="id" />
+    <item name="saved_name" type="id" />
+    <item name="saved_number" type="id" />
+    <item name="saved_email" type="id" />
+    <item name="copy_number" type="id" />
+    <item name="copy_email" type="id" />
+    <item name="feedback" type="id" />
+    <item name="back_to_card" type="id" />
 </resources>

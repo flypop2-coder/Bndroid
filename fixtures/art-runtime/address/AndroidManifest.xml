@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.address" android:versionCode="1" android:versionName="1.0">
+    package="org.bndroid.address" android:versionCode="2" android:versionName="2.0">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
     <uses-permission android:name="android.permission.GET_ACCOUNTS"/>
     <application android:label="临时名片" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".DetailActivity" android:exported="false"/>
         <activity android:name=".CardActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

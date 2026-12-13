@@ -89,7 +89,7 @@ Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All eight current demos give 72 images. Older
+unavailable on older runs. All eight current demos give 76 images. Older
 captures of Notebook v7 or the version 1 bill splitter have four fewer
 images per app.
 Replace the example directory names with the ones from your runs.
@@ -205,7 +205,30 @@ must already be eligible for explicit navigation. Resolution and list
 queries use the same record as startup. Scalar extras, result codes
 and the immediate caller's identity survive the round trip. A disabled
 component can appear with MATCH_DISABLED_COMPONENTS but cannot start.
-There is no resolver UI, cross-app dispatch or URI routing.
+Action-only resolution has no resolver UI or cross-app dispatch.
+
+## Local content addresses
+
+An already resumed Activity can send a `content://` address directly
+to an eligible Activity in its own process. For example, the contact
+card uses this call to open [its detail page](../../../fixtures/art-runtime/address/DetailActivity.java).
+
+```java
+Uri saved = ContentUris.withAppendedId(Contacts.CONTENT_URI, contact);
+startActivity(new Intent(Intent.ACTION_VIEW, saved, this, DetailActivity.class)
+        .putExtra("starred", favorite));
+```
+
+The address must name an enabled provider installed by this app or the
+opted-in temporary address book. The child reads the record through
+ContentResolver with the same permissions as the parent. This adds no
+new access. The recipient can read the original action, address and
+scalar extras. VIEW, EDIT and an omitted action are accepted. The
+address does not select a destination. It must have an explicit target,
+a path-only content URI of up to 1,024 encoded bytes, no MIME type,
+identifier, query or fragment, and no launch or URI grant flags.
+Cross-package dispatch, URI-based implicit resolution, startup handoff
+with data and returning a URI in an Activity result are still unsupported.
 
 ## Application panels
 
@@ -296,8 +319,12 @@ Each launch gets an empty local address book. Type a name, phone and
 email or choose 填入示例. Press 保存名片 to store the three fields.
 Choose 修改示例 to change the sample name and phone number, or
 edit the fields yourself. Save again, use 收藏 to mark the contact
-or 查询 to search by name. 删除 asks for confirmation. 取消删除 preserves the entry.
-The UI edits one card and the provider can hold more.
+or 查询 to search by name. Tap 详情 on the saved card to see the
+last committed values. Either 复制 button copies its field to the
+[session clipboard](#session-clipboard). Tap 返回名片 to return to
+the editor. Unsaved changes remain in the editor. 删除 asks for
+confirmation. 取消删除 preserves the entry. The UI edits one card
+and the provider can hold more.
 
 ```sh
 ./Bndroid.command --demo address
@@ -804,7 +831,8 @@ and builds, so review it before sharing.
   Private targets are available to their own app. Aliases, required
   permissions, launch flags and unscoped implicit starts remain unsupported.
   A [package-directed action](#package-directed-activities) can select
-  a unique declared default handler.
+  a unique declared default handler. Direct starts can also include
+  a [local content address](#local-content-addresses).
   Each caller stops and keeps its View tree. On child destruction the
   immediate caller restarts and receives focus again.
 * `startActivityForResult` supports a nonnegative request code and a

@@ -56,6 +56,12 @@ def gallery(captures):
                                         ("step_10", "改成两人"), ("step_11", "取回金额和人数")))
     if "address" in captures:
         cases["address"] = ADDRESS
+        if "content-view" in captures["address"][0]["checks"]:
+            captions = [caption for _, caption in ADDRESS[3]]
+            captions[3] = "修改姓名和电话"
+            captions[7:7] = ["打开详情", "复制电话", "复制邮箱", "返回名片"]
+            steps = tuple((f"step_{i:02d}" if i else "activity", caption) for i, caption in enumerate(captions))
+            cases["address"] = (*ADDRESS[:2], "编辑联系人，打开已保存的详情，复制电话和邮箱，再返回删除", steps)
     if "contacts" in captures:
         cases["contacts"] = CONTACTS
         if "vcard-import" in captures["contacts"][0]["checks"]:
@@ -91,6 +97,8 @@ def gallery(captures):
         run = escape(row["run"], quote=True)
         steps = []
         featured = "activity" if name == "contacts" and "vcard-import" in row["checks"] else FEATURED[name]
+        if name == "address" and "content-view" in row["checks"]:
+            featured = "step_07"
         for index, (key, caption) in enumerate(scenes, 1):
             file = key + ".png"
             url = f"../{run}/{file}"

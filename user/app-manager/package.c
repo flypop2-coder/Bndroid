@@ -1,4 +1,5 @@
 #include "package.h"
+#include "content.h"
 #include "parcel.h"
 #include "activitythread-contract.h"
 #include <inttypes.h>
@@ -975,9 +976,9 @@ static bool read_intent(const struct task_filter *filter, const AParcel *in, APa
     return match_intent(filter, in, filter, output);
 }
 
-// Typed Intent prefix in the frozen Framework. Vary only the action and
-// optional identifier. URI and MIME must remain null. The component, package,
-// extended flags and allowed Bundle slot still come from the parser.
+// Typed Intent prefix in the frozen Framework. Broadcasts may carry an
+// action and identifier. Explicit activities may carry validated local data.
+// Flags, package, component and Bundle slot still come from the parser.
 static const int32_t empty_prefix[] = {1, -1, 0, -1, -1};
 
 static AParcel *with_prefix(AParcel *source, const uint8_t *bytes, int32_t length) {
@@ -994,6 +995,21 @@ static AParcel *with_prefix(AParcel *source, const uint8_t *bytes, int32_t lengt
         return NULL;
     }
     return body;
+}
+
+static bool read_prefixed(const struct task_filter *base, const AParcel *in, const uint8_t *bytes,
+                          int32_t length, AParcel **intent) {
+    if (base->extra_at < (int32_t)sizeof(empty_prefix))
+        return false;
+    struct task_filter filter = {
+        .plain = with_prefix(base->plain, bytes, length),
+        .sample = with_prefix(base->sample, bytes, length),
+        .extra_at = base->extra_at + length - (int32_t)sizeof(empty_prefix),
+        .extra_length = base->extra_length,
+    };
+    bool valid = filter.plain && filter.sample && read_intent(&filter, in, intent);
+    close_filter(&filter);
+    return valid;
 }
 
 bool package_broadcast_intent(const struct package *pkg, const AParcel *in, struct broadcast_route *route,
@@ -1027,17 +1043,9 @@ bool package_broadcast_intent(const struct package *pkg, const AParcel *in, stru
     for (int i = first; i < 2 + pkg->catalog.receiver_count; ++i) {
         const struct manifest_receiver *target = i < 2 ? NULL : &pkg->catalog.receivers[i - 2];
         const struct task_filter *base = target ? &target->filter : &pkg->catalog.broadcast[i];
-        if (!OK(AParcel_setDataPosition(in, start)) || base->extra_at < (int32_t)sizeof(empty_prefix))
+        if (!OK(AParcel_setDataPosition(in, start)))
             return false;
-        struct task_filter filter = {
-            .plain = with_prefix(base->plain, bytes, length),
-            .sample = with_prefix(base->sample, bytes, length),
-            .extra_at = base->extra_at + length - (int32_t)sizeof(empty_prefix),
-            .extra_length = base->extra_length,
-        };
-        bool valid = filter.plain && filter.sample && read_intent(&filter, in, intent);
-        close_filter(&filter);
-        if (valid) {
+        if (read_prefixed(base, in, bytes, length, intent)) {
             route->scoped = i == 1;
             route->target = target;
             return true;
@@ -1116,6 +1124,35 @@ done:
     return result;
 }
 
+// Android 16 writes action (String8), Uri, type and identifier inline.
+// Measure only the bounded prefix here. Rust checks the complete bytes.
+// These addresses carry no grant. The destination and the rest of the
+// Intent still have to match the explicit same-process task template.
+enum { MAX_ACTIVITY_PREFIX = 1120 };
+static int32_t activity_data(const struct package *pkg, const AParcel *in, uint8_t bytes[MAX_ACTIVITY_PREFIX]) {
+    int32_t start = AParcel_getDataPosition(in), action, kind, uri;
+    if (start < 0 || !integer(in, 1) || !OK(AParcel_readInt32(in, &action)) ||
+        (action != -1 && (action < 1 || action > 64)))
+        return 0;
+    int32_t end = 8 + (action == -1 ? 0 : (action + 4) & ~3);
+    if (start > AParcel_getDataSize(in) - end - 16 || !OK(AParcel_setDataPosition(in, start + end)) ||
+        !OK(AParcel_readInt32(in, &kind)) || (kind != 1 && kind != 3) ||
+        !OK(AParcel_readInt32(in, &uri)) || uri < 1 || uri > 1024)
+        return 0;
+    int32_t length = end + 16 + ((uri + 4) & ~3);
+    struct content_key key;
+    if (length > MAX_ACTIVITY_PREFIX || !flat_bytes(in, start, length, bytes) ||
+        !bndroid_activity_data(bytes, (size_t)length, &key))
+        return 0;
+    if ((pkg->catalog.contact_grants & CONTACTS_READ) && !strcmp(key.authority, "com.android.contacts"))
+        return length;
+    for (int i = 0; i < pkg->provider_count; ++i)
+        if (has_authority(&pkg->providers[i], key.authority) &&
+            !disabled(&pkg->catalog, pkg->providers[i].component))
+            return length;
+    return 0;
+}
+
 bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, const AParcel *in,
                          bool startup, struct task_call *call) {
     int32_t tag, type, who, request, flags, profiler, options;
@@ -1123,6 +1160,8 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
         !OK(AParcel_readInt32(in, &tag)) || tag != -1)
         return false;
     int32_t start = AParcel_getDataPosition(in);
+    uint8_t prefix[MAX_ACTIVITY_PREFIX];
+    int32_t length = startup ? 0 : activity_data(pkg, in, prefix);
     int32_t direct = pkg->tasks.count;
     for (int32_t i = 0; i < direct + pkg->catalog.resolution_count; ++i) {
         const struct activity_route *route = i < direct ? NULL : pkg->catalog.resolution[i - direct].route;
@@ -1137,6 +1176,9 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
         bool nested = false;
         if (route) {
             if (!match_intent(&route->launch, in, &route->delivery, &intent))
+                continue;
+        } else if (length) {
+            if (!read_prefixed(&target->filter, in, prefix, length, &intent))
                 continue;
         } else if (!read_intent(&target->filter, in, &intent)) {
             if (!startup || !startup_intent(&target->filter, &pkg->tasks.entry, in, &intent))
@@ -1153,6 +1195,8 @@ bool package_destination(struct package *pkg, AIBinder *app, AIBinder *caller, c
         }
         if (route)
             printf("APK_ACTION_START result=%d\n", request >= 0);
+        else if (length)
+            printf("APK_CONTENT_START result=%d\n", request >= 0);
         *call =
             (struct task_call){.target = target, .request = request, .intent = intent, .nested = nested};
         return true;

@@ -1,4 +1,4 @@
-//! Local ContentObserver routing for Android 16 typed Uri parcels.
+//! Local ContentObserver routing and same-package Activity data on Android 16.
 //! A package can only name one of its installed authorities. The adapter
 //! also permits read-only observation of the static settings authority.
 use crate::android_parcel::Cursor;
@@ -17,7 +17,43 @@ pub struct Key {
 /// fragment. Refuse ambiguous user-qualified authorities and separators.
 pub fn decode(bytes: &[u8]) -> Option<Key> {
     let mut input = Cursor(bytes);
-    if input.word()? != 1 || !matches!(input.word()?, 1 | 3) {
+    if input.word()? != 1 {
+        return None;
+    }
+    uri_body(input.0, false)
+}
+
+/// The typed Intent prefix ends immediately after the null MIME type and
+/// identifier. Uri.writeToParcel has no separate presence word here.
+/// The manager still matches flags, component, extras and caller identity.
+pub fn activity_data(bytes: &[u8]) -> Option<Key> {
+    let mut input = Cursor(bytes);
+    if input.word()? != 1 {
+        return None;
+    }
+    let size = input.word()?;
+    if size != -1 {
+        let len = usize::try_from(size).ok()?;
+        if len > 64
+            || !matches!(
+                input.take(len)?,
+                b"android.intent.action.VIEW" | b"android.intent.action.EDIT"
+            )
+            || input.take(4 - len % 4)?.iter().any(|&b| b != 0)
+        {
+            return None;
+        }
+    }
+    let uri = input.take(input.0.len().checked_sub(8)?)?;
+    if input.word()? != -1 || input.word()? != -1 {
+        return None;
+    }
+    uri_body(uri, true)
+}
+
+fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
+    let mut input = Cursor(bytes);
+    if !matches!(input.word()?, 1 | 3) {
         return None;
     }
     let size = usize::try_from(input.word()?).ok()?;
@@ -29,6 +65,11 @@ pub fn decode(bytes: &[u8]) -> Option<Key> {
         || input.0.iter().any(|&b| b != 0)
         || !raw.iter().all(u8::is_ascii_graphic)
     {
+        return None;
+    }
+    // Observers ignore query and fragment. A delivered Intent preserves
+    // every byte, so accept only a path in the current Activity profile.
+    if activity && raw.iter().any(|&b| matches!(b, b'?' | b'#')) {
         return None;
     }
     let location = raw
@@ -114,6 +155,75 @@ mod tests {
         data.resize((data.len() + 4) & !3, 0);
         data
     }
+    fn intent(action: Option<&str>, uri: &str) -> Vec<u8> {
+        let mut bytes = 1i32.to_le_bytes().to_vec();
+        bytes.extend(action.map_or(-1, |s| s.len() as i32).to_le_bytes());
+        if let Some(value) = action {
+            bytes.extend(value.as_bytes());
+            bytes.resize((bytes.len() + 4) & !3, 0);
+        }
+        bytes.extend(&parcel(uri)[4..]);
+        bytes.extend([0xff; 8]);
+        bytes
+    }
+
+    #[test]
+    fn activity_data_keeps_the_local_authority_and_decoded_path() {
+        let uri = "content://org.example.notes/entry/%31";
+        for action in [
+            None,
+            Some("android.intent.action.VIEW"),
+            Some("android.intent.action.EDIT"),
+        ] {
+            let mut value = intent(action, uri);
+            assert_eq!(
+                activity_data(&value).unwrap(),
+                key("content://org.example.notes/entry/1")
+            );
+            let tag = value.len() - parcel(uri).len() - 4;
+            value[tag] = 1;
+            assert_eq!(activity_data(&value).unwrap(), key(uri));
+            for i in 0..value.len() {
+                assert!(activity_data(&value[..i]).is_none());
+            }
+            value[tag] = 2;
+            assert!(activity_data(&value).is_none());
+        }
+    }
+
+    #[test]
+    fn activity_data_requires_exact_action_uri_and_null_metadata() {
+        let uri = "content://com.android.contacts/contacts/2";
+        let view = Some("android.intent.action.VIEW");
+        for action in [
+            "android.intent.action.SEND",
+            "",
+            "android.intent.action.VIEW\0",
+            "example",
+        ] {
+            assert!(activity_data(&intent(Some(action), uri)).is_none());
+        }
+        for data in [
+            "file:///tmp/card",
+            "content://1@work/2",
+            "content://org/a%2fb",
+            "content://org/2?other",
+            "content://org/2#id",
+            "content://org/..",
+        ] {
+            assert!(activity_data(&intent(view, data)).is_none());
+        }
+        let value = intent(view, uri);
+        for at in [0, 4, 34, 35, value.len() - 8, value.len() - 4] {
+            let mut bad = value.clone();
+            bad[at] ^= 1;
+            assert!(activity_data(&bad).is_none());
+        }
+        let mut long = value;
+        long.extend([0xff; 4]);
+        assert!(activity_data(&long).is_none());
+    }
+
     fn key(uri: &str) -> Key {
         decode(&parcel(uri)).unwrap()
     }

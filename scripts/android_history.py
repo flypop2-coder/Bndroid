@@ -44,6 +44,10 @@ def collect(directory):
                 replay = completion_status(log, "framework-apk", receipt["package"])
                 if replay != row["status"] or receipt.get("capture_error") or receipt.get("full_android_apps") is not False:
                     raise ValueError("incomplete guest run")
+            if row["status"] == PASS and "flow" in row["checks"]:
+                import android_address
+                if android_address.demo_capture(row, receipt):
+                    android_address.verify(row, receipt, log)
             stamp = datetime.fromtimestamp(summary.stat().st_mtime, timezone.utc)
             row["recorded"] = stamp.isoformat(timespec="microseconds")
             row["shots"] = sorted(receipt["screenshots"]) if row["mode"] == "capture" and row["status"] == PASS else []
@@ -99,6 +103,8 @@ def label(row):
         return "首屏前退出"
     if row["status"] != PASS:
         return "未通过"
+    if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
+        return "名片详情与复制"
     if "flow" in checks:
         return "点击与文字核对"
     if {"contact-search", "vcard-import", "temporary-contacts"} <= checks:

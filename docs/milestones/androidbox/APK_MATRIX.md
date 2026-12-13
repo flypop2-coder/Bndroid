@@ -44,7 +44,7 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | Notebook · `org.bndroid.notes` | 8 | 28 / 35 | Convert nihao to 你好, cut, paste, undo, redo, save and read two SQLite revisions. Check rollback, reopen, database integrity and denied socket access without INTERNET. Use 17 additional taps to enter and correct Latin text and digits, select 你好 by touch and dismiss the keyboard. |
 | Counter · `org.bndroid.counter` | 27 | 28 / 36 | Load JNI and assets, update views, open the picker [by action](APK_PREVIEW.md#package-directed-activities) and class, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
 | [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 2 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. Save, clear, switch to two people and restore the total and original headcount. |
-| [Contact card](APK_PREVIEW.md#temporary-address-book) · `org.bndroid.address` | 1 | 30 / 36 | Check a failed batch leaves the address book empty. Add a card, edit the name and number, verify the new and old number lookups, favorite it, search, cancel deletion and then confirm. Verify four change notifications and an empty final list. |
+| [Contact card](APK_PREVIEW.md#temporary-address-book) · `org.bndroid.address` | 2 | 30 / 36 | Check rollback, add and edit a card, verify number lookup, favorite it and search. Open a [detail Activity](APK_PREVIEW.md#local-content-addresses), copy phone and email, return, cancel deletion and then confirm. Check four notifications and an empty final list. |
 
 The bill splitter exercises the signed APKS end to end. Host inspection
 of the version 1 members in a folder, APKS, XAPK and APKM produced the
@@ -52,7 +52,7 @@ same installation digest. Version 2 adds a service, provider and broadcast
 receiver in two different features. See the [archive limits](APK_BINDING.md#single-device-archives)
 before trying a different package.
 
-The gallery contains 72 images. The two contact workflows use separate
+The gallery contains 76 images. The two contact workflows use separate
 databases. The repository example starts empty and checks transactional
 writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
@@ -103,16 +103,16 @@ The guest selects the [archive capacity](APK_BINDING.md#configuration-apks)
 from its actual read-only image size. SDK Contacts uses the larger kernel
 and the other seven apps use the standard one. Both use a 1 MiB initial
 user stack and a verified 40 MiB ART heap ceiling for display sessions.
-The review combines two new contact runs with six earlier captures. A rerun creates new directories.
+The review combines new Contact card and Counter runs with six earlier captures. A rerun creates new directories.
 APKs, disk images, screenshots and guest logs stay local.
 
 | Application | Local run | Install SHA-256 prefix | Locale | Screens | Guest seconds |
 | --- | --- | --- | --- | ---: | ---: |
 | Paint | check.wPZmEN | c1a8d15e2ccd | en-US | 2 | 46.6 |
 | Notebook | check.OzmUOq | 011bb9338297 | en-US | 17 | 70.5 |
-| Counter | check.9jAtOi | fd9427dc900a | en-US | 11 | 109.8 |
+| Counter | check.jLZt6f | fd9427dc900a | en-US | 11 | 119.3 |
 | Clock | check.6n3A0K | 2aba6cf39d51 | zh-CN | 8 | 97.4 |
 | OpenCalc | check.XmvYij | 43b6befd1fec | zh-CN | 5 | 60.7 |
 | Bill splitter | check.sObGw8 | 1313f2d1f165 | zh-CN | 12 | 63.7 |
-| Contact card | check.DxI6Vr | 4b18822d60ec | zh-CN | 11 | 73.9 |
+| Contact card | check.duPMUX | d033b021ceaf | zh-CN | 15 | 86.5 |
 | Google Contacts | check.Fq0BhJ | 2b0d72b6af32 | zh-CN | 6 | 109.2 |

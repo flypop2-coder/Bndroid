@@ -210,6 +210,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Resolve the selected icon through its installed MAIN filters and query plain explicit same-package destinations without granting launch authority.
 - [x] Resolve same-process explicit service, receiver and provider queries through typed Android results. Keep component discovery separate from execution rights.
 - [x] Keep a bounded stack of stopped Activities, deliver results to the immediate caller and restore keyboard focus, selection and state on return.
+- [x] Pass a [local content address](docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses) with scalar extras to an explicit child Activity. Read the saved record, copy fields inside the session and restore the parent.
 - [x] Resolve a [package-directed Activity action](docs/milestones/androidbox/APK_PREVIEW.md#package-directed-activities) from verified default filters, preserve scalar extras and caller identity and reject ambiguous destinations.
 - [ ] Support broader Intent resolution, additional launch modes, multiple tasks and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.

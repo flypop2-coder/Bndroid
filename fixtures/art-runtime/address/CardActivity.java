@@ -55,7 +55,7 @@ public final class CardActivity extends Activity {
             CommonDataKinds.Phone.CONTENT_ITEM_TYPE, CommonDataKinds.Email.CONTENT_ITEM_TYPE};
     private final EditText[] fields = new EditText[3];
     private final long[] ids = new long[3];
-    private TextView person, status, avatar, sample, save, mark, find, remove, cancel;
+    private TextView person, status, avatar, sample, save, mark, find, remove, cancel, details;
     private long contact;
     private String pending;
     private String savedNumber;
@@ -161,6 +161,14 @@ public final class CardActivity extends Activity {
         person.setId(R.id.person);
         status = text(info, "", 0xffb6d8ee, 14, 30, false);
         status.setId(R.id.status);
+        details = new TextView(this);
+        details.setId(R.id.details);
+        details.setText("详情  ›");
+        details.setTextColor(0xffd4eaff);
+        details.setGravity(Gravity.CENTER);
+        details.setTextSize(16);
+        details.setOnClickListener(v -> openDetails());
+        card.addView(details, new LinearLayout.LayoutParams(dp(62), dp(52)));
         text(page, "姓名", GRAY, 14, 37, true);
         fields[0] = input(page, R.id.editor, "请填写姓名", InputType.TYPE_CLASS_TEXT);
         text(page, "电话", GRAY, 14, 37, true);
@@ -202,6 +210,16 @@ public final class CardActivity extends Activity {
         mark.setText(favorite ? "取消收藏" : "收藏");
         remove.setText(confirming ? "确认" : "删除");
         cancel.setVisibility(confirming ? View.VISIBLE : View.INVISIBLE);
+        details.setVisibility(contact == 0 ? View.GONE : View.VISIBLE);
+        details.setEnabled(active && !confirming);
+        details.setAlpha(details.isEnabled() ? 1 : 0.4f);
+    }
+
+    private void openDetails() {
+        if (pending != null || contact == 0 || confirming) return;
+        Uri saved = ContentUris.withAppendedId(Contacts.CONTENT_URI, contact);
+        startActivity(new Intent(Intent.ACTION_VIEW, saved, this, DetailActivity.class)
+                .putExtra("starred", favorite));
     }
 
     private void sample() {

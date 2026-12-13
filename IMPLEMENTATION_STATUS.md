@@ -2,6 +2,35 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Local content addresses and contact details — December 13, 2026
+
+A foreground Activity can pass a [local content address](docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses)
+and scalar extras to an explicit same-process child. The Rust decoder
+accepts path-only Android StringUri and HierarchicalUri representations
+for VIEW, EDIT and an omitted action. The manager uses the current
+provider catalog and grants. The guest run below exercised VIEW. Other
+actions have parser coverage. Cross-application starts, URI grants,
+MIME matching and implicit data resolution remain out of scope.
+
+In `check.duPMUX`, option 12 ran Contact card v2. Its child read the
+saved name, phone, email and favorite state from the provider. It copied
+the number and address separately to the session clipboard and read each
+one back. The editor screenshots before the visit and after the return
+were identical. All 14 taps, four change notifications and the final
+deletion passed. The original Google Contacts detail page has no such
+verified workflow. In `check.jLZt6f`, Counter v27 completed four child
+visits and four results using its original component and action routes.
+
+All 129 bndr-sm tests and 198 host script tests passed, along with
+workspace formatting and host bndr-sm Clippy. The [eight-app review](docs/milestones/androidbox/APK_MATRIX.md)
+combines these two runs with six previous captures on the same Framework
+and launch policy. All temporary images were released. The runs reaped
+242 workers and delivered 364 frames and 72 touch sequences. Across
+2,707,846 Linux calls the guest reports recorded zero unsupported calls
+and zero bad addresses. All 162 gallery links resolved. All 76 images
+loaded and switched at browser widths 430, 1050 and 1440. The history
+index retained 162 APK receipts in 68 groups.
+
 ## Temporary vCards and Android contact search — December 13, 2026
 
 Menu option 14 opens the [SDK Contacts demo](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)

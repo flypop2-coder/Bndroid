@@ -461,6 +461,24 @@ pub unsafe extern "C" fn bndroid_app_text(data: *const u8, size: usize) -> bool 
     android_clip::plain_text(unsafe { core::slice::from_raw_parts(data, size) })
 }
 
+// The adapter isolates a complete Intent prefix without Binder objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_activity_data(
+    data: *const u8,
+    size: usize,
+    output: *mut android_content::Key,
+) -> bool {
+    if data.is_null() || output.is_null() || size > android_content::MAX_URI + 96 {
+        return false;
+    }
+    let bytes = unsafe { core::slice::from_raw_parts(data, size) };
+    if let Some(key) = android_content::activity_data(bytes) {
+        unsafe { output.write(key) };
+        return true;
+    }
+    false
+}
+
 // The adapter supplies a complete, flat Uri and fixed-size key storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bndroid_content_key(

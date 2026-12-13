@@ -17,6 +17,7 @@ struct content {
     struct listener *slots;
 };
 
+bool bndroid_activity_data(const uint8_t *data, size_t size, struct content_key *output);
 bool bndroid_content_key(const uint8_t *data, size_t size, struct content_key *output);
 bool bndroid_content_matches(const struct content_key *registered, const struct content_key *event,
                              bool descendants, bool skip);
