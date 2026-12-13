@@ -3,6 +3,8 @@
 //! creating a cycle or invalidating queued bytes on the opposite side.
 use super::{ERR, HUP, Hub, IN, MAX_OBJECTS, OUT, Object};
 use alloc::collections::VecDeque;
+#[cfg(feature = "apk-tcp")]
+pub mod bridge;
 #[cfg(feature = "apk-runtime")]
 pub mod inet;
 #[cfg(all(test, feature = "apk-runtime"))]
@@ -151,6 +153,10 @@ impl Hub {
         {
             return socket.unconnected_mask();
         }
+        #[cfg(feature = "apk-tcp")]
+        if let Some(link) = s.link() {
+            return self.bridge.mask(link, s);
+        }
         let peer = self.local(s.peer).ok();
         let pipe = s.kind == LocalKind::Pipe;
         let eof = s.shut_read || peer.is_none_or(|p| p.shut_write);
@@ -207,6 +213,10 @@ impl Hub {
             s.shut_write = true;
         }
         let peer = s.peer;
+        #[cfg(feature = "apk-tcp")]
+        if let Some(link) = s.link() {
+            self.bridge.shutdown(link, how);
+        }
         self.notify(id, IN | RDHUP | OUT | HUP);
         self.notify(peer, IN | RDHUP | OUT | HUP);
         Ok(0)
@@ -227,6 +237,10 @@ impl Hub {
         s.require_connected()?;
         if !s.readable() {
             return Err(9);
+        }
+        #[cfg(feature = "apk-tcp")]
+        if let Some(link) = s.link() {
+            return self.bridge.readable(link, s);
         }
         Ok(s.first().is_some()
             || s.shut_read
@@ -275,6 +289,10 @@ impl Hub {
         if s.kind.packet() && length > LOCAL_CAPACITY {
             return Err(90);
         }
+        #[cfg(feature = "apk-tcp")]
+        if let Some(link) = s.link() {
+            return self.bridge.writable(link);
+        }
         let peer = self.local(s.peer).map_err(|_| 32)?;
         if peer.shut_read || s.shut_write {
             return Err(32);
@@ -285,6 +303,12 @@ impl Hub {
     pub fn write_local(&mut self, id: u64, bytes: &[u8]) -> Result<Option<usize>, i64> {
         if !self.local_write_ready(id, bytes.len())? {
             return Ok(None);
+        }
+        #[cfg(feature = "apk-tcp")]
+        if let Some(link) = self.local(id)?.link() {
+            let count = self.bridge.write(link, bytes)?;
+            self.stats.writes += 1;
+            return Ok(Some(count));
         }
         let peer = self.local(id)?.peer;
         let dest = self.local_mut(peer)?;

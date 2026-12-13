@@ -651,8 +651,14 @@ def inspect(folder, *, pending_summary=None):
             if (not re.fullmatch("[0-9a-f]{64}", sources.get(source, ""))
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
-    app_files = None
+    app_files = tcp = None
     if status == "framework-apk-passed":
+        from android_tcp import proof as tcp_proof
+        tcp = tcp_proof(text, package, summary.get("tcp_host"))
+        if tcp:
+            checks.append("TCP mapping")
+            if tcp["host"]["sent"] and tcp["guest"]["received"]:
+                checks.append("TCP exchange")
         from android_checkpoint import proof as checkpoint_proof
         app_files = checkpoint_proof(text, package, summary)
         if app_files:
@@ -660,7 +666,7 @@ def inspect(folder, *, pending_summary=None):
     elif "app_files" in summary:
         raise ValueError("failed session cannot commit files")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+    return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 manager_sha256=manager_digest,
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),

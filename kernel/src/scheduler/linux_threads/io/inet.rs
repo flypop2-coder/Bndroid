@@ -1,4 +1,4 @@
-//! AF_INET/AF_INET6 for a single application. No routes outside its owner.
+//! AF_INET/AF_INET6 for a single application. Routing is opt-in at boot.
 //! As with pipe2, calls hold an open description, never a borrowed descriptor.
 use super::*;
 use poll::inet::{Address, IPV4};
@@ -18,6 +18,59 @@ pub(super) fn socket(r: &[u64; 31]) -> Result<u64, i64> {
     insert(socket, r[1])
 }
 
+fn endpoint(id: u64, r: &[u64; 31]) -> Result<(u16, [u8; 28]), i64> {
+    let family = poll::with(|h| h.tcp_domain(id))?;
+    let minimum = if family == IPV4 { 16 } else { 28 };
+    if !(minimum..=128).contains(&r[2]) {
+        return Err(22);
+    }
+    let mut bytes = [0; 28];
+    runtime::copy_in(r[1], &mut bytes[..minimum as usize])?;
+    Ok((family, bytes))
+}
+
+#[cfg(feature = "apk-tcp")]
+pub(super) fn connect(frame: *mut TrapFrame, r: &[u64; 31], f: FileRef) -> *mut TrapFrame {
+    let saved = signals::restart_deadline(frame, r);
+    let result = (|| {
+        let id = f.poll().ok_or(9)?.id;
+        let (family, bytes) = endpoint(id, r)?;
+        match Address::decode(&bytes, family) {
+            Ok(dest) => {
+                poll::with(|h| h.tcp_connect(id, dest))?;
+                return Ok(None);
+            }
+            Err(101) => {}
+            Err(e) => return Err(e),
+        }
+        let deadline = match saved {
+            Some(value) => value,
+            None => local::timeout(&f, true)?,
+        };
+        if saved.is_none() {
+            poll::with(|h| h.bridge_connect(id, &bytes))?;
+        }
+        if f.flags() & 0x800 != 0 {
+            return Err(115);
+        }
+        Ok(Some(Call {
+            file: Some(f),
+            operation: Operation::Connect,
+            deadline,
+            args: r[..6].try_into().unwrap(),
+            owner: owner(current_running_context()),
+            tid: current_tid() as u32,
+        }))
+    })();
+    match result {
+        Ok(Some(call)) => run(frame, call),
+        result => {
+            wake_ready(crate::arch::aarch64::timer::counter_value());
+            runtime::complete(frame, result.map_or_else(errno, |_| 0))
+        }
+    }
+}
+
 pub(super) fn control(f: FileRef, r: &[u64; 31]) -> Result<u64, i64> {
     if !f.is_tcp() {
         return Err(88);
@@ -25,14 +78,8 @@ pub(super) fn control(f: FileRef, r: &[u64; 31]) -> Result<u64, i64> {
     let id = f.poll().ok_or(9)?.id;
     match r[8] {
         200 | 203 => {
-            let family = poll::with(|h| h.tcp_domain(id))?;
-            let minimum = if family == IPV4 { 16 } else { 28 };
-            if !(minimum..=128).contains(&r[2]) {
-                return Err(22);
-            }
-            let mut bytes = [0; 28];
-            runtime::copy_in(r[1], &mut bytes[..minimum as usize])?;
-            let dest = Address::decode(&bytes[..minimum as usize], family)?;
+            let (family, bytes) = endpoint(id, r)?;
+            let dest = Address::decode(&bytes, family)?;
             poll::with(|h| {
                 if r[8] == 200 {
                     h.tcp_bind(id, dest)

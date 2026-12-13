@@ -19,6 +19,18 @@ def row(run="check.A", **overrides):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_offline_and_tcp_mappings_have_separate_histories(self):
+        policy = dict(address="10.0.2.2", port=8080, target="127.0.0.1:9000")
+        counts = dict(connected=2, sent=398, received=303)
+        online = row("check.mapped", tcp_policy=policy, checks=["TCP mapping", "TCP exchange"],
+                     tcp=dict(policy=policy, guest=counts, host=counts))
+        rows = [online, row("check.old", tcp_policy=policy), row("check.offline"),
+                row("check.other", tcp_policy=dict(policy, target="127.0.0.1:9001"))]
+        self.assertEqual(history.index(rows, [])["latest"], ["check.mapped", "check.offline", "check.other"])
+        html = history.element(online, True)
+        for fragment in ["TCP 双向传输", "10.0.2.2:8080 → 127.0.0.1:9000", "398 B", "303 B"]:
+            self.assertIn(fragment, html)
+
     def test_factory_defaults_are_part_of_the_runtime_profile(self):
         flags = dict(files_sha256="a" * 64, samples=45)
         changed = dict(flags, files_sha256="b" * 64)

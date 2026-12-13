@@ -3,6 +3,8 @@
 #[cfg(feature = "apk-runtime")]
 pub mod inotify;
 mod local;
+#[cfg(feature = "apk-tcp")]
+pub use local::bridge;
 #[cfg(feature = "apk-runtime")]
 pub use local::inet;
 pub mod select;
@@ -98,6 +100,8 @@ impl Event {
     }
 }
 pub struct Hub {
+    #[cfg(feature = "apk-tcp")]
+    bridge: bridge::Bridge,
     entries: Vec<Entry>,
     next: u64,
     notification: u64,
@@ -112,6 +116,8 @@ impl Default for Hub {
 impl Hub {
     pub const fn new() -> Self {
         Self {
+            #[cfg(feature = "apk-tcp")]
+            bridge: bridge::Bridge::new(),
             entries: Vec::new(),
             next: 1,
             notification: 0,
@@ -550,6 +556,8 @@ impl Hub {
     pub fn close(&mut self, id: u64) {
         let Ok(i) = self.index(id) else { return };
         if let Object::Local(endpoint) = self.entries.remove(i).object {
+            #[cfg(feature = "apk-tcp")]
+            self.bridge.close(id);
             self.local_closed(&endpoint);
         }
         for e in &mut self.entries {

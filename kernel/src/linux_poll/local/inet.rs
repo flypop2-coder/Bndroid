@@ -1,5 +1,5 @@
-//! Session-private TCP stream semantics. This module has no host, hardware,
-//! packet or routing interface. Only exact loopback endpoints can be peers.
+//! Process-private listeners only accept exact loopback peers. The optional
+//! bridge handles outbound connections under a separate boot grant.
 use super::{Endpoint, Hub, IN, LOCAL_CAPACITY, LocalKind, OUT, Object, VecDeque};
 
 pub const IPV4: u16 = 2;
@@ -11,6 +11,8 @@ enum Host {
     Any,
     V4,
     V6,
+    #[cfg(feature = "apk-tcp")]
+    Bridge([u8; 4]),
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -62,6 +64,13 @@ impl Address {
             (IPV4, Host::V4) => bytes[4..8].copy_from_slice(&[127, 0, 0, 1]),
             (IPV6, Host::V4) => bytes[18..24].copy_from_slice(&[255, 255, 127, 0, 0, 1]),
             (IPV6, Host::V6) => bytes[23] = 1,
+            #[cfg(feature = "apk-tcp")]
+            (IPV4, Host::Bridge(ip)) => bytes[4..8].copy_from_slice(&ip),
+            #[cfg(feature = "apk-tcp")]
+            (IPV6, Host::Bridge(ip)) => {
+                bytes[18..20].fill(255);
+                bytes[20..24].copy_from_slice(&ip);
+            }
             _ => {}
         }
         (bytes, if domain == IPV4 { 16 } else { 28 })
@@ -83,6 +92,8 @@ pub(super) struct State {
     remote: Option<Address>,
     options: Options,
     backlog: usize,
+    #[cfg(feature = "apk-tcp")]
+    pub(super) link: Option<u64>,
     // A listener owns these hub entries until accept transfers one into
     // a PollFile. No reference back to the listener is retained.
     pub(super) pending: VecDeque<u64>,
@@ -99,6 +110,8 @@ impl State {
             remote: None,
             options: Options::default(),
             backlog: 0,
+            #[cfg(feature = "apk-tcp")]
+            link: None,
             pending: VecDeque::new(),
         }
     }
@@ -106,6 +119,8 @@ impl State {
         (self.local.host == Host::Any || self.local.host == host)
             && match host {
                 Host::Any => true,
+                #[cfg(feature = "apk-tcp")]
+                Host::Bridge(_) => false,
                 Host::V4 => !self.options.v6only,
                 Host::V6 => self.domain == IPV6,
             }
@@ -153,8 +168,36 @@ impl Hub {
     }
     pub fn tcp_address(&self, id: u64, peer: bool) -> Result<([u8; 28], usize), i64> {
         let s = self.inet(id)?;
+        #[cfg(feature = "apk-tcp")]
+        if peer && s.link.is_some() && self.bridge_connected(id) != Ok(true) {
+            return Err(107);
+        }
         let addr = if peer { s.remote.ok_or(107)? } else { s.local };
         Ok(addr.encode(s.domain))
+    }
+    #[cfg(feature = "apk-tcp")]
+    pub(super) fn route(&mut self, id: u64, ip: [u8; 4], port: u16) -> Result<(), i64> {
+        let client = self.inet(id)?;
+        if client.connected() {
+            return Err(106);
+        }
+        if client.backlog != 0 {
+            return Err(22);
+        }
+        if client.local.host != Host::Any || client.options.v6only {
+            return Err(101);
+        }
+        if client.local.port == 0 {
+            self.tcp_bind(id, client.local)?;
+        }
+        let client = self.inet_mut(id)?;
+        client.link = Some(id);
+        client.local.host = Host::Bridge([10, 0, 2, 15]);
+        client.remote = Some(Address {
+            host: Host::Bridge(ip),
+            port,
+        });
+        Ok(())
     }
     pub fn tcp_option(
         &mut self,
@@ -163,6 +206,10 @@ impl Hub {
         option: u64,
         set: Option<i32>,
     ) -> Result<i32, i64> {
+        #[cfg(feature = "apk-tcp")]
+        if set.is_none() && level == 1 && option == 4 && self.inet(id)?.link.is_some() {
+            return self.bridge.take_error(id);
+        }
         let s = self.inet_mut(id)?;
         if set.is_none() {
             let value = match (level, option) {

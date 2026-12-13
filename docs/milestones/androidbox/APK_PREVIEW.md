@@ -11,7 +11,7 @@ The runner saves its receipts, screenshots and logs in a local
 Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
 it from a terminal. Type `?` or run `./Bndroid.command --guide` to read
 the Chinese walkthrough offline. Its menu opens the SDK Paint Activity,
-SDK Clock, SDK Contacts, SQLite notebook, JNI Counter, OpenCalc, 一起算, 临时名片 or a trusted local APK. You can drag an APK
+SDK Clock, SDK Contacts, SQLite notebook, JNI Counter, OpenCalc, 一起算, 临时名片, 本地留言板 or a trusted local APK. You can drag an APK
 path or a [folder of base, feature and configuration APKs](APK_BINDING.md#configuration-apks)
 into the terminal after choosing option 4. It also accepts a
 [single-device APKS, XAPK or APKM](APK_BINDING.md#single-device-archives).
@@ -31,6 +31,7 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --demo clock
 ./Bndroid.command --demo bill
 ./Bndroid.command --demo address
+./Bndroid.command --demo relay
 ./Bndroid.command --demo contacts
 ./Bndroid.command --inspect /path/to/trusted.apk
 ./Bndroid.command --apk /path/to/trusted.apk --capture
@@ -345,6 +346,35 @@ are removed on exit. Screenshots and application logs can retain visible
 or logged contact details. Keep the local evidence private. The SDK
 app's own file picker and export functions are separate from this host
 import path.
+
+## Local message board
+
+Choose 17 or run the first command below. Wait for the signed
+[Android client](../../../fixtures/art-runtime/relay/MessageActivity.java)
+to appear, edit the sample message and press 发送. The server assigns an
+eight-character receipt. Change the draft without sending it, then press
+读回. The dark panel shows the stored message and its receipt. F12 ends
+the guest and the server. Use sample text because screenshots and
+application logs may remain on disk.
+
+```sh
+./Bndroid.command --demo relay
+./Bndroid.command --demo relay --capture
+```
+
+The [launcher](../../../scripts/android_relay.py) creates a temporary
+HTTP service bound to a random local port on 127.0.0.1. The APK uses
+[one TCP mapping](APK_BINDING.md#one-tcp-service) at 10.0.2.2 port 8080.
+No service needs to be installed or started by hand. The service holds
+one UTF-8 message in memory. It stops at the end of the session.
+
+The capture sends 你好，Bndroid, checks the receipt against a random
+value issued for this run, reads the message over a second connection
+and checks the text on the Android screen. The launcher compares the
+HTTP methods, server contents and both TCP byte counts. It saves the
+initial frame, the receipt and the final reply. The offline history
+shows the verified TCP totals. This separate capture does not change
+the default suite.
 
 ## Temporary address book
 
@@ -1122,7 +1152,7 @@ The [private loopback adapter](APK_BINDING.md#process-private-loopback)
 adds IPv4 and IPv6 stream endpoints for applications declaring INTERNET.
 Counter v26 exchanges a byte and a reply over each address family,
 including half-close. Notebook v7 checks permission denial at socket
-creation. The virtual machine remains offline.
+creation. With no [explicit mapping](APK_BINDING.md#one-tcp-service) the virtual machine stays offline.
 
 ## Native library checks
 

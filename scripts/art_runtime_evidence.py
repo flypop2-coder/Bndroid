@@ -749,7 +749,9 @@ def execute(artifacts, mode, timeout, package, files):
         verify_files(artifacts, package)
         kernel_sha256 = digest(Path(command[command.index("-kernel") + 1]).read_bytes())
         print(f"APK_KERNEL sha256={kernel_sha256} policy={package['launch_policy_sha256']}", flush=True)
+    from android_tcp import broker
     with tempfile.TemporaryDirectory(prefix="bndroid-", dir="/tmp") as temporary, \
+            broker(command, Path(temporary), package) as tcp_host, \
             tempfile.NamedTemporaryFile(prefix="bndroid-art-entropy-") as entropy:
         if kernel_sha256:
             # Private path without commas. QEMU reads it only at VM startup.
@@ -847,6 +849,16 @@ def execute(artifacts, mode, timeout, package, files):
         status = "capture-failed"
     if not unchanged and status in (mode + "-passed", "apk-closed-before-frame"):
         status = "disk-modified"
+    if package and status == "framework-apk-passed":
+        from android_tcp import proof as tcp_proof
+        try:
+            result = tcp_proof(text, package, tcp_host)
+            if result:
+                print(f"TCP 转发结束。已连接 {tcp_host['connected']} 次，发送 {tcp_host['sent']} 字节，"
+                      f"接收 {result['guest']['received']} 字节。", flush=True)
+        except (ValueError, KeyError, TypeError) as error:
+            print(f"TCP 转发核对失败。{error}", file=sys.stderr)
+            status = "tcp-bridge-failed"
     summary = {"status": status, "kernel_sha256": kernel_sha256, "elapsed_seconds": round(time.monotonic() - started, 3),
                "acceleration": os.environ.get("BNDROID_ART_ACCEL", "tcg"), "mode": mode, "full_android_apps": False, "disk_unchanged": unchanged,
                "art_frontend_verified": mode == "help" and status == "help-passed",
@@ -944,6 +956,8 @@ def execute(artifacts, mode, timeout, package, files):
                "signals": diagnostic_record(text, "LINUX_SIGNALS_OK"),
                "paging": diagnostic_record(text, "LINUX_PAGING_OK"),
                "runtime": diagnostic_record(text, "BIONIC_DYNAMIC_RUNTIME_OK")}
+    if tcp_host is not None:
+        summary["tcp_host"] = tcp_host
     receipt = artifacts / "summary.json"
     if files and status == "framework-apk-passed":
         # Require the same evidence as a reviewed launch before committing.

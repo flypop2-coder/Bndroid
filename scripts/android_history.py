@@ -77,6 +77,7 @@ def index(rows, skipped):
                                           "framework_sha256", "build", "locale", "timezone")) + (
             row.get("flow_sha256"), (row.get("aconfig") or {}).get("files_sha256"),
             (row.get("app_files") or {}).get("slot"),
+            json.dumps(row.get("tcp_policy"), sort_keys=True),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
         if identity in groups:
@@ -107,6 +108,8 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if "TCP exchange" in checks:
+        return "TCP 双向传输"
     if "typed-input" in checks:
         return "键盘输入与文字核对"
     if "flow" in checks:
@@ -141,6 +144,11 @@ def element(row, latest):
     color = "ok" if checked else "fail"
     brief = " · ".join([row["abi"], mode, f'版本 {row["version"]}'])
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
+    if tcp := row.get("tcp"):
+        policy = tcp["policy"]
+        details += (f" · TCP {policy['address']}:{policy['port']} → {policy['target']}"
+                    f" · 已连接 {tcp['guest']['connected']} 次 · 发送 {tcp['host']['sent']} B"
+                    f" · 接收 {tcp['guest']['received']} B")
     if state := row.get("app_files"):
         details += f" · 本地存档 {state['slot'][:8]} · 已保存 {state['output']['generation']} 次"
     if row.get("temporary_contacts"):

@@ -235,6 +235,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [x] Support anonymous pipes and AF_UNIX socket pairs, readiness, EOF, worker wakeups and Android ParcelFileDescriptor error delivery.
 - [x] Connect Android INTERNET permission decisions to [process-private IPv4 and IPv6 stream sockets](docs/milestones/androidbox/APK_BINDING.md#process-private-loopback). Confirm Java client/server exchange, undeclared permission denial and unreachable external destinations.
+- [x] Allow an authorized APK to reach [one explicit TCP service](docs/milestones/androidbox/APK_BINDING.md#one-tcp-service) through virtio. Check both sides of a [live HTTP exchange](docs/milestones/androidbox/APK_PREVIEW.md#local-message-board) with a temporary loopback server.
 - [x] Bind a verified APK identity to fixed launch permissions at boot so compatible sessions can reuse the kernel across apps. Record the boot identity, launch policy and kernel digests.
 - [x] Support select and pselect through the arm64 pselect6 ABI, including signal masks and remaining-time writeback for pselect6 and ppoll.
 - [ ] Extend readiness to other devices and implement clock-change cancellation, alarm wakeups and native power policy.

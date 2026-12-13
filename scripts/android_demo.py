@@ -47,6 +47,7 @@ HINTS = {
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
     "notes": "保存后点「查找版本」，搜索关键词或留空查看全部，选择结果会替换当前草稿。轻点编辑框或按 F3 打开触摸键盘，点「英」切换中文。F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，可切换大小两组增量。选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
+    "relay": "编辑留言后点击「发送」，再点「读回」从本机临时服务取回。退出后临时服务停止。",
     "apk": "仅限你信任的签名 APK 和分包。依赖其他系统服务的应用可能无法启动。",
 }
 
@@ -138,7 +139,7 @@ def command(name, capture, apk=None, component=None):
     if name in ("paint", "clock", "contacts"):
         return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", name, mode]
     cmd = [ROOT / "scripts/run-android-apk.sh", mode]
-    if name in ("apk", "opencalc", "bill", "address"):
+    if name in ("apk", "opencalc", "bill", "address", "relay"):
         if component:
             cmd += ["--component", component]
         return cmd + ["--", local_path(apk)]
@@ -146,7 +147,7 @@ def command(name, capture, apk=None, component=None):
 
 
 def run(name, env, capture=False, apk=None, component=None):
-    label = REVIEW_CASES[name][0] if name in REVIEW_CASES else "本地 APK"
+    label = REVIEW_CASES[name][0] if name in REVIEW_CASES else ("留言板" if name == "relay" else "本地 APK")
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     profile = env.get("BNDROID_APK_PROFILE")
     if profile:
@@ -204,6 +205,7 @@ def run(name, env, capture=False, apk=None, component=None):
             "qemu-exited": "虚拟机提前关闭，本次未完成正常退出流程。",
             "timeout": "运行超过了时限。",
             "capture-failed": "未取得完整的画面。",
+            "tcp-bridge-failed": "TCP 转发未通过复核，请检查主机目标和应用的网络权限。",
             "checkpoint-failed": "应用存档未通过校验或写入失败。先前的存档已保留。",
             "missing-flow-proof": "未能核对所有点击、输入和预期文字。请检查控件 ID 和当前画面。",
         }.get(failure, "会话未通过完整性检查。")
@@ -233,7 +235,7 @@ def run(name, env, capture=False, apk=None, component=None):
                 print(f"已核对单条搜索结果和清空后的搜索页。查看搜索结果  {(folder / 'filtered.png').as_uri()}")
             if "contact-detail" in row["checks"]:
                 print(f"已核对联系人详情和返回后的列表。查看详情  {(folder / 'detail.png').as_uri()}")
-        if name in ("apk", "opencalc", "bill", "address"):
+        if name in ("apk", "opencalc", "bill", "address", "relay"):
             row = inspect(folder)
             if row and row.get("blocker"):
                 raise ValueError(f"首屏要求 {row['blocker']}，应用无法继续。临时磁盘已释放。")
@@ -324,7 +326,12 @@ def calculator(env, capture):
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
-           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None):
+           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None):
+    if tcp is not None:
+        if name != "apk" or temporary_contacts or vcard is not None:
+            raise ValueError("--tcp 只供本地 APK 使用，不能同时启用临时通讯录。")
+        from android_tcp import mapping
+        policy = mapping(tcp)
     if vcard is not None and name not in ("contacts", "apk"):
         raise ValueError("--vcard 仅适用于原版通讯录或本地 APK。")
     if name == "directory":
@@ -369,6 +376,13 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             if info["issues"] or not info["entries"]:
                 raise ValueError("未找到可直接启动的入口。")
             return
+        if tcp is not None:
+            if "android.permission.INTERNET" not in info["permissions"]:
+                raise ValueError("应用没有声明 INTERNET，无法启用 TCP 转发。")
+            env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+            env["BNDROID_APK_TCP"] = tcp
+            print(f"仅向此应用开放 {policy['address']}:{policy['port']} → {policy['target']}。"
+                  "应用可读写该服务，连接记录会保留在本机。")
         if temporary_contacts:
             if "android.permission.READ_CONTACTS" not in info["permissions"]:
                 raise ValueError("应用没有声明读取联系人权限，无法启用临时通讯录。")
@@ -429,6 +443,9 @@ def run_demo(name, env, capture):
         _, facts = load(SAMPLE)
         env = dict(env, BNDROID_APK_VCARD=str(SAMPLE), BNDROID_APK_VCARD_SHA256=facts["sha256"],
                    BNDROID_APK_CONTACT_SEARCH="1")
+    if name == "relay":
+        from android_relay import launch as relay
+        return relay(ROOT, env, capture, run)
     if name == "opencalc":
         return calculator(env, capture)
     if name == "address":
@@ -485,7 +502,9 @@ Bndroid  ·  Android 应用快速上手
   无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
   --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
   该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
-  当前适合离线应用。联网、相机、GPU 图形和 Google Play 服务尚不可用。
+  默认离线。选 17 可体验本地留言板，使用本机临时 HTTP 服务。
+  给自己的应用加 --tcp 10.0.2.2:8080=127.0.0.1:8080 可访问本机指定服务。
+  应用需声明 INTERNET。仅连接可信服务，不提供通用联网、相机、GPU 或 Google Play 服务。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
 临时数据和复核
@@ -506,7 +525,7 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory", "saved-notes", "saved-apk"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory", "saved-notes", "saved-apk", "relay"]
     while True:
         print("\nBndroid  ·  Android 16 应用\n")
         print("  1  原版画板        鼠标绘画")
@@ -525,6 +544,7 @@ def menu():
         print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
         print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
         print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
+        print(" 17  本地留言板      向临时 HTTP 服务发送留言并读回")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -550,7 +570,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -562,6 +582,7 @@ def main():
     parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
     parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
+    parser.add_argument("--tcp", metavar="IP:PORT[=IP:PORT]", help="只允许本地 APK 访问一个指定 TCP 服务")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
@@ -575,6 +596,8 @@ def main():
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
     if args.vcard is not None and not (args.apk or args.demo == "contacts"):
         parser.error("--vcard 需要 --apk 或 --demo contacts")
+    if args.tcp is not None and not args.apk:
+        parser.error("--tcp 需要 --apk")
     if args.profile is not None and not (args.apk or args.demo):
         parser.error("--profile 需要 --apk 或 --demo")
     if args.temporary_contacts and not args.apk:
@@ -609,7 +632,7 @@ def main():
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
                    flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
                    temporary_contacts=args.temporary_contacts, with_address=args.with_address,
-                   with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile)
+                   with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp)
         else:
             menu()
     except ERRORS as error:

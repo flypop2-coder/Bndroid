@@ -70,6 +70,9 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   if [[ -n "${BNDROID_APK_PROFILE:-}" ]]; then
     FEATURES+=,apk-checkpoint
   fi
+  if [[ -n "${BNDROID_APK_TCP:-}" ]]; then
+    FEATURES+=,apk-tcp
+  fi
   USER_FEATURES+=,apk-runtime
   # Select from the actual USTAR extent, including runtime, libraries, splits
   # and record padding. Keep the normal kernel layout for smaller sessions.

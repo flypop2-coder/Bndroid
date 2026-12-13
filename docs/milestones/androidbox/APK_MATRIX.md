@@ -142,6 +142,17 @@ binaries and two launch policies. The new 320 MiB kernel SHA-256 is
 The new 352 MiB kernel SHA-256 is
 `4d25c3bbfad9bf1edf6802c07c4565afc590b578722a5b3b96d38066a4a1f537`.
 
+## Local HTTP outside the suite
+
+[Message board](APK_PREVIEW.md#local-message-board) v1
+(`org.bndroid.relay`, min SDK 30, target 36) used Android's
+HttpURLConnection over [one explicit TCP mapping](APK_BINDING.md#one-tcp-service).
+Two tablet taps sent a UTF-8 message and read it back. The capture
+checked a fresh server receipt, the returned text, three screenshots
+and matching guest and host byte counts. The test used a temporary
+HTTP server on 127.0.0.1. It did not exercise public Internet services,
+DNS or TLS.
+
 ## Additional packaging check
 
 A localized build of Notebook v7 exercised [indexed APKS selection](APK_BINDING.md#indexed-apks)
@@ -170,7 +181,7 @@ The guest used QEMU with HVF on Apple Silicon, one virtual CPU, 1 GiB
 of RAM and a software-rendered 720 × 1600 display at 320 dpi. Each
 application used an independent temporary disk with an 8 MiB writable
 storage overlay. The default suite discards app files on exit. Local capture files
-survive. The guest has no external network or Google Play services.
+survive. The eight suite guests have no external network or Google Play services.
 [Loopback connections](APK_BINDING.md#process-private-loopback) stay
 inside one authorized process. The suite does not establish general
 IME, GPU, audio, background execution or physical-device support.

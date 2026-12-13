@@ -17,6 +17,8 @@ struct Segment {
 }
 enum Operation {
     Transfer(local::Transfer),
+    #[cfg(feature = "apk-tcp")]
+    Connect,
     #[cfg(feature = "apk-runtime")]
     Accept {
         flags: u64,
@@ -87,6 +89,8 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         200..=205 | 242 => match file(r[0]) {
             Err(err) => Err(err),
             Ok(f) if !f.is_tcp() && r[8] == 203 => return None,
+            #[cfg(feature = "apk-tcp")]
+            Ok(f) if f.is_tcp() && r[8] == 203 => return Some(inet::connect(frame, r, f)),
             Ok(f) if f.is_tcp() && matches!(r[8], 202 | 242) => {
                 return Some(inet::accept(frame, r, f));
             }
@@ -567,6 +571,8 @@ fn ready(call: &Call) -> Result<bool, i64> {
         Operation::Accept { .. } => {
             poll::with(|h| h.tcp_pending(id).map(|pending| pending.is_some()))
         }
+        #[cfg(feature = "apk-tcp")]
+        Operation::Connect => poll::with(|h| h.bridge_connected(id)),
         Operation::Transfer(op) => op.ready(id),
         Operation::Write(value) => poll::with(|h| h.can_write(id, *value)),
         Operation::Poll { .. } | Operation::PollFds { .. } => unreachable!(),
@@ -644,6 +650,19 @@ fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     match &mut call.operation {
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { address, count } => read_inotify(id, *address, *count),
+        #[cfg(feature = "apk-tcp")]
+        Operation::Connect => {
+            if poll::with(|h| h.bridge_connected(id))? {
+                Ok(Some(0))
+            } else if call
+                .deadline
+                .is_some_and(|t| deadline_reached(crate::arch::aarch64::timer::counter_value(), t))
+            {
+                Err(110)
+            } else {
+                Ok(None)
+            }
+        }
         #[cfg(feature = "apk-runtime")]
         Operation::Accept { flags } => inet::accept_ready(
             call.file.as_ref().unwrap(),
@@ -762,6 +781,8 @@ fn suspend(frame: *mut TrapFrame, call: Call) -> *mut TrapFrame {
     block(frame, ThreadState::Waiting)
 }
 pub(super) fn wake_ready(now: u64) {
+    #[cfg(feature = "apk-tcp")]
+    crate::linux_tcp::pump();
     advance_timers();
     for (c, state) in CONTEXTS.iter().enumerate().skip(DYNAMIC_USER_CONTEXT_START) {
         if state.state.load(Ordering::Relaxed) != STATE_WAITING {
@@ -797,6 +818,8 @@ pub(super) fn cancel(c: usize) {
     }
 }
 pub(super) fn evidence() {
+    #[cfg(feature = "apk-tcp")]
+    crate::linux_tcp::evidence();
     assert!((0..CONTEXT_COUNT).all(|c| slot(c).is_none()));
     let s = poll::with(|h| h.stats());
     crate::kprintln!(

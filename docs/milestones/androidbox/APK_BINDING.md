@@ -493,7 +493,9 @@ permission checks. The offline report rechecks those records.
 
 The launcher uses QEMU with no network adapter. A granted application
 can query ConnectivityManager and see the actual disconnected state.
-There are no active networks, external interfaces, routes or proxies.
+There are no active Android networks, external interfaces, routes or proxies.
+The optional [TCP mapping](#one-tcp-service) operates at the socket layer
+and does not register a network with ConnectivityManager.
 TrafficStats counts no external traffic and excludes local streams.
 The app may register up to 16 simultaneous default network callbacks.
 Each listener retains its Binder identities and an Android NetworkRequest
@@ -526,9 +528,9 @@ profile. Each decision lives in the target process's file table. A fresh
 process has no grant until its own binding. Access to network status
 uses ACCESS_NETWORK_STATE independently.
 
-The supported endpoints are 127.0.0.1, ::1 and the IPv4-mapped form
+The default endpoints are 127.0.0.1, ::1 and the IPv4-mapped form
 of 127.0.0.1. An unspecified local bind still accepts only loopback
-connections. Other destinations fail before any external I/O. Server
+connections. Unmapped destinations fail before any external I/O. Server
 lookup requires the exact same process generation. Binder cannot
 transfer these descriptors to another process. The kernel has no DNS
 resolver, UDP endpoint, packet path, host forwarding or external
@@ -555,6 +557,64 @@ address must return ENETUNREACH. Notebook has no INTERNET declaration
 and must receive EACCES at socket creation. The local report checks
 the manager decision, attached application PID, accepted connection
 counts, and all poll resource closures.
+
+## One TCP service
+
+For a trusted application with INTERNET, opt in for one launch. Start
+your own test service on the Mac at 127.0.0.1 port 8080 first. The app
+must connect to 10.0.2.2 port 8080 in this example.
+
+```sh
+./Bndroid.command --apk /path/to/trusted.apk --tcp 10.0.2.2:8080=127.0.0.1:8080
+```
+
+The syntax is `--tcp guest-ip:port=target-ip:port`. Omitting the equals
+sign and the right side uses the same numeric endpoint on both sides.
+Only grant a service the app may fully read and write. The permission
+covers every request on that connection. The launcher does not filter
+URLs, apply encryption or prevent a service from relaying requests.
+Use a disposable test service without sensitive data. Do not expose
+administrative ports. A saved profile can contain data from earlier
+sessions. The launcher rejects temporary contacts and vCards together
+with this option. Logs and reports retain the chosen endpoints and byte
+counts. The guest sees only the guest endpoint.
+
+The launcher checks the manifest and verifies the install before boot.
+The [kernel socket layer](../../../kernel/src/linux_poll/local/bridge.rs)
+also requires the normal manager grant at socket creation. In the
+`apk-tcp` build a six-byte boot record selects a single IPv4 address
+and port. Matching IPv4-mapped IPv6 connects also work on dual-stack
+sockets. Private loopback remains separate. A [virtio console](../../../kernel/src/linux_tcp.rs)
+carries bounded records with stream IDs and no destination field.
+The [host process](../../../scripts/android_tcp.py) connects only to the
+preselected target. QEMU still runs with `-nic none`. Normal launches
+omit this console, policy and helper process.
+
+The private BN1 stream header is 16 bytes. It contains the three ASCII
+bytes BN1, a one-byte kind, a little-endian 64-bit open-description ID
+and a little-endian 32-bit body size. OPEN (1), CONNECTED (2), FIN (5)
+and CLOSE (6) have no body. DATA (3) contains raw stream bytes.
+CREDIT (4) and ERROR (7) carry one little-endian 32-bit window increment
+or Linux errno. The host rejects an OPEN with a payload. The guest
+reassembles split records and ignores late replies to a closed ID.
+Both sides discard the channel on invalid framing. This protocol is
+private to the optional console and adds no Android syscall numbers.
+
+At most eight simultaneous streams can use the mapping. Each direction
+uses a 16 KiB flow-control window and up to 4,080 data bytes per record.
+The bridge implements blocking and nonblocking connection completion,
+poll readiness, SO_ERROR, backpressure, half-close and EOF. The host
+limits connection attempts to ten seconds each. The offline report
+compares the guest's permission, policy, connection and byte counters
+with the host record. Closed sockets may leave data in flight.
+A verified mapping with no traffic does not establish an exchange.
+
+DNS, UDP, inbound host connections, general IP routing and automatic
+service discovery are unavailable. Apps that require an active Android
+network may stay offline. The [message board](APK_PREVIEW.md#local-message-board)
+uses Android's HttpURLConnection and a numeric address. Its
+[network security configuration](../../../fixtures/art-runtime/relay/res/xml/network_security_config.xml)
+permits cleartext HTTP only for 10.0.2.2.
 
 ## Session power and time
 

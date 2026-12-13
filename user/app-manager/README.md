@@ -195,7 +195,10 @@ The package stage sends a separate decision for the normal INTERNET
 permission. After verifying the Looper callback the manager issues
 one [process-local socket decision](../../docs/milestones/androidbox/APK_BINDING.md#process-private-loopback)
 before `bindApplication`. This permits an application's own threads
-to exchange streams without creating an external route.
+to exchange streams. The default build keeps all traffic inside the
+guest. An explicit [TCP mapping](../../docs/milestones/androidbox/APK_BINDING.md#one-tcp-service)
+also requires this grant. The manager cannot add a destination or
+change the endpoint selected by the launcher.
 
 The session exposes its own process identity, a singleton running process
 list, no prior exits and up to 64 manifest ServiceInfo records. No Android

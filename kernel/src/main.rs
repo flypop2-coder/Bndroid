@@ -195,6 +195,8 @@ mod linux_rootfs;
 mod linux_runtime;
 #[cfg(feature = "linux-launch-runtime")]
 mod linux_security;
+#[cfg(feature = "apk-tcp")]
+mod linux_tcp;
 mod log;
 #[cfg(feature = "androidbox-apk-install0")]
 mod package_manager;
@@ -10926,6 +10928,17 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
             input_boot.pointer.map(|boot| boot.base),
         ],
     );
+
+    #[cfg(feature = "apk-tcp")]
+    linux_tcp::init(
+        &virtio_mmio_regions,
+        [
+            input_boot.keyboard.map(|boot| boot.base),
+            input_boot.pointer.map(|boot| boot.base),
+            Some(storage_boot.transport_base),
+        ],
+    )
+    .unwrap_or_else(|error| fatal_boot_error("TCP bridge", error));
 
     let scheduler_info = scheduler::init();
     crate::kprintln!(
@@ -24256,7 +24269,10 @@ struct StorageBootInfo {
     active_blocks: usize,
     capacity_sectors: u64,
     device_read_only: bool,
-    #[cfg(feature = "storage-server-persistent-health-runtime")]
+    #[cfg(any(
+        feature = "storage-server-persistent-health-runtime",
+        feature = "apk-tcp"
+    ))]
     transport_base: usize,
     frames_before: usize,
 }
@@ -24468,7 +24484,10 @@ fn validate_virtio_block_storage(
         active_blocks,
         capacity_sectors,
         device_read_only,
-        #[cfg(feature = "storage-server-persistent-health-runtime")]
+        #[cfg(any(
+            feature = "storage-server-persistent-health-runtime",
+            feature = "apk-tcp"
+        ))]
         transport_base: active_base,
         frames_before,
     }

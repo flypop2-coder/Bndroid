@@ -236,6 +236,8 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
     apk::init(&mut transport, &directory[..length], catalog)?;
     #[cfg(feature = "apk-checkpoint")]
     crate::linux_checkpoint::init(&mut transport, &directory[..length])?;
+    #[cfg(feature = "apk-tcp")]
+    crate::linux_tcp::configure(&mut transport, &directory[..length])?;
     let files = catalog.len();
     READY.store(true, Ordering::Release);
     crate::kprintln!(

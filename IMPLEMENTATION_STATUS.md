@@ -2,6 +2,45 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android HTTP over an optional TCP mapping — December 13, 2026
+
+A trusted APK with INTERNET can use [one selected TCP service](docs/milestones/androidbox/APK_BINDING.md#one-tcp-service).
+The launcher and broker pin the destination. The kernel enforces the
+guest endpoint and the manager's permission decision. The guest has no
+general IP route, DNS, UDP or active Android network. The default build
+omits the transport.
+
+On Apple Silicon with HVF and Android 16, the
+[message board](docs/milestones/androidbox/APK_PREVIEW.md#local-message-board)
+sent a Chinese message to a temporary loopback HTTP service and opened
+a second connection to read it back. The capture checked a server-issued
+receipt, the message text and all three frames. The HttpURLConnection
+client and host recorded two connections, 398 bytes sent by the app,
+303 bytes received and two closes in both `check.u64YaM` and the final
+`check.aazmGU` run. An earlier direct
+Java Socket client exercised a timed connect, a blocking connect and
+output half-close in `check.2c4dbA`.
+
+With no mapping, JNI Counter v29 completed its 13-screen flow in
+`check.XtIUXZ`, including both loopback address families, denial of
+an external connection, singleTop reuse and result delivery. Both
+workflows released their temporary disks. The reports still flag
+unavailable XR configuration. General networking and TLS compatibility
+remain unverified.
+
+```sh
+cargo test -p bndroid-kernel --lib --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint
+cargo clippy -p bndroid-kernel --lib --tests --target aarch64-apple-darwin --features apk-tcp,apk-checkpoint -- -D warnings
+python3 -m unittest discover -s scripts -p 'test_*.py'
+./Bndroid.command --demo relay --capture
+./Bndroid.command --demo counter --capture
+```
+
+The host checks passed 504 kernel tests, strict Clippy and 231 Python
+tests. They include permission and target rejection, a refused connection,
+cancellation before sending OPEN, flow control, half-close, counter
+mismatches and separate history groups for different destinations.
+
 ## Android singleTop delivery — December 13, 2026
 
 A resumed Activity can [receive another Intent in place](docs/milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity)
