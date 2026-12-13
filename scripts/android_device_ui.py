@@ -1,0 +1,436 @@
+"""Display and accessibility checks for the disposable Android emulator.
+
+A launcher Intent that returns successfully is not evidence that the next
+Activity survived, or that any particular app feature worked.
+"""
+from hashlib import sha256
+import re
+import struct
+import time
+import xml.etree.ElementTree as ET
+import zlib
+
+from android_device_apps import HOME, HOME_ACTIVITY, NOTES, PACKAGE, component
+
+
+def foreground(dump):
+    # Prefer a focused dialog to the Activity underneath it. Exclude app
+    # names or strings in other lines from the evidence for a visible app.
+    pattern = rf"(?m)^\s*mCurrentFocus=Window\{{[0-9a-f]+ u0 ({PACKAGE})/(\.?[a-zA-Z0-9_.$]+)\}}"
+    for match in re.finditer(pattern, dump):
+        return match[1], component(match[2], match[1])
+    return None
+
+
+def current(device):
+    return foreground(device.shell("dumpsys", "window", "displays"))
+
+
+def wait_focus(device, package, limit=20):
+    deadline = time.monotonic() + limit
+    previous = None
+    while time.monotonic() < deadline:
+        found = current(device)
+        if found is not None and found == previous and found[0] == package:
+            return found
+        previous = found
+        time.sleep(.36)
+    who = previous[0] if previous else "不可识别的窗口"
+    raise ValueError(f"未能确认 {package} 在前台。当前窗口为 {who}。")
+
+
+def verify_png(data):
+    if len(data) > 8*1024*1024 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("无效的 Android 截图。")
+    offset = 8
+    image = bytearray()
+    channels = 0
+    while offset + 12 <= len(data):
+        size, tag = struct.unpack_from(">I4s", data, offset)
+        end = offset + 8 + size
+        if end + 4 > len(data) or zlib.crc32(data[offset+4:end]) != struct.unpack_from(">I", data, end)[0]:
+            raise ValueError("Android 截图不完整。")
+        part = data[offset+8:end]
+        if tag == b"IHDR":
+            if offset != 8 or size != 13 or struct.unpack_from(">IIB", part) != (720, 1600, 8) \
+                    or part[9] not in (2, 6) or any(part[10:]):
+                raise ValueError("临时设备未使用 720 × 1600 竖屏。")
+            channels = 4 if part[9] == 6 else 3
+        elif tag == b"IDAT":
+            image.extend(part)
+        elif tag == b"IEND" and not size and end + 4 == len(data) and channels and image:
+            decoder = zlib.decompressobj()
+            size = (channels*720+1)*1600
+            try:
+                raw = decoder.decompress(image, size+1)
+            except zlib.error:
+                break
+            if decoder.eof and not decoder.unused_data and len(raw) == size and max(raw[::channels*720+1]) <= 4:
+                return sha256(data).hexdigest()
+            break
+        offset = end + 4
+    raise ValueError("Android 截图无法解码。")
+
+
+def screen(device, folder, report, name, owner=None):
+    before = current(device) if owner else None
+    if owner and (not before or before[0] != owner):
+        raise ValueError(f"截图前 {owner} 已离开前台。")
+    data = device.call("exec-out", "screencap", "-p", binary=True, timeout=20)
+    digest = verify_png(data)
+    if before and before != current(device):
+        raise ValueError("截图时前台活动已变化。")
+    (folder / (name + ".png")).write_bytes(data)
+    report["screens"][name] = dict(sha256=digest, focus="/".join(before) if before else None)
+
+
+def tree(device):
+    path = "/data/local/tmp/bndroid-window.xml"
+    for _ in range(3):
+        # A window transition or late package update can make the first
+        # snapshot unavailable. Never consume a previous dump as current.
+        device.shell("rm", "-f", path)
+        result = device.shell("uiautomator", "dump", path, timeout=22)
+        if path in result:
+            break
+        time.sleep(.5)
+    else:
+        raise ValueError("无法从 Android 读取当前窗口的无障碍控件。")
+    data = device.call("exec-out", "cat", path, binary=True)
+    if len(data) > 3*1024**2 or b"<!DOCTYPE" in data:
+        raise ValueError("Android 窗口结构过大或格式错误。")
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as exc:
+        raise ValueError("Android 窗口结构不完整。") from exc
+    return [node.attrib for node in root.iter("node")]
+
+
+def center(node):
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if match:
+        left, top, right, bottom = map(int, match.groups())
+        if 0 <= left < right <= 720 and 0 <= top < bottom <= 1600:
+            return (left+right)//2, (top+bottom)//2
+    raise ValueError("目标控件不可见。")
+
+
+def locate(nodes, package, *, resource=None, description=None, active=False):
+    matches = [n for n in nodes if n.get("package") == package
+               and (resource is None or n.get("resource-id") == package + ":id/" + resource)
+               and (description is None or n.get("content-desc") == description)
+               and (not active or n.get("enabled") == "true")]
+    if len(matches) != 1:
+        raise ValueError(f"未找到唯一的目标控件  {package} · {resource or description}，匹配了 {len(matches)} 项。")
+    return matches[0]
+
+
+def focus_tap(device, package, **kwargs):
+    node = locate(tree(device), package, active=True, **kwargs)
+    if (current(device) or (None,))[0] != package:
+        raise ValueError("控件所属应用已离开前台，取消输入。")
+    device.shell("input", "tap", *center(node))
+
+
+def start(device, package, activity, *, verify=True):
+    reply = device.shell("am", "start", "-W", "--user", "0", "-a", "android.intent.action.MAIN",
+                         "-c", "android.intent.category.LAUNCHER", "-n", package + "/" + activity, timeout=55)
+    if not re.search(r"^Status: ok\s*$", reply, re.M) or re.search(r"^Error", reply, re.M):
+        raise ValueError(f"Android 未能启动 {package} 的指定 Activity。")
+    # In a visible session some apps immediately open Settings or hand
+    # off to a permission controller. Keep the device available there.
+    if verify:
+        wait_focus(device, package)
+
+
+def select_home(device):
+    entry = HOME + "/" + HOME_ACTIVITY
+    response = device.shell("cmd", "package", "set-home-activity", "--user", "0", entry)
+    if "Success" not in response:
+        raise ValueError("临时设备未接受 Bndroid 桌面。")
+    actual = device.shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                          "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+    if actual.splitlines()[-1:] != [entry]:
+        raise ValueError("默认桌面与本次构建结果不符。")
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    wait_focus(device, HOME, limit=30)
+    time.sleep(1.4)
+
+
+def play(device, folder, report, package, plan, typed):
+    from android_flow import identity
+    values = iter(typed)
+    for index, step in enumerate(plan["steps"], 1):
+        action = step.get("tap") or step.get("type")
+        focus_tap(device, package, resource=action)
+        if "type" in step:
+            time.sleep(.42)
+            if (current(device) or ("",))[0] != package:
+                raise ValueError("输入前应用已离开前台。")
+            device.shell("input", "text", next(values).replace(" ", "%s"))
+        time.sleep(.45)
+        if "expect" in step:
+            expected = step["expect"]
+            node = locate(tree(device), package, resource=expected["id"])
+            if sha256(node.get("text", "").encode()).hexdigest() != expected["sha256"]:
+                raise ValueError(f"第 {index} 步文字与预期不符。")
+        screen(device, folder, report, f"step-{index:02}", package)
+        print(f"已核对第 {index} / {len(plan['steps'])} 步  {action}", flush=True)
+    report.update(flow_sha256=identity(plan), steps=len(plan["steps"]))
+    report["checks"].append("flow")
+
+
+def back_home(device, folder, report):
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    wait_focus(device, HOME)
+    time.sleep(.8)
+    screen(device, folder, report, "returned", HOME)
+    report["checks"].append("returned-home")
+
+
+def enable_keyboard(device):
+    key = HOME + "/org.bndroid.preview.BndroidInput"
+    device.shell("ime", "enable", key)
+    device.shell("ime", "set", key)
+    if device.shell("settings", "get", "secure", "default_input_method") != key:
+        raise ValueError("Android 未能启用 Bndroid 输入法。")
+    device.shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
+
+
+def multilingual(device, folder, report):
+    from android_touch_keys import LANGUAGE_STEPS
+    # The Android navigation inset reduces the keyboard's bottom by 48px.
+    # Reuse all four layouts from the custom display check.
+    focus_tap(device, NOTES, resource="body")
+    time.sleep(.9)
+    screen(device, folder, report, "keyboard", NOTES)
+    for x, y, name in LANGUAGE_STEPS[1:]:
+        if (current(device) or ("",))[0] != NOTES:
+            raise ValueError("已离开随手记，停止输入。")
+        device.shell("input", "tap", x, y-48)
+        time.sleep(.18)
+        if name in ("candidates", "kana", "korean"):
+            screen(device, folder, report, name, NOTES)
+    time.sleep(.55)
+    screen(device, folder, report, "multilingual", NOTES)
+    value = locate(tree(device), NOTES, resource="body").get("text")
+    if value != "Bndroid 16 B1你好日本語한글":
+        raise ValueError("四语键盘输入与预期不符。")
+    print("已核对英文、拼音、假名选词和韩文组合输入。", flush=True)
+    report["checks"].append("multilingual-edit")
+    return value
+
+
+def notes_check(device, folder, report, locale, keyboard=False):
+    # Only run against the built-in Notes demo on a fresh disk. No
+    # third-party permission dialog is accepted by the input driver.
+    title = {"zh-CN": "随手记", "en-US": "Notes", "ja-JP": "メモ", "ko-KR": "메모"}[locale]
+    focus_tap(device, HOME, description=title)
+    wait_focus(device, NOTES)
+    time.sleep(.7)
+    nodes = tree(device)
+    node = locate(nodes, NOTES, resource="body", active=True)
+    if node.get("focused") != "true":
+        focus_tap(device, NOTES, resource="body")
+    device.shell("input", "text", "Bndroid%s16")
+    time.sleep(.55)
+    node = locate(tree(device), NOTES, resource="body")
+    if node.get("text") != "Bndroid 16":
+        raise ValueError("未能读回 Android 文本框中的草稿。")
+    screen(device, folder, report, "draft", NOTES)
+    report["checks"] += ["launcher-tap", "typed"]
+    expected = multilingual(device, folder, report) if keyboard else "Bndroid 16"
+    back_home(device, folder, report)
+    focus_tap(device, HOME, description=title)
+    wait_focus(device, NOTES)
+    node = locate(tree(device), NOTES, resource="body")
+    if node.get("text") != expected:
+        raise ValueError("从系统任务中恢复的草稿不一致。")
+    screen(device, folder, report, "resumed", NOTES)
+    report["checks"].append("draft-restored")
+    device.shell("input", "swipe", 370, 2, 370, 1320, 480)
+    time.sleep(1.25)
+    screen(device, folder, report, "shade")
+    if not any(n.get("package") == "com.android.systemui" for n in tree(device)):
+        raise ValueError("未能确认下拉系统面板。")
+    report["checks"].append("system-shade")
+    device.shell("cmd", "statusbar", "collapse")
+    wait_focus(device, NOTES)
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    wait_focus(device, HOME)
+
+
+def notification_prompt(nodes, owner, title):
+    # Google's PermissionController keeps the platform resource namespace.
+    def find(resource):
+        valid = {"com.android.permissioncontroller:id/" + resource, owner + ":id/" + resource}
+        matches = [n for n in nodes if n.get("package") == owner and n.get("resource-id") in valid]
+        if len(matches) != 1:
+            ids = sorted({n.get("resource-id", "") for n in nodes if n.get("package") == owner})
+            raise ValueError("无法核对临时系统的通知权限窗口  " + " ".join(ids)[:360])
+        return matches[0]
+    if owner not in ("com.google.android.permissioncontroller", "com.android.permissioncontroller"):
+        raise ValueError("未识别的系统权限控制器。")
+    dialog = find("permission_message")
+    accept = find("permission_allow_button")
+    if title not in dialog.get("text", "") or accept.get("enabled") != "true":
+        raise ValueError("未能确认权限请求来自内置随手记。")
+    return center(accept)
+
+
+def save_and_find(device, folder, report, locale, expected):
+    print("正在核对随手记的本地通知和历史记录。", flush=True)
+    focus_tap(device, NOTES, resource="save")
+    controller = "com.google.android.permissioncontroller"
+    owner, activity = wait_focus(device, controller)
+    if not activity.endswith(".GrantPermissionsActivity"):
+        raise ValueError("遇到未识别的 Android 权限界面。")
+    # The only runtime permission of the freshly built editor is
+    # POST_NOTIFICATIONS. Never take this path for an external application.
+    names = {"zh-CN": "随手记", "en-US": "Notes", "ja-JP": "メモ", "ko-KR": "메모"}
+    prompt = tree(device)
+    accept = notification_prompt(prompt, owner, names[locale])
+    if current(device) != (owner, activity):
+        raise ValueError("权限窗口已改变。")
+    device.shell("input", "tap", *accept)
+    wait_focus(device, NOTES)
+    focus_tap(device, NOTES, resource="find_versions")
+    time.sleep(.9)
+    if current(device) != (NOTES, NOTES+".VersionSearchActivity"):
+        raise ValueError("未进入版本搜索页。")
+    fields = [node for node in tree(device) if node.get("package") == NOTES
+              and node.get("class") == "android.widget.EditText" and node.get("focused") == "true"]
+    if len(fields) != 1:
+        raise ValueError("未识别到版本搜索框。")
+    device.shell("input", "text", "bnd")
+    focus_tap(device, NOTES, resource="search_versions")
+    time.sleep(.9)
+    matches = [node for node in tree(device) if node.get("package") == NOTES and node.get("text") == expected
+               and node.get("class") == "android.widget.TextView"]
+    if len(matches) != 1 or current(device) != (NOTES, NOTES+".VersionSearchActivity"):
+        raise ValueError("未能从搜索结果核对保存的文本。")
+    screen(device, folder, report, "history", NOTES)
+    device.shell("input", "tap", *center(matches[0]))
+    wait_focus(device, NOTES)
+    if locate(tree(device), NOTES, resource="body").get("text") != expected:
+        raise ValueError("历史版本读回失败。")
+    report["checks"].append("revision-search")
+    device.shell("input", "swipe", 366, 3, 366, 1374, 420)
+    time.sleep(1.2)
+    messages = {"zh-CN": "第 1 版已保存", "en-US": "Version 1 saved",
+                "ja-JP": "バージョン 1 を保存しました", "ko-KR": "버전 1 저장됨"}
+    notices = [n for n in tree(device) if n.get("package") == "com.android.systemui"
+               and n.get("resource-id") == "android:id/text" and n.get("text") == messages[locale]]
+    if len(notices) != 1:
+        raise ValueError("未能核对系统通知中心的版本提示。")
+    screen(device, folder, report, "notification")
+    device.shell("input", "tap", *center(notices[0]))
+    wait_focus(device, NOTES)
+    if locate(tree(device), NOTES, resource="body").get("text") != expected:
+        raise ValueError("点击通知后未能恢复已保存的版本。")
+    report["checks"] += ["save-notification", "notification-open"]
+
+
+def swipe_and_hold(device):
+    # The gesture classifier requires a deceleration and pause. A single
+    # constant-speed "input swipe" can settle back into the current app.
+    instructions = ["input motionevent DOWN 360 1592"]
+    instructions.extend("input motionevent MOVE 360 " + str(y) for y in (1480, 1280, 1090, 950, 889, 882, 881))
+    instructions.extend(["sleep 0.75", "input motionevent MOVE 360 880", "input motionevent UP 360 880"])
+    device.call("shell", " && ".join(instructions), timeout=12)
+
+
+def gestures(device, folder, report, locale):
+    """Run only after the fresh-device Notes check. Every input stays in this temporary guest."""
+    words = {
+        "zh-CN": ("随手记", "应用库", "壁纸", "海湾", "语言", "搜索应用"),
+        "en-US": ("Notes", "App Library", "Wallpaper", "Cove", "Language", "Search apps"),
+        "ja-JP": ("メモ", "アプリ一覧", "壁紙", "入り江", "言語", "アプリを検索"),
+        "ko-KR": ("메모", "앱 보관함", "배경화면", "해변", "언어", "앱 검색"),
+    }
+    notes, library, wall, coast, language, search = words[locale]
+
+    def tap_text(value):
+        rows = [node for node in tree(device) if node.get("package") == HOME and node.get("text") == value]
+        if len(rows) != 1 or (current(device) or ("",))[0] != HOME:
+            raise ValueError("无法确认桌面文字控件 " + value)
+        device.shell("input", "tap", *center(rows[0]))
+        time.sleep(.5)
+
+    def back():
+        device.shell("input", "swipe", 1, 766, 446, 785, 350)
+        time.sleep(.85)
+
+    print("正在核对桌面搜索与侧滑返回。", flush=True)
+    focus_tap(device, HOME, description=library)
+    time.sleep(.6)
+    screen(device, folder, report, "library", HOME)
+    tap_text(search)
+    device.shell("input", "text", "bndroid")
+    time.sleep(.6)
+    screen(device, folder, report, "search", HOME)
+    nodes = tree(device)
+    locate(nodes, HOME, description=notes)
+    if not any(node.get("text") == "bndroid" and node.get("focused") == "true"
+               and node.get("package") == HOME for node in nodes):
+        raise ValueError("未能核对搜索内容。")
+    focus_tap(device, HOME, description=notes)
+    wait_focus(device, NOTES)
+    if not locate(tree(device), NOTES, resource="body").get("text", "").startswith("Bndroid 16"):
+        raise ValueError("从搜索打开的任务未保留草稿。")
+    report["checks"].append("library-search")
+    # BACK can hide the IME first. Return using the actual screen edge.
+    back()
+    if (current(device) or ("",))[0] == NOTES:
+        back()
+    wait_focus(device, HOME)
+    report["checks"].append("edge-back")
+    print("正在核对语言切换和壁纸。", flush=True)
+    focus_tap(device, HOME, description=language)
+    time.sleep(.5)
+    screen(device, folder, report, "languages", HOME)
+    other = "ko-KR" if locale != "ko-KR" else "ja-JP"
+    labels = dict(zip(("en-US", "zh-CN", "ja-JP", "ko-KR"), ("English", "简体中文", "日本語", "한국어")))
+    tap_text(labels[other])
+    focus_tap(device, HOME, description=words[other][4])
+    tap_text(labels[locale])
+    focus_tap(device, HOME, description=wall)
+    time.sleep(.55)
+    screen(device, folder, report, "wallpapers", HOME)
+    focus_tap(device, HOME, description=coast)
+    time.sleep(1.75)
+    screen(device, folder, report, "coast", HOME)
+    focus_tap(device, HOME, description=wall)
+    choices = tree(device)
+    if locate(choices, HOME, description=coast).get("selected") != "true":
+        raise ValueError("未能核对选中的壁纸。")
+    back()
+    focus_tap(device, HOME, description=notes)
+    wait_focus(device, NOTES)
+    report["checks"] += ["home-language", "wallpaper"]
+    print("正在核对底部上滑和最近任务。", flush=True)
+    swipe_and_hold(device)
+    time.sleep(1.35)
+    front = current(device)
+    launcher = {"com.google.android.apps.nexuslauncher", "com.android.launcher3", "com.android.systemui"}
+    if not front or front[0] not in launcher or "Recents" not in front[1]:
+        raise ValueError("未能确认底部上滑已进入 Android 最近任务。")
+    overview = tree(device)
+    cards = [n for n in overview if n.get("package") == front[0] and
+             n.get("resource-id", "").split("/")[-1] in ("snapshot", "task_thumbnail")
+             and n.get("content-desc") == notes]
+    if len(cards) != 1:
+        raise ValueError("未能确认随手记任务卡片。")
+    screen(device, folder, report, "overview", front[0])
+    device.shell("input", "tap", *center(cards[0]))
+    wait_focus(device, NOTES)
+    expected = "Bndroid 16 B1你好日本語한글" if "multilingual-edit" in report["checks"] else "Bndroid 16"
+    if locate(tree(device), NOTES, resource="body").get("text") != expected:
+        raise ValueError("从最近任务恢复时草稿内容不符。")
+    screen(device, folder, report, "overview-restored", NOTES)
+    report["checks"] += ["gesture-overview", "resumed-from-overview"]
+    save_and_find(device, folder, report, locale, expected)
+    device.shell("input", "swipe", 360, 1594, 363, 482, 170)
+    wait_focus(device, HOME)
+    screen(device, folder, report, "gesture-home", HOME)
+    report["checks"].append("gesture-home")

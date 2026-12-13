@@ -29,9 +29,18 @@ public final class NoteActivity extends Activity {
     private int edits;
     private ClipCheck clips;
     private SaveAlerts alerts;
+    private int pendingNotice;
     private android.widget.ImageView attachment;
     private android.net.Uri previousPicture;
     private int incoming;
+
+    static void systemBars(Activity activity) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        android.view.WindowInsetsController controller = activity.getWindow().getInsetsController();
+        int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (controller != null) controller.setSystemBarsAppearance(mask, mask);
+    }
 
     @android.annotation.TargetApi(30)
     private void followKeyboard() {
@@ -87,7 +96,9 @@ public final class NoteActivity extends Activity {
             }
         }
         setContentView(R.layout.note);
+        if (BuildConfig.SDK_DEVICE) systemBars(this);
         body = findViewById(R.id.body);
+        if (BuildConfig.SDK_DEVICE) body.setHint(R.string.system_hint);
         attachment = findViewById(R.id.attachment);
         attachment.setOnClickListener(v -> {
             attachment.setImageDrawable(null);
@@ -179,7 +190,7 @@ public final class NoteActivity extends Activity {
                 return;
             }
         }
-        if (BuildConfig.PERSISTENT && saved == null && getDatabasePath("notebook.db").isFile()) {
+        if ((BuildConfig.PERSISTENT || BuildConfig.SDK_DEVICE) && saved == null && getDatabasePath("notebook.db").isFile()) {
             transact(null, 0);
         }
     }
@@ -536,7 +547,30 @@ public final class NoteActivity extends Activity {
         if (wrote) savedNotice(number);
     }
 
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (BuildConfig.SDK_DEVICE && request == 73 && pendingNotice > 0) {
+            int revision = pendingNotice;
+            pendingNotice = 0;
+            savedNotice(revision);
+        }
+    }
+
     private void savedNotice(int revision) {
+        if (BuildConfig.SDK_DEVICE && android.os.Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                if (getSystemService(NotificationManager.class).areNotificationsEnabled()) {
+                    SaveAlerts.notifyDevice(this, revision);
+                    return;
+                }
+            } else if (!getPreferences(MODE_PRIVATE).getBoolean("asked", false)) {
+                getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply();
+                pendingNotice = revision;
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 73);
+                return;
+            }
+        }
         if (alerts != null) {
             alerts.update(revision);
             return;

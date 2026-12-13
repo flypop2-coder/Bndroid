@@ -6,6 +6,41 @@ The repository contains a custom AArch64 kernel, supervised services, storage an
 
 The current system is a QEMU research prototype. General-purpose APK compatibility, a complete Android runtime, and production support for physical phones remain future work.
 
+## Choose a runtime
+
+| Launch | Runtime | Best for |
+| --- | --- | --- |
+| `./Bndroid.command --apk /path/to/app.apk` | Custom AArch64 kernel in QEMU | [AndroidBox and Framework compatibility](docs/milestones/androidbox/APK_PREVIEW.md) |
+| `./Bndroid.command --android` | Bndroid Home on a temporary Android 16 SDK device | [Installed apps and system services](docs/milestones/androidbox/ANDROID_SDK.md) |
+| `./Bndroid.command --demo desktop` | Offline Bndroid desktop | [Standalone phone interface](docs/DEMO.md) |
+
+For the SDK device, choose **30** and press Enter for Home or drop a
+trusted local APK at the prompt. Command-line users can also install
+several apps in one session.
+
+```sh
+./Bndroid.command --android --locale zh-CN --bndroid-keyboard
+./Bndroid.command --android --apk /path/to/app.apk --install /path/to/companion.apk
+./Bndroid.command --android --locale en-US --capture --check-home
+```
+
+The SDK device uses Android's own package and task managers, system
+settings and notification shade. The desktop includes an app library,
+search, wallpapers, four languages and a dock. Applications live on a
+temporary disk. Close the emulator to finish. Installation starts with
+Wi-Fi and mobile data disabled unless `--online` is requested. The
+[device guide](docs/milestones/androidbox/ANDROID_SDK.md) covers
+requirements, data handling, capture records and unsupported cases.
+The default `--apk` path stays on the custom kernel. Each runtime has
+its own report.
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-sdk-home.png" alt="Bndroid Home with three installed APKs">
+  <img width="23%" src="docs/assets/bndroid-sdk-library.png" alt="Android app library and search">
+  <img width="23%" src="docs/assets/bndroid-sdk-coast.png" alt="Installed apps over the cove wallpaper">
+  <img width="23%" src="docs/assets/bndroid-sdk-overview.png" alt="Android Recents with the active Notes task">
+</p>
+
 ## Try the phone interface
 
 <p>

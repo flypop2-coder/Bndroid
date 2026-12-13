@@ -118,6 +118,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Add a separately selectable [Android 16 SDK device](docs/milestones/androidbox/ANDROID_SDK.md) with Bndroid Home, trusted APK installation, a multilingual keyboard and independent evidence.
+
 - [x] Implement a four-language Android Home and controls with live clock and calendar icons, wallpaper selection, brightness, display cover and Android system-bar insets.
 - [x] Browse two stopped Android tasks by touch, redact protected previews, switch directly along the handle and recover the original editor and counter state.
 - [ ] Restore or relaunch tasks after process death. Extend accessibility, focus navigation and measured motion latency to the Android shell.

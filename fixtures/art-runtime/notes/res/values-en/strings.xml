@@ -4,6 +4,7 @@
     <string name="title">Notes</string>
     <string name="persisted">Last 20 versions · Saved on normal exit</string>
     <string name="session">Last 20 versions · Cleared on exit</string>
+    <string name="system_hint">Start a new note…</string>
     <string name="hint">Tap to type · F3 Keyboard · F2 中文 / F4 日本語 / F5 한국어</string>
     <string name="save">Save</string>
     <string name="clear">Clear</string>

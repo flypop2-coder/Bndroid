@@ -14,7 +14,18 @@ as you change languages, switch tasks or adjust brightness.
 | [DeskIcons.java](../../../user/app-manager/preview/DeskIcons.java) | Live clock hands and date, language globe, lock and controls |
 | [TaskHome.java](../../../user/app-manager/preview/TaskHome.java) | APK drawables and fallback artwork |
 
-The capture gallery uses the pixels of QEMU's software display. The
+The [SDK desktop](../../../user/android-home/LaunchTarget.java) renders
+Android launcher activities, including adaptive icon layers. The local
+[Notes](../../../fixtures/art-runtime/notes/res/drawable/notebook.xml),
+[Counter](../../../fixtures/art-runtime/app/res/drawable/counter.xml),
+[bill](../../../fixtures/art-runtime/bill/base/res/drawable/bill.xml),
+[contact card](../../../fixtures/art-runtime/address/res/drawable/cards.xml)
+and [message board](../../../fixtures/art-runtime/relay/res/drawable/message.xml)
+APKs each have their own vector drawable. The system can also show these
+icons in task cards. The [SDK gallery](ANDROID_SDK.md) uses unedited
+Android display captures.
+
+The custom kernel gallery uses the pixels of QEMU's software display. The
 wallpaper itself contains no controls. The new coast scene was generated
 with the built-in `image_gen` tool, then encoded with FFmpeg for the guest.
 The generation prompt was

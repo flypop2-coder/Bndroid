@@ -1,0 +1,448 @@
+package org.bndroid.preview;
+
+import android.app.Activity;
+import android.app.ActivityOptions;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.LauncherApps;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Process;
+import android.os.UserHandle;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
+import android.window.OnBackInvokedDispatcher;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Home role for a single temporary SDK device. Android owns system bars, tasks and application processes. */
+public final class HomeActivity extends Activity {
+    final DeskIcons icons = new DeskIcons();
+    final ExecutorService worker = Executors.newSingleThreadExecutor();
+    Bitmap atlas;
+    SharedPreferences prefs;
+    PreviewLanguage language;
+    LauncherApps launcher;
+    Wallpaper wall;
+    FrameLayout root;
+    Desktop desktop;
+    HomeSheet panel;
+    List<LaunchTarget> applications = Collections.emptyList();
+    private int revision;
+    private boolean active;
+    private int top, bottom, ime;
+    private final Runnable reload = () -> refresh();
+    private final LauncherApps.Callback changes = new LauncherApps.Callback() {
+        @Override public void onPackageAdded(String name, UserHandle who) { changed(); }
+        @Override public void onPackageRemoved(String name, UserHandle who) { changed(); }
+        @Override public void onPackageChanged(String name, UserHandle who) { changed(); }
+        @Override public void onPackagesAvailable(String[] names, UserHandle who, boolean replacing) { changed(); }
+        @Override public void onPackagesUnavailable(String[] names, UserHandle who, boolean replacing) { changed(); }
+        private void changed() {
+            root.removeCallbacks(reload);
+            root.postDelayed(reload, 360);
+        }
+    };
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().setStatusBarContrastEnforced(false);
+        launcher = getSystemService(LauncherApps.class);
+        prefs = getSharedPreferences("home", MODE_PRIVATE);
+        language = new PreviewLanguage(prefs.getString("language",
+                getResources().getConfiguration().getLocales().get(0).toLanguageTag()));
+        atlas = Wallpaper.image(this, "launcher_icons.png");
+        root = new FrameLayout(this);
+        wall = new Wallpaper(this, worker);
+        root.addView(wall);
+        int current = prefs.getInt("wall", 0);
+        wall.select(current, prefs.getInt("published", -1) != current);
+        desktop = new Desktop();
+        root.addView(desktop);
+        root.setOnApplyWindowInsetsListener((view, bars) -> {
+            android.graphics.Insets areas = bars.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout());
+            top = areas.top;
+            bottom = areas.bottom;
+            ime = bars.getInsets(WindowInsets.Type.ime()).bottom;
+            desktop.setPadding(0, top, 0, bottom);
+            if (panel != null) panel.insets(top, Math.max(ime, bottom));
+            return bars;
+        });
+        setContentView(root);
+        launcher.registerCallback(changes);
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                () -> { if (panel != null) dismiss(true); else desktop.first(); });
+        refresh();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        active = true;
+        desktop.animate().alpha(1f).scaleX(1).scaleY(1).setDuration(225).start();
+    }
+
+    @Override protected void onPause() {
+        active = false;
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        ++revision;
+        launcher.unregisterCallback(changes);
+        root.removeCallbacks(reload);
+        worker.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (panel != null) dismiss(false);
+        else if (active) desktop.first();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
+                if (panel != null) dismiss(true); else desktop.first();
+                return true;
+            }
+            if (event.getKeyCode() == KeyEvent.KEYCODE_SEARCH ||
+                (event.isCtrlPressed() && event.getKeyCode() == KeyEvent.KEYCODE_F)) {
+                show(LaunchTarget.LIBRARY, true);
+                return true;
+            }
+            if (panel == null && event.getKeyCode() == KeyEvent.KEYCODE_PAGE_DOWN) {
+                desktop.page(1);
+                return true;
+            }
+            if (panel == null && event.getKeyCode() == KeyEvent.KEYCODE_PAGE_UP) {
+                desktop.page(-1);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    void refresh() {
+        int token = ++revision;
+        final PreviewLanguage pref = new PreviewLanguage(language.locale.toLanguageTag());
+        worker.execute(() -> {
+            List<LaunchTarget> items = LaunchTarget.query(launcher, pref);
+            root.post(() -> {
+                if (token != revision || isDestroyed()) return;
+                applications = items;
+                desktop.update();
+                if (panel != null && panel.kind == LaunchTarget.LIBRARY) panel.filter();
+            });
+        });
+    }
+
+    String t(String en, String zh, String ja, String ko) { return language.text(en, zh, ja, ko); }
+    int px(float dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
+
+    TextView text(String line, int size) {
+        TextView label = new TextView(this);
+        label.setText(line);
+        label.setTextColor(Color.WHITE);
+        label.setGravity(Gravity.CENTER);
+        label.setTextSize(size);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return label;
+    }
+
+    GradientDrawable surface(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(px(radius));
+        d.setStroke(1, 0x49ffffff);
+        return d;
+    }
+
+    void open(LaunchTarget target, View button) {
+        if (target.component == null) {
+            show(target.kind, false);
+            return;
+        }
+        try {
+            ActivityOptions options = ActivityOptions.makeScaleUpAnimation(button, 0, 0, button.getWidth(), button.getHeight());
+            launcher.startMainActivity(target.component, Process.myUserHandle(), null, options.toBundle());
+            if (panel != null) dismiss(false);
+        } catch (RuntimeException failure) {
+            unavailable();
+        }
+    }
+
+    boolean details(LaunchTarget target, View button) {
+        try {
+            launcher.startAppDetailsActivity(target.component, Process.myUserHandle(), null, null);
+        } catch (RuntimeException failure) {
+            unavailable();
+        }
+        return true;
+    }
+
+    private void unavailable() {
+        Toast.makeText(this, t("App unavailable", "无法打开应用", "アプリを開けません", "앱을 열 수 없습니다"),
+                Toast.LENGTH_SHORT).show();
+        refresh();
+    }
+
+    void setLanguage(int index) {
+        language.select(index);
+        prefs.edit().putString("language", language.locale.toLanguageTag()).apply();
+        dismiss(true);
+        desktop.update();
+        refresh();
+    }
+
+    void setWall(int index) {
+        prefs.edit().putInt("wall", index).apply();
+        wall.select(index, true);
+        desktop.invalidateDock();
+        dismiss(true);
+    }
+
+    void show(int kind, boolean keyboard) {
+        if (panel != null) dismiss(false);
+        panel = new HomeSheet(this, kind);
+        panel.insets(top, Math.max(bottom, ime));
+        root.addView(panel);
+        panel.appear(keyboard);
+        desktop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        desktop.setVisibility(View.INVISIBLE);
+    }
+
+    void dismiss(boolean animate) {
+        if (panel == null) return;
+        HomeSheet old = panel;
+        panel = null;
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
+        desktop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        desktop.setVisibility(View.VISIBLE);
+        if (!animate) root.removeView(old);
+        else old.animate().alpha(0).translationY(px(22)).setDuration(165).withEndAction(() -> root.removeView(old)).start();
+    }
+
+    /** A fixed hero and dock leave the centre of the wallpaper unobstructed. */
+    private final class Desktop extends ViewGroup {
+        private final ArrayList<LaunchTarget> pinned = new ArrayList<>();
+        private View time, date, glass, dock, search, tools, pages, dots;
+        private int current;
+        private float startX, startY;
+        private boolean swiping;
+
+        Desktop() {
+            super(HomeActivity.this);
+            setClipChildren(false);
+            setOnLongClickListener(v -> { show(LaunchTarget.WALL, false); return true; });
+        }
+
+        private TextClock clock(String pattern, int size, boolean light) {
+            // TextClock uses the app context's current resource locale.
+            android.content.res.Configuration config = new android.content.res.Configuration(getResources().getConfiguration());
+            config.setLocale(language.locale);
+            TextClock label = new TextClock(createConfigurationContext(config));
+            label.setFormat12Hour(pattern);
+            label.setFormat24Hour(pattern);
+            label.setTextSize(size);
+            label.setTextColor(Color.WHITE);
+            label.setShadowLayer(px(5), 0, px(1), 0x44031236);
+            label.setGravity(Gravity.CENTER);
+            label.setIncludeFontPadding(false);
+            label.setTypeface(Typeface.create(light ? "sans-serif-light" : "sans-serif-medium", Typeface.NORMAL));
+            if (light) label.setLetterSpacing(-.034f);
+            return label;
+        }
+
+        void update() {
+            removeAllViews();
+            time = clock("HH:mm", 58, true);
+            date = clock(android.text.format.DateFormat.getBestDateTimePattern(language.locale, "MMMMEEEEd"), 16, false);
+            addView(time);
+            addView(date);
+            List<LaunchTarget> grid = new ArrayList<>();
+            List<LaunchTarget> favorites = new ArrayList<>();
+            LaunchTarget calendar = LaunchTarget.find(applications, LaunchTarget.CALENDAR);
+            LaunchTarget timer = LaunchTarget.find(applications, LaunchTarget.CLOCK);
+            if (calendar != null) {
+                grid.add(calendar);
+                date.setOnClickListener(v -> open(calendar, v));
+            }
+            if (timer != null) {
+                grid.add(timer);
+                time.setOnClickListener(v -> open(timer, v));
+            }
+            grid.add(new LaunchTarget(LaunchTarget.WALL, t("Wallpaper", "壁纸", "壁紙", "배경화면")));
+            grid.add(new LaunchTarget(LaunchTarget.LANGUAGE, t("Language", "语言", "言語", "언어")));
+            String library = t("App Library", "应用库", "アプリ一覧", "앱 보관함");
+            LaunchTarget notes = LaunchTarget.find(applications, LaunchTarget.NOTES);
+            LaunchTarget files = LaunchTarget.find(applications, LaunchTarget.FILES);
+            LaunchTarget settings = LaunchTarget.find(applications, LaunchTarget.SETTINGS);
+            if (notes != null) favorites.add(notes);
+            if (files != null) favorites.add(files);
+            favorites.add(new LaunchTarget(LaunchTarget.LIBRARY, library));
+            if (settings != null) favorites.add(settings);
+            pinned.clear();
+            for (String packageName : Installed.PINNED) {
+                LaunchTarget app = LaunchTarget.find(applications, packageName);
+                if (app != null && !favorites.contains(app) && !grid.contains(app)) pinned.add(app);
+            }
+            if (pinned.isEmpty()) {
+                for (String group : new String[]{"com.google.android.calculator", "com.android.calculator",
+                        "com.google.android.contacts", "com.google.android.apps.photos", "com.google.android.dialer",
+                        "com.google.android.apps.messaging"}) {
+                    LaunchTarget app = LaunchTarget.find(applications, group);
+                    if (app != null) pinned.add(app);
+                    if (pinned.size() == 4) break;
+                }
+            }
+            current = Math.min(current, Math.max(0, (pinned.size() - 1)/4));
+            tools = row(grid, false);
+            addView(tools);
+            pages = currentRow();
+            addView(pages);
+            dots = indicators();
+            addView(dots);
+            TextView finder = text("  " + t("Search", "搜索", "検索", "검색"), 13);
+            finder.setPadding(px(15), 0, px(15), 0);
+            finder.setBackground(surface(0x6a24344e, 18));
+            finder.setCompoundDrawablesWithIntrinsicBounds(new HomeSheet.Lens(px(14)), null, null, null);
+            finder.setOnClickListener(v -> show(LaunchTarget.LIBRARY, true));
+            search = finder;
+            addView(search);
+            glass = wall.glass();
+            addView(glass);
+            dock = row(favorites, true);
+            addView(dock);
+        }
+
+        private LinearLayout row(List<LaunchTarget> apps, boolean dock) {
+            LinearLayout layout = new LinearLayout(HomeActivity.this);
+            layout.setGravity(Gravity.CENTER);
+            for (LaunchTarget app : apps)
+                layout.addView(new LaunchTarget.Tile(HomeActivity.this, app, dock),
+                        new LinearLayout.LayoutParams(0, -1, 1));
+            layout.setWeightSum(4);
+            return layout;
+        }
+
+        private View currentRow() {
+            return row(pinned.subList(4*current, Math.min(4*current+4, pinned.size())), false);
+        }
+
+        private View indicators() {
+            LinearLayout bar = new LinearLayout(HomeActivity.this);
+            bar.setGravity(Gravity.CENTER);
+            if (pinned.size() > 4) {
+                for (int i = 0; i < (pinned.size()+3)/4; ++i) {
+                    View dot = new View(HomeActivity.this);
+                    dot.setBackground(surface(i == current ? Color.WHITE : 0x66ffffff, 4));
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(i == current ? 16 : 6), px(6));
+                    params.setMargins(px(3), 0, px(3), 0);
+                    bar.addView(dot, params);
+                }
+            }
+            return bar;
+        }
+
+        void invalidateDock() { if (glass != null) glass.invalidate(); }
+        void first() { page(-current); }
+        void page(int add) {
+            int to = Math.max(0, Math.min(current + add, Math.max(0, (pinned.size()-1)/4)));
+            if (to == current || pages == null) return;
+            current = to;
+            removeView(pages);
+            removeView(dots);
+            pages = currentRow();
+            dots = indicators();
+            addView(pages);
+            addView(dots);
+            pages.setTranslationX(Math.signum(add) * px(75));
+            pages.setAlpha(0);
+            pages.animate().alpha(1f).translationX(0).setDuration(200).start();
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                startX = e.getX();
+                startY = e.getY();
+                swiping = false;
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE && startY > getPaddingTop() + px(12)
+                    && startY < getHeight() - getPaddingBottom() - px(26)) {
+                float dx = Math.abs(e.getX()-startX), dy = Math.abs(e.getY()-startY);
+                if ((pinned.size() > 4 && dx > px(18) && dx > dy * 1.8f) ||
+                        (e.getY() < startY - px(24) && dy > dx*1.8f)) swiping = true;
+            }
+            return swiping;
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            boolean handled = super.onTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE && swiping) cancelLongPress();
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && panel == null && swiping) {
+                float dx = e.getX() - startX, dy = e.getY() - startY;
+                if (Math.abs(dx) > px(38) && Math.abs(dx) > Math.abs(dy) * 1.5f) page(dx > 0 ? -1 : 1);
+                else if (dy < -px(60) && Math.abs(dy) > Math.abs(dx)*1.5f) show(LaunchTarget.LIBRARY, false);
+            }
+            return handled || swiping;
+        }
+
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
+            setMeasuredDimension(w, h);
+            if (time == null) return;
+            int rail = Math.min(px(86), Math.round(.125f * h));
+            int icon = Math.min(px(92), Math.round(.136f * h));
+            fit(time, w, Math.min(px(78), Math.round(h*.11f)));
+            fit(date, w, px(31));
+            fit(tools, w - px(24), icon);
+            fit(pages, w - px(24), icon);
+            fit(search, px(96), px(32));
+            fit(dots, w, px(16));
+            fit(glass, w - px(22), rail);
+            fit(dock, w - px(32), rail);
+        }
+        private void fit(View view, int w, int h) {
+            view.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+        }
+        private void center(View view, int y) {
+            int x = (getWidth()-view.getMeasuredWidth())/2;
+            view.layout(x, y, x+view.getMeasuredWidth(), y+view.getMeasuredHeight());
+        }
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            if (time == null) return;
+            int height = getHeight() - getPaddingTop() - getPaddingBottom();
+            int start = getPaddingTop() + Math.round(height*.055f);
+            center(time, start);
+            center(date, time.getBottom() - px(2));
+            center(tools, date.getBottom() + Math.round(height*.036f));
+            int bottom = getHeight() - getPaddingBottom() - px(9);
+            center(glass, bottom-glass.getMeasuredHeight());
+            center(dock, glass.getTop());
+            center(search, dock.getTop() - px(50));
+            center(dots, search.getTop() - px(19));
+            center(pages, dots.getTop() - px(5) - pages.getMeasuredHeight());
+        }
+    }
+}

@@ -11,6 +11,13 @@ import android.view.inputmethod.InputConnection;
 
 /** Software-display keyboard. Composition and edits use the active Android connection. */
 final class TouchKeyboard {
+    interface Actions {
+        void hide();
+        boolean canCompose();
+        void erase(boolean before);
+        void touchEnter();
+    }
+
     private static final int INK = 0xff173e38, PAPER = 0xffe0e9e4, TEAL = 0xff185c50;
     private final TouchKeys keys = new TouchKeys();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,7 +55,7 @@ final class TouchKeyboard {
         }
     }
 
-    boolean touch(Keyboard keyboard, CompositionBar composition, InputConnection input, int action, int x, int y) {
+    boolean touch(Actions keyboard, CompositionBar composition, InputConnection input, int action, int x, int y) {
         if (action == MotionEvent.ACTION_DOWN) return keys.down(x, y);
         if (!keys.captured()) return false;
         int value = keys.track(x, y, action == MotionEvent.ACTION_UP);

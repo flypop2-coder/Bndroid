@@ -70,6 +70,24 @@ if [[ "${1:-}" == --bill ]]; then
   exit 0
 fi
 
+# The disposable SDK device uses the native HOME role. Only the artwork
+# and locale tables are shared with the custom kernel's display adapter.
+if [[ "${1:-}" == --android-home ]]; then
+  SOURCE="$ROOT/user/android-home"
+  SHARED="$ROOT/user/app-manager/preview"
+  mkdir -p "$OUT/home/classes" "$OUT/home/dex"
+  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/home/res.zip"
+  "$TOOLS/aapt2" link -o "$OUT/home/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
+    -A "$SHARED/assets" -I "$ANDROID" "$OUT/home/res.zip"
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/home/classes" \
+    "$SHARED/DeskIcons.java" "$SHARED/PreviewLanguage.java" "$SHARED/CompositionBar.java" \
+    "$SHARED/TouchKeyboard.java" "$SHARED/TouchKeys.java" "$SHARED/Pinyin.java" "$SHARED/PinyinData.java" \
+    "$SHARED/Kana.java" "$SHARED/Hangul.java" "$SOURCE/"*.java "$OUT/Installed.java"
+  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/home/dex" "$OUT/home/classes/org/bndroid/preview/"*.class
+  sign_app "$OUT/home" "$OUT/home.apk"
+  exit 0
+fi
+
 # Called only after admission, using the name from the verified APK snapshot.
 if [[ "${1:-}" == --preview ]]; then
   mkdir -p "$OUT/preview/classes" "$OUT/preview/dex"
@@ -89,9 +107,15 @@ if [[ "${1:-}" == --split-counter ]]; then
   unset BNDROID_APK_NOTES BNDROID_APK BNDROID_APK_CRASH_PROBE
 fi
 
-mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
-javac --release 8 -classpath "$ANDROID" -d "$OUT/stage/classes" "$ROOT/user/app-manager/java/"*.java
-"$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/"*.class
+device=false
+if [[ "${1:-}" == --android-notes ]]; then
+  device=true
+  export BNDROID_APK_NOTES=1 BNDROID_APK_PICKER=1
+else
+  mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
+  javac --release 8 -classpath "$ANDROID" -d "$OUT/stage/classes" "$ROOT/user/app-manager/java/"*.java
+  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/"*.class
+fi
 if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   SOURCE="$ROOT/fixtures/art-runtime/notes"
   mkdir -p "$OUT/notes/generated" "$OUT/notes/classes" "$OUT/notes/dex"
@@ -115,8 +139,8 @@ if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   if [[ -n "${BNDROID_APK_PICKER:-}" ]]; then picker=true; fi
   picker_check=false
   if [[ "${BNDROID_APK_PICKER_DEMO:-}" == 1 && "${BNDROID_APK_SCREEN:-}" == --capture ]]; then picker_check=true; fi
-  printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s, PERSISTENT = %s, INBOX_CHECK = %s, PICKER = %s, PICKER_CHECK = %s, NOTICES = %s; }\n' \
-    "$verify" "$persistent" "$inbox" "$picker" "$picker_check" "$notices" > "$OUT/notes/generated/BuildConfig.java"
+  printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s, PERSISTENT = %s, INBOX_CHECK = %s, PICKER = %s, PICKER_CHECK = %s, NOTICES = %s, SDK_DEVICE = %s; }\n' \
+    "$verify" "$persistent" "$inbox" "$picker" "$picker_check" "$notices" "$device" > "$OUT/notes/generated/BuildConfig.java"
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/notes/classes" \
     "$SOURCE/"*.java "$OUT/notes/generated/BuildConfig.java" "$OUT/notes/generated/org/bndroid/notes/R.java"
   "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/notes/dex" "$OUT/notes/classes/org/bndroid/notes/"*.class

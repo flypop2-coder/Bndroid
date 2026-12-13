@@ -59,7 +59,7 @@ final class CompositionBar {
     private boolean switcher;
     private boolean withKeys;
 
-    private static boolean text(int type) {
+    static boolean text(int type) {
         if ((type & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false;
         switch (type & InputType.TYPE_MASK_VARIATION) {
             case InputType.TYPE_TEXT_VARIATION_PASSWORD:
@@ -300,15 +300,15 @@ final class CompositionBar {
         return true;
     }
 
-    int caret(View owner, SoftwareWindow window) {
+    int caret(View owner, int windowTop) {
         owner.getLocationInWindow(location);
-        int y = location[1] + window.bounds.top + owner.getHeight() / 2;
+        int y = location[1] + windowTop + owner.getHeight() / 2;
         if (owner instanceof TextView) {
             TextView view = (TextView)owner;
             Layout layout = view.getLayout();
             int cursor = view.getSelectionEnd();
             if (layout != null && cursor >= 0 && cursor <= layout.getText().length())
-                y = location[1] + window.bounds.top + view.getTotalPaddingTop()
+                y = location[1] + windowTop + view.getTotalPaddingTop()
                         + layout.getLineBottom(layout.getLineForOffset(cursor)) - view.getScrollY();
         }
         return y;

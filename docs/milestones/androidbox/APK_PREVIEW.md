@@ -1,5 +1,9 @@
 # Android Activity preview
 
+This guide describes the custom kernel. For an independent temporary
+Android 16 emulator with Bndroid Home, use [menu option 30](ANDROID_SDK.md).
+The two runtimes keep separate checks and data.
+
 The [APK runner](../../../scripts/run-android-apk.sh) opens one signed application on
 Bndroid in QEMU. It uses the [local SDK inputs and package admission checks](APK_BINDING.md).
 Run one guest build at a time. Use trusted APKs on this experimental system.

@@ -1,11 +1,32 @@
 # Android APK compatibility matrix
 
-December 13, 2026 · Android 16 · ARM64 · one Framework build
+December 14, 2026 · Android 16 · ARM64 · one Framework build
 
 Each row describes an observed workflow. A successful first frame by itself
 does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
+
+The December 14 regression `suite.iornt3lz` completed all eight
+workflows in one invocation, with 86 screenshots. Each row below ran
+on the custom kernel, with separate temporary storage. The optional
+Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
+
+| Application | Run | Checked |
+| --- | --- | --- |
+| SDK Paint | `check.a1s1Tf` | Canvas, touch and stroke |
+| Notes | `check.SG5A7R` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.hxcyVl` | Native library, nested screens and returning results |
+| SDK Clock | `check.gUwwMX` | Tab navigation and stopwatch |
+| OpenCalc | `check.anu6UV` | Four steps and the visible result 42 |
+| Shared bill | `check.UQzyQF` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.0wytEZ` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.oAvbOh` | Contacts and Organize tabs |
+
+A second set of runs checked [Gallery](#photo-album), image delivery to
+Notes (`check.rBjcAf`), ten switches between two tasks (`check.2oB77L`),
+notification actions (`check.mYA6Xb`) and TextPad writeback (`check.zvjYsS`).
+These activities are independent of the eight-workflow suite.
 
 ## Reproduce the eight workflows
 

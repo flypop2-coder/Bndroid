@@ -4,6 +4,7 @@
     <string name="title">メモ</string>
     <string name="persisted">最新20件 · 正常終了時に保存</string>
     <string name="session">最新20件 · 終了時に消去</string>
+    <string name="system_hint">メモを入力…</string>
     <string name="hint">タップで入力 · F4 日本語 · F3 キーボード</string>
     <string name="save">保存</string>
     <string name="clear">クリア</string>

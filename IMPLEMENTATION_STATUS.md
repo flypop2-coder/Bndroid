@@ -2,6 +2,36 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Temporary Android SDK device — December 14, 2026
+
+The optional [Android 16 device](docs/milestones/androidbox/ANDROID_SDK.md)
+uses an installed SDK image and Android's native HOME role. Menu **30**
+accepts a trusted APK or launches Bndroid Home. The desktop includes
+a searchable app library, two wallpapers, live calendar and clock icons
+and four languages. The optional Bndroid keyboard uses the same offline
+input logic as the software display. SystemUI and Quickstep provide the
+notification shade and recent tasks. The custom kernel remains the default.
+
+SDK run `run.qeaww_fa` installed the desktop, Notes and three external
+apps. Its 20 screens cover on-screen composition, search, edge Back,
+language and wallpaper changes, gesture navigation, revision history
+and notification delivery. The emulator also ran the original OpenCalc
+flow (`run.zi27xabk`, four steps) and the four-part bill APK
+(`run.t4x_ecgr`, eleven steps, including restore). Separate Japanese
+and Korean runs exercised the desktop and temporary file copies.
+A windowed session opened both sample images in Gallery, shared one
+with Notes, created and rewrote a text file in TextPad, read it in
+Notes and switched among the four running apps. These observations
+are counted separately from the custom kernel runs.
+
+The [eight custom kernel applications](docs/milestones/androidbox/APK_MATRIX.md#reproduce-the-eight-workflows)
+passed together in `suite.iornt3lz` with 86 screenshots. The new
+input code was exercised again with Notes (`check.Lxj50K`),
+the Korean gesture flow (`check.1S8wMs`), file picker
+(`check.in8Y8Y`), OpenCalc Home round trip (`check.4KmTib`) and
+two independent installed APKs (`check.39aajn`). Host checks passed
+326 Python tests, 134 service manager tests and 506 kernel library tests.
+
 ## Android task switching, files and alerts — December 14, 2026
 
 The [phone shell](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)

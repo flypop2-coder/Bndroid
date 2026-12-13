@@ -798,6 +798,11 @@ def guide():
 Bndroid  ·  Android 应用快速上手
 
 首次运行
+  选 30，独立使用本机 Android SDK 兼容模式。可直接回车打开桌面，或拖入本地 APK。
+  ./Bndroid.command --android --apk 主应用.apk --install 第二个.apk --locale zh-CN
+  仅此模式使用完整的临时 Android 16 模拟器，单独记录。默认关闭无线连接，--online 才开启网络。
+  该模式关闭窗口即可结束，--photo 和 --picker-file 会把文件复制到临时 Android 共享存储。
+  下方自研内核的访问范围、退出按键和单文件只读授权不适用于本模式。
   选 29，使用原版 Fossify Gallery 1.14.3 查看示例相册。请先将 gallery-52-foss-arm64-v8a-release.apk 放到 .bndroid/demos/。
   也可用 --apk 图库.apk --photo 照片1.jpg --photo 照片2.png，仅读取明确选择的图片，保留图片元数据。
   选 28，使用原版 TextPad 1.31.4 编辑并按 Ctrl+S 保存。请先将 TextPad-v1.31.4.apk 放到 .bndroid/demos/。
@@ -967,8 +972,23 @@ def menu():
                         "en-US": "Gallery · Browse two local photos",
                         "ja-JP": "ギャラリー · 2 枚の写真を表示",
                         "ko-KR": "갤러리 · 로컬 사진 두 장 보기"}[language])
+        print(" 30  " + {"zh-CN": "Android SDK     临时系统桌面和本地 APK",
+                        "en-US": "Android SDK · Temporary device and local APK",
+                        "ja-JP": "Android SDK · 一時デバイスとローカル APK",
+                        "ko-KR": "Android SDK · 임시 기기와 로컬 APK"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
+        if choice == "30":
+            try:
+                from android_device import run
+                raw = input({"zh-CN": "拖入 APK 或按回车打开桌面",
+                             "en-US": "Drop an APK or press Enter for Home",
+                             "ja-JP": "APK をドロップ、または Enter でホームへ",
+                             "ko-KR": "APK를 끌어놓거나 Enter를 눌러 홈 열기"}[language] + "  › ").strip()
+                run(local_path(raw) if raw else None, locale=language)
+            except ERRORS as error:
+                print(error, file=sys.stderr)
+            continue
         if choice in ("25", "26", "27", "28", "29"):
             try:
                 launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad", "29": "album"}[choice],
@@ -1024,13 +1044,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
     group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器、分账、临时名片和原版通讯录")
     group.add_argument("--history", action="store_true", help="从已有记录生成本机兼容性报告，不启动虚拟机")
     group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至八份现有记录，不启动虚拟机")
+    parser.add_argument("--android", action="store_true", help="使用单独的本机 Android 16 SDK 模拟器和临时磁盘")
+    parser.add_argument("--install", action="append", type=Path, metavar="APK", help="在 --android 临时系统中另装应用，可重复")
+    parser.add_argument("--bndroid-keyboard", action="store_true", help="在 --android 临时设备启用 Bndroid 四语输入法")
+    parser.add_argument("--online", action="store_true", help="允许 --android 临时系统联网")
     parser.add_argument("--with-opencalc", action="store_true", help="统一验收时加入原版 OpenCalc 3.2.1")
     parser.add_argument("--with-contacts", action="store_true", help="统一验收时加入 SDK 原版通讯录")
     parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
@@ -1046,7 +1070,7 @@ def main():
     peer.add_argument("--pair-with", type=Path, help="配合 --apk 在同一台临时虚拟机中启动第二个 APK")
     peer.add_argument("--pair-notes", action="store_true", help="在本地 APK 旁启动随手记，接收图片和文本")
     parser.add_argument("--send-to-notes", metavar="ID", help="截图时点指定分享控件，将 --open-file 图片发送给随手记")
-    parser.add_argument("--check-home", action="store_true", help="配合 --apk --capture 核对退到桌面及恢复应用")
+    parser.add_argument("--check-home", action="store_true", help="使用 --apk --capture 核对应用恢复，或用 --android --capture 核对系统手势")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--locale", choices=SUPPORTED_LOCALES, help="选择桌面、Android 应用和分包语言")
@@ -1068,6 +1092,23 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
+    if args.android or args.demo == "android" or args.install or args.online or args.bndroid_keyboard:
+        from android_device import validate_options, run
+        try:
+            validate_options(args)
+        except ValueError as error:
+            parser.error(str(error))
+        try:
+            run(args.apk, installs=args.install, locale=args.locale, capture=args.capture, entry=args.component,
+                settle=args.settle, online=args.online, flow=args.flow, photos=args.photo, files=args.picker_file,
+                keyboard=args.bndroid_keyboard, tour=args.check_home)
+        except ERRORS as error:
+            print(error, file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("\n已中断本次 SDK 会话。", file=sys.stderr)
+            return 130
+        return 0
     if (args.documents or args.save_to) and not (args.apk or args.demo == "textpad"):
         parser.error("--documents 和 --save-to 需要 --apk 或 --demo textpad")
     if args.notifications and not (args.apk or args.demo in ("notes", "notifications")):

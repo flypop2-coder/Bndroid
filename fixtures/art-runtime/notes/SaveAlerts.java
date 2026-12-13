@@ -37,6 +37,22 @@ final class SaveAlerts extends BroadcastReceiver {
         context.registerReceiver(this, new IntentFilter(action), Context.RECEIVER_NOT_EXPORTED);
     }
 
+    // On a stock device notification delivery is asynchronous. Let Android
+    // restore the editor task even if the process was evicted in the meantime.
+    static void notifyDevice(Context ctx, int revision) {
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(CHANNEL, ctx.getString(R.string.history),
+                NotificationManager.IMPORTANCE_DEFAULT));
+        Intent open = Intent.makeMainActivity(new android.content.ComponentName(ctx, NoteActivity.class));
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent resume = PendingIntent.getActivity(ctx, 35, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification notice = new Notification.Builder(ctx, CHANNEL).setContentTitle(ctx.getString(R.string.app_name))
+                .setContentText(ctx.getString(R.string.saved_notice, revision)).setContentIntent(resume)
+                .setAutoCancel(true).setSmallIcon(android.R.drawable.ic_menu_save).build();
+        manager.notify(KEY, 7, notice);
+    }
+
     void update(int revision) {
         String summary = context.getString(R.string.saved_notice, revision);
         token = PendingIntent.getBroadcast(context, 35, new Intent(action).setPackage(context.getPackageName())

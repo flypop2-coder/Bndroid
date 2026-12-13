@@ -101,7 +101,7 @@ public final class VersionSearchActivity extends Activity {
     private void layout() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(22), dp(17), dp(22), dp(12));
+        page.setPadding(dp(22), dp(BuildConfig.SDK_DEVICE ? 33 : 17), dp(22), dp(BuildConfig.SDK_DEVICE ? 28 : 12));
         page.setBackgroundColor(0xfff5f1e8);
         text(page, getString(R.string.back_draft), 45, 16, GREEN).setOnClickListener(v -> finish());
         text(page, getString(R.string.search_title), 52, 30, INK).setTypeface(Typeface.DEFAULT_BOLD);
@@ -180,6 +180,7 @@ public final class VersionSearchActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         layout();
+        if (BuildConfig.SDK_DEVICE) NoteActivity.systemBars(this);
         AppSearchManager manager = getSystemService(AppSearchManager.class);
         if (manager == null) {
             fail("index");

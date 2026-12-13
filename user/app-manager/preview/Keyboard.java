@@ -16,7 +16,7 @@ import android.text.method.PasswordTransformationMethod;
 import android.widget.TextView;
 
 /** The touch and physical keyboards share one focused Android editor. */
-final class Keyboard {
+final class Keyboard implements TouchKeyboard.Actions {
     private final CompositionBar composition = new CompositionBar();
     private final TouchKeyboard keys;
     private final boolean automatic;
@@ -33,7 +33,7 @@ final class Keyboard {
         keys = new TouchKeyboard(language);
     }
 
-    void hide() {
+    @Override public void hide() {
         if (source != null) source.request(false);
         dismiss();
     }
@@ -151,7 +151,7 @@ final class Keyboard {
         return visible != keys.visible() || active != composition.active() || window.input.pending();
     }
 
-    boolean canCompose() {
+    @Override public boolean canCompose() {
         return connection != null && CompositionBar.accepts(owner, editor.inputType);
     }
 
@@ -214,7 +214,7 @@ final class Keyboard {
     private void show(SoftwareWindow window) {
         if (keys.visible() || !allowed()) return;
         source.request(true);
-        keys.open(composition.caret(owner, window), editor.inputType);
+        keys.open(composition.caret(owner, window.bounds.top), editor.inputType);
         Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=1");
     }
 
@@ -226,7 +226,7 @@ final class Keyboard {
     void draw(Canvas canvas, Activity activity, SoftwareWindow window) throws ReflectiveOperationException {
         refresh(activity, window);
         if (owner == null || (!keys.visible() && !composition.active())) return;
-        int caret = composition.caret(owner, window);
+        int caret = composition.caret(owner, window.bounds.top);
         keys.draw(canvas, editor, composition, canCompose());
         composition.draw(canvas, caret, keys, canCompose());
     }
@@ -235,18 +235,18 @@ final class Keyboard {
 
     int bottomInset(SoftwareWindow window) {
         if (!keys.visible() || owner == null || window == null) return 0;
-        keys.place(composition.caret(owner, window));
+        keys.place(composition.caret(owner, window.bounds.top));
         if (keys.edge() == 0) return 0;
         return TouchKeys.HEIGHT + (canCompose() ? composition.stripHeight() + 8 : 0);
     }
 
-    void erase(boolean before) {
+    @Override public void erase(boolean before) {
         CharSequence selection = connection.getSelectedText(0);
         if (selection != null && selection.length() != 0) connection.commitText("", 1);
         else connection.deleteSurroundingTextInCodePoints(before ? 1 : 0, before ? 0 : 1);
     }
 
-    void touchEnter() {
+    @Override public void touchEnter() {
         if (enter()) return;
         long now = SystemClock.uptimeMillis();
         for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {

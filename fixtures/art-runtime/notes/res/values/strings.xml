@@ -4,6 +4,7 @@
     <string name="title">随手记</string>
     <string name="persisted">保留最近 20 版 · 正常退出后存档</string>
     <string name="session">保留最近 20 版 · 退出后清除</string>
+    <string name="system_hint">轻点这里开始记录…</string>
     <string name="hint">轻点输入 · F3 键盘 · F2 中 / F4 日 / F5 韩</string>
     <string name="save">保存</string>
     <string name="clear">清空</string>
