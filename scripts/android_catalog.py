@@ -53,6 +53,15 @@ def ndk_proof(text, pid):
             and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("message=COUNTER_JNI_OK "))
 
 
+def shared_counter_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_MMAP_OK bytes=4 aliases=2 closed=1 value=42")
+    rows = re.findall(r"^APK_PRIVATE_IO pid=(\d+) locks=\d+ shared_maps=(\d+)$", text, re.MULTILINE)
+    return (len(rows) == 1 and rows[0][0] == pid and int(rows[0][1]) >= 2
+            and [s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_MMAP_" in s] == [marker]
+            and 0 <= text.find("message=COUNTER_NDK_OK ") < text.find(marker) < text.find("message=COUNTER_JNI_OK "))
+
+
 def watch_proof(text, pid):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_WATCH_OK create=1 modify=1 close=1 move=2 delete=1")
@@ -61,6 +70,16 @@ def watch_proof(text, pid):
             and int(poll.get("watch_reads", 0)) >= 7 and poll.get("live") == poll.get("watches") == "0"
             and [s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_WATCH_" in s] == [marker]
             and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
+def metadata_proof(text):
+    rows = [line for line in text.splitlines()
+            if line.startswith(("APK_APPLICATION_NIGHT ", "APK_PROVIDER_METADATA ", "APK_WIDGET_UNSUPPORTED ",
+                                "APK_UI_MODE_UNSUPPORTED ")) or "message=COUNTER_WIDGETS_OK " in line]
+    return (len(rows) == 4 and rows[:3] == ["APK_APPLICATION_NIGHT requested=1 night=0",
+                                           "APK_PROVIDER_METADATA default=0 hosts=0",
+                                           "APK_PROVIDER_METADATA default=1 hosts=0"]
+            and "message=COUNTER_WIDGETS_OK " in rows[-1])
 
 
 def configuration_proof(text, pid):
@@ -358,6 +377,11 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if int(package["version"]) >= 23 and package.get("screen") == "capture" and not metadata_proof(text):
+            return False
+        if (int(package["version"]) >= 23 and package.get("native_demo")
+                and not shared_counter_proof(text, entries[1][0])):
+            return False
         if int(package["version"]) >= 22:
             if package.get("native_demo") and not ndk_proof(text, entries[1][0]):
                 return False

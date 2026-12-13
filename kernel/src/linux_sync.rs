@@ -108,6 +108,31 @@ pub fn validate_clone(flags: u64) -> Result<(), i64> {
     Ok(())
 }
 
+/// Convert a relative wait's remaining ticks without overflowing a 64-bit
+/// nanosecond total. Use the same wraparound ordering as the wakeup queue.
+pub fn remaining_timespec(now: u64, deadline: u64, frequency: u64) -> [u8; 16] {
+    let mut bytes = [0; 16];
+    if frequency > 0 && !crate::time::deadline_reached(now, deadline) {
+        let ticks = deadline.wrapping_sub(now);
+        let seconds = ticks / frequency;
+        let nanos = (u128::from(ticks % frequency) * 1_000_000_000 / u128::from(frequency)) as u64;
+        bytes[..8].copy_from_slice(&seconds.to_le_bytes());
+        bytes[8..].copy_from_slice(&nanos.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn remaining_time_handles_expiry_wrap_and_large_timeouts() {
+    assert_eq!(remaining_timespec(20, 20, 2), [0; 16]);
+    assert_eq!(remaining_timespec(21, 20, 2), [0; 16]);
+    let ticks = remaining_timespec(u64::MAX - 1, 1, 2);
+    assert_eq!(ticks[..8], 1u64.to_le_bytes());
+    assert_eq!(ticks[8..], 500_000_000u64.to_le_bytes());
+    let large = remaining_timespec(0, i64::MAX as u64, 1);
+    assert_eq!(large[..8], i64::MAX.to_le_bytes());
+}
+
 /// CLOCK_MONOTONIC counter deadline. Round upward to avoid early expiry.
 pub fn deadline(
     seconds: i64,

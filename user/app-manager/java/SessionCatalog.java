@@ -329,6 +329,38 @@ final class SessionCatalog {
         PackageStage.writeItem(data, battery);
     }
 
+    // Widget metadata grants no host or broadcast rights. Keep only
+    // resource keys declared by a receiver with a default widget resource.
+    private void writeWidgetResources(Parcel data, PackageInfo pkg) {
+        String base = android.appwidget.AppWidgetManager.META_DATA_APPWIDGET_PROVIDER;
+        List<ActivityInfo> providers = new ArrayList<>();
+        if (screen && pkg.receivers != null) {
+            for (ActivityInfo info : pkg.receivers) {
+                if (info.enabled && info.metaData != null && info.metaData.getInt(base, 0) != 0
+                        && pkg.packageName.equals(info.packageName) && components.contains(info.name)
+                        && info.applicationInfo.uid == pkg.applicationInfo.uid)
+                    providers.add(info);
+            }
+        }
+        if (providers.size() > 64) throw new IllegalStateException("Too many widget providers");
+        data.writeInt(providers.size());
+        for (ActivityInfo info : providers) {
+            data.writeString(info.name);
+            List<String> keys = new ArrayList<>();
+            keys.add(base);
+            int resourceType = info.metaData.getInt(base) >>> 16;
+            for (String key : info.metaData.keySet()) {
+                // Use only nonzero resources with the default package/type.
+                if (key == null || key.isEmpty() || key.length() > 127 || key.equals(base)) continue;
+                Object item = info.metaData.get(key);
+                if (item instanceof Integer && resourceType != 0 && ((Integer) item >>> 16) == resourceType)
+                    keys.add(key);
+            }
+            if (keys.size() > 32) throw new IllegalStateException("Too many widget metadata keys");
+            data.writeStringList(keys);
+        }
+    }
+
     void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
         writeDevice(data);
         // The manager inserts one validated String8 in place of the null
@@ -342,6 +374,7 @@ final class SessionCatalog {
         data.writeInt(syncStats ? 1 : 0);
         data.writeInt(components.size());
         for (String name : components) data.writeString(name);
+        writeWidgetResources(data, pkg);
         data.writeInt(wakeLock ? 1 : 0);
         if (pkg.services != null && pkg.services.length > 64)
             throw new IllegalStateException("Too many declared services");

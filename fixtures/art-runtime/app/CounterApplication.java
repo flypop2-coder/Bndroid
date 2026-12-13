@@ -254,7 +254,7 @@ public final class CounterApplication extends Application {
             verifyProvider();
             verifyFiles();
             verifyPreferences();
-            CounterMath.initialize(info.nativeLibraryDir, getAssets());
+            CounterMath.initialize(info.nativeLibraryDir, getAssets(), getFilesDir());
             if (BuildConfig.SPLIT) {
                 String[] names = {"config.arm64_v8a", "config.en", "config.xhdpi"};
                 if (!Arrays.equals(pkg.splitNames, names) || !Arrays.equals(info.splitNames, names)

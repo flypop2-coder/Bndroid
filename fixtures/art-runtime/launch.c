@@ -14,6 +14,9 @@
 #include <string.h>
 #include <sys/auxv.h>
 #include <sys/epoll.h>
+#include <sys/eventfd.h>
+#include <sys/select.h>
+#include <sys/syscall.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/timerfd.h>
@@ -21,6 +24,12 @@
 #include <unistd.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"LAUNCH_FAIL line=%d errno=%d uid=%u\n",__LINE__,errno,getuid());exit(61); } } while (0)
+// Native policy diagnostics from the other process can end mid-line.
+// Emit both delimiters in the same console write as each proof record.
+#define REPORT(line) do { \
+    static const char record[] = "\n" line "\n"; \
+    CHECK(write(STDOUT_FILENO, record, sizeof(record) - 1) == (ssize_t)sizeof(record) - 1); \
+} while (0)
 static volatile sig_atomic_t signals_seen;
 static pthread_t leader;
 static atomic_bool lookup_done;
@@ -80,9 +89,62 @@ static void timers(void) {
     timeout=(struct timespec){1,0};CHECK(ppoll(polled,2,&timeout,NULL)==1 && polled[0].revents==POLLIN);
     CHECK(read(fd,&ticks,8)==8 && ticks==1 && close(fd)==0);
     timeout=(struct timespec){0,1000000};CHECK(ppoll(NULL,0,&timeout,NULL)==0);
-    puts("LAUNCH_PPOLL_OK invalid=1 ignored=1 timer_wake=1 timeout=1");
-    puts("LAUNCH_TIMERS_OK periodic=1 absolute=1 poll=1 lifetime=1 interrupted=1");
+    REPORT("LAUNCH_PPOLL_OK invalid=1 ignored=1 timer_wake=1 timeout=1");
+    REPORT("LAUNCH_TIMERS_OK periodic=1 absolute=1 poll=1 lifetime=1 interrupted=1");
 }
+static void descriptor_sets(void) {
+    int fd = eventfd(1, EFD_NONBLOCK | EFD_CLOEXEC);
+    CHECK(fd >= 0 && fd < FD_SETSIZE);
+    fd_set readers, writers, exceptions;
+    FD_ZERO(&readers);
+    FD_SET(fd, &readers);
+    writers = exceptions = readers;
+    struct timeval zero = {0};
+    CHECK(select(fd + 1, &readers, &writers, &exceptions, &zero) == 2);
+    CHECK(FD_ISSET(fd, &readers) && FD_ISSET(fd, &writers) && !FD_ISSET(fd, &exceptions));
+    uint64_t value;
+    CHECK(read(fd, &value, sizeof(value)) == 8 && value == 1);
+    struct timespec wait = {0, 1000000};
+    CHECK(pselect(fd + 1, &readers, NULL, NULL, &wait, NULL) == 0);
+    CHECK(!FD_ISSET(fd, &readers) && wait.tv_nsec == 1000000);
+    CHECK(close(fd) == 0);
+    FD_SET(fd, &readers);
+    CHECK(pselect(fd + 1, &readers, NULL, NULL, &wait, NULL) == -1 && errno == EBADF);
+
+    // Bionic copies the timeout for the public wrappers. Exercise kernel
+    // writeback separately on timeout, successful wake and interruption.
+    wait = (struct timespec){0, 1000000};
+    CHECK(syscall(SYS_ppoll, NULL, 0, &wait, NULL, 0) == 0);
+    CHECK(wait.tv_sec == 0 && wait.tv_nsec == 0);
+    fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK);
+    CHECK(fd >= 0 && fd < FD_SETSIZE);
+    FD_ZERO(&readers);
+    FD_SET(fd, &readers);
+    struct itimerspec arm = {.it_value = {0, 20000000}};
+    CHECK(timerfd_settime(fd, 0, &arm, NULL) == 0);
+    wait = (struct timespec){2, 0};
+    CHECK(syscall(SYS_pselect6, fd + 1, &readers, NULL, NULL, &wait, NULL) == 1);
+    CHECK(FD_ISSET(fd, &readers) && wait.tv_sec < 2 && (wait.tv_sec || wait.tv_nsec));
+    CHECK(read(fd, &value, sizeof(value)) == 8 && value == 1 && close(fd) == 0);
+
+    sigset_t one, before, during, after;
+    sigemptyset(&one);
+    sigaddset(&one, SIGUSR1);
+    CHECK(pthread_sigmask(SIG_BLOCK, &one, &before) == 0);
+    sigemptyset(&during);
+    struct { const sigset_t *mask; size_t bytes; } mask = {&during, 1};
+    wait = (struct timespec){2, 0};
+    CHECK(syscall(SYS_pselect6, 0, NULL, NULL, NULL, &wait, &mask) == -1 && errno == EINVAL);
+    mask.bytes = sizeof(during);
+    pthread_t worker;
+    CHECK(pthread_create(&worker, NULL, interrupt_read, NULL) == 0);
+    CHECK(syscall(SYS_pselect6, 0, NULL, NULL, NULL, &wait, &mask) == -1 && errno == EINTR);
+    CHECK(pthread_join(worker, NULL) == 0 && signals_seen == 3);
+    CHECK(wait.tv_sec < 2 && (wait.tv_sec || wait.tv_nsec));
+    CHECK(pthread_sigmask(SIG_SETMASK, &before, &after) == 0 && sigismember(&after, SIGUSR1));
+    REPORT("LAUNCH_SELECT_OK sets=2 invalid=1 timeout=1 timer_wake=1 remaining=1 interrupted=1 restored=1");
+}
+
 static void command(int fd,uint32_t op,const void *payload,size_t size) {
     unsigned char bytes[80];CHECK(size+4<=sizeof(bytes));memcpy(bytes,&op,4);
     if(size) memcpy(bytes+4,payload,size);
@@ -135,7 +197,11 @@ static void identity_binder(int system) {
         binder_uintptr_t buffer=tx.data.ptr.buffer;command(fd,BC_FREE_BUFFER,&buffer,sizeof(buffer));
     }
     CHECK(munmap(pool,65536)==0 && close(fd)==0);
-    printf("LAUNCH_IDENTITY_OK role=%s uid=%u gid=%u auxv=1 signals=1 binder=1 authority=1\n",system?"system":"app",getuid(),getgid());
+    char record[160];
+    int n = snprintf(record, sizeof(record),
+                     "\nLAUNCH_IDENTITY_OK role=%s uid=%u gid=%u auxv=1 signals=1 binder=1 authority=1\n",
+                     system ? "system" : "app", getuid(), getgid());
+    CHECK(n > 0 && (size_t)n < sizeof(record) && write(STDOUT_FILENO, record, (size_t)n) == n);
 }
 static void service_policy(int system) {
     void *library=dlopen("libselinux.so",RTLD_NOW);CHECK(library!=NULL);
@@ -168,7 +234,7 @@ static void service_policy(int system) {
         }
         CHECK(__system_property_get("servicemanager.ready",value)==4 && strcmp(value,"true")==0);
     }
-    puts("LAUNCH_POLICY_OK context=1 find=1 add_authority=1 unknown_denied=1 property_authority=1 shared_property=1");
+    REPORT("LAUNCH_POLICY_OK context=1 find=1 add_authority=1 unknown_denied=1 property_authority=1 shared_property=1");
 }
 static void lookup_manager(void) {
     pthread_t watchdog;CHECK(pthread_create(&watchdog,NULL,lookup_watchdog,NULL)==0);
@@ -195,5 +261,5 @@ int main(int argc,char **argv) {
     if(strcmp(argv[1],"lookup")==0) {lookup_manager();return 0;}
     CHECK(system || strcmp(argv[1],"app")==0);
     struct sigaction action={.sa_sigaction=handler,.sa_flags=SA_SIGINFO};CHECK(sigaction(SIGUSR1,&action,NULL)==0 && raise(SIGUSR1)==0 && signals_seen==1);
-    timers();service_policy(system);identity_binder(system);return 0;
+    timers();descriptor_sets();service_policy(system);identity_binder(system);return 0;
 }

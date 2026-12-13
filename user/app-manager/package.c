@@ -95,6 +95,9 @@ static void close_catalog(struct session_catalog *c) {
     free(c->receivers);
     if (c->receiver_compatibility)
         AParcel_delete(c->receiver_compatibility);
+    for (int i = 0; i < c->widget_count; ++i)
+        free(c->widgets[i].keys);
+    free(c->widgets);
     free(c->components);
     if (c->empty_accounts)
         AParcel_delete(c->empty_accounts);
@@ -292,6 +295,42 @@ static bool take_components(struct session_catalog *c, const AParcel *in) {
     return true;
 }
 
+static bool take_widgets(struct session_catalog *c, const AParcel *in, bool screen) {
+    int32_t count;
+    if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > (screen ? 64 : 0))
+        return false;
+    if (!count)
+        return true;
+    c->widgets = calloc((size_t)count, sizeof(*c->widgets));
+    if (!c->widgets)
+        return false;
+    c->widget_count = count;
+    for (int i = 0; i < count; ++i) {
+        struct widget_metadata *entry = &c->widgets[i];
+        struct string name;
+        int index;
+        if (!read_string(in, &name) || (index = component_index(c, name.text)) < 0 ||
+            !OK(AParcel_readInt32(in, &entry->count)) || entry->count < 1 || entry->count > 32)
+            return false;
+        entry->component = &c->components[index];
+        for (int k = 0; k < i; ++k)
+            if (c->widgets[k].component == entry->component)
+                return false;
+        entry->keys = calloc((size_t)entry->count, sizeof(*entry->keys));
+        if (!entry->keys)
+            return false;
+        for (int k = 0; k < entry->count; ++k) {
+            if (!read_string(in, &name) || (!k && strcmp(name.text, "android.appwidget.provider")))
+                return false;
+            for (int j = 0; j < k; ++j)
+                if (!strcmp(name.text, entry->keys[j]))
+                    return false;
+            memcpy(entry->keys[k], name.text, (size_t)name.length);
+        }
+    }
+    return true;
+}
+
 static bool take_receivers(struct session_catalog *c, const AParcel *in, bool screen) {
     int32_t count;
     if (!OK(AParcel_readInt32(in, &count)) || count < 0 || count > 64)
@@ -327,7 +366,7 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
         !take_filter(&c->broadcast[0], in) || !take_filter(&c->broadcast[1], in) ||
         !take_item(in, &c->empty_accounts) || !OK(AParcel_readBool(in, &c->sync_settings)) ||
         !OK(AParcel_readBool(in, &c->sync_stats)) || !take_components(c, in) ||
-        !OK(AParcel_readBool(in, &c->wake_lock)) ||
+        !take_widgets(c, in, screen) || !OK(AParcel_readBool(in, &c->wake_lock)) ||
         !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen) ||
         !take_receivers(c, in, screen))
         return false;
@@ -514,7 +553,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 16 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 17 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)

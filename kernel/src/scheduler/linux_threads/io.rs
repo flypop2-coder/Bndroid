@@ -27,11 +27,12 @@ enum Operation {
         maximum: usize,
     },
     PollFds {
-        address: u64,
+        select: bool,
         entries: Vec<PollEntry>,
     },
 }
 struct PollEntry {
+    index: usize,
     file: Option<FileRef>,
     ignored: bool,
     events: u16,
@@ -68,7 +69,7 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         20 => FileRef::try_epoll(r[0] as u32).and_then(|f| insert(f, r[0])),
         21 => control(r),
         22 | 441 => return Some(wait_epoll(frame, r)),
-        73 => return Some(wait_pollfds(frame, r)),
+        72 | 73 => return Some(wait_pollfds(frame, r)),
         #[cfg(feature = "art-runtime")]
         85 => FileRef::try_timerfd(r[0] as u32, r[1] as u32).and_then(|f| insert(f, r[1])),
         #[cfg(feature = "art-runtime")]
@@ -351,20 +352,86 @@ fn wait_epoll(frame: *mut TrapFrame, r: &[u64; 31]) -> *mut TrapFrame {
         Err(e) => runtime::complete(frame, errno(e)),
     }
 }
+// Bionic implements select and pselect using the arm64 pselect6 ABI.
+// Save the user's input before sleeping. No timer wakeup reads fd_set,
+// pollfd or signal-mask pointers from another process.
+fn mask_at(address: u64, size: u64) -> Result<Option<u64>, i64> {
+    if address == 0 {
+        return Ok(None);
+    }
+    if size != 8 {
+        return Err(22);
+    }
+    let mut bytes = [0; 8];
+    runtime::copy_in(address, &mut bytes)?;
+    Ok(Some(u64::from_le_bytes(bytes)))
+}
+
+fn read_pair(address: u64) -> Result<[u64; 2], i64> {
+    let mut bytes = [0; 16];
+    runtime::copy_in(address, &mut bytes)?;
+    Ok([
+        u64::from_le_bytes(bytes[..8].try_into().unwrap()),
+        u64::from_le_bytes(bytes[8..].try_into().unwrap()),
+    ])
+}
+
 fn wait_pollfds(frame: *mut TrapFrame, r: &[u64; 31]) -> *mut TrapFrame {
     let result = (|| {
-        if r[1] > bndroid_kernel::linux_fd::CAPACITY as u64 {
+        let select = r[8] == 72;
+        let count = if select { r[0] } else { r[1] };
+        if count > bndroid_kernel::linux_fd::CAPACITY as u64 {
             return Err(22);
         }
+        let timeout = if select { r[4] } else { r[2] };
+        let deadline = if timeout == 0 {
+            None
+        } else {
+            let [sec, ns] = read_pair(timeout)?;
+            Some(linux_sync::deadline(
+                sec as i64,
+                ns as i64,
+                crate::arch::aarch64::timer::frequency_hz(),
+                crate::arch::aarch64::timer::counter_value(),
+                false,
+            )?)
+        };
+        let mask = if !select {
+            mask_at(r[3], r[4])?
+        } else if r[5] != 0 {
+            let [address, size] = read_pair(r[5])?;
+            mask_at(address, size)?
+        } else {
+            None
+        };
+        let mut sets = poll::select::Sets::empty(if select { count } else { 0 })?;
+        if select && count != 0 {
+            for (&addr, set) in r[1..4].iter().zip(sets.arrays()) {
+                if addr != 0 {
+                    runtime::copy_in(addr, set)?;
+                }
+            }
+        }
         let mut entries = Vec::new();
-        entries.try_reserve_exact(r[1] as usize).map_err(|_| 12)?;
+        entries.try_reserve_exact(count as usize).map_err(|_| 12)?;
         let owner = owner(current_running_context());
         let tid = current_tid() as u32;
-        for index in 0..r[1] {
-            let address = r[0].checked_add(index * 8).ok_or(14)?;
-            let mut bytes = [0; 8];
-            runtime::copy_in(address, &mut bytes)?;
-            let number = i32::from_le_bytes(bytes[..4].try_into().unwrap());
+        for index in 0..count as usize {
+            let (number, events) = if select {
+                let events = sets.interest(index);
+                if events == 0 {
+                    continue;
+                }
+                (index as i32, events)
+            } else {
+                let address = r[0].checked_add(index as u64 * 8).ok_or(14)?;
+                let mut bytes = [0; 8];
+                runtime::copy_in(address, &mut bytes)?;
+                (
+                    i32::from_le_bytes(bytes[..4].try_into().unwrap()),
+                    u16::from_le_bytes(bytes[4..6].try_into().unwrap()),
+                )
+            };
             let opened = if number < 0 {
                 None
             } else {
@@ -372,6 +439,9 @@ fn wait_pollfds(frame: *mut TrapFrame, r: &[u64; 31]) -> *mut TrapFrame {
                     .ok()
                     .filter(|f| f.flags() & 0x200000 == 0)
             };
+            if select && opened.is_none() {
+                return Err(9);
+            }
             if let Some(f) = &opened {
                 if matches!(f.target(), Target::UnixDatagram) {
                     return Err(95);
@@ -383,41 +453,16 @@ fn wait_pollfds(frame: *mut TrapFrame, r: &[u64; 31]) -> *mut TrapFrame {
                 }
             }
             entries.push(PollEntry {
+                index,
                 file: opened,
                 ignored: number < 0,
-                events: u16::from_le_bytes(bytes[4..6].try_into().unwrap()),
+                events,
             });
         }
-        let deadline = if r[2] == 0 {
-            None
-        } else {
-            let mut bytes = [0; 16];
-            runtime::copy_in(r[2], &mut bytes)?;
-            Some(linux_sync::deadline(
-                i64::from_le_bytes(bytes[..8].try_into().unwrap()),
-                i64::from_le_bytes(bytes[8..].try_into().unwrap()),
-                crate::arch::aarch64::timer::frequency_hz(),
-                crate::arch::aarch64::timer::counter_value(),
-                false,
-            )?)
-        };
-        let mask = if r[3] == 0 {
-            None
-        } else {
-            if r[4] != 8 {
-                return Err(22);
-            }
-            let mut bytes = [0; 8];
-            runtime::copy_in(r[3], &mut bytes)?;
-            Some(u64::from_le_bytes(bytes))
-        };
         signals::begin_wait_mask(mask);
         Ok(Call {
             file: None,
-            operation: Operation::PollFds {
-                address: r[0],
-                entries,
-            },
+            operation: Operation::PollFds { select, entries },
             deadline,
             args: r[..6].try_into().unwrap(),
             owner,
@@ -429,15 +474,17 @@ fn wait_pollfds(frame: *mut TrapFrame, r: &[u64; 31]) -> *mut TrapFrame {
         Err(error) => runtime::complete(frame, errno(error)),
     }
 }
+
 fn pollfds_ready(
     call: &Call,
     entries: &[PollEntry],
+    select: bool,
     mut emit: impl FnMut(usize, u16) -> Result<(), i64>,
 ) -> Result<u64, i64> {
     let snapshot = bndroid_kernel::linux_binder::with(|r| r.readiness(call.owner, call.tid));
     poll::with(|h| h.sync_external(snapshot.revision));
     let mut count = 0;
-    for (index, entry) in entries.iter().enumerate() {
+    for entry in entries {
         let mask = if entry.ignored {
             0
         } else if let Some(f) = &entry.file {
@@ -472,16 +519,20 @@ fn pollfds_ready(
         } else {
             0x20
         };
-        if mask != 0 {
-            count += 1;
+        if select {
+            let bits = poll::select::ready(entry.events, mask);
+            count += bits.count_ones() as u64;
+            emit(entry.index, bits)?;
+        } else {
+            count += u64::from(mask != 0);
+            emit(entry.index, mask)?;
         }
-        emit(index, mask)?;
     }
     Ok(count)
 }
 fn ready(call: &Call) -> Result<bool, i64> {
-    if let Operation::PollFds { entries, .. } = &call.operation {
-        return pollfds_ready(call, entries, |_, _| Ok(())).map(|count| count != 0);
+    if let Operation::PollFds { entries, select } = &call.operation {
+        return pollfds_ready(call, entries, *select, |_, _| Ok(())).map(|count| count != 0);
     }
     let id = call.file.as_ref().unwrap().poll().unwrap().id;
     if matches!(call.operation, Operation::Poll { .. }) {
@@ -537,18 +588,36 @@ fn read_inotify(id: u64, address: u64, count: u64) -> Result<Option<u64>, i64> {
 #[inline(never)]
 fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     advance_timers();
-    if let Operation::PollFds { address, entries } = &call.operation {
-        let count = pollfds_ready(call, entries, |index, mask| {
+    if let Operation::PollFds { entries, select } = &call.operation {
+        let expired = call
+            .deadline
+            .is_some_and(|end| deadline_reached(crate::arch::aarch64::timer::counter_value(), end));
+        if *select {
+            let mut output_sets = poll::select::Sets::empty(call.args[0])?;
+            let count = pollfds_ready(call, entries, true, |index, mask| {
+                output_sets.record(index, mask);
+                Ok(())
+            })?;
+            if count == 0 && !expired {
+                return Ok(None);
+            }
+            for (&addr, set) in call.args[1..4].iter().zip(output_sets.arrays()) {
+                if addr != 0 && !set.is_empty() {
+                    output(addr, set)?;
+                }
+            }
+            return Ok(Some(count));
+        }
+        if !expired && !ready(call)? {
+            return Ok(None);
+        }
+        return pollfds_ready(call, entries, false, |index, mask| {
             output(
-                address.checked_add(index as u64 * 8 + 6).ok_or(14)?,
+                call.args[0].checked_add(index as u64 * 8 + 6).ok_or(14)?,
                 &mask.to_le_bytes(),
             )
-        })?;
-        return Ok((count != 0
-            || call.deadline.is_some_and(|end| {
-                deadline_reached(crate::arch::aarch64::timer::counter_value(), end)
-            }))
-        .then_some(count));
+        })
+        .map(Some);
     }
     let id = call.file.as_ref().unwrap().poll().unwrap().id;
     match &mut call.operation {
@@ -608,6 +677,13 @@ fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
         }
     }
 }
+fn timeout_destination(call: &Call) -> Option<(u64, u64)> {
+    let Operation::PollFds { select, .. } = &call.operation else {
+        return None;
+    };
+    Some((call.args[if *select { 4 } else { 2 }], call.deadline?))
+}
+
 fn run(frame: *mut TrapFrame, mut call: Call) -> *mut TrapFrame {
     let result = attempt(&mut call);
     wake_ready(crate::arch::aarch64::timer::counter_value());
@@ -617,6 +693,12 @@ fn run(frame: *mut TrapFrame, mut call: Call) -> *mut TrapFrame {
         Ok(Some(value)) => Ok(value),
         Err(e) => Err(e),
     };
+    if result.is_ok()
+        && let Some((address, deadline)) = timeout_destination(&call)
+    {
+        // Linux preserves a completed wait if the timeout was read-only.
+        let _ = signals::write_remaining(address, deadline);
+    }
     signals::restore_wait_mask();
     runtime::complete(frame, result.unwrap_or_else(errno))
 }
@@ -636,7 +718,9 @@ fn suspend(frame: *mut TrapFrame, call: Call) -> *mut TrapFrame {
         signals::restore_wait_mask();
         return runtime::complete(frame, errno(e));
     }
-    if !matches!(
+    if let Some((address, deadline)) = timeout_destination(&call) {
+        signals::note_poll_timeout(address, deadline);
+    } else if !matches!(
         call.operation,
         Operation::Poll { .. } | Operation::PollFds { .. }
     ) {

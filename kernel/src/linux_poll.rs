@@ -3,6 +3,7 @@
 #[cfg(feature = "apk-runtime")]
 pub mod inotify;
 mod local;
+pub mod select;
 pub use local::{LOCAL_CAPACITY, LocalKind, RDHUP};
 #[cfg(test)]
 mod tests;

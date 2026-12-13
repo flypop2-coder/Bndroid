@@ -13,6 +13,7 @@ enum Waiting {
     None,
     Restartable(RestartCall),
     Sleep { remaining: u64, deadline: u64 },
+    Poll { remaining: u64, deadline: u64 },
     Signal { set: u64, info: u64 },
 }
 #[derive(Clone, Copy)]
@@ -349,6 +350,20 @@ pub(super) fn note_sleep(remaining: u64, deadline: u64) {
         deadline,
     };
 }
+pub(super) fn note_poll_timeout(remaining: u64, deadline: u64) {
+    thread(current_running_context()).wait = Waiting::Poll {
+        remaining,
+        deadline,
+    };
+}
+pub(super) fn write_remaining(address: u64, deadline: u64) -> Result<(), i64> {
+    let bytes = linux_sync::remaining_timespec(
+        crate::arch::aarch64::timer::counter_value(),
+        deadline,
+        crate::arch::aarch64::timer::frequency_hz(),
+    );
+    output(address, &bytes)
+}
 pub(super) fn interrupt(context: usize) {
     if CONTEXTS[context].state.load(Ordering::Relaxed) != STATE_WAITING || !queue().cancel(context)
     {
@@ -361,26 +376,24 @@ pub(super) fn interrupt(context: usize) {
     if let Waiting::Restartable(call) = wait {
         thread(context).interrupted = Some(call);
     }
-    if let Waiting::Sleep {
-        remaining,
-        deadline,
-    } = wait
-        && remaining != 0
-    {
-        let now = crate::arch::aarch64::timer::counter_value();
-        let left = if deadline_reached(now, deadline) {
-            0
-        } else {
-            deadline.wrapping_sub(now)
-        };
-        let ns = (u128::from(left) * 1_000_000_000
-            / u128::from(crate::arch::aarch64::timer::frequency_hz())) as u64;
-        let mut bytes = [0; 16];
-        bytes[..8].copy_from_slice(&(ns / 1_000_000_000).to_le_bytes());
-        bytes[8..].copy_from_slice(&(ns % 1_000_000_000).to_le_bytes());
-        if let Err(error) = output(remaining, &bytes) {
-            result = errno(error);
+    match wait {
+        Waiting::Sleep {
+            remaining,
+            deadline,
+        } if remaining != 0 => {
+            if let Err(error) = write_remaining(remaining, deadline) {
+                result = errno(error);
+            }
         }
+        Waiting::Poll {
+            remaining,
+            deadline,
+        } => {
+            // Signals here target the same process. A read-only timeout
+            // must not hide the EINTR that interrupted a descriptor wait.
+            let _ = write_remaining(remaining, deadline);
+        }
+        _ => {}
     }
     wake(1 << context, result);
     INTERRUPTED.fetch_add(1, Ordering::Relaxed);

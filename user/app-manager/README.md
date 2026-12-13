@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 16 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 17 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -303,13 +303,21 @@ AppWidgetManager has no active host, enabled widget registry or RemoteViews
 cache. Same-package widget ID and option lookups are empty, and the manager
 does not accept pinning. The original Framework probes inheritance in a
 background task. The service accepts only the empty component array produced
-by an empty provider listing.
+by an empty provider listing. The staged catalog can retain up to 64
+same-package widget declarations, each with up to 32 metadata keys. A
+provider can select an alternative declared resource or restore the
+default with a null key. An unknown key, disabled provider or foreign
+package leaves the selection unchanged. The selection expires with the
+session. No widget host or RemoteViews is created.
 
 ## Session configuration
 
 The privileged parser checks the selected locale and effective Android
 time zone against the launch specification. The same Configuration
-supplies the bind and launch transactions. Preview records the first
+supplies the bind and launch transactions. The current display is locked
+to daytime. Application mode requests for daytime or following the local
+policy keep this configuration. Forcing night mode is unsupported.
+Preview records the first
 Activity's effective values separately. The manager accepts the original
 one-way reportActivityFullyDrawn call from the top token. That app signal
 does not replace the display broker's frame acknowledgment.

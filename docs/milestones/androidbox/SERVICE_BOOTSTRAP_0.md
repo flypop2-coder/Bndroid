@@ -53,10 +53,16 @@ Direct ppoll uses retained descriptions and caller-specific Binder snapshots,
 including nested epoll readiness. Invalid descriptors report POLLNVAL; negative
 descriptors are ignored; O_PATH descriptors report POLLNVAL. Readable/writable normal-event bits, timeouts, empty
 arrays and temporary signal masks use the existing wait machinery. Timer wakeups
-do not copy into a foreign address space. Socket/pipe polling and select remain
-open; the raw ppoll syscall does not yet write back its remaining timeout (Bionic
-copies that input for its public ppoll wrapper). This is not full Linux polling
-or networking compatibility.
+do not copy into a foreign address space. Bionic select and pselect
+use the same readiness sources through pselect6. Results count each
+ready set, including both bits of a readable, writable eventfd. Invalid
+requested descriptors fail with EBADF. The bound is the profile's
+descriptor table (512 for Framework). The raw ppoll and pselect6
+syscalls update the remaining timeout after success, timeout or signal
+interruption. Bionic copies const inputs for its public wrappers.
+The native peers verify signal mask restoration, timer wakeup, zeroed
+sets and writeback independently. Anonymous pipes and local socket pairs
+use this path. External networking remains unavailable.
 
 ## Source inputs and commands
 

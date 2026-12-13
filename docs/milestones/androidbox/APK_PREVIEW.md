@@ -580,7 +580,11 @@ sync to guest memory, directory queries, rename, deletion and readback
 through already-open descriptors. The package root cannot be removed.
 Paths with parent traversal are rejected. Private file handles cannot be
 sent to another process or mapped as executable code. Shared mappings of
-regular private files alias the charged guest pages. A truncate removes
+regular private files alias the charged guest pages. MAP_POPULATE also
+accepts a short shared file. Installation stops at the page containing
+the last byte. Counter JNI opens two aliases of a four-byte counter,
+closes the descriptor, increments through both mappings, unmaps them and
+verifies the value through a fresh Java reader. A truncate removes
 stale translations before freeing pages. A read-only descriptor cannot
 obtain write permission via mprotect. Copy-on-write mappings of these
 files, shared external storage and persistence across guest launches

@@ -76,7 +76,14 @@ struct broadcast_route {
     char action[256], identifier[256];
     bool scoped;
 };
+struct widget_metadata {
+    const struct component_setting *component;
+    int32_t count, selected;
+    char (*keys)[512];
+};
 struct session_catalog {
+    int32_t widget_count;
+    struct widget_metadata *widgets;
     bool network_state, wake_lock, sync_settings, sync_stats;
     AParcel *empty_accounts;
     int32_t component_count;

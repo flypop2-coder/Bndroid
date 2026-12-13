@@ -2,6 +2,31 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Shared counters and native descriptor waits — December 13, 2026
+
+[Counter v23](fixtures/art-runtime/app/native/counter.c) check.8F8VRw
+prefaulted two shared aliases of a four-byte file, closed the descriptor,
+incremented through both mappings, and reopened the file through Java.
+The private volume counted two mappings. The same run selected and reset
+declared widget metadata, rejected foreign and unknown keys, and checked
+daytime configuration. It presented 49 frames, handled ten touches and
+ten keys, executed 329,234 Linux calls and reaped all 27 workers.
+
+Both [native peers](fixtures/art-runtime/launch.c) in check.wRkNrS passed
+select, pselect6, ppoll and temporary signal mask checks. All six signals
+returned, all four workers were reaped and 18 poll descriptions closed.
+An earlier run had concatenated a native policy diagnostic and a proof
+record on the serial console. The probe now emits both line boundaries
+and the record with one write. Both guest profiles reported zero
+unsupported calls, zero bad addresses and an unchanged base disk.
+Both kernel configurations passed 484 tests each. Service and script
+tests passed 124 and 136 checks. Host and ARM64 Clippy passed.
+
+Contacts check.XxrFJP loaded the original shared counter, completed four
+shared file mappings and selected two widget metadata defaults. The
+launcher then requested its permission page before the first resume,
+which the task manager rejected. All 36 workers were reclaimed.
+
 ## NDK asset access and file observation — December 13, 2026
 
 Counter v22 check.YWzO9H read a packaged asset through the public

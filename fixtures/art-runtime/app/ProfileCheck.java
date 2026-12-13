@@ -60,6 +60,16 @@ final class ProfileCheck {
                 || !widgets.getInstalledProviders().isEmpty() || widgets.getAppWidgetIds(component).length != 0
                 || widgets.getAppWidgetInfo(1) != null || !widgets.getAppWidgetOptions(1).isEmpty())
             throw new IllegalStateException("Unexpected widget host or provider");
+        widgets.updateAppWidgetProviderInfo(component, "org.bndroid.counter.expanded");
+        try {
+            widgets.updateAppWidgetProviderInfo(component, "missing");
+            throw new IllegalStateException("Unknown widget metadata accepted");
+        } catch (IllegalArgumentException expected) {}
+        try {
+            widgets.updateAppWidgetProviderInfo(new ComponentName("org.example", "org.example.Other"), null);
+            throw new IllegalStateException("Foreign widget metadata accepted");
+        } catch (SecurityException expected) {}
+        widgets.updateAppWidgetProviderInfo(component, null);
         Log.i("bndroid-counter", "COUNTER_WIDGETS_OK ids=0 providers=0 pin=0");
     }
 
@@ -84,8 +94,9 @@ final class ProfileCheck {
                 || !restrictions.getApplicationRestrictionsPerAdmin().isEmpty())
             throw new IllegalStateException("Unexpected enterprise policy");
         UiModeManager mode = context.getSystemService(UiModeManager.class);
+        mode.setApplicationNightMode(UiModeManager.MODE_NIGHT_NO);
         int config = context.getResources().getConfiguration().uiMode;
-        if (mode == null || mode.getCurrentModeType() != Configuration.UI_MODE_TYPE_NORMAL
+        if (mode.getCurrentModeType() != Configuration.UI_MODE_TYPE_NORMAL
                 || mode.getNightMode() != UiModeManager.MODE_NIGHT_NO || mode.getContrast() != 0.0f
                 || (config & Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_NORMAL
                 || (config & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_NO)

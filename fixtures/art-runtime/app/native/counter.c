@@ -2,6 +2,8 @@
 #include <android/asset_manager_jni.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdatomic.h>
 #include <jni.h>
 #include <link.h>
 #include <signal.h>
@@ -68,6 +70,36 @@ JNIEXPORT jboolean JNICALL Java_org_bndroid_counter_CounterMath_readAsset(JNIEnv
         AAsset_close(asset);
         return JNI_FALSE;
     }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// A native client can close the descriptor and continue to use both
+// prepopulated aliases. The application reopens and verifies the file.
+JNIEXPORT jboolean JNICALL Java_org_bndroid_counter_CounterMath_sharedCounter(JNIEnv *env, jclass type,
+                                                                             jstring path) {
+    (void)type;
+    const char *name = (*env)->GetStringUTFChars(env, path, NULL);
+    if (!name)
+        return JNI_FALSE;
+    int fd = open(name, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+    (*env)->ReleaseStringUTFChars(env, path, name);
+    if (fd < 0)
+        return JNI_FALSE;
+    const size_t size = sizeof(uint32_t);
+    _Atomic uint32_t *first = MAP_FAILED;
+    _Atomic uint32_t *second = MAP_FAILED;
+    if (ftruncate(fd, size) == 0) {
+        first = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd, 0);
+        second = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, fd, 0);
+    }
+    int ok = close(fd) == 0 && first != MAP_FAILED && second != MAP_FAILED && first != second;
+    if (ok)
+        ok = atomic_fetch_add(first, 41) == 0 && atomic_fetch_add(second, 1) == 41 &&
+             atomic_load(first) == 42;
+    if (first != MAP_FAILED && munmap(first, size) != 0)
+        ok = 0;
+    if (second != MAP_FAILED && munmap(second, size) != 0)
+        ok = 0;
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 

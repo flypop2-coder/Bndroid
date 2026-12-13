@@ -201,6 +201,7 @@ for interface, methods in {
         "isInputMethodPickerShownForTest": ("IME_PICKER", "()Z"),
     },
     "com/android/internal/appwidget/IAppWidgetService": {
+        "updateAppWidgetProviderInfo": ("WIDGET_METADATA", "(Landroid/content/ComponentName;Ljava/lang/String;)V"),
         "getAppWidgetIds": ("WIDGET_IDS", "(Landroid/content/ComponentName;)[I"),
         "getAppWidgetIdsForHost": ("WIDGET_HOST_IDS", "(Ljava/lang/String;I)[I"),
         "getAppWidgetInfo": ("WIDGET_INFO", "(Ljava/lang/String;I)Landroid/appwidget/AppWidgetProviderInfo;"),
@@ -224,6 +225,7 @@ for interface, methods in {
         "addCallback": ("UI_CALLBACK_ADD", "(Landroid/app/IUiModeManagerCallback;I)V"),
         "removeCallback": ("UI_CALLBACK_REMOVE", "(Landroid/app/IUiModeManagerCallback;I)V"),
         "getCurrentModeType": ("UI_CURRENT_MODE", "(I)I"),
+        "setApplicationNightMode": ("UI_APPLICATION_NIGHT", "(I)V"),
         "getNightMode": ("UI_NIGHT_MODE", "(I)I"),
         "getContrast": ("UI_CONTRAST", "(I)F"),
         "getForceInvertState": ("UI_INVERT", "(I)I"),

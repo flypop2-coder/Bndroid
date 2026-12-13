@@ -210,6 +210,8 @@ def inspect(folder):
         if policy and int(package["version"]) >= 22:
             if package.get("native_demo"):
                 checks.append("NDK assets")
+                if int(package["version"]) >= 23:
+                    checks.append("shared counter")
             if mode == "capture":
                 checks.append("FileObserver")
         if mode in ("activity", "window", "capture") and "start" not in checks:

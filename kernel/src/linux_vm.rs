@@ -236,9 +236,10 @@ impl Layout {
         const NOREPLACE: u64 = 0x100000;
         const HINTS: u64 = 0x4000 | 0x20000; // NORESERVE, STACK
         const POPULATE: u64 = 0x8000;
-        // Keep explicit prefaults eager even for sparse files. Android's
-        // APK verifier requests this hint on each read-only digest window.
-        let hints = if file_bytes.is_some_and(|f| !f.memory) {
+        // Immutable APK verification windows and shared, charged memory
+        // files both have eager page installation up to their rounded EOF.
+        // An anonymous mapping has no file pages to prepopulate here.
+        let hints = if file_bytes.is_some_and(|f| !f.memory || flags & 3 == 1) {
             HINTS | POPULATE
         } else {
             HINTS
@@ -667,7 +668,32 @@ mod tests {
             memory: true,
             ..backing
         };
-        assert_eq!(window(1, PAGE, Some(memory)).err(), Some(EINVAL));
+        assert!(window(1, PAGE, Some(memory)).is_ok());
+        assert_eq!(window(3, PAGE, Some(memory)).err(), Some(EACCES));
+    }
+
+    #[test]
+    #[cfg(feature = "art-runtime")]
+    fn shared_counter_prefault_preserves_page_bounds_and_protection() {
+        let layout = Layout::default();
+        let backing = FileBacking {
+            may_write: true,
+            may_execute: false,
+            memory: true,
+            ..file(4)
+        };
+        let map = |len, prot, flags| layout.map_with_backing(0, len, prot, flags, 0, Some(backing));
+        let change = map(4, 3, 0x8021).unwrap();
+        let region = change.layout.regions[0];
+        assert!(region.shared);
+        assert_eq!(region.end - region.start, PAGE);
+        assert_eq!(region.file_page_end, region.end);
+        assert_eq!(region.file, Some(backing));
+        let longer = map(PAGE * 2, 3, 0x8021).unwrap();
+        assert_eq!(longer.layout.regions[0].file_page_end, longer.start + PAGE);
+        assert_eq!(map(4, 5, 0x8021).err(), Some(EACCES));
+        assert_eq!(map(4, 3, 0x8022).err(), Some(EINVAL));
+        assert_eq!(map(4, 3, 0x18021).err(), Some(EINVAL));
     }
 
     #[test]

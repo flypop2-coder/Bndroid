@@ -415,6 +415,8 @@ def completion_status(text, mode, package=None):
         if mode == "framework-identities":
             if complete_lines(text, "LAUNCH_PPOLL_OK invalid=1 ignored=1 timer_wake=1 timeout=1") != 2:
                 return "missing-ppoll-proof"
+            if complete_lines(text, "LAUNCH_SELECT_OK sets=2 invalid=1 timeout=1 timer_wake=1 remaining=1 interrupted=1 restored=1") != 2:
+                return "missing-select-proof"
             if complete_lines(text, "LAUNCH_POLICY_OK context=1 find=1 add_authority=1 unknown_denied=1 property_authority=1 shared_property=1") != 2:
                 return "missing-native-policy-proof"
             for role, uid in (("system", 1000), ("app", 10000)):
@@ -433,7 +435,10 @@ def completion_status(text, mode, package=None):
                 return "invalid-service-poll-proof"
             if mode == "framework-identities":
                 signals = parse_marker(text, "LINUX_SIGNALS_OK")
-                if int(poll.get("timers", 0)) < 10 or int(poll.get("ready", 0)) < 4 or int(poll.get("cancelled", 0)) < 2 or not signals or any(signals.get(k) != v for k, v in (("delivered", "4"), ("returned", "4"), ("pending", "0"))):
+                if (int(poll.get("timers", 0)) < 12 or int(poll.get("eventfds", 0)) < 2
+                        or int(poll.get("ready", 0)) < 4 or int(poll.get("cancelled", 0)) < 4
+                        or not signals or any(signals.get(k) != v for k, v in (
+                            ("delivered", "6"), ("returned", "6"), ("pending", "0")))):
                     return "invalid-launch-timer-proof"
             elif int(poll.get("timers", 0)) < 1 or int(poll.get("external_delivered", 0)) < 1:
                 return "missing-upstream-service-loop-proof"

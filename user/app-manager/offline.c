@@ -139,6 +139,15 @@ static binder_status_t ui_mode(const struct package *pkg, transaction_code_t cod
             AIBinder_decStrong(callback);
         return platform_status(out, valid ? EX_NONE : EX_SECURITY);
     }
+    case UI_APPLICATION_NIGHT:
+        if (!OK(AParcel_readInt32(in, &types)) || !END(in) || types < 0 || types > 3)
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        // The session has a fixed daytime configuration. Automatic/custom
+        // requests follow it. A forced dark change needs Activity recreation.
+        if (types == 2)
+            return platform_status(out, EX_UNSUPPORTED_OPERATION);
+        printf("APK_APPLICATION_NIGHT requested=%d night=0\n", types);
+        return platform_status(out, EX_NONE);
     case UI_CURRENT_MODE:
     case UI_NIGHT_MODE:
         if (!integer(in, 0) || !END(in))
@@ -311,6 +320,26 @@ static binder_status_t widgets(const struct package *pkg, transaction_code_t cod
     struct name name;
     int32_t value;
     switch (code) {
+    case WIDGET_METADATA: {
+        struct name key;
+        if (!integer(in, 1) || !owner(in, pkg))
+            return platform_status(out, EX_SECURITY);
+        if (!read_name(in, &name, false) || !read_name(in, &key, true) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        for (int i = 0; i < pkg->catalog.widget_count; ++i) {
+            struct widget_metadata *entry = &pkg->catalog.widgets[i];
+            if (strcmp(name.data, entry->component->name) || entry->component->state == 2)
+                continue;
+            for (int k = 0; k < entry->count; ++k) {
+                if (key.length == -1 ? k != 0 : strcmp(key.data, entry->keys[k]) != 0)
+                    continue;
+                entry->selected = k;
+                printf("APK_PROVIDER_METADATA default=%d hosts=0\n", entry->selected == 0);
+                return platform_status(out, EX_NONE);
+            }
+        }
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
     case WIDGET_BITMAP_LIMIT:
         // No bitmap cache or rendered RemoteViews in this session.
         return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;

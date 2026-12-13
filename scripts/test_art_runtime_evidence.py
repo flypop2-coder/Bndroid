@@ -45,6 +45,17 @@ class EvidenceTests(unittest.TestCase):
                          ("scoped=0", "scoped=1"), ("actions=2", "actions=3"), ("callbacks=3", "callbacks=4")):
             self.assertFalse(broadcast_proof(log.replace(old, new), "42"))
 
+    def test_shared_counter_requires_matching_native_aliases_and_guest_file_activity(self):
+        from android_catalog import shared_counter_proof
+        prefix = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message="
+        proof = (prefix + "COUNTER_NDK_OK library=libandroid.so\n" + prefix +
+                 "COUNTER_MMAP_OK bytes=4 aliases=2 closed=1 value=42\n" + prefix +
+                 "COUNTER_JNI_OK uid=10000\nAPK_PRIVATE_IO pid=8 locks=0 shared_maps=2\n")
+        self.assertTrue(shared_counter_proof(proof, "8"))
+        for before, after in [("IO pid=8", "IO pid=18"), ("shared_maps=2", "shared_maps=1"),
+                              ("closed=1", "closed=0"), ("value=42", "value=41")]:
+            self.assertFalse(shared_counter_proof(proof.replace(before, after), "8"))
+
     def test_asset_and_watch_proofs_require_guest_apis_and_kernel_release(self):
         from android_catalog import ndk_proof, watch_proof
         prefix = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message="
@@ -60,6 +71,14 @@ class EvidenceTests(unittest.TestCase):
         for before, after in [("pid=8", "pid=18"), ("inotify=1", "inotify=0"), ("watch_adds=1", "watch_adds=0"),
                               ("watch_reads=7", "watch_reads=6"), ("live=0", "live=1"), ("move=2", "move=1")]:
             self.assertFalse(watch_proof(record.replace(before, after), "8"))
+
+    def test_metadata_changes_are_bounded_and_reset_to_default(self):
+        from android_catalog import metadata_proof
+        log = ("APK_APPLICATION_NIGHT requested=1 night=0\nAPK_PROVIDER_METADATA default=0 hosts=0\n"
+               "APK_PROVIDER_METADATA default=1 hosts=0\nANDROID_LOG message=COUNTER_WIDGETS_OK ids=0\n")
+        self.assertTrue(metadata_proof(log))
+        self.assertFalse(metadata_proof(log.replace("default=1", "default=0")))
+        self.assertFalse(metadata_proof(log + "APK_WIDGET_UNSUPPORTED code=16\n"))
 
     def test_configuration_evidence_requires_user_queries_and_display_agreement(self):
         from android_catalog import configuration_proof
@@ -503,21 +522,24 @@ LINUX_PROCESS_EXIT pid=4294967301""")
 
     def test_launch_requires_both_identities_ppoll_timers_and_cleanup(self):
         timers = "LAUNCH_TIMERS_OK periodic=1 absolute=1 poll=1 lifetime=1 interrupted=1\n"
+        select = "LAUNCH_SELECT_OK sets=2 invalid=1 timeout=1 timer_wake=1 remaining=1 interrupted=1 restored=1\n"
         ppoll = "LAUNCH_PPOLL_OK invalid=1 ignored=1 timer_wake=1 timeout=1\n"
         identities = "".join(f"LAUNCH_IDENTITY_OK role={role} uid={uid} gid={uid} auxv=1 signals=1 binder=1 authority=1\n" for role, uid in (("system", 1000), ("app", 10000)))
         binder = "LINUX_BINDER_OK opened=2 closed=2 submitted=1 replied=1 connections=0 transactions=0 buffers=0 nodes=0 references=0 call_frames=0 pending_fds=0\n"
-        poll = "LINUX_POLL_OK eventfds=0 epolls=2 external=2 timers=10 closed=14 ready=4 cancelled=2 live=0 watches=0\n"
-        signals = "LINUX_SIGNALS_OK delivered=4 returned=4 pending=0\n"
+        poll = "LINUX_POLL_OK eventfds=2 epolls=2 external=2 timers=12 closed=18 ready=4 cancelled=4 live=0 watches=0\n"
+        signals = "LINUX_SIGNALS_OK delivered=6 returned=6 pending=0\n"
         policy = "LAUNCH_POLICY_OK context=1 find=1 add_authority=1 unknown_denied=1 property_authority=1 shared_property=1\n"
         binder = binder.rstrip("\n") + " security_contexts=1\n"
-        log = policy * 2 + timers * 2 + ppoll * 2 + identities + binder + poll + signals + PROCESS + PROOF
+        log = policy * 2 + timers * 2 + ppoll * 2 + select * 2 + identities + binder + poll + signals + PROCESS + PROOF
         self.assertEqual(completion_status(log, "framework-identities"), "framework-identities-passed")
         for old, new, expected in ((ppoll, "", "missing-ppoll-proof"),
+                                   (select, "", "missing-select-proof"),
+                                   ("restored=1", "restored=0", "missing-select-proof"),
                                    (policy, "", "missing-native-policy-proof"),
                                    ("security_contexts=1", "security_contexts=0", "missing-binder-security-proof"),
                                    ("role=app uid=10000", "role=app uid=1000", "missing-distinct-identity-proof"),
                                    ("pending_fds=0", "pending_fds=1", "invalid-service-binder-proof"),
-                                   ("closed=14", "closed=13", "invalid-service-poll-proof"),
+                                   ("closed=18", "closed=17", "invalid-service-poll-proof"),
                                    ("ready=4", "ready=0", "invalid-launch-timer-proof")):
             self.assertEqual(completion_status(log.replace(old, new), "framework-identities"), expected)
 
