@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use crate::fdt::{MAX_RESERVED_REGIONS, MemoryRegion};
 
 pub const PAGE_SIZE: usize = 4096;
-const MAX_MANAGED_BYTES: usize = 1024 * 1024 * 1024;
+const MAX_MANAGED_BYTES: usize = (if cfg!(feature = "apk-pair") { 2 } else { 1 }) << 30;
 const MAX_MANAGED_FRAMES: usize = MAX_MANAGED_BYTES / PAGE_SIZE;
 const FRAME_STATE_BITS: usize = 2;
 const FRAMES_PER_STATE_WORD: usize = u64::BITS as usize / FRAME_STATE_BITS;
@@ -105,7 +105,7 @@ pub struct FrameAllocatorStats {
 /// A fixed-metadata, reclaiming 4 KiB physical-frame allocator.
 ///
 /// Two atomic state bits represent each frame: unavailable, free, or
-/// allocated. The static bitmap covers at most the 1 GiB early identity map,
+/// allocated. The static bitmap covers at most the configured early identity map,
 /// so allocation and deallocation need neither a heap nor writes into free
 /// frames. Atomic state transitions make duplicate allocation and double-free
 /// detection deterministic; this is not yet a NUMA-aware or contiguous-page
@@ -748,7 +748,7 @@ mod tests {
             allocator.init(
                 MemoryRegion {
                     start: 0x4000_0000,
-                    size: 1024 * 1024 * 1024 + 4096,
+                    size: super::MAX_MANAGED_BYTES + 4096,
                 },
                 0x4000_0000..0x4000_1000,
                 0..0,
@@ -855,8 +855,9 @@ mod tests {
     }
 
     #[test]
-    fn bitmap_capacity_matches_one_gibibyte() {
-        assert_eq!(STATE_WORD_COUNT * 32 * 4096, 1024 * 1024 * 1024);
+    fn bitmap_capacity_matches_guest_ram() {
+        let gib = if cfg!(feature = "apk-pair") { 2 } else { 1 };
+        assert_eq!(STATE_WORD_COUNT * 32 * 4096, gib * 1024 * 1024 * 1024);
     }
 
     fn allocator_with_four_frames() -> FrameAllocator {

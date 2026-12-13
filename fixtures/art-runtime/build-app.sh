@@ -102,7 +102,7 @@ if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   persistent=false
   if [[ -n "${BNDROID_APK_PROFILE:-}" ]]; then
     persistent=true
-  elif [[ "${BNDROID_APK_SCREEN:-}" == --capture && -z "${BNDROID_APK_ENTRY:-}" && -z "${BNDROID_APK_GESTURES:-}" ]]; then
+  elif [[ "${BNDROID_APK_SCREEN:-}" == --capture && -z "${BNDROID_APK_ENTRY:-}" && -z "${BNDROID_APK_GESTURES:-}" && -z "${BNDROID_APK_PAIR:-}" ]]; then
     verify=true
   fi
   printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s, PERSISTENT = %s; }\n' \

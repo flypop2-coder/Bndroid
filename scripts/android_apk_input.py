@@ -312,68 +312,73 @@ def verified_folder(source, tools):
     return data, libs, signers, badging, xml, splits
 
 
-def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defaults=None):
-    sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defaults=None, environ=None, uid=10000):
+    env = os.environ if environ is None else environ
+    sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME")
                or Path.home() / "Library/Android/sdk")
     tools = sdk / "build-tools/36.1.0"
-    local = os.environ.get("BNDROID_APK")
-    notes = os.environ.get("BNDROID_APK_NOTES") == "1"
-    if notes and (local or os.environ.get("BNDROID_APK_NATIVE") == "1"):
+    local = env.get("BNDROID_APK")
+    notes = env.get("BNDROID_APK_NOTES") == "1"
+    if notes and (local or env.get("BNDROID_APK_NATIVE") == "1"):
         raise ValueError("Select one local APK, Notes or Counter")
     source = Path(local).expanduser() if local else work / ("notes.apk" if notes else "counter.apk")
     selection = {}
     data, libraries, certificates, badging, xml, splits = verified_package(
         source, tools, locale=locale, selection_info=selection)
     checksum = hashlib.sha256(data).hexdigest()
-    expected = os.environ.get("BNDROID_APK_SHA256")
+    expected = env.get("BNDROID_APK_SHA256")
     if expected is not None and checksum != expected:
         raise ValueError("APK changed after inspection")
-    info = manifest(badging, os.environ.get("BNDROID_APK_COMPONENT"))
+    info = manifest(badging, env.get("BNDROID_APK_COMPONENT"))
+    info["uid"] = uid
+    if "BNDROID_APK_PAIR" in env or uid == 10001:
+        from android_pair import display_label
+        info["pair_title"] = display_label(badging, locale, info["package"])
     metadata = split_metadata(checksum, xml, splits)
     members = metadata.get("split_apks") or metadata.get("configuration_splits", [])
     install = metadata.get("install_sha256", checksum)
-    if os.environ.get("BNDROID_APK_SET_SHA256", install) != install:
+    if env.get("BNDROID_APK_SET_SHA256", install) != install:
         raise ValueError("APK set changed after inspection")
     info["signer_sha256"] = ",".join(sorted(certificates))
     info.update(sha256=checksum, native=str(bool(libraries)).lower(), timezone=timezone, locale=locale,
                 bind=contract["transactions"]["APPLICATION_BIND"])
-    if os.environ.get("BNDROID_APK_ACTIVITY") == "1":
+    if env.get("BNDROID_APK_ACTIVITY") == "1":
         info.update(activity=True, transaction=contract["transactions"]["APPLICATION_TRANSACTION"])
-        screen = os.environ.get("BNDROID_APK_SCREEN")
+        screen = env.get("BNDROID_APK_SCREEN")
         if screen:
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
             info.update(screen=screen[2:], input_devices=True, window_metrics=True)
-    if os.environ.get("BNDROID_APK_TEMPORARY_CONTACTS") == "1":
+    if env.get("BNDROID_APK_TEMPORARY_CONTACTS") == "1":
         if not local or not info.get("screen"):
             raise ValueError("Temporary contacts require a local APK with a screen")
         if not re.search(r"^uses-permission: name='android\.permission\.READ_CONTACTS'", badging, re.M):
             raise ValueError("Temporary contacts require a declared READ_CONTACTS permission")
         info["temporary_contacts"] = 1
-    if os.environ.get("BNDROID_APK_SDK_CONTACTS") == "1":
+    if env.get("BNDROID_APK_SDK_CONTACTS") == "1":
         from android_contacts import eligible
-        if not local or members or not eligible(info) or "BNDROID_APK_FLOW" in os.environ:
+        if not local or members or not eligible(info) or "BNDROID_APK_FLOW" in env:
             raise ValueError("Automatic navigation requires the frozen SDK Contacts Activity")
         info["contacts_demo"] = True
-    if os.environ.get("BNDROID_APK_SDK_CLOCK") == "1":
+    if env.get("BNDROID_APK_SDK_CLOCK") == "1":
         from android_clock import eligible
         if not local or members or not eligible(info):
             raise ValueError("Automatic tab navigation requires the frozen SDK Clock Activity")
         info["clock_demo"] = True
-    if os.environ.get("BNDROID_APK_SDK_PAINT") == "1":
+    if env.get("BNDROID_APK_SDK_PAINT") == "1":
         from android_paint import COMPONENT, EXPECTED
         if (not local or members or info.get("screen") != "capture" or info["launcher"] != COMPONENT
                 or info["sha256"] != EXPECTED or not info.get("explicit_main")):
             raise ValueError("Automatic tablet stroke requires the frozen SDK Paint Activity")
         info["paint_demo"] = True
     app = "data/app/" + info["package"]
-    if "BNDROID_APK_ENTRY" in os.environ:
+    if "BNDROID_APK_ENTRY" in env:
         from android_entry import receipt, select
         from android_inspect import components
         if (not local and not notes) or not info.get("screen") or any(
                 info.get(name + "_demo") for name in ("clock", "paint", "contacts")):
             raise ValueError("此运行模式不支持自定义启动请求。")
-        wire = os.environ["BNDROID_APK_ENTRY"]
+        wire = env["BNDROID_APK_ENTRY"]
         filters = {}
         _, issues = components(xml, info["package"], splits, filters=filters)
         if issues or select(filters, wire, info["launcher"]) != info["launcher"]:
@@ -386,47 +391,47 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if intent:
         info["entry_intent"] = intent
         props += f"entry_wire={wire}\nentry_sha256={intent['sha256']}\n"
-    if "BNDROID_APK_TCP" in os.environ:
+    if "BNDROID_APK_TCP" in env:
         from android_tcp import pinned, routes
         if (not local or not info.get("screen") or info.get("temporary_contacts") or
                 not re.search(r"^uses-permission: name='android\.permission\.INTERNET'", badging, re.M)):
             raise ValueError("TCP 转发仅供声明 INTERNET 的本地窗口应用使用，不能同时导入通讯录。")
-        info["tcp"] = pinned(os.environ["BNDROID_APK_TCP"])
+        info["tcp"] = pinned(env["BNDROID_APK_TCP"])
         info["network_api"] = 1
         # Only virtual addresses belong in the Android installation catalog.
         addresses = dict.fromkeys(r["address"] for r in routes(info["tcp"]))
         props += "tcp_addresses=" + ",".join(addresses) + "\n"
     document = note_digest = None
-    if "BNDROID_APK_DOCUMENT" in os.environ:
+    if "BNDROID_APK_DOCUMENT" in env:
         from android_document import GUEST as DOCUMENT_PATH, note_text, snapshot
         if not intent or info.get("tcp"):
             raise ValueError("只读文件需要独立的本地启动请求，不能同时开启 TCP 转发。")
-        document, details, properties = snapshot(os.environ)
+        document, details, properties = snapshot(env)
         if notes:
             note_digest = hashlib.sha256(note_text(document, details).encode()).hexdigest()
         info["document"] = details
         props += properties
-    if "BNDROID_APK_TEMPORARY_MEDIA" in os.environ:
+    if "BNDROID_APK_TEMPORARY_MEDIA" in env:
         from android_document import media_grants
         if document is None or not local:
             raise ValueError("临时媒体库需要本地 APK 和文件。")
         permissions = re.findall(r"^uses-permission: name='([A-Za-z0-9_.]{1,255})'", badging, re.M)
         grants = media_grants(permissions, info["target"], details["mime"])
-        if str(grants) != os.environ["BNDROID_APK_TEMPORARY_MEDIA"]:
+        if str(grants) != env["BNDROID_APK_TEMPORARY_MEDIA"]:
             raise ValueError("应用的媒体权限发生变化。")
         props += f"media_grants={grants}\n"
         info["media_grants"] = grants
     contact_data = None
-    if "BNDROID_APK_VCARD" in os.environ:
+    if "BNDROID_APK_VCARD" in env:
         from android_vcard import load, GUEST
         if not info.get("temporary_contacts"):
             raise ValueError("vCard import requires temporary contacts")
-        contact_data, facts = load(Path(os.environ["BNDROID_APK_VCARD"]))
-        if facts["sha256"] != os.environ.get("BNDROID_APK_VCARD_SHA256"):
+        contact_data, facts = load(Path(env["BNDROID_APK_VCARD"]))
+        if facts["sha256"] != env.get("BNDROID_APK_VCARD_SHA256"):
             raise ValueError("名片内容已变化，已取消本次导入。")
         info["vcard"] = facts
         props += "vcard_sha256=" + facts["sha256"] + "\n"
-        if os.environ.get("BNDROID_APK_CONTACT_SEARCH") == "1":
+        if env.get("BNDROID_APK_CONTACT_SEARCH") == "1":
             from android_contacts import EXAMPLE
             if not info.get("contacts_demo") or facts != EXAMPLE:
                 raise ValueError("Automatic Contacts search requires the example cards")
@@ -434,44 +439,44 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             props += "contact_search=1\n"
     if intent and contact_data:
         from android_contacts import card_capture
-        if card_capture(info) and not members and "BNDROID_APK_FLOW" not in os.environ:
+        if card_capture(info) and not members and "BNDROID_APK_FLOW" not in env:
             props += "contact_search=1\n"
     if members:
         info.update(metadata)
         props += f"split_count={len(members)}\ninstall_sha256={install}\n"
-    if notes and os.environ.get("BNDROID_APK_GESTURES") == "1" and info.get("screen") == "capture":
+    if notes and env.get("BNDROID_APK_GESTURES") == "1" and info.get("screen") == "capture":
         info.update(gestures=True, home_check="draft")
         props += "gestures=1\n"
-    if os.environ.get("BNDROID_APK_HOME_CHECK") == "1":
-        if (not local or info.get("screen") != "capture" or any("BNDROID_APK_" + key in os.environ for key in
+    if env.get("BNDROID_APK_HOME_CHECK") == "1":
+        if (not local or info.get("screen") != "capture" or any("BNDROID_APK_" + key in env for key in
                 ("PROFILE", "TCP", "TEMPORARY_CONTACTS", "VCARD", "FLOW", "GESTURES", "SHARE_OUT",
                  "SDK_CONTACTS", "SDK_CLOCK", "SDK_PAINT"))):
             raise ValueError("Invalid Home capture request")
         info["home_check"] = "apk"
         props += "gestures=1\n"
-    if "BNDROID_APK_SHARE_OUT" in os.environ:
+    if "BNDROID_APK_SHARE_OUT" in env:
         from android_share import validate_action
         if (not (local or notes) or info.get("screen") not in ("capture", "window")
-                or any("BNDROID_APK_" + key in os.environ for key in
+                or any("BNDROID_APK_" + key in env for key in
                        ("PROFILE", "TCP", "TEMPORARY_CONTACTS", "VCARD", "FLOW", "GESTURES"))):
             raise ValueError("Invalid share session")
         if info["screen"] == "capture":
-            info["share_action"] = validate_action(os.environ.get("BNDROID_APK_SHARE_ACTION", ""))
+            info["share_action"] = validate_action(env.get("BNDROID_APK_SHARE_ACTION", ""))
         info["share_out"] = True
         props += "share_out=1\n"
-    if (notes and intent and info["screen"] == "capture" and not os.environ.get("BNDROID_APK_PROFILE")
+    if (notes and intent and info["screen"] == "capture" and not env.get("BNDROID_APK_PROFILE")
             and not info.get("share_out")):
         from android_entry import notes_plan
         from android_flow import encoded
         plan = notes_plan(info, wire, note_digest, locale=locale)
         props += "flow=" + encoded(plan, info) + "\n"
         info["flow"] = plan
-    elif "BNDROID_APK_FLOW" in os.environ:
+    elif "BNDROID_APK_FLOW" in env:
         import json
         from android_flow import encoded, unique
         if not local:
             raise ValueError("操作脚本需要本地 APK。")
-        plan = json.loads(os.environ["BNDROID_APK_FLOW"], object_pairs_hook=unique)
+        plan = json.loads(env["BNDROID_APK_FLOW"], object_pairs_hook=unique)
         props += "flow=" + encoded(plan, info) + "\n"
         info["flow"] = plan
     if "split_apks" in metadata:
@@ -492,7 +497,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         files[GUEST] = contact_data
     if local and info.get("screen") == "capture" and not info.get("paint_demo"):
         from android_preview import settle_seconds
-        info["settle_seconds"] = settle_seconds(os.environ.get("BNDROID_APK_SETTLE_SECONDS", 5))
+        info["settle_seconds"] = settle_seconds(env.get("BNDROID_APK_SETTLE_SECONDS", 5))
     for i, member in enumerate(splits):
         files[f"{app}/split_{i}.apk"] = member.data
     if info.get("screen"):
@@ -500,7 +505,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             raise ValueError("APK name collides with the preview adapter")
         build = Path(__file__).resolve().parents[1] / "fixtures/art-runtime/build-app.sh"
         subprocess.run(["bash", build, "--preview", info["package"]], check=True,
-                       env={**os.environ, "BNDROID_ART_PROBE_DIR": str(work)}, timeout=120)
+                       env={**env, "BNDROID_ART_PROBE_DIR": str(work)}, timeout=120)
         files["system/preview.apk"] = (work / "preview.apk").read_bytes()
     files.update({app + "/lib/arm64/" + name: elf for name, elf in libraries.items()})
     if files.keys() & inputs.keys() or not files["system/p.dex"].startswith(b"dex\n"):
@@ -512,7 +517,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     info.update(selection)
     notebook = notes and not info.get("share_out") and not info.get("gestures") and "entry_intent" not in info
     info.update(certificates=certificates, offline_services=True, loopback_policy=1,
-                counter_demo=not local and not notes, notes_demo=notebook and not os.environ.get("BNDROID_APK_PROFILE"),
+                counter_demo=not local and not notes, notes_demo=notebook and not env.get("BNDROID_APK_PROFILE"),
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

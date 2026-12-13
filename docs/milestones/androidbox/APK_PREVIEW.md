@@ -118,6 +118,43 @@ builds still validate signatures, runtime sources and guest behavior.
 Run only one guest build at a time, including when using the lower-level
 commands below.
 
+## Paired sessions
+
+Option **25** launches the bundled notebook and JNI Counter in a single
+2 GiB AArch64 guest. Use trusted offline APKs with different package names.
+Both installations and the Framework files must fit the same 352 MiB
+archive limit. The normal single-app configuration uses 1 GiB.
+
+```sh
+./Bndroid.command --demo pair --locale zh-CN --capture
+./Bndroid.command --apk first.apk --pair-with second.apk --locale ko-KR
+```
+
+Wait for both applications to load. A long swipe up from the bottom
+opens Home. The card above Resume becomes available when the other
+Activity has stopped and can be restored. Tap the card to change apps,
+or use the dock icon to return to the current task. The short swipe
+shows the current task's card. Closing a task removes it from the session.
+F12 requests normal Activity shutdown on both sides.
+
+The apps use UIDs 10000 and 10001 with separate temporary data, ART
+processes, package catalogs, property areas and Binder service managers.
+A native broker on each side submits frames. Only the active broker can
+publish to the display or consume input. The pair has no shared launcher
+database, cross-package intents or shared clipboard. Each app sees its
+own package and services. Treat both as trusted guests. This experimental
+kernel does not provide a production isolation boundary.
+
+Both launch paths accept `--locale` and `--capture`. The first APK can
+also take `--component`. Use the regular single-app mode for persistent
+profiles, forwarded TCP, document import, export, contacts and custom
+flows. Interactive sessions do not require a switch. Automatic capture
+switches twice and checks registration, process identities, lifecycle,
+disk and resource cleanup. In the bundled run it also enters `alpine`,
+increments Counter and compares the restored editor. The five PNGs in
+the local evidence directory show each foreground app, both Home
+screens and the restored first task. Keep these files private.
+
 ## Phone gestures
 
 Choose option 22 or run `./Bndroid.command --demo gestures`. Type in the

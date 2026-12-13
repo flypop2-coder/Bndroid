@@ -1384,7 +1384,9 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
     }
     let image_id = process.image_id;
     #[cfg(feature = "apk-runtime")]
-    if image_id == UserImageId::LinuxApp && process.linux_profile == 2 {
+    if image_id == UserImageId::LinuxApp
+        && bndroid_kernel::linux_launch::role(process.linux_profile) == 2
+    {
         #[cfg(feature = "apk-checkpoint")]
         crate::linux_checkpoint::close(&process.linux_files.private, id.raw());
         let (locks, maps, private) = process.linux_files.private.io_counts();
@@ -2664,7 +2666,7 @@ pub fn set_app_loopback(pid: u64, value: u64) -> Result<u64, i64> {
         linux_security_profile(None).ok_or(1)?,
         linux_current_credentials(),
     );
-    if caller.0 != 1 {
+    if !bndroid_kernel::linux_apk::is_manager(caller) {
         return Err(1);
     }
     let pid = u32::try_from(pid).map_err(|_| 22)?;
@@ -2706,7 +2708,7 @@ pub fn linux_may_manage_binder(domain: bndroid_kernel::linux_binder::Domain) -> 
     lookup(ProcessId(id))
         .expect("live Linux process")
         .linux_manager_domains
-        & (1 << domain as u8)
+        & (1 << (domain as u8 % 3))
         != 0
 }
 

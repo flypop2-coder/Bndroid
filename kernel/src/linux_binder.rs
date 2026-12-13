@@ -19,7 +19,7 @@ use core::{
 use objects::{Control, Hold, Objects};
 use wire::*;
 
-const MAX_CONNECTIONS: usize = 16;
+const MAX_CONNECTIONS: usize = if cfg!(feature = "apk-pair") { 32 } else { 16 };
 // A client worker making a synchronous call also owns a Binder thread
 // record. This is separate from the requested number of service loopers.
 const MAX_LOOPERS: usize = 32;
@@ -39,14 +39,25 @@ pub enum Domain {
     Binder,
     Hardware,
     Vendor,
+    Peer,
+    PeerHardware,
+    PeerVendor,
 }
 impl Domain {
     pub const ALL: [Self; 3] = [Self::Binder, Self::Hardware, Self::Vendor];
+    pub const fn peer(self) -> Self {
+        match self {
+            Self::Binder => Self::Peer,
+            Self::Hardware => Self::PeerHardware,
+            Self::Vendor => Self::PeerVendor,
+            other => other,
+        }
+    }
     pub const fn path(self) -> &'static str {
         match self {
-            Self::Binder => "/dev/binder",
-            Self::Hardware => "/dev/hwbinder",
-            Self::Vendor => "/dev/vndbinder",
+            Self::Binder | Self::Peer => "/dev/binder",
+            Self::Hardware | Self::PeerHardware => "/dev/hwbinder",
+            Self::Vendor | Self::PeerVendor => "/dev/vndbinder",
         }
     }
 }
@@ -226,8 +237,8 @@ pub struct Router {
     connections: Vec<Connection>,
     pending: Vec<Pending>,
     next_id: u64,
-    managers: [Option<Manager>; 3],
-    manager_uids: [Option<u32>; 3],
+    managers: [Option<Manager>; 6],
+    manager_uids: [Option<u32>; 6],
     stats: Stats,
     objects: Objects,
     revision: u64,
@@ -245,8 +256,8 @@ impl Router {
             next_id: 1,
             objects: Objects::new(),
             revision: 1,
-            managers: [None; 3],
-            manager_uids: [None; 3],
+            managers: [None; 6],
+            manager_uids: [None; 6],
             stats: Stats {
                 last_transfer_error: 0,
                 opened: 0,

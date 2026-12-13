@@ -14,13 +14,13 @@ pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 8;
 #[cfg(all(
     not(feature = "resident-platform-shutdown-runtime"),
     not(feature = "androidbox-process0"),
-    not(feature = "input-server-runtime")
+    not(any(feature = "input-server-runtime", feature = "apk-pair"))
 ))]
 pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 7;
 #[cfg(all(
     not(feature = "resident-platform-shutdown-runtime"),
     not(feature = "androidbox-process0"),
-    feature = "input-server-runtime"
+    any(feature = "input-server-runtime", feature = "apk-pair")
 ))]
 pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 8;
 pub(crate) const PROCESS_CAPACITY: usize = 1 + DYNAMIC_PROCESS_CAPACITY;

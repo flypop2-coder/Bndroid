@@ -43,6 +43,33 @@ fn descriptor_flush_returns_idle_reads_without_releasing_connection_or_work() {
 }
 
 #[test]
+fn paired_managers_are_independent_on_all_three_devices() {
+    let mut router = Router::new();
+    let mut connections = alloc::vec::Vec::new();
+    for (i, domain) in Domain::ALL.into_iter().enumerate() {
+        assert_eq!(domain.peer().path(), domain.path());
+        for (j, device) in [domain, domain.peer()].into_iter().enumerate() {
+            let connection = router
+                .open_in(
+                    Identity {
+                        process: 10 + (2 * i + j) as u64,
+                        uid: 1000 + j as u32,
+                        security_context: "",
+                    },
+                    device,
+                )
+                .unwrap();
+            router.set_manager(connection, 0, 0).unwrap();
+            connections.push(connection);
+        }
+    }
+    for connection in connections {
+        router.close(connection);
+    }
+    assert_eq!(router.stats().connections, 0);
+}
+
+#[test]
 fn device_domains_route_handle_zero_and_pin_manager_uids_independently() {
     let (mut r, service, client) = setup();
     let hardware = r

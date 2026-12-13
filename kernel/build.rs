@@ -930,6 +930,7 @@ fn add_userspace_feature_cfgs(command: &mut Command) {
         "service-bridge-runtime",
         "activity-thread-runtime",
         "apk-runtime",
+        "apk-pair",
     ] {
         let key = format!("CARGO_FEATURE_{}", feature.replace('-', "_").to_uppercase());
         if env::var_os(key).is_some() {

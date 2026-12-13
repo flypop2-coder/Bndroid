@@ -31,7 +31,11 @@ const ENTRY_COUNT: usize = 512;
 const LEVEL_1_BLOCK_SIZE: usize = 1024 * 1024 * 1024;
 const LEVEL_2_BLOCK_SIZE: usize = 2 * 1024 * 1024;
 pub const EARLY_RAM_START: usize = 0x4000_0000;
-pub const EARLY_RAM_END: usize = 0x8000_0000;
+pub const EARLY_RAM_END: usize = if cfg!(feature = "apk-pair") {
+    0xc000_0000
+} else {
+    0x8000_0000
+};
 pub const DYNAMIC_MAP_START: usize = 0x0000_0001_0000_0000;
 pub const DYNAMIC_MAP_END: usize = 0x0000_0002_0000_0000;
 pub const INIT_USER_WINDOW_START: usize = DYNAMIC_MAP_END;
@@ -839,6 +843,17 @@ pub unsafe fn init_identity_map() -> Result<(), MmuError> {
         | PRIVILEGED_EXECUTE_NEVER
         | UNPRIVILEGED_EXECUTE_NEVER;
     level_1.0[1] = table_descriptor(level_2);
+    // Paired ART heaps use the contiguous second GiB as kernel-only data.
+    #[cfg(feature = "apk-pair")]
+    {
+        level_1.0[2] = 0x8000_0000
+            | DESCRIPTOR_BLOCK
+            | ACCESS_FLAG
+            | INNER_SHAREABLE
+            | ATTR_NORMAL
+            | PRIVILEGED_EXECUTE_NEVER
+            | UNPRIVILEGED_EXECUTE_NEVER;
+    }
 
     // Keep one permanent L2 root for every 1 GiB slice of the 4--8 GiB
     // dynamic arena. Runtime mapping only allocates L3 tables beneath these
@@ -2149,6 +2164,8 @@ unsafe fn initialize_user_hierarchy(
         );
         ptr::write_volatile((*level_1).0.as_mut_ptr(), mmio);
         ptr::write_volatile((*level_1).0.as_mut_ptr().add(1), ram);
+        #[cfg(feature = "apk-pair")]
+        ptr::write_volatile((*level_1).0.as_mut_ptr().add(2), boot_level_1.0[2]);
         for offset in 0..DYNAMIC_LEVEL_1_COUNT {
             let descriptor =
                 ptr::read_volatile(boot_level_1.0.as_ptr().add(DYNAMIC_LEVEL_1_FIRST + offset));

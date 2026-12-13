@@ -414,7 +414,13 @@ pub(crate) fn compiled_profiles() -> &'static [bndroid_kernel::linux_launch::Pro
 pub(crate) fn linux_launch(index: usize) -> Option<bndroid_kernel::linux_launch::Profile> {
     #[cfg(feature = "bionic-dynamic-runtime")]
     {
-        let profile = compiled_profiles().get(index).copied()?;
+        #[cfg(feature = "apk-pair")]
+        if index >= 10 {
+            return None;
+        }
+        let profile = compiled_profiles()
+            .get(bndroid_kernel::linux_launch::role(index))
+            .copied()?;
         #[cfg(feature = "apk-runtime")]
         let profile = crate::linux_rootfs::session_profile(index, profile)?;
         Some(profile)

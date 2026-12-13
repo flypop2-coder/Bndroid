@@ -1,7 +1,7 @@
 // Single-window display broker in the supervised controller process (UID
 // 1002). It exclusively owns the scanout and the two input grants. The app
 // can access only a sealed-size buffer and this authenticated Binder endpoint.
-enum { WIDTH = 720, HEIGHT = 1600, SCANOUT = 0xb740, POINTER = 0xb741, KEYBOARD = 0xb742 };
+enum { WIDTH = 720, HEIGHT = 1600, SCANOUT = 0xb740, POINTER = 0xb741, KEYBOARD = 0xb742, TASK = 0xb743 };
 struct event {
     uint16_t type, code;
     int32_t value;
@@ -10,6 +10,8 @@ struct surface {
     struct platform_api *api;
     int fd, poll_fd, sequence;
     pid_t pid;
+    uid_t uid;
+    bool paired, foreground, initial_park, peer_ready;
     AIBinder *service;
     int x, y;
     bool attached, stopping, closed, have_x, have_y, pressed, reported, dirty;
@@ -72,6 +74,8 @@ static int next_key(struct surface *s) {
         switch (e.code) {
         case 88:
             if (e.value == 1) {
+                if (s->paired)
+                    CHECK(ioctl(s->fd, TASK, 3) == 1);
                 s->stopping = true;
                 return -2;
             }
@@ -112,7 +116,7 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
     struct surface *s = AIBinder_getUserData(binder);
     const char *sid = s->api->calling_sid();
     if (!sid || strcmp(sid, "u:r:bndroid_profile_2:s0") || AIBinder_getCallingPid() != s->pid ||
-        s->pid <= 0 || AIBinder_getCallingUid() != 10000)
+        s->pid <= 0 || AIBinder_getCallingUid() != s->uid)
         return platform_status(out, EX_SECURITY);
     int32_t sequence = 0;
     if ((code == 2 || code == 4) && AParcel_readInt32(in, &sequence) != STATUS_OK)
@@ -145,8 +149,30 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
         return AParcel_writeInt32(out, sequence);
     }
     if (code == 3) {
-        int action = s->stopping ? -2 : next_pointer(s);
-        if (action == -1)
+        int action = -1;
+        if (s->paired) {
+            int state = ioctl(s->fd, TASK, 0);
+            CHECK(state >= 0);
+            if (state & 4)
+                s->stopping = true;
+            bool active = (state & 2) != 0, ready = (state & 8) != 0;
+            if (active && !s->foreground)
+                action = -3;
+            else if (!active && s->initial_park && s->sequence)
+                action = -4;
+            else if (ready != s->peer_ready)
+                action = ready ? -5 : -6;
+            s->foreground = active;
+            if (action == -4 || active)
+                s->initial_park = false;
+            if (action == -5 || action == -6)
+                s->peer_ready = ready;
+        }
+        if (s->stopping)
+            action = -2;
+        if (action == -1 && s->foreground)
+            action = next_pointer(s);
+        if (action == -1 && s->foreground)
             action = next_key(s);
         CHECK(platform_status(out, EX_NONE) == STATUS_OK);
         CHECK(AParcel_writeInt32(out, action) == STATUS_OK);
@@ -159,6 +185,15 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
             CHECK(AParcel_writeInt32(out, s->y) == STATUS_OK);
         }
         return STATUS_OK;
+    }
+    if (s->paired && code >= 5 && code <= 7) {
+        int changed = ioctl(s->fd, TASK, code == 5 ? 1 : code == 6 ? 4 : 5);
+        CHECK(changed >= 0);
+        if (code == 5 && changed) {
+            s->foreground = false;
+            s->left_shift = s->right_shift = s->left_ctrl = s->right_ctrl = false;
+        }
+        return platform_status(out, EX_NONE);
     }
     if (code == 4) {
         if (sequence != s->sequence)
@@ -174,6 +209,12 @@ static void start_surface(struct surface *s) {
     s->fd = (int)syscall(__NR_memfd_create, "bndroid-preview", 3);
     CHECK(s->fd >= 3 && ftruncate(s->fd, WIDTH * HEIGHT * 4) == 0);
     CHECK(fcntl(s->fd, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL) == 0);
+    int state = ioctl(s->fd, TASK, 0);
+    CHECK(state >= 0 || errno == ENOTTY);
+    s->paired = state >= 0;
+    s->foreground = !s->paired || (state & 2) != 0;
+    s->initial_park = !s->foreground;
+    s->uid = 10000 + (s->paired && (state & 1));
     AIBinder_Class *type = AIBinder_Class_define(PREVIEW_DESCRIPTOR, create, destroy, surface_request);
     CHECK(type && (s->service = AIBinder_new(type, s)));
     s->api->request_sid(s->service, true);
@@ -213,5 +254,7 @@ static void serve_surface(struct surface *s) {
         printf("APK_SCREEN_CLOSED pid=%d app_pid=%d frames=%d touches=%u\n", getpid(), s->pid, s->sequence,
                s->touches);
     AIBinder_decStrong(s->service);
+    if (s->paired)
+        CHECK(ioctl(s->fd, TASK, 2) == 1);
     CHECK(close(s->fd) == 0);
 }

@@ -5149,7 +5149,11 @@ fn process_spawn(
     let Some(profile) = bndroid_kernel::linux_launch::profile_index(
         flags,
         linux,
-        bndroid_kernel::linux_launch::MAX_PROFILES,
+        if cfg!(feature = "apk-pair") {
+            10
+        } else {
+            bndroid_kernel::linux_launch::MAX_PROFILES
+        },
     ) else {
         return complete(frame, Status::InvalidArgument, 0, 0);
     };
@@ -16288,7 +16292,9 @@ fn init_ready(
     if magic == INIT_READY_MAGIC
         && register_sentinel == 0x4c4e5831
         && stack_sentinel
-            == if cfg!(any(
+            == if cfg!(feature = "apk-pair") {
+                10
+            } else if cfg!(any(
                 feature = "service-bridge-runtime",
                 feature = "apk-runtime"
             )) {

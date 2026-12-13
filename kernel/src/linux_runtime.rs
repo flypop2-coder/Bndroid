@@ -582,6 +582,22 @@ pub fn monitor() -> ! {
                 memory.tables,
                 bndroid_kernel::linux_fd::live_descriptions()
             );
+            #[cfg(feature = "apk-pair")]
+            if crate::scheduler::user_init_fault_snapshot().count == 0
+                && processes.live == 1
+                && processes.reaped + 1 == processes.created
+                && memory.pages == 0
+                && memory.tables == 0
+                && bndroid_kernel::linux_fd::live_descriptions() == 0
+            {
+                crate::kprintln!(
+                    "APK_SESSION_FAILED reason=paired-session code={}",
+                    syscalls.failure
+                );
+                loop {
+                    aarch64::wait_for_interrupt();
+                }
+            }
             #[cfg(feature = "apk-runtime")]
             if matches!(syscalls.failure, 0x7409..=0x740c)
                 && crate::scheduler::user_init_fault_snapshot().count == 0
@@ -607,7 +623,9 @@ pub fn monitor() -> ! {
             panic!("LINUX_RUNTIME_FAIL init_failure={}", syscalls.failure);
         }
         if syscalls.ready {
-            let children = if cfg!(any(
+            let children = if cfg!(feature = "apk-pair") {
+                10
+            } else if cfg!(any(
                 feature = "service-bridge-runtime",
                 feature = "apk-runtime"
             )) {
@@ -619,7 +637,9 @@ pub fn monitor() -> ! {
             };
             assert_eq!(processes.created, children + 1);
             assert_eq!(processes.reaped, children);
-            let exits = if cfg!(any(
+            let exits = if cfg!(feature = "apk-pair") {
+                6
+            } else if cfg!(any(
                 feature = "service-bridge-runtime",
                 feature = "apk-runtime"
             )) {

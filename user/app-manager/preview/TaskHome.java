@@ -13,7 +13,7 @@ import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 
-/** Session launcher and desk tools. Only the installed APK is an Android task. */
+/** Session launcher for resident tasks and local desk tools. */
 final class TaskHome {
     static final int RECENTS = 0, HOME = 1, CALCULATOR = 2;
     private static final String TAG = "bndroid-preview";
@@ -31,13 +31,24 @@ final class TaskHome {
     private boolean copied, copyFailed;
     private long lastMinute;
 
-    TaskHome(PreviewLanguage language) {
+    private final String peer, peerTitle;
+    boolean peerAvailable;
+
+    TaskHome(PreviewLanguage language, String peer, String peerTitle) {
+        this.peer = peer;
         this.language = language;
+        this.peerTitle = label(peer, peerTitle);
         time = new SimpleDateFormat("HH:mm", language.locale);
         date = new SimpleDateFormat(language.text("EEEE, MMMM d", "M月d日  EEEE",
                 "M月d日  EEEE", "M월 d일 EEEE"), language.locale);
         month = new SimpleDateFormat(language.text("MMMM yyyy", "yyyy年 M月", "yyyy年 M月", "yyyy년 M월"),
                 language.locale);
+    }
+
+    String label(String name, String fallback) {
+        if ("org.bndroid.counter".equals(name)) return language.text("Counter", "计数器", "カウンター", "카운터");
+        if ("org.bndroid.notes".equals(name)) return language.text("Notes", "随手记", "メモ", "메모");
+        return fallback;
     }
 
     void bind(Activity activity, String label) {
@@ -55,19 +66,33 @@ final class TaskHome {
                 return;
             } catch (RuntimeException ignored) { /* no supported software drawable in this install */ }
         }
-        // The bundled notebook has no launcher drawable.
-        if ("org.bndroid.notes".equals(activity.getPackageName())) {
+        drawEmblem(c, activity.getPackageName(), title);
+    }
+
+    private void drawEmblem(Canvas c, String name, String label) {
+        if ("org.bndroid.notes".equals(name)) {
             box(c, 0xffffffff, 0, 0, 128, 128, 0);
             paint.setShader(new LinearGradient(0, 0, 0, 47, 0xffffdf71, 0xffffb329, Shader.TileMode.CLAMP));
             box(c, Color.WHITE, 0, 0, 128, 44, 0);
             paint.setShader(null);
             for (int y = 63; y <= 105; y += 21) box(c, 0xffd5d9e2, 14, y, 114, y + 3, 1);
             box(c, 0xfff6afb0, 31, 44, 33, 128, 0);
+        } else if ("org.bndroid.counter".equals(name)) {
+            paint.setShader(new LinearGradient(20, 0, 100, 128, 0xff34ddbc, 0xff00635e, Shader.TileMode.CLAMP));
+            box(c, Color.WHITE, 0, 0, 128, 128, 0);
+            paint.setShader(null);
+            box(c, 0x33003239, 17, 23, 111, 113, 22);
+            box(c, 0xfff6fffc, 17, 18, 111, 108, 22);
+            box(c, 0xffd2eee6, 17, 61, 111, 65, 1);
+            text(c, "1", 57, 89, 75, 0xff00554e, true, 68);
+            box(c, 0xffffb436, 84, 8, 121, 45, 18);
+            box(c, Color.WHITE, 91, 24, 114, 29, 2);
+            box(c, Color.WHITE, 100, 15, 105, 38, 2);
         } else {
             paint.setShader(new LinearGradient(0, 0, 80, 128, 0xff6dddff, 0xff2651cd, Shader.TileMode.CLAMP));
             box(c, Color.WHITE, 0, 0, 128, 128, 0);
             paint.setShader(null);
-            String initial = title.isEmpty() ? "A" : title.substring(0, title.offsetByCodePoints(0, 1));
+            String initial = label.isEmpty() ? "A" : label.substring(0, label.offsetByCodePoints(0, 1));
             text(c, initial, 64, 88, 73, Color.WHITE, true, 105);
         }
     }
@@ -86,6 +111,8 @@ final class TaskHome {
 
     int tap(int x, int y) {
         if (screen == HOME) {
+            if (peer != null && peerAvailable && x >= 97 && x <= 623 && y >= 985 && y <= 1157)
+                return PhoneShell.SWITCH;
             if (y >= 1340 && y < 1545) {
                 for (int i = 0; i < 4; i++) if (Math.abs(x - DOCK_X[i]) < 74) {
                     if (i == 0) return PhoneShell.RESUME;
@@ -244,6 +271,22 @@ final class TaskHome {
         text(c, time.format(now), 360, 246, 126, Color.WHITE, true, 604);
         text(c, date.format(now), 360, 315, 36, Color.WHITE, false, 650);
         calendar(c, now, light);
+        if (peer != null && peerAvailable) {
+            boolean down = downY >= 985 && downY <= 1157 && downX >= 97 && downX <= 623;
+            box(c, 0x66ffffff, 97, 985, 623, 1157, 54);
+            box(c, down ? 0xd43b527a : 0xb618294b, 99, 987, 621, 1155, 52);
+            c.save();
+            c.translate(134, 1017);
+            c.scale(108f / 128, 108f / 128);
+            Path mask = new Path();
+            mask.addRoundRect(new RectF(0, 0, 128, 128), 31, 31, Path.Direction.CW);
+            c.clipPath(mask);
+            drawEmblem(c, peer, peerTitle);
+            c.restore();
+            text(c, language.text("Switch to", "切换到", "切り替え", "앱 전환"), 423, 1058,
+                    26, 0xcfffffff, false, 307);
+            text(c, peerTitle, 423, 1104, 36, Color.WHITE, true, 318);
+        }
         box(c, 0x5affffff, 186, 1208, 534, 1298, 45);
         box(c, 0xac142040, 188, 1210, 532, 1296, 43);
         text(c, language.text("Resume","继续","再開","이어하기") + "  ·  " + title, 360, 1264, 28,

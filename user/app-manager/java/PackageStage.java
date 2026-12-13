@@ -413,6 +413,11 @@ public final class PackageStage {
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
             if (preview != null) {
                 preview.putString("locale", sessionLocale.toLanguageTag());
+                if (spec.containsKey("peer")) {
+                    preview.putString("peer", spec.getProperty("peer"));
+                    byte[] label = android.util.Base64.decode(spec.getProperty("peer_title"), android.util.Base64.NO_WRAP);
+                    preview.putString("peerTitle", new String(label, java.nio.charset.StandardCharsets.UTF_8));
+                }
                 preview.putBoolean("shareOut", "1".equals(spec.getProperty("share_out")));
                 ArrayList<String> authorities = new ArrayList<>();
                 for (ProviderInfo provider : providers)

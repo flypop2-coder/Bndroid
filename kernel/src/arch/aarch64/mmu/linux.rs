@@ -942,17 +942,33 @@ impl LinuxMappings {
         }
     }
 
-    pub(super) fn owns_frame(&self, frame: usize) -> bool {
-        self.pages
-            .iter()
-            .any(|page| page.frame.start_address() == frame)
-    }
     pub(super) fn disjoint_from(&self, other: &Self, image: &[OwnedUserPage]) -> bool {
+        if self.pages.is_empty() {
+            return true;
+        }
+        // Identity-mapped RAM is bounded. Avoid comparing hundreds of
+        // thousands of resident pages pairwise while IRQs are masked.
+        // Retained memfd aliases may overlap only with other aliases.
+        let mut occupied = Vec::new();
+        let words = (EARLY_RAM_END - EARLY_RAM_START) / PAGE_SIZE / 64;
+        if occupied.try_reserve_exact(words).is_err() {
+            return false;
+        }
+        occupied.resize(words, 0u64);
+        for address in image.iter().map(|p| p.frame.start_address()).chain(
+            other
+                .pages
+                .iter()
+                .filter(|p| p.frame.0 & 1 != 0)
+                .map(|p| p.frame.start_address()),
+        ) {
+            let index = (address - EARLY_RAM_START) / PAGE_SIZE;
+            occupied[index / 64] |= 1 << (index % 64);
+        }
+        // user_frames_are_disjoint also checks the reverse direction.
         self.pages.iter().all(|page| {
-            !other.owns_frame(page.frame.start_address())
-                && image
-                    .iter()
-                    .all(|other| other.frame.start_address() != page.frame.start_address())
+            let index = (page.frame.start_address() - EARLY_RAM_START) / PAGE_SIZE;
+            occupied[index / 64] & (1 << (index % 64)) == 0
         })
     }
     pub(super) fn table_count(&self) -> usize {

@@ -1175,7 +1175,7 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         return AParcel_writeBool(out, true);
     if (code == CLIENT_TASK)
         return AParcel_writeInt32(out, root && top ? -1 : 1);
-    return AParcel_writeInt32(out, code == CLIENT_UID ? (top ? 10000 : 1001) : 0);
+    return AParcel_writeInt32(out, code == CLIENT_UID ? (top ? (int32_t)AIBinder_getCallingUid() : 1001) : 0);
 }
 
 static binder_status_t display_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,

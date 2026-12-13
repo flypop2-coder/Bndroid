@@ -10,6 +10,70 @@ use bndroid_kernel::{
     virtio_input::InputDeviceKind,
 };
 
+// One input owner. All updates run under the same IRQ mask as device I/O.
+// Bits 0/1 are the active/quit flags. Bits 2/3 mark tasks with a stopped
+// Activity ready to restore. Only the two native display brokers have grants.
+#[cfg(feature = "apk-pair")]
+fn pair(code: u64, arg: u64) -> Result<Option<u64>, i64> {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    static STATE: AtomicUsize = AtomicUsize::new(0);
+    assert!(crate::arch::aarch64::irq_is_masked());
+    let lane = match process::linux_security_profile(None) {
+        Some(3) => 0,
+        Some(8) => 1,
+        _ => return Err(13),
+    };
+    let other = lane ^ 1;
+    let mut state = STATE.load(Ordering::Relaxed);
+    let active = state & 1 == lane;
+    if code != 0xb743 {
+        if active {
+            return Ok(None);
+        }
+        return if code == 0xb740 && arg == 0 {
+            Ok(Some(0))
+        } else {
+            Err(11)
+        };
+    }
+    let enabled = (state & (4 << other)) != 0;
+    match arg {
+        // Poll. Return own UID offset, foreground, quit and peer availability.
+        0 => {
+            return Ok(Some(
+                (lane
+                    | (usize::from(active) << 1)
+                    | ((state & 2) << 1)
+                    | (usize::from(enabled) << 3)) as u64,
+            ));
+        }
+        1 if active && enabled && state & 2 == 0 && state & (4 << lane) != 0 => {
+            state ^= 1;
+            state &= !(4 << other);
+            crate::kprintln!("APK_PAIR_SWITCH from={} to={}", lane, other);
+        }
+        1 => return Ok(Some(0)),
+        2 => {
+            state &= !(4 << lane);
+            if active {
+                state ^= 1;
+                state &= !(4 << other);
+            }
+        }
+        3 if active => state |= 2,
+        4 => {
+            if state & (4 << lane) == 0 {
+                crate::kprintln!("APK_PAIR_PARKED lane={}", lane);
+            }
+            state |= 4 << lane;
+        }
+        5 => state &= !(4 << lane),
+        _ => return Err(22),
+    }
+    STATE.store(state, Ordering::Relaxed);
+    Ok(Some(1))
+}
+
 pub fn ioctl(file: &FileRef, code: u64, arg: u64) -> Result<u64, i64> {
     let grants = process::linux_security_profile(None)
         .and_then(userboot::linux_launch)
@@ -17,6 +81,8 @@ pub fn ioctl(file: &FileRef, code: u64, arg: u64) -> Result<u64, i64> {
         .device_grants;
     let needed = match code {
         0xb740 => SCANOUT,
+        #[cfg(feature = "apk-pair")]
+        0xb743 => SCANOUT,
         0xb741 => POINTER,
         0xb742 => KEYBOARD,
         _ => return Err(25),
@@ -30,6 +96,10 @@ pub fn ioctl(file: &FileRef, code: u64, arg: u64) -> Result<u64, i64> {
     let memory = file.memory().ok_or(22)?;
     if memory.seals() & (SEAL_GROW | SEAL_SHRINK) != SEAL_GROW | SEAL_SHRINK {
         return Err(1);
+    }
+    #[cfg(feature = "apk-pair")]
+    if let Some(result) = pair(code, arg)? {
+        return Ok(result);
     }
     if needed == SCANOUT {
         if arg != 0 {

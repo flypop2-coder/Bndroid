@@ -17,7 +17,7 @@ import java.util.zip.ZipFile;
 /** System edges for the 720 by 1600 software display. One live task owns the card. */
 final class PhoneShell {
     static final int PASS = 0, CONSUME = 1, BACK = 2, PARK = 3, RESUME = 4, CLOSE = 5, REPLAY = 6,
-            HOME = 7, SHADE = 8;
+            HOME = 7, SHADE = 8, SWITCH = 9;
     private static final int EDGE = 1, TOP = 2, BOTTOM = 3, PANEL = 4, CARD = 5, DESK = 6;
     private static final String TAG = "bndroid-preview";
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -32,9 +32,11 @@ final class PhoneShell {
     static final int PARK_TASK = 4, RESTORE_TASK = 5, STOPPED = 6, ATTACH_HOME = 7, APP_PARKING = 8;
     private final SimpleDateFormat time, date;
 
-    PhoneShell(PreviewLanguage language) {
+    void peerAvailable(boolean available) { home.peerAvailable = available; }
+
+    PhoneShell(PreviewLanguage language, String peer, String peerTitle) {
         this.language = language;
-        home = new TaskHome(language);
+        home = new TaskHome(language, peer, peerTitle);
         time = new SimpleDateFormat("HH:mm", language.locale);
         date = new SimpleDateFormat(language.text("EEE, MMM d", "M月d日  EEEE",
                 "M月d日  EEEE", "M월 d일 EEEE"), language.locale);
@@ -76,6 +78,7 @@ final class PhoneShell {
             CharSequence name = activity.getApplicationInfo().loadLabel(activity.getPackageManager());
             if (!TextUtils.isEmpty(name)) title = name.toString();
         } catch (RuntimeException ignored) { /* use the installed package name */ }
+        title = home.label(activity.getPackageName(), title);
         home.bind(activity, title);
         home.show(goHome ? TaskHome.HOME : TaskHome.RECENTS);
         secure = securePanel || (activity.getWindow().getAttributes().flags

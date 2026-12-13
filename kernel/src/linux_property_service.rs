@@ -10,8 +10,14 @@ use core::{
 struct Area(UnsafeCell<Option<FileRef>>);
 unsafe impl Sync for Area {}
 static AREA: Area = Area(UnsafeCell::new(None));
+#[cfg(feature = "apk-pair")]
+static PEER: Area = Area(UnsafeCell::new(None));
 fn slot() -> &'static mut Option<FileRef> {
     assert!(crate::arch::aarch64::irq_is_masked());
+    #[cfg(feature = "apk-pair")]
+    if process::linux_security_profile(None).is_some_and(|p| p >= 5) {
+        return unsafe { &mut *PEER.0.get() };
+    }
     unsafe { &mut *AREA.0.get() }
 }
 pub fn open() -> Result<FileRef, i64> {
@@ -34,7 +40,14 @@ pub fn open() -> Result<FileRef, i64> {
     Ok(slot().as_ref().unwrap().clone())
 }
 pub fn reset() {
-    *slot() = None;
+    assert!(crate::arch::aarch64::irq_is_masked());
+    unsafe {
+        *AREA.0.get() = None;
+    }
+    #[cfg(feature = "apk-pair")]
+    unsafe {
+        *PEER.0.get() = None;
+    }
 }
 fn set(name: &str, value: &str) -> Result<(), i64> {
     let profile = process::linux_security_profile(None)

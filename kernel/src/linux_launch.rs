@@ -3,6 +3,16 @@
 use alloc::vec::Vec;
 
 pub const MAX_PROFILES: usize = 8;
+
+/// Each paired runtime uses the same five immutable role definitions.
+pub const fn role(index: usize) -> usize {
+    if cfg!(feature = "apk-pair") {
+        index % 5
+    } else {
+        index
+    }
+}
+
 const MAX_SERVICE_GRANTS: usize = 40;
 pub const SCANOUT: u8 = 1;
 pub const POINTER: u8 = 2;

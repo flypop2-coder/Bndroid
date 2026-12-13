@@ -780,6 +780,9 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
             identity = Path(temporary) / "identity"
             identity.write_bytes(record(package))
             command += ["-fw_cfg", f"name=opt/bndroid/apk-identity,file={identity}"]
+        if package and "peer" in package:
+            from android_pair import supervise
+            return supervise(artifacts, command, package, kernel_sha256, timeout, original_hash, Path(temporary))
         checkpoint = None
         if files:
             if not kernel_sha256 or not (capture or window):

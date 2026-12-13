@@ -162,6 +162,8 @@ def command(name, capture, apk=None, component=None):
 def run(name, env, capture=False, apk=None, component=None):
     labels = {"contact-card": "原版联系人详情", "contact-query": "原版通讯录搜索", "relay": "留言板"}
     label = REVIEW_CASES[name][0] if name in REVIEW_CASES else labels.get(name, "本地 APK")
+    if "BNDROID_APK_PAIR" in env:
+        label = "随手记与计数器" if name == "notes" else "两个本地 APK"
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     profile = env.get("BNDROID_APK_PROFILE")
     if env.get("BNDROID_APK_SHARE_OUT"):
@@ -217,6 +219,11 @@ def run(name, env, capture=False, apk=None, component=None):
         raise ValueError("运行记录目录异常。")
     if any((folder / file).exists() for file in ("storage.raw", "rootfs.tar")):
         raise ValueError("临时磁盘或文件系统未释放。")
+    if "BNDROID_APK_PAIR" in env and not proc.returncode and results[0][0] == "framework-pair-passed":
+        from android_pair import review
+        review(folder, capture)
+        print(f"双应用会话已结束，临时磁盘已释放。记录  {folder}")
+        return folder
     if proc.returncode or results[0][0] != "framework-apk-passed":
         failure = results[0][0]
         explanation = {
@@ -400,7 +407,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
-           share_out=None, share_action=None, check_home=False):
+           share_out=None, share_action=None, check_home=False, pair_with=None):
+    paired = name == "pair" or pair_with is not None
+    if paired and ((pair_with is not None and name != "apk") or temporary_contacts or temporary_media
+                   or check_home or any(v is not None for v in (flow, tcp, profile, view, search, vcard,
+                       share_text, open_file, share_out, share_action, settle))):
+        raise ValueError("双应用会话使用临时磁盘，支持 --locale、--capture 和主应用的 --component。")
     if check_home and (not capture or name != "apk" or flow is not None or share_out is not None
                        or temporary_contacts or vcard is not None or profile is not None or tcp is not None):
         raise ValueError("--check-home 只用于本地 APK 的独立临时截图会话，请同时指定 --apk 和 --capture。")
@@ -446,6 +458,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if paired:
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_PAIR"] = "demo" if name == "pair" else str(local_path(pair_with))
+        print("两个应用共用一次启动。底部长上滑回桌面，等切换卡片出现后轻点进入另一个应用。F12 结束两项任务。")
     if check_home:
         env["BNDROID_APK_HOME_CHECK"] = "1"
     if share_out is not None:
@@ -497,6 +513,13 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
+        if paired:
+            peer = inspect_apk(Path(env["BNDROID_APK_PAIR"]), env)
+            if peer["package"] == info["package"]:
+                raise ValueError("请选择两个包名不同的 APK。")
+            describe(peer)
+            env["BNDROID_APK_PAIR_COMPONENT"] = choose(peer, None, interactive) or peer["default"]
+            env["BNDROID_APK_PAIR_HASH"] = peer["install_sha256"]
         describe(info)
         if name == "inspect":
             if info["issues"] or not (info["entries"] or info.get("intent_filters")):
@@ -579,6 +602,8 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
 
 
 def run_demo(name, env, capture):
+    if name == "pair":
+        return run("notes", env, capture)
     if name == "gestures":
         return run("notes", dict(env, BNDROID_APK_GESTURES="1"), capture)
     if name == "contact-card":
@@ -620,6 +645,8 @@ def guide():
 Bndroid  ·  Android 应用快速上手
 
 首次运行
+  选 25 在同一台虚拟机中打开随手记和计数器。底部长上滑后轻点切换卡片，F12 关闭两项任务。
+  命令行可用 --demo pair，也可用 --apk 主应用.apk --pair-with 第二个.apk。仅使用可信的不同包名。
   选 6 检查环境。需要仓库指定的 Rust、Python 3.10+、JDK、QEMU 和本机 Android SDK。
   SDK 使用平台 36、构建工具 36.1.0、NDK 27.1.12297006 及 API 36.1 的
   Google Play arm64-v8a 系统镜像。首次会读取 SDK、构建系统，请等待画面显示。
@@ -756,8 +783,18 @@ def menu():
                         "en-US": "Share a note · Choose an export folder on Mac",
                         "ja-JP": "メモを共有 · Mac の保存先を選択",
                         "ko-KR": "메모 공유 · Mac에 저장할 폴더 선택"}[language])
+        print(" 25  " + {"zh-CN": "双应用切换      随手记与计数器同时运行",
+                        "en-US": "Two apps · Notes and Counter",
+                        "ja-JP": "アプリの切り替え · メモとカウンター",
+                        "ko-KR": "앱 전환 · 메모와 카운터"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
+        if choice == "25":
+            try:
+                launch("pair", interactive=True, locale=locale)
+            except ERRORS as error:
+                print(error, file=sys.stderr)
+            continue
         if choice == "23":
             print("  1  English    2  简体中文    3  日本語    4  한국어")
             selected = input("› ").strip()
@@ -781,7 +818,7 @@ def menu():
                 print(error, file=sys.stderr)
             continue
         if choice not in {str(i) for i in range(1, len(options) + 1)}:
-            print("0 – 24")
+            print("0 – 25")
             continue
         try:
             name = options[int(choice) - 1]
@@ -806,7 +843,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -824,6 +861,7 @@ def main():
     parser.add_argument("--share-action", metavar="ID", help="截图时自动点击指定分享控件并确认导出")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
+    parser.add_argument("--pair-with", type=Path, help="配合 --apk 在同一台临时虚拟机中启动第二个 APK")
     parser.add_argument("--check-home", action="store_true", help="配合 --apk --capture 核对退到桌面及恢复应用")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
@@ -839,6 +877,8 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
+    if args.pair_with is not None and not args.apk:
+        parser.error("--pair-with 需要 --apk")
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
     if args.view is not None and not args.apk:
@@ -898,7 +938,7 @@ def main():
                    with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
                    view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
                    open_file=args.open_file, temporary_media=args.temporary_media,
-                   share_out=args.share_out, share_action=args.share_action, check_home=args.check_home)
+                   share_out=args.share_out, share_action=args.share_action, check_home=args.check_home, pair_with=args.pair_with)
         else:
             menu()
     except ERRORS as error:

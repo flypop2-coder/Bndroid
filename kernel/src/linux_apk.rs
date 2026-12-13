@@ -23,14 +23,13 @@ pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
 pub const GET_APP_TRAFFIC: u64 = 0x424e5453;
 
 pub fn is_manager(caller: (usize, Credentials)) -> bool {
-    caller
-        == (
-            MANAGER,
-            Credentials {
+    let (index, credentials) = caller;
+    (index == MANAGER || (cfg!(feature = "apk-pair") && index == 6))
+        && credentials
+            == Credentials {
                 uid: 1001,
                 gid: 1001,
-            },
-        )
+            }
 }
 
 pub fn authorize_loopback(
@@ -39,7 +38,18 @@ pub fn authorize_loopback(
     decision: &mut Option<bool>,
     value: u64,
 ) -> Result<(), i64> {
-    if !is_manager(manager) || target != (APPLICATION, Credentials::APPLICATION) {
+    let expected = if cfg!(feature = "apk-pair") && manager.0 == 6 {
+        (
+            7,
+            Credentials {
+                uid: 10001,
+                gid: 10001,
+            },
+        )
+    } else {
+        (APPLICATION, Credentials::APPLICATION)
+    };
+    if !is_manager(manager) || target != expected {
         return Err(1);
     }
     if value > 1 {
@@ -172,6 +182,11 @@ impl<'a> Binding<'a> {
         Ok(Self { name, args, count })
     }
 
+    #[cfg(feature = "apk-pair")]
+    pub fn assign_second_uid(&mut self) {
+        self.args[2] = b"10001";
+    }
+
     pub fn digest(&self) -> &str {
         core::str::from_utf8(self.args[8]).expect("validated lowercase hex")
     }
@@ -185,7 +200,16 @@ impl Binding<'static> {
     pub fn apply(&'static self, index: usize, mut profile: Profile) -> Profile {
         match index {
             MANAGER => profile.arguments = &self.args[..self.count],
-            APPLICATION => profile.data_package = Some(self.name),
+            APPLICATION => {
+                profile.data_package = Some(self.name);
+                #[cfg(feature = "apk-pair")]
+                if self.args[2] == b"10001" {
+                    profile.credentials = Credentials {
+                        uid: 10001,
+                        gid: 10001,
+                    };
+                }
+            }
             _ => {}
         }
         profile
@@ -262,6 +286,36 @@ mod tests {
         let mut another = None;
         assert_eq!(authorize_loopback(manager, app, &mut another, 1), Ok(()));
         assert_eq!(another, Some(true));
+    }
+
+    #[cfg(feature = "apk-pair")]
+    #[test]
+    fn manager_and_uid_pairs_are_not_interchangeable() {
+        let profiles = profiles();
+        let first = (1, profiles[1].credentials);
+        let second = (6, first.1);
+        let mut peer = Binding::parse(&profiles, RECORD).unwrap();
+        peer.assign_second_uid();
+        let peer = Box::leak(Box::new(peer));
+        let app = (2, profiles[2].credentials);
+        let other = (7, peer.apply(2, profiles[2]).credentials);
+        assert_eq!(peer.apply(1, profiles[1]).arguments[2], b"10001");
+        assert_eq!(other.1.uid, 10001);
+        assert!(!is_manager((11, first.1)));
+        for (manager, target) in [
+            (first, other),
+            (second, app),
+            (second, (7, app.1)),
+            (first, (2, other.1)),
+        ] {
+            let mut decision = None;
+            assert_eq!(
+                authorize_loopback(manager, target, &mut decision, 1),
+                Err(1)
+            );
+            assert_eq!(decision, None);
+        }
+        assert_eq!(authorize_loopback(second, other, &mut None, 0), Ok(()));
     }
 
     #[test]

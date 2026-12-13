@@ -74,6 +74,11 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
     FEATURES+=,apk-tcp
   fi
   USER_FEATURES+=,apk-runtime
+  if [[ -n "${BNDROID_APK_PAIR:-}" ]]; then
+    FEATURES+=,apk-pair
+    USER_FEATURES+=,apk-pair
+    MEMORY=2G
+  fi
   # Select from the actual USTAR extent, including runtime, libraries, splits
   # and record padding. Keep the normal kernel layout for smaller sessions.
   ROOTFS_FEATURE="$(python3 - "$ARTIFACTS/rootfs.json" <<'PY'

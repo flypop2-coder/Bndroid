@@ -333,7 +333,7 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             _ => Err(25),
         }),
         #[cfg(feature = "apk-display")]
-        29 if matches!(r[1], 0xb740..=0xb742) => {
+        29 if matches!(r[1], 0xb740..=0xb743) => {
             file(r[0]).and_then(|file| crate::linux_display::ioctl(&file, r[1], r[2]))
         }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
@@ -754,13 +754,21 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
                 #[cfg(feature = "linux-launch-runtime")]
                 {
                     bndroid_kernel::linux_launch::SECURITY_CONTEXTS
-                        [process::linux_security_profile(None).ok_or(3)?]
+                        [bndroid_kernel::linux_launch::role(
+                            process::linux_security_profile(None).ok_or(3)?,
+                        )]
                 }
                 #[cfg(not(feature = "linux-launch-runtime"))]
                 {
                     ""
                 }
             },
+        };
+        #[cfg(feature = "apk-pair")]
+        let domain = if process::linux_security_profile(None).ok_or(3)? >= 5 {
+            domain.peer()
+        } else {
+            domain
         };
         let file = FileRef::try_binder(identity, domain, stored)?;
         return process::with_linux_files(|t| t.insert(file, 0, flags & 0x80000 != 0));

@@ -131,7 +131,7 @@ int main(int argc, char **argv) {
     CHECK(AParcel_getDataPosition(reply) == AParcel_getDataSize(reply));
     bool closing = preview && state[0] > APP_STARTED && state[0] <= APP_FINISHED;
     CHECK((closing || state[0] == (start ? APP_STARTED : apk ? 6 : 3)) &&
-          state[1] > 0 && state[1] != (uint64_t)getpid() && state[2] == 10000 && state[3] == 2 &&
+          state[1] > 0 && state[1] != (uint64_t)getpid() && state[2] == (preview ? surface.uid : 10000) && state[3] == 2 &&
           state[4] == 1);
     if (apk)
         printf("APK_CONTROL_OK pid=%d app_pid=%" PRIu64 " unauthorized_finish=1 phase=%" PRIu64 "\n",

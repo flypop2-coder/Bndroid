@@ -271,6 +271,9 @@ def main():
         factory = prepare_flags(inputs)
         package = include_apk(inputs, args.dex.parent, contract, properties["persist.sys.timezone"],
                               properties["persist.sys.locale"], defaults=factory.defaults)
+        if os.environ.get("BNDROID_APK_PAIR"):
+            from android_pair import install_peer
+            install_peer(inputs, package, directories, args.dex.parent, contract, provenance, factory)
         install_flags(inputs, package, provenance, factory)
         if mapped:
             package["cacerts"] = trust.facts(provenance)
@@ -387,6 +390,8 @@ def main():
         identity = record(package)
         args.output.with_suffix(".identity").write_bytes(identity)
         package.update(boot_identity_sha256=digest(identity), launch_policy_sha256=digest(manifest))
+        if "peer" in package:
+            package["peer"]["boot_identity_sha256"] = digest(record(package["peer"]))
     with args.output.open("rb") as stream:
         rootfs_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     receipt = {"source": provenance, "rootfs_sha256": rootfs_hash, "rootfs_capacity": capacity,

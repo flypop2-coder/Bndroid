@@ -47,6 +47,28 @@ local tools. See the [gesture guide](docs/milestones/androidbox/APK_PREVIEW.md#p
 for controls and the [APK checks](docs/milestones/androidbox/APK_MATRIX.md#android-home)
 for reproducible examples.
 
+## Switch between two Android apps
+
+Choose **25** or run one of these commands on a machine with the local Android SDK.
+
+```sh
+./Bndroid.command --demo pair --locale zh-CN
+./Bndroid.command --demo pair --locale ja-JP --capture
+./Bndroid.command --apk /path/to/first.apk --pair-with /path/to/second.apk
+```
+
+<p>
+  <img width="28%" src="docs/assets/bndroid-pair-home.png" alt="Notes parked on Home with a card for Counter">
+  <img width="28%" src="docs/assets/bndroid-pair-second.png" alt="Android Counter showing one after a tap">
+  <img width="28%" src="docs/assets/bndroid-pair-restored.png" alt="The original unsaved note after returning from Counter">
+</p>
+
+Type a draft in Notes, swipe from the bottom edge to the middle and tap
+the Counter card. Increment the counter, go Home again and tap Notes.
+Both tasks keep their processes while the other app is in front. F12
+ends the session. The [paired session guide](docs/milestones/androidbox/APK_PREVIEW.md#paired-sessions)
+covers resource limits, supported inputs and the automated round trip.
+
 ## Choose a language
 
 Choose **23** in the launcher, or pass a language tag to a single session.

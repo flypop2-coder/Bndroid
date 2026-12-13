@@ -82,7 +82,9 @@ pub fn proc_node(path: &str) -> Result<Option<Node<'static>>, i64> {
     } else {
         return Ok(None);
     };
-    let context = CONTEXTS.get(profile.ok_or(2)?).ok_or(2)?;
+    let context = CONTEXTS
+        .get(bndroid_kernel::linux_launch::role(profile.ok_or(2)?))
+        .ok_or(2)?;
     Ok(Some(Node {
         path: "proc/thread-self/attr/current",
         data: context.as_bytes(),

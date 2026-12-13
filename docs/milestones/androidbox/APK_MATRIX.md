@@ -135,6 +135,30 @@ Both workflows use the [local input bridge](../../../user/app-manager/preview/Wi
 on the pinned Android 16 framework. These results do not cover externally
 installed IMEs, custom editors on other threads or other Android releases.
 
+## Two resident tasks
+
+These December 14 runs used the [paired configuration](APK_PREVIEW.md#paired-sessions)
+and two foreground changes in one QEMU boot per row. Both apps completed
+the Binder lifecycle and released all ten child processes, including both
+package parsers. Each session used a new temporary disk.
+
+| Apps and version codes | Locale | Observed behavior |
+| --- | --- | --- |
+| Notes 15 and JNI Counter 29 | zh-CN | Typed `alpine`, parked the editor, incremented Counter, then restored the same unsaved draft. |
+| OpenCalc 54 and Fossify Gallery 52 | ja-JP | Switched from the calculator to the gallery's photo-access prompt and back. No photo permission or media was supplied. |
+
+```sh
+./Bndroid.command --demo pair --locale zh-CN --capture
+./Bndroid.command --apk /path/to/OpenCalc.v3.2.1.apk \
+  --pair-with /path/to/gallery-52-foss-arm64-v8a-release.apk --locale ja-JP --capture
+```
+
+The two external APK SHA-256 digests were
+`43b6befd1fecc686ba1611bbda18896cc26d966047e788be995def569a4510f3` and
+`9fd3e3ba6843825728872cc9e7ca236450fb207c69fe7423b7aeb83dca42da67`,
+respectively. These runs cover independent tasks. They do not exercise
+cross-package service calls or background media playback.
+
 ## Android Home
 
 The [Home and task check](APK_PREVIEW.md#phone-gestures) covers the

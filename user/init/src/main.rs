@@ -2274,7 +2274,7 @@ fn spawn_linux_profile(profile: u64) -> Option<u64> {
     feature = "service-bridge-runtime",
     feature = "activity-thread-runtime"
 ))]
-fn cleanup_linux_children(children: &mut [u64; 4]) {
+fn cleanup_linux_children(children: &mut [u64]) {
     for pid in children.iter().copied().filter(|p| *p != 0) {
         let _ = syscall(SyscallNumber::ProcessTerminate, pid, 0, 0);
     }
@@ -2389,13 +2389,14 @@ fn linux_abi_init(system_root: u64) -> ! {
 
 #[cfg(feature = "activity-thread-runtime")]
 fn linux_abi_init(system_root: u64) -> ! {
-    let mut children = [0; 4];
-    for index in 0..4 {
-        // Only one full ART process fits the current page budget. The package
-        // parser hands its parcel to the manager before the app is started.
+    const GROUPS: usize = if cfg!(feature = "apk-pair") { 2 } else { 1 };
+    let mut children = [0; 4 * GROUPS];
+    for index in 0..children.len() {
+        let base = index / 4 * 5;
+        // Release each parser's heap before starting the corresponding app.
         #[cfg(feature = "apk-runtime")]
-        if index == 2 {
-            let Some(parser) = spawn_linux_profile(4) else {
+        if index % 4 == 2 {
+            let Some(parser) = spawn_linux_profile((base + 4) as u64) else {
                 cleanup_linux_children(&mut children);
                 fail(0x7408);
             };
@@ -2411,107 +2412,93 @@ fn linux_abi_init(system_root: u64) -> ! {
                 fail(0x7409);
             }
         }
-        let Some(pid) = spawn_linux_profile(index as u64) else {
+        let Some(pid) = spawn_linux_profile((base + index % 4) as u64) else {
             cleanup_linux_children(&mut children);
             fail(0x7401);
         };
         children[index] = pid;
     }
-    let mut controller_done = false;
-    let mut application_stopped = false;
-    let mut manager_done = false;
-    loop {
-        if controller_done && !application_stopped {
-            let stopped = syscall(SyscallNumber::ProcessTerminate, children[2], 0, 0);
-            let waited = syscall(SyscallNumber::ProcessWait, children[2], 0, 0);
-            if waited.status == Status::Ok.raw() {
-                children[2] = 0;
-            }
-            if stopped.status != Status::Ok.raw()
-                || waited.status != Status::Ok.raw()
-                || waited.out1 != PROCESS_KILLED_EXIT_CODE
-                || waited.out2 != ProcessTerminationReason::Killed.raw()
-            {
-                cleanup_linux_children(&mut children);
-                fail(0x7402);
-            }
-            application_stopped = true;
-        }
-        // Attribute a failed application before reaping a service which
-        // observed its death during the same scheduling interval.
-        for index in [2, 0, 1, 3] {
-            if children[index] == 0 {
-                continue;
-            }
-            let waited = syscall(
-                SyscallNumber::ProcessWait,
-                children[index],
-                bndr_abi::PROCESS_WAIT_NONBLOCK,
-                0,
-            );
-            if waited.status == Status::ShouldWait.raw() {
-                continue;
-            }
-            if waited.status != Status::Ok.raw() {
-                cleanup_linux_children(&mut children);
-                fail(0x7403);
-            }
-            children[index] = 0;
-            if cfg!(feature = "apk-runtime") && index == 2 {
-                cleanup_linux_children(&mut children);
-                fail(0x740a);
-            }
-            if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
-                cleanup_linux_children(&mut children);
-                #[cfg(feature = "apk-runtime")]
-                match index {
-                    1 => fail(0x740b),
-                    3 => fail(0x740c),
-                    _ => {}
+    while children.iter().any(|pid| *pid != 0) {
+        for group in 0..GROUPS {
+            let base = group * 4;
+            // Only terminate this group's ART process after its controller
+            // finishes. The manager observes Binder death before we stop SM.
+            for (slot, dependency, error) in [(2, 3, 0x7402), (0, 1, 0x7406)] {
+                let index = base + slot;
+                if children[index] == 0 || children[base + dependency] != 0 {
+                    continue;
                 }
-                fail(0x7404);
-            }
-            match index {
-                3 => controller_done = true,
-                1 if application_stopped => manager_done = true,
-                // Binder death can precede the end of the main ART thread.
-                // The manager exits after revoking readiness. Never publish
-                // success or wait indefinitely for a frame from a dead app.
-                #[cfg(feature = "apk-runtime")]
-                1 => {
-                    cleanup_linux_children(&mut children);
-                    fail(0x740b);
+                let stopped = syscall(SyscallNumber::ProcessTerminate, children[index], 0, 0);
+                let waited = syscall(SyscallNumber::ProcessWait, children[index], 0, 0);
+                if waited.status == Status::Ok.raw() {
+                    children[index] = 0;
                 }
-                _ => {
+                if stopped.status != Status::Ok.raw()
+                    || waited.status != Status::Ok.raw()
+                    || waited.out1 != PROCESS_KILLED_EXIT_CODE
+                    || waited.out2 != ProcessTerminationReason::Killed.raw()
+                {
                     cleanup_linux_children(&mut children);
+                    fail(error);
+                }
+            }
+            for slot in [2, 0, 1, 3] {
+                let index = base + slot;
+                if children[index] == 0 {
+                    continue;
+                }
+                let waited = syscall(
+                    SyscallNumber::ProcessWait,
+                    children[index],
+                    bndr_abi::PROCESS_WAIT_NONBLOCK,
+                    0,
+                );
+                if waited.status == Status::ShouldWait.raw() {
+                    continue;
+                }
+                if waited.status != Status::Ok.raw() {
+                    cleanup_linux_children(&mut children);
+                    fail(0x7403);
+                }
+                children[index] = 0;
+                if cfg!(feature = "apk-runtime") && slot == 2 {
+                    cleanup_linux_children(&mut children);
+                    fail(0x740a);
+                }
+                if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
+                    cleanup_linux_children(&mut children);
+                    #[cfg(feature = "apk-runtime")]
+                    match slot {
+                        1 => fail(0x740b),
+                        3 => fail(0x740c),
+                        _ => {}
+                    }
+                    fail(0x7404);
+                }
+                if slot != 3 && !(slot == 1 && children[base + 2] == 0) {
+                    cleanup_linux_children(&mut children);
+                    #[cfg(feature = "apk-runtime")]
+                    if slot == 1 {
+                        fail(0x740b);
+                    }
                     fail(0x7405);
                 }
             }
         }
-        if manager_done {
-            break;
-        }
         wait_for_lower_el_timer_preemption();
-    }
-    let stopped = syscall(SyscallNumber::ProcessTerminate, children[0], 0, 0);
-    let waited = syscall(SyscallNumber::ProcessWait, children[0], 0, 0);
-    if waited.status == Status::Ok.raw() {
-        children[0] = 0;
-    }
-    if stopped.status != Status::Ok.raw()
-        || waited.status != Status::Ok.raw()
-        || waited.out1 != PROCESS_KILLED_EXIT_CODE
-        || waited.out2 != ProcessTerminationReason::Killed.raw()
-    {
-        cleanup_linux_children(&mut children);
-        fail(0x7406);
     }
     if syscall(SyscallNumber::HandleClose, system_root, 0, 0).status != Status::Ok.raw()
         || syscall(
             SyscallNumber::InitReady,
             INIT_READY_MAGIC,
             0x4c4e5831,
-            if cfg!(feature = "apk-runtime") { 5 } else { 4 },
+            if cfg!(feature = "apk-pair") {
+                10
+            } else if cfg!(feature = "apk-runtime") {
+                5
+            } else {
+                4
+            },
         )
         .status
             != Status::Ok.raw()

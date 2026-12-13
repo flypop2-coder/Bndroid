@@ -60,6 +60,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private boolean pendingInput, hiddenFrame;
     private Flow flow;
     private PhoneShell shell;
+    private boolean paired;
     private boolean parking, parkedTask, resumePending, finishOnResume;
     private final Runnable overview = this::overviewTick;
     private String entryDigest;
@@ -74,7 +75,9 @@ public final class Preview extends Instrumentation implements Application.Activi
         grant = options.getBinder("surface");
         PreviewLanguage language = new PreviewLanguage(options.getString("locale", "en-US"));
         keyboard = new Keyboard(language, !options.containsKey("flow"));
-        if (options.getBoolean("gestures")) shell = new PhoneShell(language);
+        paired = options.containsKey("peer");
+        if (options.getBoolean("gestures") || paired)
+            shell = new PhoneShell(language, options.getString("peer"), options.getString("peerTitle"));
         entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
         share = new ShareSheet(language, options, handler);
@@ -319,6 +322,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 }
                 parking = false;
                 drawOverview();
+                if (paired) taskCommand(6);
             }
             if ((input() || shell.clockChanged(true)) && !resumePending) drawOverview();
             if (!resumePending) handler.postDelayed(overview, 24);
@@ -334,7 +338,20 @@ public final class Preview extends Instrumentation implements Application.Activi
         present(null);
     }
 
+    private void taskCommand(int code) throws RemoteException {
+        Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(SURFACE);
+            if (!surface.transact(code, data, reply, 0)) throw new RemoteException("Task switch");
+            reply.readException();
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
     private void unpark(boolean finish) throws RemoteException {
+        if (paired) taskCommand(7);
         shell.command(grant, PhoneShell.RESTORE_TASK);
         resumePending = true;
         finishOnResume = finish;
@@ -364,6 +381,18 @@ public final class Preview extends Instrumentation implements Application.Activi
                 return false;
             }
             if (action == -1) return false;
+            if (paired && action < -2) {
+                if (action == -3) {
+                    if (parkedTask) unpark(false);
+                    return true;
+                }
+                if (action == -4) {
+                    if (!parkedTask && !current.moveTaskToBack(true)) throw new RemoteException("Initial park");
+                    return false;
+                }
+                shell.peerAvailable(action == -5);
+                return parkedTask;
+            }
             if (action == 3) {
                 int scan = reply.readInt(), meta = reply.readInt(), value = reply.readInt();
                 if (reply.dataAvail() != 0 || scan < 1 || scan > 127 || meta < 0 || meta > 7
@@ -410,6 +439,10 @@ public final class Preview extends Instrumentation implements Application.Activi
                         shell.command(grant, PhoneShell.PARK_TASK);
                     }
                     return true;
+                }
+                if (paired && parkedTask && decision == PhoneShell.SWITCH) {
+                    taskCommand(5);
+                    return false;
                 }
                 if (decision == PhoneShell.RESUME || decision == PhoneShell.CLOSE) {
                     if (decision == PhoneShell.CLOSE) Log.i(TAG, "PREVIEW_OVERVIEW_CLOSE");

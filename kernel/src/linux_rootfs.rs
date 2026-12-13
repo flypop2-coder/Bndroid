@@ -51,13 +51,57 @@ mod apk {
         binding: UnsafeCell::new(None),
     };
 
+    #[cfg(feature = "apk-pair")]
+    static PEER: Session = Session {
+        record: UnsafeCell::new([0; LIMIT]),
+        binding: UnsafeCell::new(None),
+    };
+
     pub(super) fn init(
         transport: &mut FwCfgMmio,
         directory: &[u8],
         catalog: &Archive<'_>,
     ) -> Result<(), &'static str> {
-        let file = find_unique_file(directory, b"opt/bndroid/apk-identity")
-            .map_err(|_| "ambiguous APK boot record")?;
+        load(
+            transport,
+            directory,
+            catalog,
+            &SESSION,
+            b"opt/bndroid/apk-identity",
+            0,
+        )?;
+        #[cfg(feature = "apk-pair")]
+        {
+            load(
+                transport,
+                directory,
+                catalog,
+                &PEER,
+                b"opt/bndroid/peer-identity",
+                5,
+            )?;
+            // Both records have just been validated, before publication.
+            unsafe {
+                let first = (*SESSION.binding.get()).as_ref().ok_or("missing APK")?;
+                let second = (*PEER.binding.get()).as_mut().ok_or("missing peer APK")?;
+                if second.package() == first.package() {
+                    return Err("duplicate paired APK");
+                }
+                second.assign_second_uid();
+            }
+        }
+        Ok(())
+    }
+
+    fn load(
+        transport: &mut FwCfgMmio,
+        directory: &[u8],
+        catalog: &Archive<'_>,
+        session: &'static Session,
+        key: &[u8],
+        offset: usize,
+    ) -> Result<(), &'static str> {
+        let file = find_unique_file(directory, key).map_err(|_| "ambiguous APK boot record")?;
         let profiles = crate::userboot::compiled_profiles();
         if !requires_record(profiles) {
             return if file.is_none() {
@@ -74,25 +118,27 @@ mod apk {
         transport
             .dma_read(
                 file.selector,
-                SESSION.record.get().cast::<u8>() as usize,
+                session.record.get().cast::<u8>() as usize,
                 length,
             )
             .map_err(|_| "APK boot record read failed")?;
         // SAFETY: this is the last write to the record, during single-threaded boot.
         let bytes =
-            unsafe { core::slice::from_raw_parts(SESSION.record.get().cast::<u8>(), length) };
+            unsafe { core::slice::from_raw_parts(session.record.get().cast::<u8>(), length) };
         let binding = Binding::parse(profiles, bytes)?;
         if !catalog.has_base_apk(binding.package()) {
             return Err("expected base APK missing from rootfs");
         }
         crate::kprintln!(
-            "LINUX_APK_IDENTITY package={} sha256={} manager=1 profile=2",
+            "LINUX_APK_IDENTITY package={} sha256={} manager={} profile={}",
             binding.package(),
-            binding.digest()
+            binding.digest(),
+            offset + 1,
+            offset + 2
         );
         // SAFETY: no profile is accessible until the catalog is published.
         unsafe {
-            *SESSION.binding.get() = Some(binding);
+            *session.binding.get() = Some(binding);
         }
         Ok(())
     }
@@ -102,7 +148,11 @@ mod apk {
             return None;
         }
         // SAFETY: init published both immutable fields through READY.
-        let binding = unsafe { &*SESSION.binding.get() };
+        let session = &SESSION;
+        #[cfg(feature = "apk-pair")]
+        let session = if index >= 5 { &PEER } else { session };
+        let index = bndroid_kernel::linux_launch::role(index);
+        let binding = unsafe { &*session.binding.get() };
         Some(
             binding
                 .as_ref()
@@ -251,7 +301,43 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
 
 pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
     assert!(READY.load(Ordering::Acquire));
-    unsafe { &*CATALOG.0.get() }.resolve(path, follow)
+    let node = unsafe { &*CATALOG.0.get() }.resolve(path, follow)?;
+    #[cfg(feature = "apk-pair")]
+    let node = visible(node)?;
+    Ok(node)
+}
+
+#[cfg(feature = "apk-pair")]
+fn visible(mut node: Node<'static>) -> Result<Node<'static>, i64> {
+    if node.path == "system/peer" || node.path.starts_with("system/peer/") {
+        return Err(2);
+    }
+    if node.path.starts_with("data/app/")
+        || matches!(
+            node.path,
+            "system/preview.apk" | "system/etc/bndroid-package.properties"
+        )
+    {
+        let second = crate::process::linux_security_profile(None).ok_or(2)? >= 5;
+        if let Some(rest) = node.path.strip_prefix("data/app/") {
+            let app = crate::userboot::linux_launch(if second { 7 } else { 2 }).ok_or(2)?;
+            if rest.split('/').next() != app.data_package {
+                return Err(2);
+            }
+        } else if second {
+            let path = if node.path == "system/preview.apk" {
+                "/system/peer/preview.apk"
+            } else {
+                "/system/peer/bndroid-package.properties"
+            };
+            let peer = unsafe { &*CATALOG.0.get() }.resolve(&Path::normalize("", path)?, true)?;
+            node = Node {
+                path: node.path,
+                ..peer
+            };
+        }
+    }
+    Ok(node)
 }
 
 pub fn usage() -> (usize, usize) {
@@ -263,5 +349,18 @@ pub fn usage() -> (usize, usize) {
 #[cfg(feature = "linux-launch-runtime")]
 pub fn children(path: &str) -> Result<alloc::vec::Vec<(&'static str, Node<'static>)>, i64> {
     assert!(READY.load(Ordering::Acquire));
-    unsafe { &*CATALOG.0.get() }.children(path)
+    let entries = unsafe { &*CATALOG.0.get() }.children(path)?;
+    #[cfg(feature = "apk-pair")]
+    let entries = {
+        let mut entries = entries;
+        entries.retain_mut(|(_, node)| match visible(*node) {
+            Ok(mapped) => {
+                *node = mapped;
+                true
+            }
+            Err(_) => false,
+        });
+        entries
+    };
+    Ok(entries)
 }

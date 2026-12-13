@@ -1,0 +1,310 @@
+"""Two resident APK tasks sharing one Bndroid guest and one display."""
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+from android_boot import digest, record, verify_files
+from linux_runtime_evidence import parse_marker
+
+PROPS = "system/etc/bndroid-package.properties"
+PERMISSIONS = "system/etc/permissions/platform.xml"
+FRAMES = ("primary", "home", "second", "second-home", "restored")
+FAIL = ("kernel panic:", "panicked at", "boot error:", "fatal exception:", "FATAL EXCEPTION",
+        "APK_SESSION_FAILED ", "LINUX_RUNTIME_FAILURE_CLEANUP ", "PREVIEW_EXCEPTION ")
+
+
+def display_label(badging, locale, package):
+    labels = dict(re.findall(r"^application-label(?:-([a-zA-Z-]+))?:'([^'\r\n]{1,96})'$", badging, re.M))
+    for key in (locale, locale.split("-")[0], ""):
+        label = labels.get(key, "").strip()
+        if label and label.isprintable():
+            return base64.b64encode(label.encode("utf-8")).decode("ascii")
+    return base64.b64encode(package.rsplit(".", 1)[-1].encode("ascii")).decode("ascii")
+
+
+def install_peer(inputs, package, directories, work, contract, provenance, factory):
+    from android_apk_input import include_apk
+    from android_aconfig import PROBE, install
+    source = os.environ["BNDROID_APK_PAIR"]
+    allowed = {"BNDROID_APK", "BNDROID_APK_COMPONENT", "BNDROID_APK_SHA256", "BNDROID_APK_SET_SHA256",
+               "BNDROID_APK_NOTES", "BNDROID_APK_ACTIVITY", "BNDROID_APK_SCREEN",
+               "BNDROID_APK_PAIR", "BNDROID_APK_PAIR_COMPONENT", "BNDROID_APK_PAIR_HASH"}
+    if not package.get("screen") or any(k.startswith("BNDROID_APK") and k not in allowed for k in os.environ):
+        raise ValueError("Paired launch needs two temporary offline screen tasks")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BNDROID_APK")}
+    env.update(BNDROID_APK_ACTIVITY="1", BNDROID_APK_SCREEN=os.environ["BNDROID_APK_SCREEN"])
+    peer_dir = work / "peer"
+    peer_dir.mkdir()
+    env["BNDROID_ART_PROBE_DIR"] = str(peer_dir)
+    if source == "demo":
+        if os.environ.get("BNDROID_APK_NOTES") != "1":
+            raise ValueError("Pair demo requires Notes")
+        env["BNDROID_APK_NATIVE"] = "1"
+        build = Path(__file__).resolve().parents[1] / "fixtures/art-runtime/build-app.sh"
+        subprocess.run(["bash", build], env=env, check=True, timeout=150)
+        package["pair_demo"] = True
+    else:
+        env.update(BNDROID_APK=source, BNDROID_APK_COMPONENT=os.environ["BNDROID_APK_PAIR_COMPONENT"],
+                   BNDROID_APK_SET_SHA256=os.environ["BNDROID_APK_PAIR_HASH"])
+        (peer_dir / "stage/dex").mkdir(parents=True)
+        (peer_dir / "stage/dex/classes.dex").write_bytes(inputs["system/p.dex"])
+    files = {PERMISSIONS: inputs[PERMISSIONS]}
+    peer = include_apk(files, peer_dir, contract, package["timezone"], package["locale"],
+                       defaults=factory.defaults, environ=env, uid=10001)
+    if peer["package"] == package["package"]:
+        raise ValueError("Pair requires distinct package names")
+    for app, other, archive in ((package, peer, inputs), (peer, package, files)):
+        archive[PROPS] += ("peer=" + other["package"] + "\npeer_title=" + other["pair_title"] + "\n").encode("ascii")
+        app["inputs"][PROPS] = digest(archive[PROPS])
+    install(files, peer, provenance, factory)
+    # The primary installer publishes one copy of this immutable probe.
+    check(files.pop(PROBE) == factory.probe, "Different aconfig sample")
+    for path, data in files.items():
+        if path in (PROPS, "system/preview.apk"):
+            path = "system/peer/" + Path(path).name
+        elif path in inputs:
+            if inputs[path] != data:
+                raise ValueError("Unexpected shared APK input " + path)
+            continue
+        elif not path.startswith("data/app/" + peer["package"] + "/"):
+            raise ValueError("Unexpected second package file")
+        inputs[path] = data
+    directories.append("data/app/" + peer["package"] + "/lib/arm64")
+    package["peer"] = peer
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def proof(text, package, capture):
+    """Require both manager attestations and lifecycle chains in a single boot."""
+    check(not any(marker in text for marker in FAIL), "Guest failure")
+    lines = text.splitlines(keepends=True)
+
+    def rows(marker):
+        return [parse_marker(line, marker) for line in lines if line.startswith(marker + " ")]
+
+    identities = rows("LINUX_APK_IDENTITY")
+    registered = rows("APK_REGISTERED")
+    check(len(registered) == len(identities) == 2 and len(rows("LINUX_ROOTFS_OK")) == 1, "APK count")
+    pids, brokers = set(), set()
+    apps = [package, package["peer"]]
+    check(apps[0]["package"] != apps[1]["package"], "Duplicate package")
+    for lane, app in enumerate(apps):
+        uid, name = str(10000 + lane), app["package"]
+        check(identities[lane] == dict(package=name, sha256=app["sha256"], manager=str(1 + lane * 5),
+                                       profile=str(2 + lane * 5))
+              and digest(record(app)) == app["boot_identity_sha256"] and str(app["uid"]) == uid,
+              "APK boot identity mismatch")
+        matches = [r for r in registered if r["package"] == name]
+        check(len(matches) == 1 and all(matches[0][k] == str(app[k]) for k in
+                                        ("launcher", "target", "version", "uid", "sha256")), "APK registration")
+        pid = matches[0]["pid"]
+        pids.add(pid)
+        prefix = (f"PACKAGE_STAGE_OK pid={pid} uid=1003 package={name} "
+                  f"sha256={app['sha256']} signers={app['signer_sha256']} ")
+        region = f" timezone={app['timezone']} locale={app['locale']}\n"
+        parsed = [line for line in lines if line.startswith("ANDROID_LOG pid=")
+                  and " tag=bndroid-package message=" + prefix in line and line.endswith(region)]
+        check(len(parsed) == 1, "Package signature or locale mismatch")
+        cursor = -1
+        for stage in ("ACTIVITY_THREAD_ATTACHED", "APK_BOUND", "APK_ACTIVITY_STARTED", "APK_SCREEN_CLOSED",
+                      "APK_LIFECYCLE_COMPLETE", "ACTIVITY_THREAD_DEAD"):
+            key = "app_pid" if stage in ("APK_SCREEN_CLOSED", "APK_LIFECYCLE_COMPLETE") else "pid"
+            evidence = [(i, parse_marker(line, stage)) for i, line in enumerate(lines)
+                        if line.startswith(stage + " ")]
+            matches = [(i, r) for i, r in evidence if r[key] == pid]
+            check(len(evidence) == 2 and len(matches) == 1 and matches[0][0] > cursor, stage)
+            cursor, row = matches[0]
+            if key == "pid":
+                check(row["uid"] == uid and row["seq"] == "1", stage + " UID")
+            if stage == "APK_BOUND":
+                check(row["package"] == name, "Unexpected bound package")
+            if stage == "APK_ACTIVITY_STARTED":
+                check(row["launcher"] == app["launcher"], "Unexpected launcher")
+            if stage == "APK_SCREEN_CLOSED":
+                broker = row["pid"]
+                brokers.add(broker)
+                check(int(row["frames"]) > 0, "No presented frames")
+            if stage == "APK_LIFECYCLE_COMPLETE":
+                check(row["pid"] == broker and row["seq"] == "1", "Wrong controller")
+    check(len(pids | brokers) == 4 and all(int(v) > 0 for v in pids | brokers), "Duplicate tasks")
+    if capture:
+        check(rows("APK_PAIR_SWITCH") == [{"from": "0", "to": "1"}, {"from": "1", "to": "0"}],
+              "Expected two switches")
+        check([r["lane"] for r in rows("APK_PAIR_PARKED")] == ["1", "0", "1"], "Task parking order")
+        check(len(rows("APK_OVERVIEW_RESUMED")) >= 2 and len(rows("APK_OVERVIEW_STOPPED")) == 3,
+              "Missing pause/resume")
+        if package.get("pair_demo"):
+            check("message=Displayed count=1\n" in text and " events=6\n" in text, "Missing app interaction")
+    binder = parse_marker(text, "LINUX_BINDER_OK")
+    check(binder and binder["opened"] == binder["closed"] and int(binder["opened"]) > 0
+          and all(binder[k] == "0" for k in ("connections", "transactions", "buffers", "nodes",
+                                             "references", "call_frames", "pending_fds")), "Live Binder state")
+    threads = parse_marker(text, "LINUX_THREADS_OK")
+    check(threads and threads["live"] == threads["waiting"] == "0"
+          and int(threads["created"]) > 0 and threads["created"] == threads["reaped"], "Live threads")
+    result = parse_marker(text, "BIONIC_DYNAMIC_RUNTIME_OK")
+    expected = dict(native_processes=10, native_reaped=10, native_killed=4, native_exits=6, remaining_processes=1,
+                    native_handles=0, live_anonymous_pages=0, live_anonymous_tables=0, live_file_descriptions=0)
+    check(result and all(result[k] == str(v) for k, v in expected.items()), "Guest teardown failed")
+    return len(rows("APK_PAIR_SWITCH"))
+
+
+def review(folder, capture):
+    from android_preview import capture_pixels
+    summary = json.loads((folder / "summary.json").read_text())
+    package = json.loads((folder / "rootfs.json").read_text())["package"]
+    verify_files(folder, package)
+    check(summary["disk_unchanged"] and summary["status"] == "framework-pair-passed"
+          and capture == (package["screen"] == "capture"), "Unexpected pair summary")
+    switches = proof((folder / "serial.log").read_text(errors="replace"), package, capture)
+    check(switches == summary["switches"], "Switch count")
+    if capture:
+        images = {}
+        for name in FRAMES:
+            path = folder / (name + ".png")
+            check(digest(path.read_bytes()) == summary["screenshots"][path.name], "Screenshot digest")
+            images[name] = capture_pixels(path)
+        check(images["primary"] != images["second"] and images["primary"] != images["home"]
+              and images["second"] != images["second-home"], "Missing app screens")
+        if package.get("pair_demo"):
+            # Ignore status, clock and a blinking caret. Compare the editor body.
+            original, restored = (images[k][2160*180:2160*880] for k in ("primary", "restored"))
+            check(sum(x != y for x, y in zip(original, restored)) < 1200, "Editor contents changed")
+    return switches
+
+
+def supervise(folder, command, package, kernel, timeout, original_hash, temp):
+    from android_home import HOME
+    from android_preview import png, ppm_pixels
+    from mobile_ui_qmp import Qmp, drag, key_press, screenshot, tap
+
+    peer = package["peer"]
+    check(kernel and digest(record(peer)) == peer["boot_identity_sha256"], "Invalid peer identity")
+    identity, entropy, socket = temp / "peer", temp / "entropy", temp / "qmp.sock"
+    identity.write_bytes(record(peer))
+    entropy.write_bytes(os.urandom(65536))
+    command += ["-fw_cfg", f"name=opt/bndroid/peer-identity,file={identity}",
+                "-fw_cfg", f"name=opt/bndroid/entropy,file={entropy}"]
+    capture = package["screen"] == "capture"
+    if capture:
+        command += ["-qmp", f"unix:{socket},server=on,wait=off"]
+    log = folder / "serial.log"
+    qmp = None
+    started = time.monotonic()
+    deadline = started + timeout
+    summary = dict(status="framework-pair-failed", kernel_sha256=kernel, mode="framework-pair",
+                   full_android_apps=False, screenshots={}, disk_unchanged=False, switches=0)
+
+    shown = set()
+
+    def read():
+        text = log.read_text(errors="replace") if log.exists() else ""
+        for i, app in enumerate((package, peer), 1):
+            for marker, message in (("APK_REGISTERED", "已注册"), ("APK_BOUND", "已绑定"),
+                                    ("APK_ACTIVITY_STARTED", "已启动")):
+                if (i, marker) not in shown and re.search(
+                        rf"^{marker} pid=\d+ [^\n]*\buid={app['uid']} [^\n]*\n", text, re.M):
+                    shown.add((i, marker))
+                    print(f"应用 {i} · {app['package']} · {message}", flush=True)
+        return text
+
+    def wait(pattern, start=0, limit=480):
+        until = min(deadline, time.monotonic() + limit)
+        while time.monotonic() < until:
+            text = read()
+            check(process.poll() is None and not any(m in text for m in FAIL), "Guest stopped during " + pattern)
+            match = re.search(pattern, text[start:], re.M | re.S)
+            if match:
+                return match
+            if "BIONIC_DYNAMIC_RUNTIME_OK " in text:
+                break
+            time.sleep(0.1)
+        raise ValueError("Missing guest acknowledgement for " + pattern)
+
+    def grab(name):
+        path = temp / "display.ppm"
+        screenshot(qmp, str(path))
+        pixels = ppm_pixels(path)
+        path.unlink()
+        check(pixels != pixels[:3] * (720 * 1600), "Blank display")
+        data = png(pixels)
+        filename = name + ".png"
+        (folder / filename).write_bytes(data)
+        summary["screenshots"][filename] = digest(data)
+        print("APK_PAIR_CAPTURE " + name, flush=True)
+
+    def switch(lane):
+        start = len(read())
+        drag(qmp, *HOME)
+        wait(rf"^APK_PAIR_PARKED lane={lane}\n", start, 35)
+        time.sleep(0.45)
+        grab("second-home" if lane else "home")
+        start = len(read())
+        tap(qmp, 360, 1070)
+        wait(rf"^APK_PAIR_SWITCH from={lane} to={1-lane}\n.*?^APK_OVERVIEW_RESUMED .*?message=PREVIEW_PARENT_FRAME seq=\d+\n",
+             start, 35)
+        time.sleep(0.6)
+
+    with (folder / "qemu.log").open("wb") as output:
+        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+    try:
+        if capture:
+            wait(r"^APK_PAIR_PARKED lane=1\n")
+            wait(r"^APK_FRAME seq=1 touches=0\n.*?^APK_FRAME seq=1 touches=0\n")
+            qmp = Qmp(str(socket), timeout=10)
+            time.sleep(1)
+            if package.get("pair_demo"):
+                for index, key in enumerate("alpine", 1):
+                    key_press(qmp, key)
+                    wait(rf"^APK_KEY_FRAME seq=\d+ events={index}\n", limit=15)
+            grab("primary")
+            switch(0)
+            if package.get("pair_demo"):
+                point = wait(r"message=PREVIEW_CONTROL id=increment x=(\d+) y=(\d+)\n", limit=10)
+                tap(qmp, *map(int, point.groups()))
+                wait(r"message=Displayed count=1\n", limit=15)
+                time.sleep(0.6)
+            grab("second")
+            switch(1)
+            grab("restored")
+            key_press(qmp, "f12")
+        else:
+            print("等待应用加载。底部长上滑回桌面，轻点切换卡片。F12 关闭两个应用。", flush=True)
+        wait(r"^BIONIC_DYNAMIC_RUNTIME_OK [^\n]+\n", limit=timeout)
+        summary["switches"] = proof(read(), package, capture)
+        summary["disk_unchanged"] = original_hash == digest((folder / "storage.raw").read_bytes())
+        check(summary["disk_unchanged"], "Temporary disk changed")
+        summary["status"] = "framework-pair-passed"
+    except (KeyError, RuntimeError, ValueError, OSError, SystemExit) as error:
+        print(f"Paired session failed: {error}", file=sys.stderr)
+    finally:
+        if qmp:
+            qmp.close()
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+    summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    dest = folder / "summary.json"
+    dest.write_text(json.dumps(summary, indent=2) + "\n")
+    if summary["status"] == "framework-pair-passed":
+        try:
+            review(folder, capture)
+        except (KeyError, ValueError, OSError) as error:
+            print(f"Paired verification failed: {error}", file=sys.stderr)
+            summary["status"] = "framework-pair-failed"
+            dest.write_text(json.dumps(summary, indent=2) + "\n")
+    print(f"ART_RUNTIME_RESULT status={summary['status']} evidence={folder}")
+    return int(summary["status"] != "framework-pair-passed")
