@@ -5,6 +5,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
   echo "Usage: scripts/run-android-apk.sh [--activity|--window|--capture] [--native|--notes|[--component CLASS] local-signed.apk]"
   echo "A local path can also be a folder with base.apk, install-time features and configuration APKs."
+  echo "A single preselected set may also be supplied in an unencrypted .apks, .xapk or .apkm ZIP."
   echo "Omit the path for the signed Counter. All modes use temporary storage."
   echo "By default, run the Application callback headlessly."
   echo "--native builds Counter with its arm64-v8a JNI library."

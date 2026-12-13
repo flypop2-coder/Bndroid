@@ -6,6 +6,30 @@ The repository contains a custom AArch64 kernel, supervised services, storage an
 
 The current system is a QEMU research prototype. General-purpose APK compatibility, a complete Android runtime, and production support for physical phones remain future work.
 
+## Run Android apps
+
+On a Mac with the [required local SDK and build tools](docs/milestones/androidbox/APK_BINDING.md#running-the-profile),
+double-click [Bndroid.command](Bndroid.command) for the Chinese launcher.
+Try the bill splitter with option 11, or choose option 4 to run a trusted
+local APK. Each guest uses a fresh temporary disk. F12 ends a session.
+The [APK guide](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)
+covers keyboard input, original SDK apps, capture and troubleshooting.
+See the [APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)
+for tested versions, six interactive workflows and two known blockers.
+
+```sh
+./Bndroid.command --check
+./Bndroid.command --demo bill
+./Bndroid.command --inspect /path/to/application.apk
+./Bndroid.command --apk /path/to/application.apk
+```
+
+A [single device APK set](docs/milestones/androidbox/APK_BINDING.md#single-device-archives)
+may also be supplied as a folder or unencrypted APKS, XAPK or APKM
+archive. Choose a matching build for arm64-v8a and 320 dpi. These guest
+sessions have no external network, Google Play services or persistent
+app data. The mobile shell below is a separate demonstration.
+
 ## Demo
 
 ![Bndroid mobile UI home screen](docs/assets/bndroid-mobile-ui-home.png)
@@ -72,7 +96,7 @@ Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md)
 
 Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a local package without running it. Option 4 also checks the selected file and offers a choice of public MAIN entry points. The build verifies the selected file's hash again before launch. To capture a screen after asynchronous loading, use `./Bndroid.command --apk /path/to/trusted.apk --capture --settle 12`. The default delay is five seconds.
 
-An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. The five-app capture command is `./Bndroid.command --suite --with-clock --with-opencalc`.
+An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. Run all six demos with `./Bndroid.command --suite --with-clock --with-opencalc --with-bill`.
 
 Use option 11 or `./Bndroid.command --demo bill` for [一起算](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), a local bill splitter built from four signed APKs. Enter 100, change the group to three people and enter .02. The amount per person updates to ¥33.34. Add `--capture` for seven automated presses, or add `--with-bill` to a suite.
 
@@ -94,7 +118,7 @@ To type into an Android EditText, run the [temporary notebook](docs/milestones/a
 
     BNDROID_ART_ACCEL=hvf ./scripts/run-android-apk.sh --notes
 
-With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a trusted local APK or a [folder of base.apk and matching feature and configuration APKs](docs/milestones/androidbox/APK_BINDING.md#configuration-apks). The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
+With no options, the APK runner checks Application startup and its private providers. Use `--activity` for a headless launcher check through `onStart()`. All modes report the evidence directory and verify cleanup. The runner accepts a trusted local APK or a [folder or archive of matching APKs](docs/milestones/androidbox/APK_BINDING.md#configuration-apks). The [compatibility report](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) compares saved results without starting another guest. General compatibility remains in progress.
 
 For the underlying kernel boot checks:
 

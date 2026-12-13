@@ -13,7 +13,9 @@ it from a terminal. Type `?` or run `./Bndroid.command --guide` to read
 the Chinese walkthrough offline. Its menu opens the SDK Paint Activity,
 SDK Clock, SQLite notebook, JNI Counter, OpenCalc, 一起算 or a trusted local APK. You can drag an APK
 path or a [folder of base, feature and configuration APKs](APK_BINDING.md#configuration-apks)
-into the terminal after choosing option 4. The launcher detects
+into the terminal after choosing option 4. It also accepts a
+[single-device APKS, XAPK or APKM](APK_BINDING.md#single-device-archives).
+The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
 `BNDROID_ART_ACCEL` to override this choice. The menu disables the crash
 probe and always releases generated disk images after a normal exit.
@@ -29,6 +31,7 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --apk /path/to/trusted.apk --capture
 ./Bndroid.command --suite
 ./Bndroid.command --suite --with-clock
+./Bndroid.command --suite --with-clock --with-opencalc --with-bill
 ./Bndroid.command --history
 ```
 
@@ -75,6 +78,8 @@ supplied calculator or `--with-bill` for the [four-APK bill splitter](APK_BINDIN
 Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
+The gallery reports whether the kernel hashes match, differ or are
+unavailable on older runs. All six current demos give 47 images.
 Replace the example directory names with the ones from your runs.
 
 ```sh
@@ -426,7 +431,7 @@ clock view, opens the stopwatch, starts it, samples the digits twice,
 pauses and compares two visible nonzero readings at least a second
 apart, allowing for the blinking display. It then checks reset,
 visits the timer keypad and returns to the clock. This produces eight
-images. The combined suite has 33 images. The regular `--apk` path
+images. The three default demos plus Clock have 34 images. The regular `--apk` path
 does not run this sequence.
 
 The foreground session does not execute background jobs. JobScheduler

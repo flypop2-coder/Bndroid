@@ -4,7 +4,6 @@ import io
 import os
 from pathlib import Path, PurePosixPath
 import re
-import stat
 import struct
 import subprocess
 import tempfile
@@ -14,8 +13,10 @@ import zlib
 
 # The archive capacity check imports this file as scripts.android_apk_input.
 if __package__:
+    from .android_package_set import EXTENSIONS, snapshot as read_snapshot, verify_container
     from .android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
 else:
+    from android_package_set import EXTENSIONS, snapshot as read_snapshot, verify_container
     from android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
 
 
@@ -208,17 +209,8 @@ def current_signers(report):
 
 def verified_apk(source, tools, discover=False, *, split=False, minimum=None, budget=None):
     """Verify an immutable snapshot. Never use SDK tool output as a shell command."""
-    # Folder members must be ordinary files within the supplied directory.
-    with open(source, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode):
-            raise ValueError("Invalid APK member")
-        remaining = MAX_APK_BYTES if budget is None else budget[0]
-        if info.st_size > remaining:
-            raise ValueError("APK exceeds the temporary rootfs budget")
-        data = stream.read(remaining + 1)
-    if len(data) > remaining:
-        raise ValueError("APK exceeds the temporary rootfs budget")
+    remaining = MAX_APK_BYTES if budget is None else budget[0]
+    data = read_snapshot(source, remaining, "APK exceeds the temporary rootfs budget")
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             check_archive(archive)
@@ -269,8 +261,14 @@ def verified_apk(source, tools, discover=False, *, split=False, minimum=None, bu
 
 def verified_package(source, tools, discover=False):
     """Read each file from the same snapshot used for its SDK signature check."""
-    if not source.is_dir():
-        return (*verified_apk(source, tools, discover), [])
+    if source.is_dir():
+        return verified_folder(source, tools, discover)
+    if source.suffix.lower() in EXTENSIONS:
+        return verify_container(source, tools, discover, MAX_APK_BYTES, MAX_UNPACKED, verified_folder, check_archive)
+    return (*verified_apk(source, tools, discover), [])
+
+
+def verified_folder(source, tools, discover):
     paths = []
     for path in source.iterdir():
         if path.suffix.lower() != ".apk":

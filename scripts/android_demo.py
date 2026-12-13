@@ -14,6 +14,7 @@ import tempfile
 
 from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
+from android_package_set import EXTENSIONS
 from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
 from art_runtime_evidence import completion_status
 
@@ -42,7 +43,7 @@ HINTS = {
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
     "notes": "F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
-    "apk": "仅限你信任的签名 APK 或分包目录。依赖其他系统服务的应用可能无法启动。",
+    "apk": "仅限你信任的签名 APK 和分包。依赖其他系统服务的应用可能无法启动。",
 }
 
 
@@ -111,14 +112,14 @@ def local_path(raw):
     if (not raw or not path.exists()) and isinstance(raw, str):
         parts = shlex.split(str(raw))
         if len(parts) != 1:
-            raise ValueError("请拖入一个 APK 文件或一个包含 base.apk 的文件夹。")
+            raise ValueError("请一次只拖入一个 APK、分包目录或安装包压缩文件。")
         path = Path(parts[0]).expanduser()
     if path.is_dir() and (path / "base.apk").is_file():
         return path.resolve()
-    if path.suffix.lower() in (".apks", ".aab", ".xapk", ".apkm"):
-        raise ValueError("不支持直接打开此格式。请选择单文件 APK 或包含 base.apk 和配套分包的目录。")
-    if not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() != ".apk":
-        raise ValueError("找不到可读取的 APK 文件或含 base.apk 的目录。")
+    if path.suffix.lower() == ".aab":
+        raise ValueError("请先导出适用于 arm64-v8a 的已签名安装包。不能直接运行 AAB。")
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() not in (".apk", *EXTENSIONS):
+        raise ValueError("请选择可读取的单文件 APK、含 base.apk 的目录或已选好版本的 APKS、XAPK、APKM。")
     return path.resolve()
 
 
@@ -252,10 +253,8 @@ def report(folders):
     rows = [captures[name][0] for name in REVIEW_CASES if name in captures]
     if len({(r["framework_sha256"], r["build"]) for r in rows}) != 1:
         raise ValueError("运行记录使用了不同的 Android 框架。")
-    kernels = {r.get("kernel_sha256") for r in rows}
-    if None not in kernels:
-        print(f"{len(rows)} 个应用使用了 {len(kernels)} 份不同的内核镜像。")
-    from android_gallery import gallery
+    from android_gallery import gallery, kernel_note
+    print(kernel_note(captures))
     page = gallery(captures)
     output = Path(tempfile.mkdtemp(prefix="suite.", dir=RUNS))
     (output / "report.json").write_text(json.dumps({"schema": 1, "runs": rows}, indent=2) + "\n")
@@ -380,6 +379,8 @@ Bndroid  ·  Android 应用快速上手
 运行自己的 APK
   只使用可信签名应用。选 7 查看签名、大小、权限和入口，选 4 运行。
   将单个 APK 或含 base.apk 和配套分包的文件夹拖到终端，再按回车。
+  也可拖入只含一组安装包的 APKS、XAPK 或未加密 APKM。外层压缩包不能含 OBB。
+  有多种设备版本时，请先选好适用于 arm64-v8a、320 dpi 的一组分包。
   当前适合离线应用。联网、相机、GPU 图形和 Google Play 服务尚不可用。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
@@ -404,7 +405,7 @@ def menu():
         print("  1  原版画板        鼠标绘画")
         print("  2  随手记          拼音输入和历史版本")
         print("  3  计数器          原生库、页面跳转和结果回传")
-        print("  4  本地 APK        打开可信签名 APK 或含 base.apk 的文件夹")
+        print("  4  本地 APK        打开 APK、分包文件夹或 APKS / XAPK / APKM")
         print("  5  统一验收        顺序运行前三项，保存截图和报告")
         print("  6  检查运行环境    不启动虚拟机")
         print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
@@ -425,7 +426,7 @@ def menu():
             continue
         try:
             name = options[int(choice) - 1]
-            apk = local_path(input("将 APK 或分包文件夹拖到这里并按回车  ")) if name in ("apk", "inspect") else None
+            apk = local_path(input("将 APK、分包目录或安装包压缩文件拖到这里并按回车  ")) if name in ("apk", "inspect") else None
             launch(name, apk, interactive=True)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
@@ -436,7 +437,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
     group.add_argument("--demo", choices=REVIEW_CASES, help="运行本地演示")
-    group.add_argument("--apk", type=Path, help="运行本地签名 APK 或含 base.apk 的分包目录")
+    group.add_argument("--apk", type=Path, help="运行 APK、分包目录或单版本 APKS / XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
     group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器和分账")

@@ -163,9 +163,11 @@ class InspectionTests(unittest.TestCase):
         with patch("android_inspect.verified_package", side_effect=ValueError("untrusted payload")), \
                 self.assertRaisesRegex(ValueError, "无法解析"):
             inspect_apk(self.path, {})
-        for suffix in ("apks", "apkm", "xapk", "aab"):
+        for suffix in ("apks", "apkm", "xapk"):
             with self.assertRaisesRegex(ValueError, "单文件"):
                 demo.local_path(self.root / ("app." + suffix))
+        with self.assertRaisesRegex(ValueError, "AAB"):
+            demo.local_path(self.root / "app.aab")
 
 
 if __name__ == "__main__":

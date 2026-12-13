@@ -75,6 +75,68 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed after inspection"):
                     include_apk({}, self.folder, {})
 
+    def test_archive_installation_receipt_matches_directory(self):
+        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+            expected = inspect_apk(self.folder, {})
+            for suffix, name in (("apks", "splits/base-master.apk"), ("XAPK", "org.demo.apk"),
+                                 ("apkm", "base.apk")):
+                path = self.folder.parent / ("签名 包." + suffix)
+                parent = Path(name).parent
+                with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as outer:
+                    # The untrusted index deliberately names the wrong base.
+                    outer.writestr("manifest.json", '{"base": "not-installed.apk"}')
+                    outer.write(self.folder / "01.apk", str(parent / "1.apk"))
+                    outer.write(self.folder / "other.apk", str(parent / "2.apk"))
+                    outer.write(self.folder / "base.apk", name)
+                self.assertEqual(local_path(path), path.resolve())
+                self.assertEqual(inspect_apk(path, {}), expected)
+            self.signers["en"] = "f" * 64
+            with self.assertRaisesRegex(ValueError, "签名证书不同"):
+                inspect_apk(path, {})
+
+    def test_container_rejects_unsafe_members_expansions_variants_and_duplicates(self):
+        archive = self.folder.parent / "set.apks"
+        base = (self.folder / "base.apk").read_bytes()
+        link = zipfile.ZipInfo("shortcut.apk")
+        link.external_attr = 0o120777 << 16
+        with patch("android_apk_input.subprocess.run") as sdk:
+            for entry in ("../bad.apk", "/absolute.apk", "./page.apk", "a\\b.apk",
+                          "b:ad.apk", "BASE.APK", "nested.zip", "file.obb", "other/variant.apk", link):
+                with zipfile.ZipFile(archive, "w") as out:
+                    out.writestr("base.apk", base)
+                    out.writestr(entry, base)
+                with self.subTest(entry=entry), self.assertRaises(ValueError):
+                    verified_package(archive, self.folder)
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
+                out.writestr("base.apk", base)
+                for i in range(17):
+                    out.writestr(f"split_{i}.apk", base)
+            with self.assertRaisesRegex(ValueError, "variants"):
+                verified_package(archive, self.folder)
+            with patch("android_apk_input.MAX_APK_BYTES", len(base)), self.assertRaisesRegex(ValueError, "budget"):
+                verified_package(archive, self.folder)
+            archive.write_bytes(b"not a ZIP")
+            with self.assertRaisesRegex(ValueError, "container"):
+                verified_package(archive, self.folder)
+            sdk.assert_not_called()
+        self.assertFalse((self.folder.parent / "bad.apk").exists())
+
+    def test_zip_set_checks_actual_content_again_before_assembly(self):
+        path = self.folder.parent / "local.xapk"
+        base = self.folder / "base.apk"
+        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+            with zipfile.ZipFile(path, "w") as outer:
+                outer.write(base, "universal.apk")
+            receipt = inspect_apk(path, {})
+            self.assertEqual(receipt, inspect_apk(base, {}))
+            with zipfile.ZipFile(path, "w") as outer:
+                outer.write(base, "base.apk")
+                outer.write(self.folder / "other.apk", "config.en.apk")
+            with patch.dict(os.environ, {"BNDROID_APK": str(path),
+                            "BNDROID_APK_SET_SHA256": receipt["install_sha256"]}, clear=True):
+                with self.assertRaisesRegex(ValueError, "changed after inspection"):
+                    include_apk({}, self.folder, {})
+
     def test_split_manifest_policy(self):
         base = dict(package="org.demo", version=8)
         self.assertEqual(split_manifest(CONFIG, base), ("config.en", "config", ""))

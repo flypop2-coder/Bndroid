@@ -2,6 +2,33 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Six APK workflows on one kernel — December 13, 2026
+
+The [versioned compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)
+records the signed APKs, targets, build digests, actions and limitations.
+A fresh run of `./Bndroid.command --suite --with-clock --with-opencalc --with-bill`
+used six independent temporary disks with the same ARM64 kernel, launch
+policy and Android 16 Framework. Paint, Notebook, Counter, Google Clock,
+OpenCalc and the bill splitter completed 34 tablet gestures across 225
+presented frames. The guests reaped all 156 workers and reported 1,896,185
+Linux calls with zero unsupported calls, bad addresses or remaining file
+descriptions. All six sessions released their temporary disk images.
+Guest times include the scripted actions and cleanup.
+
+The [archive reader](scripts/android_package_set.py) accepts one preselected
+set of signed APKs in unencrypted APKS, XAPK or APKM containers. The host
+checked all three formats against the original bill folder and obtained
+the same install digest, entry point and three DEX files. The guest
+installed the APKS and exercised both rounding cases through seven taps.
+Variant selection, OBB installation and on-demand features remain open.
+
+All 164 host script tests passed. The local gallery suite.7eyedrkj
+verified 47 PNG digests and 102 links. All 47 steps loaded and switched
+at widths of 430, 1050 and 1440 pixels. Offline review produced identical
+HTML, JSON and Markdown. The history contains 135 sessions in 56 groups,
+including earlier Contacts and Calendar blockers. The guest still lacks
+Google Play services, external network connectivity and persistent data.
+
 ## Android process-private streams — December 13, 2026
 
 Counter v26 (check.qIy3tg) and Notebook v7 (check.FAOeEN) used the

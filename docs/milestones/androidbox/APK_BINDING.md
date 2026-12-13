@@ -105,6 +105,40 @@ metadata and its JNI function during startup. A successful run writes
 `COUNTER_SPLIT_OK` to the session log. As with other local APKs, capture
 saves the first screen and sends no automatic taps.
 
+## Single-device archives
+
+Use option 7 to inspect and option 4 to open an **unencrypted ZIP**
+with the extension `.apks`, `.xapk` or `.apkm`. You can also run the
+following from the repository root.
+
+```sh
+./Bndroid.command --inspect /path/to/selected.apks
+./Bndroid.command --apk /path/to/selected.apks --capture
+```
+
+Supply one universal APK or one already selected set with a base and
+up to 16 matching splits, all at the same directory level. Paths such as
+`splits/base-master.apk` and `splits/base-en.apk` are accepted.
+When the base has an arbitrary filename, the [reader](../../../scripts/android_package_set.py)
+looks for a unique manifest with no split name. The regular SDK tools
+verify every APK again. Container metadata is never an authority for
+package identity, signatures, permissions, or module dependencies.
+
+The reader limits the outer file to 52 MiB and 128 entries. Only stored
+and deflated entries are accepted. The 48 MiB APK and 128 MiB inner data
+limits still apply. Ignored JSON, XML, text, PB, ID signature and image
+files may total at most 4 MiB. Members with unsafe paths, symlinks, case
+collisions, encryption or additional payloads such as OBBs are rejected.
+Only APKs are materialized, using generated names in a private temporary
+directory. Repacking or renaming unchanged APKs keeps the same installation
+digest. The [interaction script](APK_PREVIEW.md#opencalc-and-local-interaction-scripts)
+therefore works with the same signed files in a folder or an archive.
+
+The reader does not interpret a bundle's targeting tables or choose
+among multiple variants. Supply the intended language, 320 dpi and
+arm64-v8a set. Direct AAB input, encrypted containers and additional
+asset installation are outside this profile.
+
 ## Install-time feature modules
 
 The same folder can contain signed install-time features. Use
@@ -140,7 +174,8 @@ and resource paths. No module is installed after Application startup.
 
 Run `./Bndroid.command --demo bill --capture` or choose option 11
 to use the keypad yourself. The [source](../../../fixtures/art-runtime/bill)
-builds four APKs signed with the repository test certificate. No SDK
+builds four APKs signed with the repository test certificate and launches
+them through a temporary single-device APKS archive. No SDK
 or application binary is added to the repository.
 
 | APK | Parent | Function |
@@ -480,8 +515,8 @@ these workloads. The CPU uses interpreter mode without a compiled boot image.
 Admission covers one signed application, one user, one default application
 process and one selected MAIN Activity. Providers that require a different
 process, shared-user installation, on-demand feature delivery, custom
-split class loaders, automatic variant selection and direct bundle
-archives remain unsupported.
+split class loaders, automatic variant selection and direct AAB
+input remain unsupported.
 Guest archive and catalog limits still apply. Native-library
 extraction is limited to arm64. Package queries expose the installed record
 and selected launcher, with a fixed set of metadata fields. Arbitrary query

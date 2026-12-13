@@ -188,6 +188,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [x] Admit a directory of signed base and configuration APKs and verify language and density resources plus an arm64 library loaded from three splits.
 - [x] Support [install-time code modules](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), dependency and configuration validation, isolated class loaders and a feature-owned MAIN Activity.
+- [x] Read a [preselected APKS, XAPK or unencrypted APKM](docs/milestones/androidbox/APK_BINDING.md#single-device-archives) through the same bounded split verification and installation checks as a folder.
 - [ ] Extend split support to device-specific bundle selection, feature services, receivers, providers and on-demand module lifecycle.
 - [x] Inspect local APK identity, code, permissions and launcher candidates before boot and check the selected digest again at build time.
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
@@ -233,6 +234,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.
 - [ ] Bridge packages, permissions, windows/input, storage, networking, and media in order.
 - [x] Build a local API-gap index from verified package receipts and guest behavior. Group diagnostics by target API and keep failures alongside successful attempts.
+- [x] Record [six Android 16 workflows](docs/milestones/androidbox/APK_MATRIX.md) against one kernel and Framework, with package versions, target SDKs, tested actions and separate blockers from Contacts and Calendar.
 - [ ] Expand the versioned compatibility matrix with additional unmodified APKs and reproduce the remaining gaps across device builds.
 
 ### P5: Platform capabilities

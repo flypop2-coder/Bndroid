@@ -165,6 +165,15 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(six.count("<img "), 46)
             self.assertIn("6 项通过", six)
             self.assertIn("../check.bill/step_07.png", six)
+            self.assertIn("部分历史记录", six)
+            for _, record, _ in mixed:
+                record["kernel_sha256"] = "9" * 64
+            with patch.object(demo, "validate_capture", side_effect=mixed), patch("sys.stdout", new_callable=io.StringIO) as output:
+                same = demo.report([*folders, clock, calc]).read_text()
+            self.assertIn("同一内核镜像 · SHA-256 999999999999", output.getvalue())
+            self.assertIn("同一内核镜像 · SHA-256 999999999999", same)
+            mixed[-1][1]["kernel_sha256"] = "0" * 64
+            self.assertIn("2 份不同的内核", gallery({key: (r, s) for key, r, s in mixed}))
             records[1][1]["checks"].append("pinyin")
             records[1][2]["pinyin.png"] = "9" * 64
             chinese = gallery({key: (row, shots) for key, row, shots in records})

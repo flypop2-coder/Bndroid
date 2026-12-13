@@ -24,6 +24,15 @@ BILL = ("一起算", "独立模块", "将 100 元分给 3 人，再多加两分�
 FEATURED = {"bill": "step_04", "opencalc": "step_04", "paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
 
 
+def kernel_note(captures):
+    kernels = {row.get("kernel_sha256") for row, _ in captures.values()}
+    if None in kernels:
+        return "部分历史记录未保留内核摘要。"
+    if len(kernels) == 1:
+        return "同一内核镜像 · SHA-256 " + next(iter(kernels))[:12]
+    return f"这些运行记录使用了 {len(kernels)} 份不同的内核镜像。"
+
+
 def gallery(captures):
     cards = []
     cases = dict(SCENES)
@@ -108,6 +117,7 @@ figcaption{margin:14px 0 0}footer{margin-top:auto;padding-top:20px}footer a{colo
 <body><main><nav><b>Bndroid</b><div><a href="report.md">兼容性报告</a><a href="report.json">JSON</a></div></nav>
 <div class="head"><h1>Android 应用运行记录</h1><span class="status">✓ """ + str(len(cards)) + """ 项通过</span></div>
 <p>每个应用都在独立的临时磁盘里运行。选择步骤切换截图，点击图片查看原图。</p>
+<p>""" + escape(kernel_note(captures)) + """</p>
 <section class="cards""" + (" five" if columns == 5 else "") + """">""" + "".join(cards) + """</section>
 <p>这些结果只覆盖上面的应用和操作。运行记录可能含有本地路径和应用日志，请保留在本机。</p>
 </main></body></html>

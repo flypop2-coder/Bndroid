@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import zipfile
 
 from android_flow import identity, validate
 from android_inspect import inspect_apk
@@ -55,7 +56,13 @@ def launch(root, env, capture, run):
         subprocess.run(["bash", build, "--bill"], check=True, timeout=180,
                        env=dict(env, BNDROID_ART_PROBE_DIR=work))
         folder = Path(work) / "packages"
-        info = inspect_apk(folder, env)
+        # Exercise the same single-device container path exposed by the launcher.
+        package_set = Path(work) / "bill.apks"
+        with zipfile.ZipFile(package_set, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(folder.glob("*.apk")):
+                name = "base-master.apk" if path.name == "base.apk" else path.name
+                archive.write(path, "splits/" + name)
+        info = inspect_apk(package_set, env)
         if (not expected_modules(info) or info["issues"] or info["signers"] != [CERT]
                 or info["default"] != ENTRY or info["dex"] != 3):
             raise ValueError("分账演示缺少入口、计算模块或界面资源。")
@@ -63,4 +70,4 @@ def launch(root, env, capture, run):
                    BNDROID_ANDROID_LOCALE="zh-CN")
         if capture:
             env["BNDROID_APK_FLOW"] = json.dumps(plan(info["install_sha256"]), separators=(",", ":"))
-        return run("bill", env, capture, folder, ENTRY)
+        return run("bill", env, capture, package_set, ENTRY)
