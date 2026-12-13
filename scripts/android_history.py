@@ -124,6 +124,7 @@ def element(row, latest):
     notes = "".join(f"<li>{escape(g)}</li>" for g in row["gaps"])
     if row.get("blocker"):
         notes = f"<li>已核对截图，应用要求 {escape(row['blocker'])} 才能继续。</li>" + notes
+    kernel = f'<p>内核 SHA-256　{escape(row["kernel_sha256"])}</p>' if row.get("kernel_sha256") else ""
     result = escape(row["status"])
     time = datetime.fromisoformat(row["recorded"]).astimezone().strftime("%Y-%m-%d %H:%M:%S")
     images = "".join(f'<a href="../{run}/{escape(shot)}">{escape(shot[:-4])}</a>' for shot in row["shots"])
@@ -146,7 +147,7 @@ def element(row, latest):
         {f'<ul>{notes}</ul>' if notes else ''}
         <details><summary>运行详情</summary><p>{escape(row['component'])}</p>
         <p>{result} · {escape(row['build'])}</p><p>安装包 SHA-256　{row['install_sha256']}</p>
-        {storage}<p>{evidence}</p><div class="shots">{images}</div></details></article>"""
+        {kernel}{storage}<p>{evidence}</p><div class="shots">{images}</div></details></article>"""
 
 
 def page(data):

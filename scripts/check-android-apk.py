@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(*arguments, crash=False):
     env = os.environ.copy()
-    for name in ("BNDROID_APK_SDK_CLOCK", "BNDROID_APK", "BNDROID_APK_ACTIVITY", "BNDROID_APK_SCREEN", "BNDROID_APK_COMPONENT",
+    for name in ("BNDROID_APK_FLOW", "BNDROID_APK_SDK_CLOCK", "BNDROID_APK", "BNDROID_APK_ACTIVITY",
+                 "BNDROID_APK_SCREEN", "BNDROID_APK_COMPONENT",
                  "BNDROID_APK_SETTLE_SECONDS", "BNDROID_APK_NATIVE", "BNDROID_APK_NOTES", "BNDROID_APK_CRASH_PROBE", "BNDROID_APK_SDK_PAINT"):
         env.pop(name, None)
     if crash:

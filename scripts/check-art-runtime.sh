@@ -23,8 +23,9 @@ python3 "$ROOT/scripts/build-art-rootfs.py" --runtime "$RUNTIME" --dex "$ARTIFAC
 export BNDROID_LINUX_APP_ELF="$RUNTIME/linker64"
 export BNDROID_LINUX_LAUNCH_CONFIG="$ARTIFACTS/rootfs.launch"
 if [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
-  # A fresh evidence directory must not invalidate the kernel for identical
-  # launch bytes. Cargo still tracks changes to the profile and all sources.
+  # Compile only the immutable launch policy. The five APK-specific fields
+  # arrive through an independent fw_cfg record on reusable kernel builds.
+  # The stable path lets Cargo reuse the kernel when that policy is unchanged.
   BNDROID_LINUX_LAUNCH_CONFIG="$(python3 - "$ARTIFACTS/rootfs.launch" "$ROOT/target/art-build/launch" <<'PY'
 import hashlib
 from pathlib import Path
@@ -34,7 +35,7 @@ source, cache = map(Path, sys.argv[1:])
 data = source.read_bytes()
 cache.mkdir(parents=True, exist_ok=True)
 dest = cache / (hashlib.sha256(data).hexdigest() + ".launch")
-if not dest.exists() or dest.read_bytes() != data:
+if dest.is_symlink() or not dest.is_file() or dest.read_bytes() != data:
     with tempfile.NamedTemporaryFile(dir=cache, delete=False) as output:
         output.write(data)
     Path(output.name).replace(dest)

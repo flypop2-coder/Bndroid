@@ -74,7 +74,7 @@ Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a 
 
 An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. The five-app capture command is `./Bndroid.command --suite --with-clock --with-opencalc`.
 
-Each run uses a fresh temporary disk. App-private files and [package-scoped emulated storage](docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files) share an 8 MiB budget for the session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
+Sessions with matching launch policies can [reuse the same kernel](docs/milestones/androidbox/APK_BINDING.md#reusable-apk-kernel) when switching APKs. Each run uses a fresh temporary disk. App-private files and [package-scoped emulated storage](docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files) share an 8 MiB budget for the session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 
 ```sh
 BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --window

@@ -42,6 +42,7 @@ The optional preview also runs the launcher Activity and its controls.
 
 Each run gets a new directory under `.bndroid/art-runtime/check.*`, including
 `rootfs.json`, `rootfs.launch`, `serial.log`, `qemu.log` and `summary.json`.
+The default [reusable kernel](#reusable-apk-kernel) also records `rootfs.identity`.
 The storage device uses a temporary overlay.
 [App-private files](APK_PREVIEW.md#temporary-application-files) live in
 guest memory and expire with the app. Android [FileObserver](APK_PREVIEW.md#watching-application-files)
@@ -102,6 +103,44 @@ supplies `libcounter.so`. The fixture checks these resources, package
 metadata and its JNI function during startup. A successful run writes
 `COUNTER_SPLIT_OK` to the session log. As with other local APKs, capture
 saves the first screen and sends no automatic taps.
+
+## Reusable APK kernel
+
+The default runner builds the [launch policy](../../../scripts/android_boot.py)
+once per matching configuration. Cargo still checks its normal inputs.
+The linker, executable names, UIDs, GIDs, Binder roles, service rights,
+device grants, class paths, memory settings and control permissions stay
+in the kernel build. `rootfs.launch` contains a single placeholder in
+the manager arguments. Capture and window sessions use the same broker
+policy. The host decides whether QMP supplies input. Non-display profiles,
+the larger archive, tracing and different CPU settings can require their
+own builds. Each launch still stages and verifies its APK, builds a fresh
+read-only archive and boots a separate guest.
+
+Before any process starts, QEMU supplies a second, host-only fw_cfg file
+named `opt/bndroid/apk-identity`. Its contents match the local receipt
+`rootfs.identity`. The [kernel decoder](../../../kernel/src/linux_apk.rs)
+accepts up to 512 ASCII bytes with a version line, package, launcher class,
+base APK SHA-256, target API and version code. It requires canonical
+names, lowercase digest, bounded decimal numbers, exact line terminators,
+and a nonempty regular base APK under the named directory in the archive.
+Missing or ambiguous input prevents launch. This format cannot supply new
+policy fields, arguments, environment entries or executable paths.
+
+The kernel publishes the checked fields only as manager arguments and
+as the private directory name of the application profile. Both the entry
+stack and `/proc/self/cmdline` see the same arguments. The normal package
+parser still verifies the actual digest, certificate, splits, component,
+SDK and version before the app runs. The host remains trusted. The firmware
+record does not authenticate a hostile boot environment.
+
+The rootfs JSON retains the effective per-app profiles, the policy digest
+and the identity digest. The host records the kernel image SHA-256 in the
+session summary before invoking QEMU. Replaying a new receipt also checks
+the boot files, the kernel's identity message and the registered package.
+Older static receipts have no such fields. To reproduce the prior per-APK
+kernel workflow, set `BNDROID_APK_STATIC_LAUNCH=1`. A static profile
+rejects a supplied boot record.
 
 ## How admission works
 

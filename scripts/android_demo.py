@@ -45,6 +45,8 @@ def environment():
     env = {k: v for k, v in os.environ.items() if not k.startswith("BNDROID_APK")}
     # Each launcher run owns its temporary disk, even from a debug shell.
     env["BNDROID_KEEP_RUNTIME_IMAGES"] = "0"
+    if os.environ.get("BNDROID_APK_STATIC_LAUNCH") == "1":
+        env["BNDROID_APK_STATIC_LAUNCH"] = "1"
     accel = env.get("BNDROID_ART_ACCEL")
     if not accel:
         accel = "tcg"
@@ -165,6 +167,7 @@ def run(name, env, capture=False, apk=None, component=None):
     if proc.returncode or results[0][0] != "framework-apk-passed":
         failure = results[0][0]
         explanation = {
+            "invalid-apk-boot-record": "内核收到的应用身份与安装包不一致。",
             "apk-package-rejected": "Android 未接受此包的签名、组件或安装信息。",
             "apk-runtime-crash": "应用在 Android 中发生异常。",
             "invalid-thread-pool": "线程达到上限或回收记录异常，无法确认运行完整性。",
@@ -241,6 +244,9 @@ def report(folders):
     rows = [captures[name][0] for name in REVIEW_CASES if name in captures]
     if len({(r["framework_sha256"], r["build"]) for r in rows}) != 1:
         raise ValueError("运行记录使用了不同的 Android 框架。")
+    kernels = {r.get("kernel_sha256") for r in rows}
+    if None not in kernels:
+        print(f"{len(rows)} 个应用使用了 {len(kernels)} 份不同的内核镜像。")
     from android_gallery import gallery
     page = gallery(captures)
     output = Path(tempfile.mkdtemp(prefix="suite.", dir=RUNS))

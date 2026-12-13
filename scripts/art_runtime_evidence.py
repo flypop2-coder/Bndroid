@@ -83,6 +83,9 @@ def apk_status(text, package, attached, client, exits):
     early = before_frame_status(text, attached, client, control) if package.get("screen") else None
     if early == "invalid-before-frame":
         return early
+    from android_boot import identity_proof
+    if not identity_proof(text, package):
+        return "invalid-apk-boot-record"
     if any(registered.get(k) != str(package[k]) for k in ("package", "sha256", "launcher", "target", "version", "uid")):
         return "invalid-apk-registration"
     stage = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-package message=(PACKAGE_STAGE_OK .*)\n", text, re.MULTILINE)
@@ -692,8 +695,20 @@ def main():
     screenshots = {}
     capture_error = None
     command = sys.argv[2:]
+    kernel_sha256 = None
+    if package and "boot_identity_sha256" in package:
+        from android_boot import digest, verify_files
+        verify_files(artifacts, package)
+        kernel_sha256 = digest(Path(command[command.index("-kernel") + 1]).read_bytes())
+        print(f"APK_KERNEL sha256={kernel_sha256} policy={package['launch_policy_sha256']}", flush=True)
     with tempfile.TemporaryDirectory(prefix="bndroid-", dir="/tmp") as temporary, \
             tempfile.NamedTemporaryFile(prefix="bndroid-art-entropy-") as entropy:
+        if kernel_sha256:
+            # Private path without commas. QEMU reads it only at VM startup.
+            from android_boot import record
+            identity = Path(temporary) / "identity"
+            identity.write_bytes(record(package))
+            command += ["-fw_cfg", f"name=opt/bndroid/apk-identity,file={identity}"]
         if capture:
             socket = Path(temporary) / "qmp.sock"
             command += ["-qmp", f"unix:{socket},server=on,wait=off"]
@@ -773,7 +788,7 @@ def main():
         status = "capture-failed"
     if not unchanged and status in (mode + "-passed", "apk-closed-before-frame"):
         status = "disk-modified"
-    summary = {"status": status, "elapsed_seconds": round(time.monotonic() - started, 3),
+    summary = {"status": status, "kernel_sha256": kernel_sha256, "elapsed_seconds": round(time.monotonic() - started, 3),
                "acceleration": os.environ.get("BNDROID_ART_ACCEL", "tcg"), "mode": mode, "full_android_apps": False, "disk_unchanged": unchanged,
                "art_frontend_verified": mode == "help" and status == "help-passed",
                "managed_java_verified": mode in ("java", "managed") and status == mode + "-passed",

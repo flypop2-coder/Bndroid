@@ -2,6 +2,27 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Reusable APK kernel — December 13, 2026
+
+Two fresh HVF sessions ran different packages with the [same compiled
+policy](docs/milestones/androidbox/APK_BINDING.md) and kernel SHA-256
+`a0171a90659581c0b5b374ef055602d13d723ada70e623bcad4ea566bffb64dd`.
+Their boot identity records differed. OpenCalc (check.FBcnuP) showed
+42 after four tablet presses. Counter v25 (check.dg9tdz) exercised JNI,
+ten touches and nested results. The kernel release build took 21.53 s
+for OpenCalc and Cargo reported 0.01 s without recompiling the kernel
+for Counter. Those numbers exclude assembly and guest execution.
+The full scripted guest sessions lasted 53.96 s and 108.70 s respectively.
+All 53 workers were reaped, with no unsupported Linux calls, bad addresses
+or live file descriptions. Both temporary disks were released.
+
+Host checks passed 152 Python tests, 127 service tests and 488 kernel
+tests on each of the standard and large archive profiles. Clippy checked
+the host and arm64 builds, including traced and untraced APK profiles.
+Offline review suite.dhrjrzr6 combined these two runs with the previous
+Paint, Notebook and Clock captures below. All 39 images and 85 links
+verified. History covered 125 local sessions and 554 links.
+
 ## Original OpenCalc and five-application capture — December 13, 2026
 
 The [launcher](Bndroid.command) ran `--suite --with-clock --with-opencalc`

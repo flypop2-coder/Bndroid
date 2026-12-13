@@ -135,6 +135,40 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn((2, "u:object_r:bndroid_application_service:s0"), profiles[2]["service_grants"])
         self.assertNotIn((2, "u:object_r:activity_service:s0"), profiles[4]["service_grants"])
 
+    def test_kernel_profile_is_independent_of_the_apk_and_host_input_source(self):
+        from android_boot import record, template
+        first = dict(manifest(BADGING), sha256="a" * 64, activity=True, screen="capture")
+        second = dict(first, package="org.other", launcher="org.other.Entry$Page", sha256="b" * 64,
+                      version=42, target=33, screen="window")
+        profiles = builder.service_profiles("framework-apk", first)
+        compiled = template(profiles, first)
+        self.assertEqual(compiled, template(builder.service_profiles("framework-apk", second), second))
+        self.assertNotEqual(record(first), record(second))
+        self.assertEqual(profiles[2]["data_package"], "org.example.demo")
+        self.assertEqual(compiled[1]["args"][-2:], ["@bndroid-apk-v1", "--screen"])
+        self.assertEqual(compiled[3]["args"], ["--screen"])
+        for original, app in zip(profiles, compiled):
+            self.assertNotIn("data_package", app)
+            for key in ("uid", "gid", "executable", "binder_managers", "device_grants",
+                        "service_grants", "property_grants", "control_grants"):
+                self.assertEqual(original.get(key), app.get(key))
+        with self.assertRaises(ValueError):
+            template(profiles, second)
+        profiles[2]["device_grants"] = ["scanout"]
+        with self.assertRaises(ValueError):
+            template(profiles, first)
+
+    def test_boot_record_rejects_unsafe_or_ambiguous_fields(self):
+        from android_boot import record
+        package = dict(manifest(BADGING), sha256="a" * 64)
+        expected = "BNDROID-APK-1\norg.example.demo\norg.example.demo.MainActivity\n" + "a" * 64 + "\n36\n7\n"
+        self.assertEqual(record(package), expected.encode("ascii"))
+        for change in (dict(package="demo\nuid=0"), dict(package="a.b/other"), dict(launcher="--screen"),
+                       dict(target=True), dict(target=37), dict(version=-1), dict(version=2**63),
+                       dict(sha256="a" * 63), dict(sha256="G" * 64)):
+            with self.assertRaises(ValueError):
+                record(dict(package, **change))
+
     def test_preview_devices_are_only_available_to_the_display_broker(self):
         package = dict(manifest(BADGING), sha256="a" * 64, activity=True, screen="capture")
         profiles = builder.service_profiles("framework-apk", package)

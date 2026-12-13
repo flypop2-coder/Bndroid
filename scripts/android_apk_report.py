@@ -140,6 +140,16 @@ def inspect(folder):
     text = (folder / "serial.log").read_text(errors="replace")
     mode = package.get("screen") or ("activity" if package.get("activity") else "application")
     status = summary["status"]
+    kernel_digest = summary.get("kernel_sha256")
+    if "boot_identity_sha256" in package:
+        from android_boot import identity_proof, verify_files
+        verify_files(folder, package)
+        if not isinstance(kernel_digest, str) or not re.fullmatch("[0-9a-f]{64}", kernel_digest):
+            raise ValueError("missing APK kernel digest")
+        if status in ("framework-apk-passed", "apk-closed-before-frame") and not identity_proof(text, package):
+            raise ValueError("missing boot record proof")
+    elif kernel_digest or "launch_policy_sha256" in package or re.search(r"^LINUX_APK_IDENTITY ", text, re.MULTILINE):
+        raise ValueError("unexpected APK kernel receipt")
     flow_digest = None
     if "flow" in package:
         from android_flow import encoded, identity
@@ -480,7 +490,8 @@ def inspect(folder):
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, flow_sha256=flow_digest, storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
+    return dict(run=folder.name, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+                launch_policy_sha256=package.get("launch_policy_sha256"), storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),
                 minimum=int(package["minimum"]), target=int(package["target"]),

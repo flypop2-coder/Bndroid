@@ -33,6 +33,92 @@ unsafe impl Sync for Catalog {}
 static CATALOG: Catalog = Catalog(UnsafeCell::new(Archive::empty()));
 static READY: AtomicBool = AtomicBool::new(false);
 
+#[cfg(feature = "apk-runtime")]
+mod apk {
+    use super::*;
+    use bndroid_kernel::linux_apk::{Binding, LIMIT, requires_record};
+    use bndroid_kernel::linux_launch::Profile;
+
+    struct Session {
+        record: UnsafeCell<[u8; LIMIT]>,
+        binding: UnsafeCell<Option<Binding<'static>>>,
+    }
+    // Boot owns both fields exclusively until the rootfs READY release.
+    // Once published, all slices are immutable until the VM terminates.
+    unsafe impl Sync for Session {}
+    static SESSION: Session = Session {
+        record: UnsafeCell::new([0; LIMIT]),
+        binding: UnsafeCell::new(None),
+    };
+
+    pub(super) fn init(
+        transport: &mut FwCfgMmio,
+        directory: &[u8],
+        catalog: &Archive<'_>,
+    ) -> Result<(), &'static str> {
+        let file = find_unique_file(directory, b"opt/bndroid/apk-identity")
+            .map_err(|_| "ambiguous APK boot record")?;
+        let profiles = crate::userboot::compiled_profiles();
+        if !requires_record(profiles) {
+            return if file.is_none() {
+                Ok(())
+            } else {
+                Err("unexpected APK boot record")
+            };
+        }
+        let file = file.ok_or("missing APK boot record")?;
+        let length = file.size as usize;
+        if !(1..=LIMIT).contains(&length) {
+            return Err("bad APK boot record size");
+        }
+        transport
+            .dma_read(
+                file.selector,
+                SESSION.record.get().cast::<u8>() as usize,
+                length,
+            )
+            .map_err(|_| "APK boot record read failed")?;
+        // SAFETY: this is the last write to the record, during single-threaded boot.
+        let bytes =
+            unsafe { core::slice::from_raw_parts(SESSION.record.get().cast::<u8>(), length) };
+        let binding = Binding::parse(profiles, bytes)?;
+        if !catalog.has_base_apk(binding.package()) {
+            return Err("expected base APK missing from rootfs");
+        }
+        crate::kprintln!(
+            "LINUX_APK_IDENTITY package={} sha256={} manager=1 profile=2",
+            binding.package(),
+            binding.digest()
+        );
+        // SAFETY: no profile is accessible until the catalog is published.
+        unsafe {
+            *SESSION.binding.get() = Some(binding);
+        }
+        Ok(())
+    }
+
+    pub(super) fn profile(index: usize, profile: Profile) -> Option<Profile> {
+        if !READY.load(Ordering::Acquire) {
+            return None;
+        }
+        // SAFETY: init published both immutable fields through READY.
+        let binding = unsafe { &*SESSION.binding.get() };
+        Some(
+            binding
+                .as_ref()
+                .map_or(profile, |session| session.apply(index, profile)),
+        )
+    }
+}
+
+#[cfg(feature = "apk-runtime")]
+pub(crate) fn session_profile(
+    index: usize,
+    profile: bndroid_kernel::linux_launch::Profile,
+) -> Option<bndroid_kernel::linux_launch::Profile> {
+    apk::profile(index, profile)
+}
+
 pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
     if READY.load(Ordering::Acquire) {
         return Err("rootfs already initialized");
@@ -146,6 +232,8 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
             .insert(node)
             .map_err(|_| "reserved security interface")?;
     }
+    #[cfg(feature = "apk-runtime")]
+    apk::init(&mut transport, &directory[..length], catalog)?;
     let files = catalog.len();
     READY.store(true, Ordering::Release);
     crate::kprintln!(

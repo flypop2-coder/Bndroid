@@ -84,7 +84,8 @@ static bool wait_for_preview(void) {
 #include "preview.h"
 
 int main(int argc, char **argv) {
-    preview = argc == 2 && (strcmp(argv[1], "--capture") == 0 || strcmp(argv[1], "--window") == 0);
+    preview = argc == 2 && (strcmp(argv[1], "--screen") == 0 || strcmp(argv[1], "--capture") == 0 ||
+                            strcmp(argv[1], "--window") == 0);
     bool start = preview || (argc == 2 && strcmp(argv[1], "--activity") == 0);
     bool apk = start || (argc == 2 && strcmp(argv[1], "--bound") == 0);
     CHECK(apk || argc == 1);

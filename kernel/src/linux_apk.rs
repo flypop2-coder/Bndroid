@@ -1,0 +1,323 @@
+//! Bounded APK identity input. Only the two pre-authorized, compiled
+//! profiles can consume it. The guest parser verifies the actual signed APK.
+use crate::linux_launch::{Credentials, Profile, valid_package};
+
+pub const LIMIT: usize = 512;
+const SLOT: &[u8] = b"@bndroid-apk-v1";
+const MANAGER: usize = 1;
+const APPLICATION: usize = 2;
+const PREFIX: [&[u8]; 6] = [
+    b"/apex/com.android.runtime/bin/linker64",
+    b"/system/bin/bndroid-app-manager",
+    b"10000",
+    b"2",
+    b"1",
+    b"--exit-on-death",
+];
+
+pub fn requires_record(profiles: &[Profile]) -> bool {
+    profiles
+        .get(MANAGER)
+        .is_some_and(|p| p.arguments.get(PREFIX.len()) == Some(&SLOT))
+}
+
+pub struct Binding<'a> {
+    name: &'a str,
+    args: [&'a [u8]; 12],
+    count: usize,
+}
+
+fn decimal(value: &str) -> Option<u64> {
+    if value.is_empty()
+        || (value.starts_with('0') && value.len() > 1)
+        || !value.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    value.parse().ok()
+}
+
+fn component(value: &str) -> bool {
+    value.len() <= 255
+        && value.contains('.')
+        && value.split('.').all(|part| {
+            let mut bytes = part.bytes();
+            let initial = |b: u8| b.is_ascii_alphabetic() || matches!(b, b'_' | b'$');
+            bytes.next().is_some_and(initial) && bytes.all(|b| initial(b) || b.is_ascii_digit())
+        })
+}
+
+impl<'a> Binding<'a> {
+    pub fn parse(profiles: &[Profile], input: &'a [u8]) -> Result<Self, &'static str> {
+        if profiles.len() != 5 || !requires_record(profiles) {
+            return Err("unexpected APK boot record");
+        }
+        let manager = &profiles[MANAGER];
+        let app = &profiles[APPLICATION];
+        let manager_id = Credentials {
+            uid: 1001,
+            gid: 1001,
+        };
+        let suffix = &manager.arguments[7..];
+        if manager.credentials != manager_id
+            || manager.manager_domains != 0
+            || manager.device_grants != 0
+            || !manager.arguments.starts_with(&PREFIX)
+            || suffix.len() > 1
+            || suffix
+                .first()
+                .is_some_and(|arg| *arg != b"--activity" && *arg != b"--screen")
+            || profiles.iter().any(|p| p.data_package.is_some())
+            || app.credentials != Credentials::APPLICATION
+            || app.manager_domains != 0
+            || app.device_grants != 0
+            || !app
+                .arguments
+                .starts_with(&[PREFIX[0], b"/system/bin/app_process64"])
+            || !app
+                .arguments
+                .ends_with(&[b"android.app.ActivityThread", b"seq=1"])
+        {
+            return Err("invalid APK launch template");
+        }
+        if input.len() > LIMIT || !input.is_ascii() {
+            return Err("invalid APK boot record");
+        }
+        let mut fields = core::str::from_utf8(input)
+            .map_err(|_| "invalid APK boot encoding")?
+            .split('\n');
+        let [
+            Some("BNDROID-APK-1"),
+            Some(name),
+            Some(launcher),
+            Some(digest),
+            Some(target),
+            Some(version),
+            Some(""),
+            None,
+        ] = core::array::from_fn::<_, 8, _>(|_| fields.next())
+        else {
+            return Err("invalid APK boot fields");
+        };
+        if !valid_package(name)
+            || !component(launcher)
+            || digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || !matches!(decimal(target), Some(1..=36))
+            || decimal(version).is_none_or(|v| v > i64::MAX as u64)
+        {
+            return Err("invalid APK identity");
+        }
+        let mut args: [&[u8]; 12] = [&[]; 12];
+        args[..6].copy_from_slice(&PREFIX);
+        args[6..11].copy_from_slice(&[
+            name.as_bytes(),
+            launcher.as_bytes(),
+            digest.as_bytes(),
+            target.as_bytes(),
+            version.as_bytes(),
+        ]);
+        let count = manager.arguments.len() + 4;
+        args[11..count].copy_from_slice(&manager.arguments[7..]);
+        // Apply the same conservative stack bound as the compiled profiles.
+        let size = (1 + count + 1 + manager.environment.len() + 1 + 18 * 2) * 8
+            + args[..count]
+                .iter()
+                .chain(manager.environment)
+                .map(|s| s.len() + 1)
+                .sum::<usize>()
+            + 31;
+        if size > crate::linux_abi::STACK_PAGE_BYTES {
+            return Err("APK manager stack budget exceeded");
+        }
+        Ok(Self { name, args, count })
+    }
+
+    pub fn digest(&self) -> &str {
+        core::str::from_utf8(self.args[8]).expect("validated lowercase hex")
+    }
+
+    pub fn package(&self) -> &'a str {
+        self.name
+    }
+}
+
+impl Binding<'static> {
+    pub fn apply(&'static self, index: usize, mut profile: Profile) -> Profile {
+        match index {
+            MANAGER => profile.arguments = &self.args[..self.count],
+            APPLICATION => profile.data_package = Some(self.name),
+            _ => {}
+        }
+        profile
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::linux_fs::{Archive, Kind, Node};
+    use alloc::{boxed::Box, format};
+
+    const RECORD: &[u8] = b"BNDROID-APK-1\norg.demo\norg.example.Main$A\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n35\n7\n";
+    const MANAGER_ARGS: &[&[u8]] = &[
+        PREFIX[0],
+        PREFIX[1],
+        PREFIX[2],
+        PREFIX[3],
+        PREFIX[4],
+        PREFIX[5],
+        SLOT,
+        b"--screen",
+    ];
+    const APP_ARGS: &[&[u8]] = &[
+        PREFIX[0],
+        b"/system/bin/app_process64",
+        b"-Xint",
+        b"android.app.ActivityThread",
+        b"seq=1",
+    ];
+
+    fn profiles() -> [Profile; 5] {
+        let mut p = [Profile {
+            arguments: &[],
+            environment: &[b"LANG=C"],
+            manager_domains: 0,
+            device_grants: 0,
+            credentials: Credentials::APPLICATION,
+            service_grants: &[],
+            property_grants: &[],
+            control_grants: &[],
+            data_package: None,
+        }; 5];
+        p[1].credentials = Credentials {
+            uid: 1001,
+            gid: 1001,
+        };
+        p[1].arguments = MANAGER_ARGS;
+        p[2].arguments = APP_ARGS;
+        p
+    }
+
+    #[test]
+    fn boot_identity_populates_only_the_manager_arguments_and_application_directory() {
+        let profiles = profiles();
+        let bound = Box::leak(Box::new(Binding::parse(&profiles, RECORD).unwrap()));
+        let manager = bound.apply(1, profiles[1]);
+        assert_eq!(manager.arguments.len(), 12);
+        assert_eq!(&manager.arguments[..6], PREFIX);
+        assert_eq!(manager.arguments[6], b"org.demo");
+        assert_eq!(manager.arguments[7], b"org.example.Main$A");
+        assert_eq!(manager.arguments[8], bound.digest().as_bytes());
+        assert_eq!(manager.arguments[9], b"35");
+        assert_eq!(manager.arguments[10], b"7");
+        assert_eq!(manager.arguments[11], b"--screen");
+        for (index, p) in profiles.iter().enumerate() {
+            let actual = bound.apply(index, *p);
+            assert_eq!(actual.credentials, p.credentials);
+            assert_eq!(actual.environment, p.environment);
+            assert_eq!(actual.data_package, (index == 2).then_some("org.demo"));
+            if index != 1 {
+                assert_eq!(actual.arguments, p.arguments);
+            }
+        }
+        let mut other = profiles;
+        other[1].arguments = &MANAGER_ARGS[..7];
+        assert_eq!(Binding::parse(&other, RECORD).unwrap().count, 11);
+    }
+
+    #[test]
+    fn record_rejects_path_traversal_extra_keys_noncanonical_numbers_and_overflow() {
+        let good = core::str::from_utf8(RECORD).unwrap();
+        for (old, replacement) in [
+            ("org.demo", ".."),
+            ("org.demo", "org.demo/../data"),
+            ("org.demo", "org.demo\0"),
+            ("org.demo", "org.demo\nuid=0"),
+            ("Main$A", "Main\r"),
+            ("Main$A", "Bad-Class"),
+            ("0123", "ABCD"),
+            ("0123", "123"),
+            ("35", "0"),
+            ("35", "37"),
+            ("35", "035"),
+            ("\n7\n", "\n+7\n"),
+            ("\n7\n", "\n7"),
+            ("\n7\n", "\n9223372036854775808\n"),
+            ("\n7\n", "\n7\n\n"),
+            ("APK-1", "APK-2"),
+        ] {
+            let changed = good.replace(old, replacement);
+            assert!(
+                Binding::parse(&profiles(), changed.as_bytes()).is_err(),
+                "{changed}"
+            );
+        }
+        assert!(Binding::parse(&profiles(), &[b'x'; LIMIT + 1]).is_err());
+        let longest = good
+            .replace("org.demo", &format!("o.{}", "a".repeat(62)))
+            .replace("org.example.Main$A", &format!("x.{}", "Z".repeat(253)));
+        assert!(Binding::parse(&profiles(), longest.as_bytes()).is_ok());
+        assert!(Binding::parse(&profiles(), longest.replace("x.", "xx.").as_bytes()).is_err());
+    }
+
+    #[test]
+    fn dynamic_record_cannot_override_a_static_or_privileged_profile() {
+        let mut p = profiles();
+        assert!(Binding::parse(&p[..4], RECORD).is_err());
+        p[1].arguments = &MANAGER_ARGS[..6];
+        assert!(!requires_record(&p));
+        assert!(Binding::parse(&p, RECORD).is_err());
+        for case in 0..8 {
+            let mut p = profiles();
+            match case {
+                0 => p[1].credentials.uid = 0,
+                1 => p[2].credentials.gid = 0,
+                2 => p[2].device_grants = 1,
+                3 => p[2].manager_domains = 1,
+                4 => p[3].data_package = Some("other.app"),
+                5 => p[2].arguments = &APP_ARGS[..4],
+                6 => p[1].environment = &[&[b'a'; 3900]],
+                _ => {
+                    p[1].arguments = &[
+                        PREFIX[0], PREFIX[1], PREFIX[2], PREFIX[3], PREFIX[4], PREFIX[5], SLOT,
+                        b"--root",
+                    ]
+                }
+            }
+            assert!(Binding::parse(&p, RECORD).is_err());
+        }
+    }
+
+    #[test]
+    fn data_package_requires_a_regular_base_apk_in_the_exact_archive_directory() {
+        let mut archive = Archive::empty();
+        let node = Node {
+            path: "data/app/org.demo/base.apk",
+            kind: Kind::File,
+            data: b"apk",
+            mode: 0o555,
+            inode: 101,
+        };
+        archive.insert(node).unwrap();
+        assert!(archive.has_base_apk("org.demo"));
+        assert!(!archive.has_base_apk("org.de"));
+        for bad in [
+            Node {
+                kind: Kind::Symlink,
+                ..node
+            },
+            Node { data: &[], ..node },
+            Node {
+                path: "data/app/org.demo/split_0.apk",
+                ..node
+            },
+        ] {
+            let mut archive = Archive::empty();
+            archive.insert(bad).unwrap();
+            assert!(!archive.has_base_apk("org.demo"));
+        }
+    }
+}

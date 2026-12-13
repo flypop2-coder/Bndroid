@@ -363,6 +363,19 @@ impl<'a> Archive<'a> {
         None
     }
 
+    #[cfg(feature = "apk-runtime")]
+    pub fn has_base_apk(&self, name: &str) -> bool {
+        self.entries[..self.count].iter().flatten().any(|node| {
+            node.kind == Kind::File
+                && !node.data.is_empty()
+                && node
+                    .path
+                    .strip_prefix("data/app/")
+                    .and_then(|s| s.strip_suffix("/base.apk"))
+                    == Some(name)
+        })
+    }
+
     fn exact(&self, path: &str) -> Option<Node<'a>> {
         self.entries[..self.count]
             .iter()

@@ -31,6 +31,8 @@ pub mod input_server_restart_trace;
 ))]
 pub mod input_surface_recovery_trace;
 pub mod linux_abi;
+#[cfg(feature = "apk-runtime")]
+pub mod linux_apk;
 pub mod linux_binder;
 pub mod linux_control;
 pub mod linux_fd;

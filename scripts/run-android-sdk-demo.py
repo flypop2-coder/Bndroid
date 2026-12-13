@@ -61,6 +61,8 @@ def main():
         path.write_bytes(data)
         print(f"Local SDK demo {app.COMPONENT} SHA-256 {app.EXPECTED}", flush=True)
         env = {key: value for key, value in os.environ.items() if not key.startswith("BNDROID_APK")}
+        if os.environ.get("BNDROID_APK_STATIC_LAUNCH") == "1":
+            env["BNDROID_APK_STATIC_LAUNCH"] = "1"
         env["BNDROID_APK_SHA256"] = app.EXPECTED
         if args.capture and args.app == "paint":
             env["BNDROID_APK_SDK_PAINT"] = "1"

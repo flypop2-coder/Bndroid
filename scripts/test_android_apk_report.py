@@ -24,6 +24,28 @@ class ReportTests(unittest.TestCase):
                             disk_unchanged=True, apk_application_bound_verified=True)
         (self.folder / "serial.log").write_text("private app log\n")
 
+    def test_reusable_kernel_requires_policy_record_and_ordered_identity(self):
+        from android_boot import digest, record
+        wire, manifest = record(self.package), b"arg=@bndroid-apk-v1\n"
+        self.package.update(boot_identity_sha256=digest(wire), launch_policy_sha256=digest(manifest))
+        self.summary["kernel_sha256"] = "e" * 64
+        (self.folder / "rootfs.identity").write_bytes(wire)
+        (self.folder / "rootfs.launch").write_bytes(manifest)
+        line = "LINUX_APK_IDENTITY package=example.test sha256=" + self.package["sha256"] + " manager=1 profile=2\n"
+        boot = "LINUX_ROOTFS_OK files=420\nAPK_REGISTERED pid=4\n"
+        log = self.folder / "serial.log"
+        for bad in (boot, line + line + boot, boot + line, line.replace("profile=2", "profile=3") + boot):
+            log.write_text(bad)
+            with self.assertRaises(ValueError):
+                self.read()
+        log.write_text(line + boot)
+        self.assertEqual(self.read()["kernel_sha256"], self.summary["kernel_sha256"])
+        for path, payload in (("rootfs.launch", manifest), ("rootfs.identity", wire)):
+            (self.folder / path).write_bytes(payload + b"uid=0\n")
+            with self.assertRaises(ValueError):
+                self.read()
+            (self.folder / path).write_bytes(payload)
+
     def test_large_guest_capacity_and_installed_size_must_agree(self):
         size = 331 * 1048576
         limit = 352 * 1048576

@@ -324,6 +324,7 @@ def main():
         # application classpath makes ART extract its DEX a second time.
         if not activity_thread:
             environment.append("CLASSPATH=/system/framework/bndroid-probe.dex")
+    reusable = bind_apk and os.environ.get("BNDROID_APK_STATIC_LAUNCH") != "1"
     launch = ["arg=" + s for s in arguments] + ["env=" + s for s in environment]
     if service_mode:
         launch = []
@@ -337,7 +338,11 @@ def main():
                 profiles[2]["args"] = ["-Xmx40m" if arg == "-Xmx16m" else arg for arg in profiles[2]["args"]]
             profiles[4]["args"] = arguments[2:-3] + ["PackageStage"]
             profiles[4]["classpath"] = "/system/p.dex"
-        for profile in profiles:
+        compiled = profiles
+        if reusable:
+            from android_boot import template
+            compiled = template(profiles, package)
+        for profile in compiled:
             launch += [f"profile={profile['index']}", f"uid={profile['uid']}", f"gid={profile['gid']}",
                        f"binder_managers={profile['binder_managers']}",
                        "arg=/apex/com.android.runtime/bin/linker64", "arg=" + profile["executable"]]
@@ -351,7 +356,13 @@ def main():
             if profile.get("data_package"):
                 launch.append("data_package=" + profile["data_package"])
             launch += ["env=" + entry for entry in environment if profile["executable"] == "/system/bin/app_process64" or not entry.startswith(("CLASSPATH=", "BOOTCLASSPATH=", "DEX2OATBOOTCLASSPATH="))]
-    args.output.with_suffix(".launch").write_text("\n".join(launch) + "\n")
+    manifest = ("\n".join(launch) + "\n").encode("utf-8")
+    args.output.with_suffix(".launch").write_bytes(manifest)
+    if reusable:
+        from android_boot import digest, record
+        identity = record(package)
+        args.output.with_suffix(".identity").write_bytes(identity)
+        package.update(boot_identity_sha256=digest(identity), launch_policy_sha256=digest(manifest))
     with args.output.open("rb") as stream:
         rootfs_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     receipt = {"source": provenance, "rootfs_sha256": rootfs_hash, "rootfs_capacity": capacity,

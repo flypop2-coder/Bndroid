@@ -23,7 +23,11 @@ stale notifications from revoking a later PID/endpoint reuse.
 Application death also clears the shared readiness property before publication
 of the terminal state, so the resident manager does not advertise a dead thread.
 
-The current manager has one immutable launch permit per process. The native
+The current manager has one immutable launch permit per process.
+The [default kernel profile](../../docs/milestones/androidbox/APK_BINDING.md#reusable-apk-kernel)
+binds the five manager identity arguments from a bounded host boot record.
+The manager's credentials, service policy and executable remain compiled
+into the guest. The native
 policy library supports authorizing a later sequence after death; exposing that
 through the resident supervisor/package catalog remains further work. Only Init
 holds native process creation/termination authority. The Android adapter cannot

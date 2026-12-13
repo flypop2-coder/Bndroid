@@ -424,14 +424,22 @@ fn parse_linux_image(bytes: &[u8]) -> Result<ElfImage<'_>, bndr_elf::ElfError> {
     }
 }
 
+#[cfg(feature = "bionic-dynamic-runtime")]
+pub(crate) fn compiled_profiles() -> &'static [bndroid_kernel::linux_launch::Profile] {
+    mod launch {
+        include!(env!("BNDR_LINUX_LAUNCH_RS"));
+    }
+    launch::PROFILES
+}
+
 #[cfg(feature = "linux-abi-runtime")]
 pub(crate) fn linux_launch(index: usize) -> Option<bndroid_kernel::linux_launch::Profile> {
     #[cfg(feature = "bionic-dynamic-runtime")]
     {
-        mod launch {
-            include!(env!("BNDR_LINUX_LAUNCH_RS"));
-        }
-        launch::PROFILES.get(index).copied()
+        let profile = compiled_profiles().get(index).copied()?;
+        #[cfg(feature = "apk-runtime")]
+        let profile = crate::linux_rootfs::session_profile(index, profile)?;
+        Some(profile)
     }
     #[cfg(not(feature = "bionic-dynamic-runtime"))]
     {

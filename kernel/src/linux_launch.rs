@@ -75,6 +75,15 @@ impl Default for Parsed<'_> {
     }
 }
 
+pub fn valid_package(value: &str) -> bool {
+    value.len() <= 64
+        && value.contains('.')
+        && value.split('.').all(|part| {
+            part.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
 /// Parse the manifest used by the kernel build, including the legacy single
 /// profile format. No guest-writable file is consulted at process creation.
 pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
@@ -121,14 +130,7 @@ pub fn parse(input: &str) -> Result<Vec<Parsed<'_>>, &'static str> {
             }
             "arg" => current.arguments.push(value),
             "data_package" => {
-                if current.data_package.is_some()
-                    || value.len() > 64
-                    || !value.contains('.')
-                    || !value.split('.').all(|part| {
-                        part.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                    })
-                {
+                if current.data_package.is_some() || !valid_package(value) {
                     return Err("invalid or duplicate private data package");
                 }
                 current.data_package = Some(value);
