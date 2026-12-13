@@ -2,6 +2,30 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Offline profile and component settings — December 13, 2026
+
+The [manager](user/app-manager/README.md#empty-user-profile-and-component-overrides)
+answers Android account and cross-profile queries for the empty local user.
+The account feature query uses an asynchronous Binder response. Sync reads
+respect the two normal read permissions. Component settings are scoped to
+the current verified installation and checked during discovery and launch.
+
+Counter v19 check.J6AIEP received an empty account array on its main thread,
+verified no profile targets or sync activity, disabled and restored a second
+Activity and rejected an unknown class. The later navigation sequence visited
+that Activity twice. QEMU recorded 48 frames, ten touches, ten key events
+and 24 threads created and reaped. All five native processes were reaped.
+The Python suite passed 123 tests. A review with previously captured Paint,
+Notes and Clock verified 34 images across four sessions.
+
+With the same original inputs as below, Contacts check.VB4xGD passed both
+component updates and then tried to broadcast to an absent dialer package.
+The current receiver policy rejected it. Calendar check.efdAbN read the
+sync state, account list and profile targets. It encountered unavailable
+restrictions and UI mode services, then failed to start more worker threads.
+Neither reached a first frame. Cleanup reaped 26 and 39 threads respectively
+and left no live pages, tables or files.
+
 ## Larger signed APKs and API-specific signers — December 13, 2026
 
 The [host](scripts/android_apk_input.py) checks compressed input,

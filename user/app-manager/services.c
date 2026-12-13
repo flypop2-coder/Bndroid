@@ -268,7 +268,7 @@ static binder_status_t bind_client(struct service_book *book, AIBinder *const *a
     AParcel *intent = NULL;
     AIBinder *connection = NULL;
     int64_t flags;
-    const struct named_item *target = package_service_intent(&book->pkg->catalog, in, &intent);
+    const struct named_item *target = package_service_intent(&book->pkg->catalog, in, &intent, false);
     // BIND_AUTO_CREATE and BIND_DEBUG_UNBIND only. No isolated instances.
     bool accepted = target && integer(in, -1) && OK(AParcel_readStrongBinder(in, &connection)) &&
                     connection && AIBinder_isRemote(connection) && OK(AParcel_readInt64(in, &flags)) &&
@@ -332,7 +332,7 @@ static binder_status_t publication(struct service_book *book, bool publish, cons
 static binder_status_t peek(struct service_book *book, const AParcel *in, AParcel *out) {
     struct name owner;
     AParcel *intent = NULL;
-    const struct named_item *target = package_service_intent(&book->pkg->catalog, in, &intent);
+    const struct named_item *target = package_service_intent(&book->pkg->catalog, in, &intent, false);
     if (intent)
         AParcel_delete(intent);
     int slot = target && integer(in, -1) && read_name(in, &owner, false) &&
@@ -379,7 +379,7 @@ binder_status_t services_query(struct service_book *book, AIBinder *const *activ
     if (!package_application_thread(book->app, in))
         return platform_status(out, EX_SECURITY);
     AParcel *intent = NULL;
-    const struct named_item *target = package_service_intent(&book->pkg->catalog, in, &intent);
+    const struct named_item *target = package_service_intent(&book->pkg->catalog, in, &intent, !start);
     bool accepted = target && integer(in, -1) &&
                     (!start || (integer(in, 0) && read_name(in, &owner, false) &&
                                 !strcmp(owner.data, book->pkg->name) && read_name(in, &name, true))) &&

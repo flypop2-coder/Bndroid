@@ -88,7 +88,8 @@ public final class PackageStage {
         app.splitPublicSourceDirs = paths.clone();
     }
 
-    private static PackageInfo parse(Properties spec, File apk, List<IntentFilter> mainFilters) throws Exception {
+    private static PackageInfo parse(Properties spec, File apk, List<IntentFilter> mainFilters,
+                                     java.util.Set<String> components) throws Exception {
         Class<?> parser = Class.forName("android.content.pm.PackageParser");
         int count = Integer.parseInt(spec.getProperty("split_count", "0"));
         require(count >= 0 && count <= 16, "split count");
@@ -115,6 +116,18 @@ public final class PackageStage {
             android.content.pm.ServiceInfo info =
                     (android.content.pm.ServiceInfo) service.getClass().getField("info").get(service);
             if (info.processName == null) info.processName = app.processName;
+        }
+        // Include disabled declarations in the component settings directory.
+        // This creates no execution template or capability for those entries.
+        for (String kind : new String[] {"activities", "receivers", "services", "providers"}) {
+            for (Object value : (List<?>) type.getField(kind).get(parsed)) {
+                android.content.pm.ComponentInfo info = (android.content.pm.ComponentInfo)
+                        value.getClass().getField("info").get(value);
+                require(name.equals(info.packageName) && info.name != null && !info.name.isEmpty()
+                        && info.name.length() <= 255, "invalid component owner or class");
+                components.add(info.name);
+                require(components.size() <= 512, "too many component declarations");
+            }
         }
         boolean explicitMain = Boolean.parseBoolean(spec.getProperty("explicit_main"));
         boolean launchable = false;
@@ -302,7 +315,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(14);
+            data.writeInt(15);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -358,11 +371,12 @@ public final class PackageStage {
             require(sha256(apk).equals(spec.getProperty("sha256")), "APK digest mismatch");
             Log.i(TAG, "Parsing " + apk);
             List<IntentFilter> mainFilters = new ArrayList<>();
-            PackageInfo pkg = parse(spec, apk, mainFilters);
+            java.util.Set<String> declared = new java.util.LinkedHashSet<>();
+            PackageInfo pkg = parse(spec, apk, mainFilters, declared);
             Log.i(TAG, "Parsed " + pkg.packageName + " data_dir=" + pkg.applicationInfo.dataDir);
             Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
-                    spec.getProperty("signer_sha256"), mainFilters);
+                    spec.getProperty("signer_sha256"), mainFilters, declared);
             Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
             Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
@@ -380,6 +394,8 @@ public final class PackageStage {
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
+                    + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
+                    + " sync_stats=" + (catalog.syncStats ? 1 : 0)
                     + " timezone=" + zone + " locale=" + sessionLocale.toLanguageTag()
                     + (spec.containsKey("split_count") ? " splits=" + pkg.splitNames.length
                             + " install=" + spec.getProperty("install_sha256") : ""));

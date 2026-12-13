@@ -496,7 +496,14 @@ static bool start_offline_services(struct manager *m) {
     if (!s->jobs || !s->shortcuts || m->api.add(s->jobs, "jobscheduler") != EX_NONE ||
         m->api.add(s->shortcuts, "shortcut") != EX_NONE)
         return false;
-    // SystemServiceRegistry constructs PowerManager only after resolving both services.
+    s->accounts = endpoint(m, "android.accounts.IAccountManager", offline_transaction);
+    s->profiles = endpoint(m, "android.content.pm.ICrossProfileApps", offline_transaction);
+    s->response_type =
+        AIBinder_Class_define("android.accounts.IAccountManagerResponse", create, destroy, unused);
+    if (!s->accounts || !s->profiles || !s->response_type ||
+        m->api.add(s->accounts, "account") != EX_NONE ||
+        m->api.add(s->profiles, "crossprofileapps") != EX_NONE)
+        return false;
     s->mount = endpoint(m, "android.os.storage.IStorageManager", offline_transaction);
     s->battery = endpoint(m, "com.android.internal.app.IBatteryStats", offline_transaction);
     s->properties = endpoint(m, "android.os.IBatteryPropertiesRegistrar", offline_transaction);
@@ -504,6 +511,7 @@ static bool start_offline_services(struct manager *m) {
         m->api.add(s->battery, "batterystats") != EX_NONE ||
         m->api.add(s->properties, "batteryproperties") != EX_NONE)
         return false;
+    // SystemServiceRegistry constructs PowerManager only after resolving both services.
     s->thermal = endpoint(m, "android.os.IThermalService", offline_transaction);
     s->thermal_type = AIBinder_Class_define("android.os.IThermalStatusListener", create, destroy, unused);
     if (!s->thermal || !s->thermal_type || m->api.add(s->thermal, "thermalservice") != EX_NONE)

@@ -157,12 +157,12 @@ Preview exposes single-touch, basic pointing and portrait screens. No
 additional hardware is advertised for application-only launches. Up to
 128 permission descriptions come from requested declarations in the
 frozen framework-res manifest and the app's own namespaced definitions.
-Only ACCESS_NETWORK_STATE and WAKE_LOCK are grantable. Each requires a
-manifest request and a normal permission definition in the platform
-catalog. These grants apply to the admitted app on the default device.
+ACCESS_NETWORK_STATE, WAKE_LOCK, READ_SYNC_SETTINGS and READ_SYNC_STATS
+are grantable. Each requires a manifest request and a normal permission
+definition in the platform catalog. These grants apply to the admitted app on the default device.
 The profile has no grant UI or camera service. The platform Activity posts
 the normal asynchronous denial callback. Counter v4 and later declare an optional
-camera, checks its protection level and calls requestPermissions on resume.
+camera, check its protection level and call requestPermissions on resume.
 The guest must deliver one denial and leave checkSelfPermission unchanged.
 The demo also checks both matching and incorrect certificate inputs.
 
@@ -173,6 +173,9 @@ root and up to 12 eligible private or public same-process destinations.
 The native manager checks the complete typed query and MATCH_DEFAULT_ONLY.
 Unsupported selectors, data, other packages and nonzero users yield no match.
 Discovery does not widen the task manager's separate launch policy.
+The [session component settings](APK_PREVIEW.md#user-profile) are applied
+when resolving activities, querying individual components and handling new
+launches. Installation snapshot queries still return the parsed manifest.
 
 Archived runs without signer evidence retain their original labels. Current
 runs require an exact signer set from the parser's log generation. The new

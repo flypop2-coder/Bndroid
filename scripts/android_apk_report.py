@@ -175,6 +175,11 @@ def inspect(folder):
         alarms = observers and int(package["version"]) >= 9
         power = alarms and int(package["version"]) >= 10
         panel = power and int(package["version"]) >= 11
+        profile = panel and int(package["version"]) >= 19
+        if profile != (summary.get("counter_profile_verified") is True):
+            raise ValueError("inconsistent guest profile receipt")
+        if profile:
+            checks.extend(["accounts", "profiles", "sync", "component-state"])
         broadcast = panel and int(package["version"]) >= 17
         pending = broadcast and int(package["version"]) >= 18
         if pending != (summary.get("counter_pending_verified") is True):

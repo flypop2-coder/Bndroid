@@ -81,7 +81,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 14 handoff includes an immutable [session catalog](java/SessionCatalog.java).
+The version 15 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -197,6 +197,27 @@ The root Activity has no result recipient. The manager
 rejects a result Intent and discards the bounded final stop record.
 Back uses the application's IRequestFinishCallback, allowing the Activity
 to consume Back before Android requests completion.
+
+## Empty user profile and component overrides
+
+The authenticated app can ask the original Android AccountManager for user
+0's accounts and authenticators. Both collections are empty. A feature query
+receives an IAccountManagerResponse callback with a Framework-encoded typed
+array under KEY_ACCOUNTS. The app-side AccountManager posts the local listener
+update. No account credentials, authenticators, secondary profiles or mutable
+sync sources are present. CrossProfileApps reports no targets or interaction
+rights. The content service requires the corresponding manifest-declared
+READ_SYNC_SETTINGS or READ_SYNC_STATS normal permission for protected reads.
+No write permission or external sync operation is supported.
+
+The parser records up to 512 distinct component class names before filtering
+launch targets. The manager accepts default, enabled and disabled settings only
+for these names, the calling package and user 0. Overrides affect matching
+component queries and new Activity or Service requests. Disabled entries are
+visible to MATCH_DISABLED_COMPONENTS queries. Existing Service instances can
+still stop. The original installation snapshot and running components are not
+rewritten or restarted. Enabling a component cannot add launch rights or
+templates excluded at installation. Overrides disappear at shutdown.
 
 ## Content and time observers
 

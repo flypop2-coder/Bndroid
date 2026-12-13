@@ -212,6 +212,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [x] Compare host and Framework signer sets, expose verified certificates, device features and self-only package identity, and deliver an asynchronous denied permission result for the offline profile.
 - [x] Support Android offline connection-state, default-network callbacks, zero-traffic statistics and AppOps checks. Enforce the declared ACCESS_NETWORK_STATE grant separately from Internet access.
+- [x] Support a [single user with no accounts](docs/milestones/androidbox/APK_PREVIEW.md#user-profile), asynchronous account discovery, no cross-profile targets, permission-checked sync state and per-session component settings.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [x] Support anonymous pipes and AF_UNIX socket pairs, readiness, EOF, worker wakeups and Android ParcelFileDescriptor error delivery.
 - [ ] Extend readiness to other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.

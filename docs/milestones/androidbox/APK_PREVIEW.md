@@ -312,6 +312,21 @@ The session can hold 32 tokens. Activity and service senders, mutable
 operations, fill-in data, completion callbacks, exact broadcast alarms,
 device wakeups, persistence and delivery outside this app remain unavailable.
 
+## User profile
+
+Each session runs as Android user 0 with an empty account list and no work
+profile. AccountManager supports read-only discovery, including asynchronous
+queries by feature. CrossProfileApps exposes no target users. Synchronization
+is off. Apps that request the normal READ_SYNC_SETTINGS and READ_SYNC_STATS
+permissions can inspect the corresponding empty state. Host accounts are
+never imported into the guest.
+
+PackageManager can change a declared component's enabled setting for this
+session. Counter checks that disabling a secondary Activity excludes it from
+regular resolution, MATCH_DISABLED_COMPONENTS finds it, and clearing the
+override restores normal navigation. See the [manager limits](../../../user/app-manager/README.md#empty-user-profile-and-component-overrides)
+for installation and process restrictions.
+
 ## Local Android services
 
 In a foreground window or capture, an app can start, stop and bind an

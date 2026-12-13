@@ -113,7 +113,7 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(any("window_service" in name for _, name in profiles[2]["service_grants"]))
         for name in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
                      "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut",
-                     "mount", "batterystats", "batteryproperties"):
+                     "mount", "batterystats", "batteryproperties", "account", "crossprofileapps"):
             service = f"u:object_r:{name}_service:s0"
             self.assertEqual([(p["uid"], mask) for p in profiles for mask, context in p["service_grants"]
                               if context == service], [(1001, 3), (10000, 2)])

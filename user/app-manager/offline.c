@@ -47,6 +47,98 @@ static binder_status_t answer(AParcel *out, int32_t value) {
     return AParcel_writeInt32(out, value);
 }
 
+// User 0 has no accounts or authenticators. Check the operation package
+// and user even when the result is empty. No names or tokens are stored.
+static bool owner(const AParcel *in, const struct package *pkg) {
+    struct name name;
+    return read_name(in, &name, false) && !strcmp(name.data, pkg->name);
+}
+
+static bool string_list(const AParcel *in) {
+    int32_t count;
+    struct name name;
+    if (!OK(AParcel_readInt32(in, &count)) || count < -1 || count > 64)
+        return false;
+    for (int32_t i = 0; i < count; ++i)
+        if (!read_name(in, &name, false))
+            return false;
+    return true;
+}
+
+static binder_status_t account_features(struct offline_services *s, const struct package *pkg,
+                                        const AParcel *in, AParcel *out) {
+    AIBinder *target = NULL;
+    struct name type;
+    if (!OK(AParcel_readStrongBinder(in, &target)) || !target || !AIBinder_isRemote(target) ||
+        !read_name(in, &type, false) || !string_list(in) || !owner(in, pkg) || !END(in) ||
+        !AIBinder_associateClass(target, s->response_type)) {
+        if (target)
+            AIBinder_decStrong(target);
+        return platform_status(out, EX_SECURITY);
+    }
+    AParcel *request = NULL, *reply = NULL;
+    const AParcel *empty = pkg->catalog.empty_accounts;
+    binder_status_t status = AIBinder_prepareTransaction(target, &request);
+    if (OK(status))
+        status = AParcel_appendFrom(empty, request, 0, AParcel_getDataSize(empty));
+    if (OK(status))
+        status = AIBinder_transact(target, ACCOUNT_RESULT, &request, &reply, FLAG_ONEWAY);
+    if (request)
+        AParcel_delete(request);
+    if (reply)
+        AParcel_delete(reply);
+    AIBinder_decStrong(target);
+    if (OK(status))
+        printf("APK_ACCOUNT_FEATURES accounts=0\n");
+    return platform_status(out, OK(status) ? EX_NONE : EX_ILLEGAL_STATE);
+}
+
+static binder_status_t accounts(struct offline_services *s, const struct package *pkg,
+                                transaction_code_t code, const AParcel *in, AParcel *out) {
+    struct name type;
+    bool valid;
+    switch (code) {
+    case ACCOUNT_FEATURES:
+        return account_features(s, pkg, in, out);
+    case ACCOUNT_AUTHENTICATORS:
+        valid = integer(in, 0);
+        break;
+    case ACCOUNT_FOR_PACKAGE:
+        valid = owner(in, pkg) && integer(in, (int32_t)AIBinder_getCallingUid()) && owner(in, pkg);
+        break;
+    case ACCOUNT_FOR_TYPE:
+        valid = read_name(in, &type, true) && owner(in, pkg) && owner(in, pkg);
+        break;
+    case ACCOUNT_LIST:
+        valid = read_name(in, &type, true) && integer(in, 0) && owner(in, pkg);
+        break;
+    case ACCOUNT_REGISTER:
+    case ACCOUNT_UNREGISTER:
+        // AccountManager retains listeners and posts the initial update.
+        // The account database cannot change in this session.
+        if (!string_list(in) || !owner(in, pkg) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        return platform_status(out, EX_NONE);
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!valid || !END(in))
+        return platform_status(out, EX_SECURITY);
+    printf("APK_ACCOUNT_LIST authenticators=%d count=0\n", code == ACCOUNT_AUTHENTICATORS);
+    return answer(out, 0); // present, zero-length typed array
+}
+
+static binder_status_t profiles(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                                AParcel *out) {
+    if (code != CROSS_TARGETS && code != CROSS_ALLOWED && code != CROSS_REQUEST)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!owner(in, pkg) || !END(in))
+        return platform_status(out, EX_SECURITY);
+    if (code == CROSS_TARGETS)
+        printf("APK_PROFILES_TARGETS count=0\n");
+    return answer(out, 0); // empty user handle list or false
+}
+
 // The kernel creates the admitted package trees. This read-only endpoint
 // cannot create directories or bypass file permissions on an app's behalf.
 static binder_status_t storage_query(const struct package *pkg, transaction_code_t code, const AParcel *in,
@@ -648,7 +740,13 @@ binder_status_t offline_query(struct offline_services *s, const struct package *
                               transaction_code_t code, const AParcel *in, AParcel *out) {
     binder_status_t result;
     const char *name;
-    if (binder == s->ops) {
+    if (binder == s->accounts) {
+        name = "ACCOUNT";
+        result = accounts(s, pkg, code, in, out);
+    } else if (binder == s->profiles) {
+        name = "PROFILES";
+        result = profiles(pkg, code, in, out);
+    } else if (binder == s->ops) {
         name = "APP_OPS";
         result = app_ops(pkg, code, in, out);
     } else if (binder == s->jobs) {
@@ -702,6 +800,10 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->jobs);
     if (s->shortcuts)
         AIBinder_decStrong(s->shortcuts);
+    if (s->accounts)
+        AIBinder_decStrong(s->accounts);
+    if (s->profiles)
+        AIBinder_decStrong(s->profiles);
     if (s->mount)
         AIBinder_decStrong(s->mount);
     if (s->battery)

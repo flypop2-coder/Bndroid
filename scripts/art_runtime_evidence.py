@@ -746,6 +746,8 @@ def main():
                                                 and status == "framework-apk-passed"),
                "counter_panel_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 11
                                               and status == "framework-apk-passed"),
+               "counter_profile_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 19
+                                                 and status == "framework-apk-passed"),
                "counter_pending_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 18
                                                  and status == "framework-apk-passed"),
                "counter_broadcast_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 17

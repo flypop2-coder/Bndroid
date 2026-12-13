@@ -166,6 +166,38 @@ done:
 binder_status_t content_query(struct content *s, const struct package *pkg, transaction_code_t code,
                               const AParcel *in, AParcel *out) {
     switch (code) {
+    case CONTENT_MASTER_SYNC:
+    case CONTENT_MASTER_USER:
+    case CONTENT_ADAPTERS:
+    case CONTENT_ADAPTERS_USER:
+    case CONTENT_CURRENT_SYNCS:
+    case CONTENT_SYNCS_USER: {
+        bool user =
+            code == CONTENT_MASTER_USER || code == CONTENT_ADAPTERS_USER || code == CONTENT_SYNCS_USER;
+        bool master = code == CONTENT_MASTER_SYNC || code == CONTENT_MASTER_USER;
+        bool current = code == CONTENT_CURRENT_SYNCS || code == CONTENT_SYNCS_USER;
+        if ((user && !integer(in, 0)) || !END(in) || (master && !pkg->catalog.sync_settings) ||
+            (current && !pkg->catalog.sync_stats))
+            return platform_status(out, EX_SECURITY);
+        if (master)
+            printf("APK_SYNC_MASTER enabled=0\n");
+        binder_status_t status = platform_status(out, EX_NONE);
+        return OK(status) ? AParcel_writeInt32(out, 0) : status;
+    }
+    case CONTENT_SYNC_ADD:
+    case CONTENT_SYNC_REMOVE: {
+        // The guest has no mutable sync state, hence no callbacks to retain.
+        AIBinder *observer = NULL;
+        int32_t mask;
+        bool valid = (code == CONTENT_SYNC_REMOVE || OK(AParcel_readInt32(in, &mask))) &&
+                     OK(AParcel_readStrongBinder(in, &observer)) && observer &&
+                     AIBinder_isRemote(observer) && END(in);
+        if (observer)
+            AIBinder_decStrong(observer);
+        if (!pkg->catalog.sync_stats)
+            return platform_status(out, EX_SECURITY);
+        return platform_status(out, valid ? EX_NONE : EX_ILLEGAL_ARGUMENT);
+    }
     case CONTENT_REGISTER:
     case CONTENT_UNREGISTER:
         return observe(s, pkg, code == CONTENT_REGISTER, in, out);

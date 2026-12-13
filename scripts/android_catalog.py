@@ -46,6 +46,20 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def profile_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_PROFILE_OK accounts=0 targets=0 sync=0 components=1")
+    expected = ["APK_ACCOUNT_LIST authenticators=0 count=0", "APK_ACCOUNT_LIST authenticators=0 count=0",
+                "APK_ACCOUNT_LIST authenticators=1 count=0", "APK_PROFILES_TARGETS count=0",
+                "APK_SYNC_MASTER enabled=0", "APK_COMPONENT_SET state=2", "APK_COMPONENT_SET state=0",
+                "APK_ACCOUNT_FEATURES accounts=0", marker]
+    rows = [line for line in text.splitlines()
+            if line.startswith(("APK_ACCOUNT_", "APK_PROFILES_", "APK_SYNC_", "APK_COMPONENT_"))
+            or "tag=bndroid-counter message=COUNTER_PROFILE_" in line]
+    return (rows == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
+            < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
 def pending_proof(text, pid):
     sent = "APK_PENDING_SEND alarm=0 delivered=1 live=1"
     timer = "APK_PENDING_SCHEDULE elapsed=1 scheduled=1"
@@ -283,6 +297,10 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 19 and package.get("screen") == "capture"
+                and (stage.get("sync_settings") != "1" or stage.get("sync_stats") != "1"
+                     or not profile_proof(text, entries[1][0]))):
+            return False
         if (int(package["version"]) >= 17 and package.get("screen") == "capture"
                 and not broadcast_proof(text, entries[1][0], int(package["version"]) >= 18)):
             return False

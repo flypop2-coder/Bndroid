@@ -38,6 +38,22 @@ class EvidenceTests(unittest.TestCase):
                          ("scoped=0", "scoped=1"), ("actions=2", "actions=3"), ("callbacks=3", "callbacks=4")):
             self.assertFalse(broadcast_proof(log.replace(old, new), "42"))
 
+    def test_profile_evidence_covers_accounts_sync_and_component_overrides(self):
+        from android_catalog import profile_proof
+        rows = ["APK_ACTIVITY_SENT pid=4", "APK_ACCOUNT_LIST authenticators=0 count=0",
+                "APK_ACCOUNT_LIST authenticators=0 count=0", "APK_ACCOUNT_LIST authenticators=1 count=0",
+                "APK_PROFILES_TARGETS count=0", "APK_SYNC_MASTER enabled=0", "APK_COMPONENT_SET state=2",
+                "APK_COMPONENT_SET state=0", "APK_ACCOUNT_FEATURES accounts=0",
+                "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-counter "
+                "message=COUNTER_PROFILE_OK accounts=0 targets=0 sync=0 components=1", "APK_SCREEN_CLOSED pid=5"]
+        log = "\n".join(rows)
+        self.assertTrue(profile_proof(log, "42"))
+        self.assertFalse(profile_proof(log, "4"))
+        for row in rows:
+            self.assertFalse(profile_proof(log.replace(row, "", 1), "42"))
+        for old, new in (("state=2", "state=1"), ("enabled=0", "enabled=1"), ("targets=0", "targets=1")):
+            self.assertFalse(profile_proof(log.replace(old, new), "42"))
+
     def test_pending_sender_tracks_identity_alarm_and_cancel(self):
         from android_catalog import pending_proof
         prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"

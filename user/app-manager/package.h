@@ -55,15 +55,22 @@ struct named_item {
 };
 #define MAX_RESOLUTIONS (MAX_TASK_TARGETS + 5)
 struct intent_resolution {
-    int32_t matches_default;
+    int32_t matches_default, component_index;
     AParcel *query, *single, *list;
 };
 struct service_target {
     const struct named_item *installed;
     struct task_filter filter;
 };
+struct component_setting {
+    char name[512];
+    int32_t state;
+};
 struct session_catalog {
-    bool network_state, wake_lock;
+    bool network_state, wake_lock, sync_settings, sync_stats;
+    AParcel *empty_accounts;
+    int32_t component_count;
+    struct component_setting *components;
     struct task_filter broadcast[2];
     int32_t service_count;
     struct named_item *services;
@@ -122,7 +129,7 @@ bool package_application_thread(AIBinder *app, const AParcel *in);
 bool package_broadcast_intent(const struct package *pkg, const AParcel *in, char action[256],
                               AParcel **intent, bool *explicit_package);
 const struct named_item *package_service_intent(const struct session_catalog *catalog, const AParcel *in,
-                                                AParcel **intent);
+                                                AParcel **intent, bool stopping);
 bool package_has_authority(const struct package *pkg, const char *authority);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);

@@ -41,14 +41,16 @@ final class SessionCatalog {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     final List<FeatureInfo> features = new ArrayList<>();
     final String signers;
-    boolean networkState, wakeLock;
+    boolean networkState, wakeLock, syncSettings, syncStats;
+    private final Set<String> components;
     private final Signature[] history;
     private final boolean screen;
     private final List<IntentFilter> mainFilters;
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
 
-    SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters)
-            throws Exception {
+    SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters,
+                   Set<String> declared) throws Exception {
+        components = declared;
         this.mainFilters = mainFilters;
         this.screen = screen;
         if (screen) {
@@ -113,8 +115,8 @@ final class SessionCatalog {
                 }
             }
         }
-        // Only these two normal permissions have an implementation. Neither
-        // grants host device access, Internet or background execution.
+        // Session-only normal permissions do not grant host device access,
+        // Internet, background execution or synchronization rights.
         if (pkg.requestedPermissions != null) {
             for (int i = 0; i < pkg.requestedPermissions.length; ++i) {
                 String name = pkg.requestedPermissions[i];
@@ -122,6 +124,8 @@ final class SessionCatalog {
                 if (platform == null || platform.getProtection() != PermissionInfo.PROTECTION_NORMAL) continue;
                 if (android.Manifest.permission.ACCESS_NETWORK_STATE.equals(name)) networkState = true;
                 else if (android.Manifest.permission.WAKE_LOCK.equals(name)) wakeLock = true;
+                else if (android.Manifest.permission.READ_SYNC_SETTINGS.equals(name)) syncSettings = true;
+                else if (android.Manifest.permission.READ_SYNC_STATS.equals(name)) syncStats = true;
                 else continue;
                 pkg.requestedPermissionsFlags[i] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
             }
@@ -161,6 +165,7 @@ final class SessionCatalog {
             result.isDefault = filter.hasCategory(Intent.CATEGORY_DEFAULT);
             result.filter = filter;
         }
+        data.writeString(activity.name);
         data.writeInt(filter == null || result.isDefault ? 1 : 0);
         PackageStage.writeItem(data, query);
         PackageStage.writeItem(data, result);
@@ -301,6 +306,13 @@ final class SessionCatalog {
         // action. Keep separate Android encodings for implicit and self.
         TaskStage.filter(data, new Intent(), true);
         TaskStage.filter(data, new Intent().setPackage(pkg.packageName), false);
+        android.os.Bundle accounts = new android.os.Bundle();
+        accounts.putParcelableArray(android.accounts.AccountManager.KEY_ACCOUNTS, new android.accounts.Account[0]);
+        PackageStage.writeItem(data, accounts);
+        data.writeInt(syncSettings ? 1 : 0);
+        data.writeInt(syncStats ? 1 : 0);
+        data.writeInt(components.size());
+        for (String name : components) data.writeString(name);
         data.writeInt(wakeLock ? 1 : 0);
         if (pkg.services != null && pkg.services.length > 64)
             throw new IllegalStateException("Too many declared services");
