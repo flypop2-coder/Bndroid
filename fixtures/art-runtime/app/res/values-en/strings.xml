@@ -21,4 +21,10 @@
     <string name="reset_tip">This cannot be undone</string>
     <string name="keep_count">Keep</string>
     <string name="confirm_reset">Reset</string>
+    <string name="paste_count">Paste</string>
+    <string name="copy_count">Copy</string>
+    <string name="clip_copied">Copied</string>
+    <string name="clip_pasted">Pasted</string>
+    <string name="clip_number">Copy a whole number from 0 to 9999</string>
+    <string name="clip_failed">Clipboard unavailable</string>
 </resources>

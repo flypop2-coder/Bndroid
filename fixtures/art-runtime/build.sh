@@ -24,8 +24,10 @@ if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
   # routines with the same PIC relocation model as the parcel decoder.
   rustc --edition=2024 --crate-type=staticlib --target=aarch64-unknown-none \
     -C opt-level=2 -C lto=fat -C codegen-units=1 -C relocation-model=pic -C panic=abort "$ROOT/user/app-manager/policy.rs" -o "$OUT/libbndroid_application.a"
+  paired=0
+  if [[ -n "${BNDROID_APK_PAIR:-}" ]]; then paired=1; fi
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
-    -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
+    -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" -DBNDROID_APK_PAIR="$paired" \
     -Wl,--gc-sections,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
     "$ROOT/user/app-manager/main.c" "$ROOT/user/app-manager/package.c" "$ROOT/user/app-manager/offline.c" \
     "$ROOT/user/app-manager/clipboard.c" "$ROOT/user/app-manager/notification.c" "$ROOT/user/app-manager/channels.c" \

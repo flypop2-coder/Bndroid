@@ -1,9 +1,15 @@
-// One private clipboard per supervised application. Only flat text crosses
-// this endpoint. The host and other sessions never participate.
+// One private clipboard per boot. In paired mode only the selected
+// foreground manager has access to the current flat text snapshot.
 #include "clipboard.h"
 #include "parcel.h"
 #include "activitythread-contract.h"
 #include <stdlib.h>
+#if BNDROID_APK_PAIR
+#include <sys/prctl.h>
+#include <errno.h>
+#include <stdio.h>
+enum { CLIP_TRANSFER = 0x424e434c, VERSION = 0, READ_CLIP = 1, WRITE_CLIP = 2, MAX_BYTES = 65536 };
+#endif
 
 static bool identity(const AParcel *in, const char *package) {
     struct name app, tag;
@@ -38,9 +44,17 @@ static binder_status_t listen(struct clipboard *s, const char *package, const AP
             return platform_status(out, EX_NONE);
         }
     }
-    if (add && free_slot)
+    if (add && free_slot) {
         *free_slot = target;
-    else
+#if BNDROID_APK_PAIR
+        if (!s->version) {
+            int current = prctl(CLIP_TRANSFER, (unsigned long)VERSION, 0UL, 0UL, 0UL);
+            s->version = current > 0 ? current : 1;
+            // The snapshot itself has not been loaded yet.
+            s->cached = false;
+        }
+#endif
+    } else
         drop_listener(&target);
     return platform_status(out, add && !free_slot ? EX_ILLEGAL_STATE : EX_NONE);
 }
@@ -65,6 +79,76 @@ static void replace(struct clipboard *s, AParcel *value, struct clip_layout layo
         if (status == STATUS_DEAD_OBJECT)
             drop_listener(&s->listeners[i]);
     }
+}
+
+#if BNDROID_APK_PAIR
+// The kernel authenticates both the service role and current display owner.
+// Keep the full AIDL attribution suffix, object table and listeners local.
+static bool publish(struct clipboard *s, AParcel *value, int32_t size) {
+    uint8_t *bytes = NULL;
+    if (value) {
+        bytes = malloc((size_t)size);
+        if (!bytes || AParcel_marshal(value, bytes, 0, size) != STATUS_OK) {
+            free(bytes);
+            return false;
+        }
+    }
+    int version = prctl(CLIP_TRANSFER, (unsigned long)WRITE_CLIP, bytes, (unsigned long)size, 0UL);
+    free(bytes);
+    if (version <= 0)
+        return false;
+    s->version = version;
+    s->cached = true;
+    return true;
+}
+
+// Read on demand and on task resume. A paused process never receives a peer
+// change callback. Changes while paused coalesce into the latest snapshot.
+static bool refresh(struct clipboard *s) {
+    int version = prctl(CLIP_TRANSFER, (unsigned long)VERSION, 0UL, 0UL, 0UL);
+    if (version <= 0)
+        return false;
+    if (s->cached && version == s->version)
+        return true;
+    uint8_t *bytes = malloc(MAX_BYTES);
+    if (!bytes)
+        return false;
+    int size = prctl(CLIP_TRANSFER, (unsigned long)READ_CLIP, bytes, (unsigned long)MAX_BYTES,
+                     (unsigned long)version);
+    AParcel *value = NULL;
+    struct clip_layout layout = {0};
+    if (size < 0 || size > MAX_BYTES ||
+        (size && (!bndroid_app_clip(bytes, (size_t)size, &layout) || layout.clip != size ||
+                  !(value = AParcel_create()) || AParcel_unmarshal(value, bytes, size) != STATUS_OK))) {
+        if (value)
+            AParcel_delete(value);
+        free(bytes);
+        return false;
+    }
+    free(bytes);
+    bool changed = s->version && s->version != version;
+    s->version = version;
+    s->cached = true;
+    if (changed) {
+        replace(s, value, layout);
+    } else {
+        if (s->value)
+            AParcel_delete(s->value);
+        s->value = value;
+        s->layout = layout;
+    }
+    return true;
+}
+#endif
+
+void clipboard_resume(struct clipboard *s) {
+#if BNDROID_APK_PAIR
+    // A task may be resumed solely to finish during session shutdown.
+    if (s->version && !refresh(s) && errno != EACCES)
+        fprintf(stderr, "APK_CLIP_REFRESH_FAILED\n");
+#else
+    (void)s;
+#endif
 }
 
 static binder_status_t set_clip(struct clipboard *s, const char *package, const AParcel *in, AParcel *out,
@@ -95,6 +179,12 @@ static binder_status_t set_clip(struct clipboard *s, const char *package, const 
             AParcel_delete(value);
         return STATUS_NO_MEMORY;
     }
+#if BNDROID_APK_PAIR
+    if (!publish(s, value, layout.clip)) {
+        AParcel_delete(value);
+        return platform_status(out, EX_SECURITY);
+    }
+#endif
     replace(s, value, layout);
     return platform_status(out, EX_NONE);
 }
@@ -119,6 +209,16 @@ binder_status_t clipboard_query(struct clipboard *s, const char *package, transa
     }
     if (!identity(in, package))
         return platform_status(out, EX_SECURITY);
+#if BNDROID_APK_PAIR
+    if (code == CLIP_CLEAR) {
+        if (!publish(s, NULL, 0))
+            return platform_status(out, EX_SECURITY);
+    } else if (!refresh(s)) {
+        // Android readers in the background see no primary clip.
+        binder_status_t empty = platform_status(out, EX_NONE);
+        return empty == STATUS_OK ? AParcel_writeInt32(out, 0) : empty;
+    }
+#endif
     binder_status_t status = platform_status(out, EX_NONE);
     if (status != STATUS_OK)
         return status;

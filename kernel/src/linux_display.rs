@@ -10,13 +10,21 @@ use bndroid_kernel::{
     virtio_input::InputDeviceKind,
 };
 
+#[cfg(feature = "apk-pair")]
+use core::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(feature = "apk-pair")]
+static STATE: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(feature = "apk-pair")]
+pub(crate) fn foreground(lane: usize) -> bool {
+    STATE.load(Ordering::Relaxed) & 3 == lane
+}
+
 // One input owner. All updates run under the same IRQ mask as device I/O.
 // Bits 0/1 are the active/quit flags. Bits 2/3 mark tasks with a stopped
 // Activity ready to restore. Only the two native display brokers have grants.
 #[cfg(feature = "apk-pair")]
 fn pair(code: u64, arg: u64) -> Result<Option<u64>, i64> {
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    static STATE: AtomicUsize = AtomicUsize::new(0);
     assert!(crate::arch::aarch64::irq_is_masked());
     let lane = match process::linux_security_profile(None) {
         Some(3) => 0,

@@ -140,20 +140,36 @@ F12 requests normal Activity shutdown on both sides.
 The apps use UIDs 10000 and 10001 with separate temporary data, ART
 processes, package catalogs, property areas and Binder service managers.
 A native broker on each side submits frames. Only the active broker can
-publish to the display or consume input. The pair has no shared launcher
-database, cross-package intents or shared clipboard. Each app sees its
-own package and services. Treat both as trusted guests. This experimental
-kernel does not provide a production isolation boundary.
+publish to the display or consume input. Each app sees its own package
+and services. The pair has no shared launcher database or cross-package
+intents. Only run two apps you trust with each other's copied text.
+This experimental kernel does not provide a production isolation boundary.
+
+### Copy text between tasks
+
+1. In Notes enter `41` and press **Ctrl+A**, then **Ctrl+C**.
+2. Swipe up to Home, open Counter and tap **Paste**. The count should be 41.
+3. Tap **Add one** and **Copy**. Return to Notes through Home.
+4. Press **Ctrl+A** and **Ctrl+V**. The editor should now show 42.
+   **Ctrl+Z** undoes the paste.
+
+Counter accepts numbers from 0 to 9999 written with up to four ASCII
+digits. It leaves the previous count intact if the clipboard contains
+other text. The [session clipboard](#session-clipboard) is also available
+to other compatible APKs, including the calculator on Home.
 
 Both launch paths accept `--locale` and `--capture`. The first APK can
 also take `--component`. Use the regular single-app mode for persistent
 profiles, forwarded TCP, document import, export, contacts and custom
 flows. Interactive sessions do not require a switch. Automatic capture
 switches twice and checks registration, process identities, lifecycle,
-disk and resource cleanup. In the bundled run it also enters `alpine`,
-increments Counter and compares the restored editor. The five PNGs in
-the local evidence directory show each foreground app, both Home
-screens and the restored first task. Keep these files private.
+disk and resource cleanup. A local pair produces five PNGs with the
+two foreground apps, both Home screens and the restored first task.
+The bundled capture copies 41, types a new draft `alpine`, sends 41
+to Counter via Paste and copies the incremented value back to the
+end of the draft. It saves five additional frames to verify the source,
+recipient, pasted text, undo and independently typed reference.
+The captures and logs can reveal private text. Keep them private.
 
 ## Phone gestures
 
@@ -887,10 +903,14 @@ PATH. See [Unicode-3.0](../../../LICENSES/Unicode-3.0.txt).
 
 Use Control on Mac keyboards. The guest has its own clipboard for one
 plain-text item. It is separate from the Mac clipboard. The app can read,
-replace and clear it using Android ClipboardManager. Both Activities in
-a task share this clipboard until the supervised app session ends.
+replace and clear it using Android ClipboardManager. Activities within
+a task share the current clip. In a [paired session](#paired-sessions)
+the foreground app and Home can also copy text to the other task. A
+background app sees an empty clipboard and cannot change it. On return,
+its registered listeners receive a single update for changes made away
+from that task. The guest discards the clip when the session ends.
 ClipData, package and attribution fields together must fit in 64 KiB.
-Rich text, URIs, Intents, files and cross-app sharing are unsupported.
+Rich text, URIs, Intents and files are unsupported.
 A rejected write leaves the previous value in place. The capture build
 checks a Unicode round trip, rejection of HTML, the clip description,
 three change notifications and the empty state after clearing.

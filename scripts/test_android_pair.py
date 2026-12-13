@@ -2,7 +2,7 @@ import base64
 import unittest
 
 from android_boot import digest, record
-from android_pair import display_label, proof
+from android_pair import display_label, proof, transfer_proof
 
 
 class PairEvidence(unittest.TestCase):
@@ -52,6 +52,21 @@ class PairEvidence(unittest.TestCase):
             self.assertEqual(base64.b64decode(encoded).decode(), expected)
         encoded = display_label("application-label:'Bad\nuid=0'", "en-US", "org.demo")
         self.assertEqual(base64.b64decode(encoded), b"demo")
+
+    def test_clipboard_requires_both_foreground_changes_and_callbacks(self):
+        keys = [f"APK_KEY_FRAME seq={i+3} events={i}" for i in range(1, 16)]
+        lines = [*keys[:11], "APK_PAIR_SWITCH from=0 to=1", "message=COUNTER_CLIP_CHANGED",
+                 "message=Displayed count=41", "message=COUNTER_CLIP_PASTED",
+                 "message=Displayed count=42", "message=COUNTER_CLIP_COPIED",
+                 "message=COUNTER_CLIP_CHANGED", "APK_PAIR_SWITCH from=1 to=0",
+                 "message=PREVIEW_PARENT_FRAME seq=41", *keys[11:]]
+        transfer_proof("\n".join(lines) + "\n")
+        for i in range(len(lines)):
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                transfer_proof("\n".join(lines[:i] + lines[i+1:]) + "\n")
+        lines[11], lines[12] = lines[12], lines[11]
+        with self.assertRaises(ValueError):
+            transfer_proof("\n".join(lines) + "\n")
 
     def test_single_boot_two_distinct_tasks(self):
         self.assertEqual(proof(self.log, self.package, True), 2)

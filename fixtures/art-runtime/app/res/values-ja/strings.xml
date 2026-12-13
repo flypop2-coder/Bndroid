@@ -21,4 +21,10 @@
     <string name="reset_tip">元に戻せません</string>
     <string name="keep_count">保持</string>
     <string name="confirm_reset">リセット</string>
+    <string name="paste_count">貼り付け</string>
+    <string name="copy_count">コピー</string>
+    <string name="clip_copied">コピーしました</string>
+    <string name="clip_pasted">貼り付けました</string>
+    <string name="clip_number">0〜9999 の整数をコピーしてください</string>
+    <string name="clip_failed">クリップボードを使用できません</string>
 </resources>

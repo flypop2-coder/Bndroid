@@ -13,10 +13,13 @@ struct clipboard {
     AIBinder *listeners[MAX_CLIP_LISTENERS];
     AParcel *value;
     struct clip_layout layout;
+    int version;
+    bool cached;
 };
 
 bool bndroid_app_clip(const uint8_t *data, size_t size, struct clip_layout *output);
 binder_status_t clipboard_query(struct clipboard *s, const char *package, transaction_code_t code,
                                 const AParcel *in, AParcel *out, int64_t timestamp);
+void clipboard_resume(struct clipboard *s);
 void clipboard_close(struct clipboard *s);
 #endif

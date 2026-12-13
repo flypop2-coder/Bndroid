@@ -368,6 +368,10 @@ pub(crate) fn user_address(address: u64) -> u64 {
 
 fn prctl(registers: &[u64; 31]) -> u64 {
     match registers[0] {
+        #[cfg(feature = "apk-pair")]
+        crate::linux_clipboard::TRANSFER => {
+            crate::linux_clipboard::transfer(registers).unwrap_or_else(errno)
+        }
         #[cfg(feature = "apk-runtime")]
         bndroid_kernel::linux_apk::SET_APP_LOOPBACK if registers[3..5] == [0; 2] => {
             crate::process::set_app_loopback(registers[1], registers[2]).unwrap_or_else(errno)

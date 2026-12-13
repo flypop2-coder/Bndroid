@@ -222,6 +222,8 @@ def run(name, env, capture=False, apk=None, component=None):
     if "BNDROID_APK_PAIR" in env and not proc.returncode and results[0][0] == "framework-pair-passed":
         from android_pair import review
         review(folder, capture)
+        if capture and name == "notes":
+            print(f"已核对随手记与计数器之间的双向复制、粘贴和撤销。查看草稿  {(folder / 'pasted.png').as_uri()}")
         print(f"双应用会话已结束，临时磁盘已释放。记录  {folder}")
         return folder
     if proc.returncode or results[0][0] != "framework-apk-passed":
@@ -461,7 +463,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if paired:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
         env["BNDROID_APK_PAIR"] = "demo" if name == "pair" else str(local_path(pair_with))
-        print("两个应用共用一次启动。底部长上滑回桌面，等切换卡片出现后轻点进入另一个应用。F12 结束两项任务。")
+        print("两个应用共用一次启动，前台应用可以读写本次会话的纯文本剪贴板。请只使用相互信任的应用。")
+        print("底部长上滑回桌面，轻点切换卡片进入另一个应用。F12 结束两项任务。")
+        if name == "pair":
+            print("可在随手记输入 41，按 Ctrl+A、Ctrl+C，切换到计数器后点粘贴数值、加一、复制数值，再回随手记按 Ctrl+V。")
     if check_home:
         env["BNDROID_APK_HOME_CHECK"] = "1"
     if share_out is not None:

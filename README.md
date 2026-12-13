@@ -59,14 +59,16 @@ Choose **25** or run one of these commands on a machine with the local Android S
 
 <p>
   <img width="28%" src="docs/assets/bndroid-pair-home.png" alt="Notes parked on Home with a card for Counter">
-  <img width="28%" src="docs/assets/bndroid-pair-second.png" alt="Android Counter showing one after a tap">
-  <img width="28%" src="docs/assets/bndroid-pair-restored.png" alt="The original unsaved note after returning from Counter">
+  <img width="28%" src="docs/assets/bndroid-pair-second.png" alt="Android Counter showing 42 with a successful clipboard copy">
+  <img width="28%" src="docs/assets/bndroid-pair-pasted.png" alt="The unsaved note with 42 pasted from Counter">
 </p>
 
-Type a draft in Notes, swipe from the bottom edge to the middle and tap
-the Counter card. Increment the counter, go Home again and tap Notes.
-Both tasks keep their processes while the other app is in front. F12
-ends the session. The [paired session guide](docs/milestones/androidbox/APK_PREVIEW.md#paired-sessions)
+In Notes type `41`, press **Ctrl+A** and **Ctrl+C**, then swipe from
+the bottom edge to the middle and tap the Counter card. Tap **Paste**,
+**Add one** and **Copy**. Return to Notes through Home and press
+**Ctrl+A** and **Ctrl+V** to replace 41 with 42. Both tasks remain
+resident. The foreground task can read copied text inside this guest.
+Use mutually trusted APKs. F12 ends the session. The [paired session guide](docs/milestones/androidbox/APK_PREVIEW.md#paired-sessions)
 covers resource limits, supported inputs and the automated round trip.
 
 ## Choose a language

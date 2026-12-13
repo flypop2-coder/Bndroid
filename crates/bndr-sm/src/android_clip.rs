@@ -109,6 +109,12 @@ pub fn decode(bytes: &[u8]) -> Option<Layout> {
     })
 }
 
+/// A cross-process snapshot is a complete ClipData object. AIDL identity
+/// suffixes, padding after the last field and extra objects are forbidden.
+pub fn complete(bytes: &[u8]) -> bool {
+    decode(bytes).is_some_and(|layout| layout.clip as usize == bytes.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +122,22 @@ mod tests {
 
     fn words(data: &mut Vec<u8>, values: &[i32]) {
         data.extend(values.iter().copied().flat_map(i32::to_le_bytes));
+    }
+
+    #[test]
+    fn snapshots_exclude_suffixes_and_truncated_or_non_text_items() {
+        for editable in [true, false] {
+            let mut value = plain("41 件 · 記録 · 메모 📝".as_bytes(), editable);
+            let extent = decode(&value).unwrap().clip as usize;
+            value.truncate(extent);
+            assert!(complete(&value));
+            assert!(!complete(&value[..extent - 4]));
+            words(&mut value, &[1, 0]);
+            assert!(!complete(&value));
+            value.truncate(extent);
+            value[extent - 12] = 1;
+            assert!(!complete(&value));
+        }
     }
 
     fn plain(body: &[u8], editable: bool) -> Vec<u8> {

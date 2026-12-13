@@ -1338,6 +1338,8 @@ pub fn reap_terminal_children() -> usize {
         .any(|p| p.image_id == UserImageId::LinuxApp)
     {
         crate::linux_property_service::reset();
+        #[cfg(feature = "apk-pair")]
+        crate::linux_clipboard::reset();
     }
     crate::arch::aarch64::restore_daif(saved_daif);
     reaped

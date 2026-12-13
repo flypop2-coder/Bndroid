@@ -144,7 +144,7 @@ package parsers. Each session used a new temporary disk.
 
 | Apps and version codes | Locale | Observed behavior |
 | --- | --- | --- |
-| Notes 15 and JNI Counter 29 | zh-CN | Typed `alpine`, parked the editor, incremented Counter, then restored the same unsaved draft. |
+| Notes 15 and JNI Counter 29 | zh-CN | Copied 41, typed `alpine`, pasted 41 into Counter, incremented and copied 42. The restored draft accepted the paste and undo. |
 | OpenCalc 54 and Fossify Gallery 52 | ja-JP | Switched from the calculator to the gallery's photo-access prompt and back. No photo permission or media was supplied. |
 
 ```sh
@@ -152,6 +152,12 @@ package parsers. Each session used a new temporary disk.
 ./Bndroid.command --apk /path/to/OpenCalc.v3.2.1.apk \
   --pair-with /path/to/gallery-52-foss-arm64-v8a-release.apk --locale ja-JP --capture
 ```
+
+In the bundled run the counter received one change callback on returning
+to the foreground and a second after publishing the new count. The
+[restored draft](../../assets/bndroid-pair-restored.png) remained editable.
+The [pasted result](../../assets/bndroid-pair-pasted.png) and the reference
+frame after undo and typing `42` had identical PNG hashes.
 
 The two external APK SHA-256 digests were
 `43b6befd1fecc686ba1611bbda18896cc26d966047e788be995def569a4510f3` and

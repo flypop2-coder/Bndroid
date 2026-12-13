@@ -22,4 +22,10 @@
     <string name="keep_count">保留</string>
     <string name="confirm_reset">确认清零</string>
     <string name="density_probe" translatable="false">default</string>
+    <string name="paste_count">粘贴数值</string>
+    <string name="copy_count">复制数值</string>
+    <string name="clip_copied">已复制</string>
+    <string name="clip_pasted">已粘贴</string>
+    <string name="clip_number">请先复制 0 至 9999 的整数</string>
+    <string name="clip_failed">剪贴板暂时不可用</string>
 </resources>

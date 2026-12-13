@@ -181,6 +181,8 @@ mod limits;
 mod linux_binder_driver;
 #[cfg(feature = "apk-checkpoint")]
 mod linux_checkpoint;
+#[cfg(feature = "apk-pair")]
+mod linux_clipboard;
 #[cfg(feature = "apk-display")]
 mod linux_display;
 #[cfg(feature = "linux-abi-runtime")]

@@ -968,6 +968,8 @@ static bool overview_available(struct manager *m) {
 
 static binder_status_t overview_transition(struct manager *m, bool park) {
     const struct task_template *step = park ? &m->pkg.tasks.cover : &m->pkg.tasks.resume;
+    if (!park)
+        clipboard_resume(&m->clipboard);
     m->overview = park ? SHELL_PAUSING : SHELL_RESUMING;
     m->resumed = false;
     if (package_step(step, m->application, m->token, top_token(m), NULL) != STATUS_OK) {

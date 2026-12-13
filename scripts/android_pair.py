@@ -14,6 +14,7 @@ from linux_runtime_evidence import parse_marker
 PROPS = "system/etc/bndroid-package.properties"
 PERMISSIONS = "system/etc/permissions/platform.xml"
 FRAMES = ("primary", "home", "second", "second-home", "restored")
+TRANSFER_FRAMES = ("source", "received", "pasted", "undo", "reference")
 FAIL = ("kernel panic:", "panicked at", "boot error:", "fatal exception:", "FATAL EXCEPTION",
         "APK_SESSION_FAILED ", "LINUX_RUNTIME_FAILURE_CLEANUP ", "PREVIEW_EXCEPTION ")
 
@@ -48,6 +49,7 @@ def install_peer(inputs, package, directories, work, contract, provenance, facto
         build = Path(__file__).resolve().parents[1] / "fixtures/art-runtime/build-app.sh"
         subprocess.run(["bash", build], env=env, check=True, timeout=150)
         package["pair_demo"] = True
+        package["pair_clipboard"] = True
     else:
         env.update(BNDROID_APK=source, BNDROID_APK_COMPONENT=os.environ["BNDROID_APK_PAIR_COMPONENT"],
                    BNDROID_APK_SET_SHA256=os.environ["BNDROID_APK_PAIR_HASH"])
@@ -142,7 +144,9 @@ def proof(text, package, capture):
         check([r["lane"] for r in rows("APK_PAIR_PARKED")] == ["1", "0", "1"], "Task parking order")
         check(len(rows("APK_OVERVIEW_RESUMED")) >= 2 and len(rows("APK_OVERVIEW_STOPPED")) == 3,
               "Missing pause/resume")
-        if package.get("pair_demo"):
+        if package.get("pair_clipboard"):
+            transfer_proof(text)
+        elif package.get("pair_demo"):
             check("message=Displayed count=1\n" in text and " events=6\n" in text, "Missing app interaction")
     binder = parse_marker(text, "LINUX_BINDER_OK")
     check(binder and binder["opened"] == binder["closed"] and int(binder["opened"]) > 0
@@ -158,6 +162,37 @@ def proof(text, package, capture):
     return len(rows("APK_PAIR_SWITCH"))
 
 
+def transfer_proof(text):
+    # Both callback delivery and visible changes must follow the handoff.
+    markers = ("APK_KEY_FRAME", "APK_PAIR_SWITCH from=0 to=1", "message=COUNTER_CLIP_CHANGED",
+               "message=Displayed count=41", "message=COUNTER_CLIP_PASTED",
+               "message=Displayed count=42", "message=COUNTER_CLIP_COPIED",
+               "APK_PAIR_SWITCH from=1 to=0", "message=PREVIEW_PARENT_FRAME")
+    offset = 0
+    for marker in markers:
+        at = text.find(marker, offset)
+        check(at >= 0, "Missing clipboard step " + marker)
+        offset = at + len(marker)
+    check("APK_CLIP_REFRESH_FAILED" not in text and text.count("message=COUNTER_CLIP_CHANGED\n") == 2,
+          "Clipboard listener did not receive both changes")
+    check([int(n) for n in re.findall(r"^APK_KEY_FRAME seq=\d+ events=(\d+)$", text, re.M)]
+          == list(range(1, 16)), "Unexpected editor keystrokes")
+
+
+def transfer_screens(images):
+    # Exclude caret positions. A separately typed reference must yield the same digits.
+    def body(name, left, right):
+        return b"".join(images[name][y*2160+left*3:y*2160+right*3] for y in range(330, 377))
+    draft = body("primary", 84, 153)
+    digits = body("pasted", 191, 229)
+    check(all(body(n, 84, 153) == draft for n in ("restored", "pasted", "undo", "reference"))
+          and body("source", 84, 153) != draft
+          and digits == body("reference", 191, 229) != body("restored", 191, 229) == body("undo", 191, 229),
+          "Cross-app paste did not match the reference editor")
+    check(images["received"][2160*300:2160*700] != images["second"][2160*300:2160*700],
+          "Counter did not change after paste")
+
+
 def review(folder, capture):
     from android_preview import capture_pixels
     summary = json.loads((folder / "summary.json").read_text())
@@ -169,7 +204,7 @@ def review(folder, capture):
     check(switches == summary["switches"], "Switch count")
     if capture:
         images = {}
-        for name in FRAMES:
+        for name in FRAMES + (TRANSFER_FRAMES if package.get("pair_clipboard") else ()):
             path = folder / (name + ".png")
             check(digest(path.read_bytes()) == summary["screenshots"][path.name], "Screenshot digest")
             images[name] = capture_pixels(path)
@@ -179,6 +214,8 @@ def review(folder, capture):
             # Ignore status, clock and a blinking caret. Compare the editor body.
             original, restored = (images[k][2160*180:2160*880] for k in ("primary", "restored"))
             check(sum(x != y for x, y in zip(original, restored)) < 1200, "Editor contents changed")
+        if package.get("pair_clipboard"):
+            transfer_screens(images)
     return switches
 
 
@@ -242,6 +279,23 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
         summary["screenshots"][filename] = digest(data)
         print("APK_PAIR_CAPTURE " + name, flush=True)
 
+    key_count = 0
+
+    def editor(*keys):
+        nonlocal key_count
+        for key in keys:
+            start = len(read())
+            key_press(qmp, key)
+            key_count += 1
+            wait(rf"^APK_KEY_FRAME seq=\d+ events={key_count}\n", start, 20)
+
+    def button(name, marker):
+        hit = wait(rf"message=PREVIEW_CONTROL id={name} x=(\d+) y=(\d+)\n", limit=10)
+        start = len(read())
+        tap(qmp, *map(int, hit.groups()))
+        wait(r"message=" + re.escape(marker) + r"\n", start, 20)
+        time.sleep(0.6)
+
     def switch(lane):
         start = len(read())
         drag(qmp, *HOME)
@@ -262,20 +316,27 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
             wait(r"^APK_FRAME seq=1 touches=0\n.*?^APK_FRAME seq=1 touches=0\n")
             qmp = Qmp(str(socket), timeout=10)
             time.sleep(1)
-            if package.get("pair_demo"):
-                for index, key in enumerate("alpine", 1):
-                    key_press(qmp, key)
-                    wait(rf"^APK_KEY_FRAME seq=\d+ events={index}\n", limit=15)
+            if package.get("pair_clipboard"):
+                editor("4", "1")
+                grab("source")
+                editor("ctrl+a", "ctrl+c", "ctrl+a", *"alpine")
             grab("primary")
             switch(0)
-            if package.get("pair_demo"):
-                point = wait(r"message=PREVIEW_CONTROL id=increment x=(\d+) y=(\d+)\n", limit=10)
-                tap(qmp, *map(int, point.groups()))
-                wait(r"message=Displayed count=1\n", limit=15)
-                time.sleep(0.6)
+            if package.get("pair_clipboard"):
+                button("paste_count", "COUNTER_CLIP_PASTED")
+                grab("received")
+                button("increment", "Displayed count=42")
+                button("copy_count", "COUNTER_CLIP_COPIED")
             grab("second")
             switch(1)
             grab("restored")
+            if package.get("pair_clipboard"):
+                editor("ctrl+v")
+                grab("pasted")
+                editor("ctrl+z")
+                grab("undo")
+                editor("4", "2")
+                grab("reference")
             key_press(qmp, "f12")
         else:
             print("等待应用加载。底部长上滑回桌面，轻点切换卡片。F12 关闭两个应用。", flush=True)

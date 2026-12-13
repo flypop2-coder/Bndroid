@@ -2,6 +2,8 @@ package org.bndroid.counter;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
@@ -25,7 +27,13 @@ public class MainActivity extends Activity {
     private boolean permissionPending, requesting;
     private int request = 41;
     private long session;
-    private TextView label;
+    private TextView label, clipStatus;
+    private ClipboardManager clipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
+        if (clipStatus != null && !isFinishing()) {
+            Log.i("bndroid-counter", "COUNTER_CLIP_CHANGED");
+        }
+    };
     private WatchCheck watch; // FileObserver holds only a weak reference.
 
     @Override protected void onCreate(Bundle state) {
@@ -44,6 +52,11 @@ public class MainActivity extends Activity {
             throw new IllegalStateException("Unexpected previous permission decision");
         setContentView(R.layout.main);
         label = findViewById(R.id.count);
+        clipStatus = findViewById(R.id.clip_status);
+        clipboard = getSystemService(ClipboardManager.class);
+        clipboard.addPrimaryClipChangedListener(clipListener);
+        findViewById(R.id.copy_count).setOnClickListener(v -> copyCount());
+        findViewById(R.id.paste_count).setOnClickListener(v -> pasteCount());
         count = state == null ? readCount() : state.getInt("count");
         for (int id : new int[] {R.id.increment, R.id.reset, R.id.details}) {
             findViewById(id).setOnFocusChangeListener((view, active) -> {
@@ -67,7 +80,37 @@ public class MainActivity extends Activity {
         CountService.verify(this);
     }
 
+    private void copyCount() {
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.label), Integer.toString(count)));
+            clipStatus.setText(R.string.clip_copied);
+            Log.i("bndroid-counter", "COUNTER_CLIP_COPIED");
+        } catch (SecurityException | IllegalStateException error) {
+            clipStatus.setText(R.string.clip_failed);
+        }
+    }
+
+    private void pasteCount() {
+        ClipData clip;
+        try {
+            clip = clipboard.getPrimaryClip();
+        } catch (SecurityException | IllegalStateException error) {
+            clipStatus.setText(R.string.clip_failed);
+            return;
+        }
+        CharSequence value = clip != null && clip.getItemCount() == 1 ? clip.getItemAt(0).getText() : null;
+        String text = value == null ? "" : value.toString().trim();
+        if (!text.matches("[0-9]{1,4}")) {
+            clipStatus.setText(R.string.clip_number);
+            return;
+        }
+        show(Integer.parseInt(text));
+        clipStatus.setText(R.string.clip_pasted);
+        Log.i("bndroid-counter", "COUNTER_CLIP_PASTED");
+    }
+
     @Override protected void onDestroy() {
+        if (clipboard != null) clipboard.removePrimaryClipChangedListener(clipListener);
         if (getClass() == MainActivity.class && isFinishing() && label == null)
             Log.i("bndroid-counter", "COUNTER_ENTRY_DESTROYED");
         super.onDestroy();
@@ -213,6 +256,7 @@ public class MainActivity extends Activity {
         }
         count = readCount();
         if (count != value) throw new IllegalStateException("Incorrect saved count");
+        clipStatus.setText("");
         label.setText(getString(R.string.value, count));
         Log.i("bndroid-counter", "Displayed count=" + count);
     }

@@ -21,4 +21,10 @@
     <string name="reset_tip">되돌릴 수 없습니다</string>
     <string name="keep_count">유지</string>
     <string name="confirm_reset">초기화</string>
+    <string name="paste_count">붙여넣기</string>
+    <string name="copy_count">복사</string>
+    <string name="clip_copied">복사했습니다</string>
+    <string name="clip_pasted">붙여넣었습니다</string>
+    <string name="clip_number">0~9999 사이의 정수를 복사하세요</string>
+    <string name="clip_failed">클립보드를 사용할 수 없습니다</string>
 </resources>
