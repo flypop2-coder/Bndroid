@@ -207,20 +207,26 @@ static binder_status_t broadcast(struct receivers *s, const struct package *pkg,
         AParcel_delete(intent);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     }
+    int sent = receivers_send(s, app, action, intent, -1);
+    AParcel_delete(intent);
+    if (sent < 0)
+        return platform_status(out, EX_ILLEGAL_STATE);
+    printf("APK_BROADCAST_SEND scoped=%d delivered=%d\n", scoped, sent);
+    binder_status_t status = platform_status(out, EX_NONE);
+    return OK(status) ? AParcel_writeInt32(out, 0) : status;
+}
+
+int receivers_send(struct receivers *s, AIBinder *app, const char *action, const AParcel *intent,
+                   int32_t result) {
     int sent = 0;
     for (int i = 0; i < MAX_RECEIVERS; ++i) {
         if (!s->slots[i].actions || !bndroid_receiver_matches(s->slots[i].actions, action))
             continue;
-        if (!OK(deliver(app, s->slots[i].target, intent, false, -1))) {
-            AParcel_delete(intent);
-            return platform_status(out, EX_ILLEGAL_STATE);
-        }
+        if (!OK(deliver(app, s->slots[i].target, intent, false, result)))
+            return -1;
         ++sent;
     }
-    AParcel_delete(intent);
-    printf("APK_BROADCAST_SEND scoped=%d delivered=%d\n", scoped, sent);
-    binder_status_t status = platform_status(out, EX_NONE);
-    return OK(status) ? AParcel_writeInt32(out, 0) : status;
+    return sent;
 }
 
 // Re-check wall time on both poll timeout and Binder activity. A busy

@@ -46,7 +46,26 @@ def observer_proof(text, pid):
     return rows == expected
 
 
-def broadcast_proof(text, pid):
+def pending_proof(text, pid):
+    sent = "APK_PENDING_SEND alarm=0 delivered=1 live=1"
+    timer = "APK_PENDING_SCHEDULE elapsed=1 scheduled=1"
+    canceled = "APK_PENDING_CANCELED"
+    miss = "APK_PENDING_MISS"
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_PENDING_OK direct=1 delayed=1 updated=1 stale=3")
+    expected = [miss, "APK_PENDING_CREATE once=0 replaced=0 live=1", "APK_PENDING_REUSE updated=0",
+                "APK_PENDING_SCHEDULE elapsed=0 scheduled=1", "APK_PENDING_UNSCHEDULE scheduled=0",
+                "APK_PENDING_CREATE once=0 replaced=1 live=1", canceled, sent, timer,
+                "APK_PENDING_CANCEL live=0 scheduled=0", canceled, miss,
+                "APK_PENDING_CREATE once=1 replaced=0 live=1", timer, timer, "APK_PENDING_REUSE updated=1",
+                "APK_PENDING_SEND alarm=1 delivered=1 live=0", canceled, miss, marker]
+    events = [s for s in text.splitlines() if s.startswith(("APK_PENDING_", "APK_SENDER_"))
+              or "tag=bndroid-counter message=COUNTER_PENDING_" in s]
+    return (events == expected and 0 <= text.find("message=COUNTER_BROADCAST_OK ") < text.find(miss)
+            < text.rfind("APK_BROADCAST_UNREGISTER ") < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
+def broadcast_proof(text, pid, pending=False):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_BROADCAST_OK receivers=2 callbacks=3 rejected=3 removed=2")
     sent = "APK_BROADCAST_SEND scoped={:d} delivered={:d}"
@@ -54,6 +73,10 @@ def broadcast_proof(text, pid):
     expected = [f"APK_BROADCAST_REGISTER actions={size}" for size in (1, 2, 2, 1)]
     expected.extend([sent.format(0, 0), sent.format(1, 2), removed, sent.format(0, 1),
                      removed, sent.format(1, 0), marker])
+    if pending:
+        expected.extend(["APK_BROADCAST_REGISTER actions=1", removed])
+        if not pending_proof(text, pid):
+            return False
     events = [s for s in text.splitlines() if s.startswith("APK_BROADCAST_")
               or "tag=bndroid-counter message=COUNTER_BROADCAST_" in s]
     return (events == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
@@ -261,7 +284,7 @@ def catalog_proof(text, package):
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
         if (int(package["version"]) >= 17 and package.get("screen") == "capture"
-                and not broadcast_proof(text, entries[1][0])):
+                and not broadcast_proof(text, entries[1][0], int(package["version"]) >= 18)):
             return False
         if (int(package["version"]) >= 16 and package.get("screen") == "capture"
                 and not pipe_proof(text, entries[1][0])):

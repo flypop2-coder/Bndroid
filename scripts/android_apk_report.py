@@ -155,15 +155,20 @@ def inspect(folder):
         power = alarms and int(package["version"]) >= 10
         panel = power and int(package["version"]) >= 11
         broadcast = panel and int(package["version"]) >= 17
+        pending = broadcast and int(package["version"]) >= 18
+        if pending != (summary.get("counter_pending_verified") is True):
+            raise ValueError("inconsistent pending sender receipt")
         if broadcast != (summary.get("counter_broadcast_verified") is True):
             raise ValueError("inconsistent broadcast receipt")
         if broadcast:
             from android_catalog import broadcast_proof
             from linux_runtime_evidence import parse_marker
             process = parse_marker(text, "APK_PROCESS_END")
-            if not process or not broadcast_proof(text, process["pid"]):
+            if not process or not broadcast_proof(text, process["pid"], pending):
                 raise ValueError("missing local broadcast receipts")
             checks.append("broadcast")
+            if pending:
+                checks.append("PendingIntent")
         pipes = panel and int(package["version"]) >= 16
         if pipes != (summary.get("counter_pipe_verified") is True):
             raise ValueError("inconsistent pipe receipt")

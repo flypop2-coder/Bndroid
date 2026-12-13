@@ -38,6 +38,26 @@ class EvidenceTests(unittest.TestCase):
                          ("scoped=0", "scoped=1"), ("actions=2", "actions=3"), ("callbacks=3", "callbacks=4")):
             self.assertFalse(broadcast_proof(log.replace(old, new), "42"))
 
+    def test_pending_sender_tracks_identity_alarm_and_cancel(self):
+        from android_catalog import pending_proof
+        prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
+        rows = ["MISS", "CREATE once=0 replaced=0 live=1", "REUSE updated=0",
+                "SCHEDULE elapsed=0 scheduled=1", "UNSCHEDULE scheduled=0", "CREATE once=0 replaced=1 live=1",
+                "CANCELED", "SEND alarm=0 delivered=1 live=1", "SCHEDULE elapsed=1 scheduled=1",
+                "CANCEL live=0 scheduled=0", "CANCELED", "MISS", "CREATE once=1 replaced=0 live=1",
+                "SCHEDULE elapsed=1 scheduled=1", "SCHEDULE elapsed=1 scheduled=1", "REUSE updated=1",
+                "SEND alarm=1 delivered=1 live=0", "CANCELED", "MISS"]
+        log = (prefix + "BROADCAST_OK receivers=2\n" + "".join("APK_PENDING_" + s + "\n" for s in rows)
+               + "APK_BROADCAST_UNREGISTER removed=1\n" + prefix + "PENDING_OK direct=1 delayed=1 updated=1 stale=3\n"
+               + "APK_SCREEN_CLOSED pid=5\n")
+        self.assertTrue(pending_proof(log, "42"))
+        self.assertFalse(pending_proof(log, "4"))
+        for line in log.splitlines(keepends=True):
+            self.assertFalse(pending_proof(log.replace(line, "", 1), "42"))
+        for old, new in (("alarm=1", "alarm=0"), ("updated=1", "updated=0"),
+                         ("replaced=1", "replaced=0"), ("scheduled=0", "scheduled=1"), ("live=0", "live=1")):
+            self.assertFalse(pending_proof(log.replace(old, new), "42"))
+
     def test_local_pairs_have_balanced_endpoints_and_real_transfers(self):
         from android_catalog import pipe_proof
         from art_runtime_evidence import poll_closed

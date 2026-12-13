@@ -1,6 +1,7 @@
 // One-shot listener alarms for the admitted process only. A session never
 // wakes another process, grants exact-alarm privileges or adjusts the RTC.
 #include "alarms.h"
+#include "senders.h"
 #include "parcel.h"
 #include "activitythread-contract.h"
 #include <stdio.h>
@@ -20,8 +21,7 @@ static void drop(struct alarms *s, struct session_alarm *a) {
 
 static binder_status_t cancel(struct alarms *s, const AParcel *in, AParcel *out, bool completion) {
     AIBinder *target = NULL;
-    if ((!completion && !integer(in, 0)) || !OK(AParcel_readStrongBinder(in, &target)) || !target ||
-        !AIBinder_isRemote(target) || !END(in)) {
+    if (!OK(AParcel_readStrongBinder(in, &target)) || !target || !AIBinder_isRemote(target) || !END(in)) {
         if (target)
             AIBinder_decStrong(target);
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
@@ -41,17 +41,25 @@ static binder_status_t cancel(struct alarms *s, const AParcel *in, AParcel *out,
     return platform_status(out, completion && !found ? EX_ILLEGAL_STATE : EX_NONE);
 }
 
-static binder_status_t schedule(struct alarms *s, const AParcel *in, AParcel *out) {
+static binder_status_t schedule(struct alarms *s, struct senders *senders, const AParcel *in,
+                                AParcel *out) {
     AIBinder *target = NULL;
     struct name tag;
     int64_t trigger, window, interval;
-    int32_t type, flags;
+    int32_t type, flags, pending;
     if (!OK(AParcel_readInt32(in, &type)) || type < 0 || type > 3 || !OK(AParcel_readInt64(in, &trigger)) ||
         trigger < 0 || !OK(AParcel_readInt64(in, &window)) || window < -1 ||
         !OK(AParcel_readInt64(in, &interval)) || interval != 0 || !OK(AParcel_readInt32(in, &flags)) ||
-        flags != 0 || !integer(in, 0) || !OK(AParcel_readStrongBinder(in, &target)) || !target ||
-        !AIBinder_isRemote(target) || !read_name(in, &tag, true) || !integer(in, 0) || !integer(in, 0) ||
-        !END(in) || !AIBinder_associateClass(target, s->listener_type)) {
+        flags != 0 || !OK(AParcel_readInt32(in, &pending)) || (pending != 0 && pending != 1))
+        return platform_status(out, EX_UNSUPPORTED_OPERATION);
+    if (pending) {
+        if (window == 0)
+            return platform_status(out, EX_SECURITY);
+        return senders_alarm(senders, in, out, type, trigger);
+    }
+    if (!OK(AParcel_readStrongBinder(in, &target)) || !target || !AIBinder_isRemote(target) ||
+        !read_name(in, &tag, true) || !integer(in, 0) || !integer(in, 0) || !END(in) ||
+        !AIBinder_associateClass(target, s->listener_type)) {
         if (target)
             AIBinder_decStrong(target);
         return platform_status(out, EX_UNSUPPORTED_OPERATION);
@@ -77,16 +85,20 @@ static binder_status_t schedule(struct alarms *s, const AParcel *in, AParcel *ou
     return platform_status(out, EX_NONE);
 }
 
-binder_status_t alarm_query(struct alarms *s, AIBinder *binder, const char *package,
-                            transaction_code_t code, const AParcel *in, AParcel *out) {
+binder_status_t alarm_query(struct alarms *s, struct senders *senders, AIBinder *binder,
+                            const char *package, transaction_code_t code, const AParcel *in, AParcel *out) {
     if (binder == s->completion)
         return code == ALARM_COMPLETE ? cancel(s, in, out, true) : STATUS_UNKNOWN_TRANSACTION;
     if (binder != s->service)
         return STATUS_UNKNOWN_TRANSACTION;
     struct name name;
     switch (code) {
-    case ALARM_REMOVE:
-        return cancel(s, in, out, false);
+    case ALARM_REMOVE: {
+        int32_t pending;
+        if (!OK(AParcel_readInt32(in, &pending)) || (pending != 0 && pending != 1))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        return pending ? senders_alarm(senders, in, out, -1, 0) : cancel(s, in, out, false);
+    }
     case ALARM_SET:
     case ALARM_REMOVE_ALL:
     case ALARM_CAN_EXACT:
@@ -94,7 +106,7 @@ binder_status_t alarm_query(struct alarms *s, AIBinder *binder, const char *pack
         if (!read_name(in, &name, false) || strcmp(name.data, package))
             return platform_status(out, EX_SECURITY);
         if (code == ALARM_SET)
-            return schedule(s, in, out);
+            return schedule(s, senders, in, out);
         if (code == ALARM_HAS_EXACT && !integer(in, 0))
             return platform_status(out, EX_SECURITY);
         break;
@@ -115,6 +127,7 @@ binder_status_t alarm_query(struct alarms *s, AIBinder *binder, const char *pack
     if (!END(in))
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     if (code == ALARM_REMOVE_ALL) {
+        senders_unschedule_all(senders);
         for (int i = 0; i < MAX_SESSION_ALARMS; ++i)
             if (!s->slots[i].firing)
                 drop(s, &s->slots[i]);

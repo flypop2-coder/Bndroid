@@ -8,6 +8,7 @@
 #include "receivers.h"
 #include "services.h"
 #include "alarms.h"
+#include "senders.h"
 #include <time.h>
 #include "activitythread-contract.h"
 #include <errno.h>
@@ -40,6 +41,7 @@ struct manager {
     struct service_book services;
     bool pause_pending;
     struct alarms alarms;
+    struct senders senders;
     int64_t elapsed, uptime;
     AIBinder *application, *callback;
     AIBinder *token, *client, *started, *display, *window, *listener, *settings, *user;
@@ -245,17 +247,10 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
         }
         return m->failed ? STATUS_FAILED_TRANSACTION : status;
     }
-    if (code == ACTIVITY_SENDER && m->pkg.name) {
-        struct name owner;
-        int32_t type;
-        if (!app_caller(m, false) || AParcel_readInt32(in, &type) != STATUS_OK || type < 1 || type > 5 ||
-            !read_name(in, &owner, false) || strcmp(owner.data, m->pkg.name))
+    if (m->pkg.name && senders_handle(code)) {
+        if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
-        // No PendingIntent delivery authority. Discard the whole request
-        // including embedded intents, FDs and callbacks. Return no sender.
-        printf("APK_SENDER_UNAVAILABLE type=%d\n", type);
-        binder_status_t status = platform_status(out, EX_NONE);
-        return status == STATUS_OK ? AParcel_writeStrongBinder(out, NULL) : status;
+        return senders_query(&m->senders, &m->receivers, &m->pkg, m->application, code, in, out);
     }
     if (code == ACTIVITY_PUBLISH_PROVIDERS && m->pkg.name) {
         if (!app_caller(m, false))
@@ -463,10 +458,13 @@ static binder_status_t alarm_transaction(AIBinder *binder, transaction_code_t co
     struct manager *m = AIBinder_getUserData(binder);
     if (!app_caller(m, false))
         return platform_status(out, EX_SECURITY);
-    return alarm_query(&m->alarms, binder, m->pkg.name, code, in, out);
+    return alarm_query(&m->alarms, &m->senders, binder, m->pkg.name, code, in, out);
 }
 
 static bool start_offline_services(struct manager *m) {
+    m->senders.type = AIBinder_Class_define("android.content.IIntentSender", create, destroy, unused);
+    if (!m->senders.type)
+        return false;
     m->alarms.service = endpoint(m, "android.app.IAlarmManager", alarm_transaction);
     m->alarms.completion = endpoint(m, "android.app.IAlarmCompleteListener", alarm_transaction);
     m->alarms.listener_type = AIBinder_Class_define("android.app.IAlarmListener", create, destroy, unused);
@@ -1376,6 +1374,12 @@ int main(int argc, char **argv) {
             if (wake >= 0 && (timeout < 0 || wake < timeout))
                 timeout = wake;
         }
+        if (!m.dead && m.senders.scheduled) {
+            int wake = senders_dispatch(&m.senders, &m.receivers, m.application, millis(CLOCK_REALTIME),
+                                        millis(CLOCK_BOOTTIME));
+            if (wake >= 0 && (timeout < 0 || wake < timeout))
+                timeout = wake;
+        }
         int result = poll(&event, 1, timeout);
         if (result == 0 || (result < 0 && errno == EINTR))
             continue;
@@ -1391,6 +1395,7 @@ int main(int argc, char **argv) {
     if (permission)
         AIBinder_decStrong(permission);
     alarms_close(&m.alarms);
+    senders_close(&m.senders);
     services_close(&m.services);
     receivers_close(&m.receivers);
     content_close(&m.content);

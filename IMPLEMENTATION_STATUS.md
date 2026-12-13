@@ -2,6 +2,23 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Immutable PendingIntent broadcasts — December 13, 2026
+
+[Session tokens](user/app-manager/senders.c) support immutable local
+broadcasts and one inexact non-wakeup deadline per token. Original
+Android PendingIntent and AlarmManager clients use the attached
+manager's verified Binder contract. No receiver, deadline or sender
+survives session exit.
+
+The [v18 Counter](fixtures/art-runtime/app/PendingCheck.java) capture
+check.g7IES4 verified creator identity, lookup, reuse, replacement,
+explicit send, cancellation, an updated one-shot alarm payload and
+three stale-token rejections. Both callbacks arrived on the main Looper.
+The guest presented 49 frames with ten taps and ten keys, reaped 25
+threads and closed every file description. All 117 host script tests
+passed. The four-application review used this capture together with
+check.RNzYKl, check.115II2 and check.Wj1aJv from earlier revisions.
+
 ## Android broadcasts within one application — December 13, 2026
 
 The [manager](user/app-manager/receivers.c) can send plain and

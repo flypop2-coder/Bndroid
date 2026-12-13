@@ -42,6 +42,13 @@ for interface, methods in {
             "(Landroid/app/IApplicationThread;Landroid/content/Intent;Ljava/lang/String;I)I"),
         "stopServiceToken": ("ACTIVITY_STOP_TOKEN", "(Landroid/content/ComponentName;Landroid/os/IBinder;I)Z"),
         "serviceDoneExecuting": ("ACTIVITY_SERVICE_DONE", "(Landroid/os/IBinder;III)V"),
+        "cancelIntentSender": ("ACTIVITY_CANCEL_SENDER", "(Landroid/content/IIntentSender;)V"),
+        "getInfoForIntentSender": ("ACTIVITY_SENDER_INFO",
+            "(Landroid/content/IIntentSender;)Landroid/app/ActivityManager$PendingIntentInfo;"),
+        "sendIntentSender": ("ACTIVITY_SEND",
+            "(Landroid/app/IApplicationThread;Landroid/content/IIntentSender;Landroid/os/IBinder;I"
+            "Landroid/content/Intent;Ljava/lang/String;Landroid/content/IIntentReceiver;"
+            "Ljava/lang/String;Landroid/os/Bundle;)I"),
         "getIntentSenderWithFeature": ("ACTIVITY_SENDER",
             "(ILjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/String;I"
             "[Landroid/content/Intent;[Ljava/lang/String;ILandroid/os/Bundle;I)Landroid/content/IIntentSender;"),

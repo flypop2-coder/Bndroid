@@ -82,6 +82,7 @@ final class BroadcastCheck {
             context.unregisterReceiver(left);
             context.sendBroadcast(new Intent(changed).setPackage(context.getPackageName()));
             Log.i("bndroid-counter", "COUNTER_BROADCAST_OK receivers=2 callbacks=3 rejected=3 removed=2");
+            PendingCheck.start(context);
         }
     }
 }

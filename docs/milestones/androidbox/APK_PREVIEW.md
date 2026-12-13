@@ -268,7 +268,7 @@ notification actions are unavailable. The app has no notification grant.
 Apps can create, query and delete [session notification channels](../../../user/app-manager/README.md#session-notification-channels).
 These metadata records are limited to 16 ungrouped channels and 48 KiB
 per app. They cannot bypass Do Not Disturb or enable notification posting.
-PendingIntent requests do not create senders.
+Notifications cannot launch a PendingIntent.
 
 The notebook capture cancels a long toast and lets a short one expire.
 It checks both callback pairs against the displayed frames, compares the
@@ -290,6 +290,20 @@ scalar Bundle format as Activity results. There is no cross-app delivery,
 manifest receiver launch, data URI matching, protected custom broadcast,
 result callback or sticky app event. The guest remains the sole source of
 the battery snapshot and minute tick.
+
+### Deferred broadcasts
+
+Use `PendingIntent.getBroadcast` with `FLAG_IMMUTABLE` and a local action
+as above. The preview supports `send()`, `send(code)`, `cancel()`, creator
+and type queries, `FLAG_NO_CREATE`, `FLAG_UPDATE_CURRENT`,
+`FLAG_CANCEL_CURRENT` and `FLAG_ONE_SHOT`. Calling `AlarmManager.set`
+with `RTC` or `ELAPSED_REALTIME` schedules an inexact, one-time broadcast
+while the guest runs. Setting the same token again replaces its deadline.
+`AlarmManager.cancel` removes only the scheduled delivery.
+
+The session can hold 32 tokens. Activity and service senders, mutable
+operations, fill-in data, completion callbacks, exact broadcast alarms,
+device wakeups, persistence and delivery outside this app remain unavailable.
 
 ## Local Android services
 

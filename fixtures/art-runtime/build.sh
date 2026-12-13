@@ -30,7 +30,7 @@ if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
     "$ROOT/user/app-manager/main.c" "$ROOT/user/app-manager/package.c" "$ROOT/user/app-manager/offline.c" \
     "$ROOT/user/app-manager/clipboard.c" "$ROOT/user/app-manager/notification.c" "$ROOT/user/app-manager/channels.c" \
     "$ROOT/user/app-manager/content.c" "$ROOT/user/app-manager/receivers.c" "$ROOT/user/app-manager/services.c" \
-    "$ROOT/user/app-manager/alarms.c" "$ROOT/user/runtime-service/platform.c" \
+    "$ROOT/user/app-manager/alarms.c" "$ROOT/user/app-manager/senders.c" "$ROOT/user/runtime-service/platform.c" \
     "$OUT/libbndroid_application.a" -ldl -lbinder_ndk -llog -o "$OUT/bndroid-app-manager"
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
     -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \

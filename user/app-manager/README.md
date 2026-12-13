@@ -234,8 +234,16 @@ The [alarm endpoint](alarms.c) supports up to 32 live one-shot listener
 alarms on RTC or elapsed time. The manager includes the nearest deadline
 in its Binder wait. It supports replacement and cancellation, delivers
 IAlarmListener.doAlarm and releases each in-flight callback on completion
-or timeout. No process wake, PendingIntent, repeating alarm or wall-clock
-change is available. Session exit drops all alarms.
+or timeout. Session exit drops all alarms.
+
+[Immutable PendingIntent broadcasts](senders.c) use up to 32 independent
+Binder tokens owned by the same application manager. Request code, action,
+one-shot status and package scoping determine identity. Only an authenticated
+call from the attached app can obtain, cancel, query or send a token. The
+manager stores the verified flat Intent and looks up receivers at delivery.
+Each token may carry one non-wakeup, inexact RTC or elapsed-time deadline.
+Canceling a deadline keeps the token usable. Canceling a token drops both.
+The session cannot wake processes, repeat alarms or change the wall clock.
 
 ## Foreground-only work
 
@@ -291,8 +299,8 @@ rejects remote list retrieval, objects, conversation metadata, nested bundles
 and vibration effects. Reusing an ID replaces its in-session record. There
 are no persistent user settings or deleted-channel history. Queries and
 deletion are package-local for user 0. Posted notifications are discarded
-with no visible or audible side effects. The session issues no PendingIntent
-sender. Channel records are released with the package.
+with no visible or audible side effects. Channel records are released with
+the package. Notification actions remain unavailable.
 
 ## Foreground text toasts
 
