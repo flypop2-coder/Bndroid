@@ -114,6 +114,12 @@ def capture(socket, artifacts, package, deadline):
             from android_share import play
             play(qmp, read, grab, package, deadline)
             return records
+        if package.get("home_check"):
+            from android_home import play
+            play(qmp, read, grab, deadline, package["home_check"])
+            if package["home_check"] == "draft":
+                close_key = None
+            return records
         if package.get("gestures"):
             from android_gestures import play
             play(qmp, read, grab, first, deadline)

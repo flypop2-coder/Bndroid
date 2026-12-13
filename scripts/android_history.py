@@ -83,7 +83,7 @@ def index(rows, skipped):
             (row.get("app_files") or {}).get("slot"),
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
             json.dumps(row.get("entry_intent"), sort_keys=True), json.dumps(row.get("document"), sort_keys=True),
-            row.get("media_grants"), row.get("gestures"), row.get("share_out"), row.get("share_action"),
+            row.get("media_grants"), row.get("gestures"), row.get("home_check"), row.get("share_out"), row.get("share_action"),
             (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
@@ -117,6 +117,10 @@ def label(row):
         return "未通过"
     if {"content-view", "copy-fields", "contacts-edit", "contacts-delete"} <= checks:
         return "名片详情与复制"
+    if {"home-return", "calculator-paste"} <= checks:
+        return "桌面计算与草稿粘贴"
+    if {"home-return", "task-resume"} <= checks:
+        return "回到桌面与恢复应用"
     if {"shade", "edge-back", "task-resume", "draft-restored"} <= checks:
         return "手势与草稿恢复"
     if "entry-send" in checks:

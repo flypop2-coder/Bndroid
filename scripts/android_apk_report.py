@@ -156,6 +156,12 @@ def inspect(folder, *, pending_summary=None):
                                    or name != "org.bndroid.notes" or package.get("notes_demo")
                                    or "entry_intent" in package or "flow" in package):
         raise ValueError("invalid gesture demo")
+    if "home_check" in package and (package["home_check"] not in ("draft", "apk")
+            or (package["home_check"] == "draft") != bool(package.get("gestures"))
+            or package.get("screen") != "capture" or any(package.get(field) for field in (
+                "notes_demo", "counter_demo", "flow", "share_out", "temporary_contacts", "tcp", "vcard"))
+            or "app_files" in summary):
+        raise ValueError("invalid Home session")
     from android_document import valid as valid_document
     if "document" in package and not valid_document(package["document"]):
         raise ValueError("invalid document receipt")
@@ -604,7 +610,13 @@ def inspect(folder, *, pending_summary=None):
             if package.get("share_action"):
                 from android_share import screens
                 required.update(screens(folder))
-            if package.get("gestures"):
+            if package.get("home_check"):
+                from android_home import review
+                required.update(review(folder, text, package["home_check"]))
+                checks.extend(["home-return", "task-resume"])
+                if package["home_check"] == "draft":
+                    checks.extend(["shade", "edge-back", "draft-restored", "calculator-paste"])
+            elif package.get("gestures"):
                 from android_gestures import NAMES, proof as gesture_proof, screens
                 from android_preview import capture_pixels as gesture_pixels
                 from linux_runtime_evidence import parse_marker
@@ -757,7 +769,8 @@ def inspect(folder, *, pending_summary=None):
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
                 share_out=package.get("share_out"), share=share, share_action=package.get("share_action"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
-                gestures=package.get("gestures"), entry_intent=package.get("entry_intent"), document=package.get("document"),
+                gestures=package.get("gestures"), home_check=package.get("home_check"),
+                entry_intent=package.get("entry_intent"), document=package.get("document"),
                 media_grants=package.get("media_grants"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),

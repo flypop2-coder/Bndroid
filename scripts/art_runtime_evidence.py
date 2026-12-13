@@ -255,7 +255,11 @@ def apk_status(text, package, attached, client, exits):
             ordered.extend([editor, "APK_KEY_FRAME ", "message=NOTE_FIRST", "message=NOTE_SAVED", sample,
                             "message=NOTE_CLEARED", "message=NOTE_RESTORED", "message=NOTE_PREVIOUS",
                             "message=NOTE_LATEST", "message=NOTE_SQLITE_OK"])
-        if package.get("gestures"):
+        if package.get("home_check"):
+            from android_home import proof as home_proof
+            if not home_proof(text, entries[1][0], closed, package["home_check"]):
+                return "missing-home-proof"
+        elif package.get("gestures"):
             from android_gestures import proof as gesture_proof
             if not gesture_proof(text, entries[1][0], closed):
                 return "missing-gesture-proof"
@@ -864,6 +868,14 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
     unchanged = hashlib.sha256(disk.read_bytes()).hexdigest() == original_hash
     if capture and not screenshots and status == mode + "-passed":
         status = "capture-failed"
+    if capture and status == "framework-apk-passed" and package.get("home_check"):
+        from android_home import review
+        try:
+            if review(artifacts, text, package["home_check"]) != set(screenshots):
+                raise ValueError("Unexpected Home capture list")
+        except (ValueError, KeyError, OSError) as error:
+            status, capture_error = "capture-failed", str(error)
+            print(f"Home capture failed: {error}", file=sys.stderr)
     if not unchanged and status in (mode + "-passed", "apk-closed-before-frame"):
         status = "disk-modified"
     if package and status == "framework-apk-passed":

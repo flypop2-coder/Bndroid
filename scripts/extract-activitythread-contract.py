@@ -148,6 +148,7 @@ for interface, methods in {
         "requestFinish": ("REQUEST_FINISH", "()V"),
     },
     "android/app/IActivityClientController": {
+        "moveActivityTaskToBack": ("CLIENT_MOVE_BACK", "(Landroid/os/IBinder;Z)Z"),
         "onBackPressed": ("CLIENT_BACK", "(Landroid/os/IBinder;Landroid/app/IRequestFinishCallback;)V"),
         "finishActivity": ("CLIENT_FINISH", "(Landroid/os/IBinder;ILandroid/content/Intent;I)Z"),
         "activityPaused": ("CLIENT_PAUSED", "(Landroid/os/IBinder;)V"),

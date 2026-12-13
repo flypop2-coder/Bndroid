@@ -45,7 +45,7 @@ struct manager {
     struct content content;
     struct receivers receivers;
     struct service_book services;
-    bool pause_pending;
+    bool pause_pending, home_ready;
     enum { SHELL_ACTIVE, SHELL_PAUSING, SHELL_STOPPING, SHELL_PARKED, SHELL_RESUMING } overview;
     struct alarms alarms;
     struct senders senders;
@@ -958,6 +958,26 @@ static binder_status_t advance_finish(struct manager *m, uint32_t event, AParcel
     return event == FINISH_REQUEST ? AParcel_writeBool(out, true) : STATUS_OK;
 }
 
+// Home and Recents both retire the exact foreground token. Let the
+// Framework acknowledge pause and stop before the shell consumes input.
+static bool overview_available(struct manager *m) {
+    uint64_t state[5];
+    return m->pkg.screen && m->pkg.pause && !bndroid_app_snapshot(state) && state[0] == APP_STARTED &&
+           !m->pause_pending && !m->pending_launch.target && !m->pending_intent.target;
+}
+
+static binder_status_t overview_transition(struct manager *m, bool park) {
+    const struct task_template *step = park ? &m->pkg.tasks.cover : &m->pkg.tasks.resume;
+    m->overview = park ? SHELL_PAUSING : SHELL_RESUMING;
+    m->resumed = false;
+    if (package_step(step, m->application, m->token, top_token(m), NULL) != STATUS_OK) {
+        m->failed = true;
+        return STATUS_FAILED_TRANSACTION;
+    }
+    printf("APK_OVERVIEW_%s depth=%u\n", park ? "PARK" : "RESTORE", m->depth);
+    return STATUS_OK;
+}
+
 static binder_status_t client_transaction(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                           AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
@@ -983,6 +1003,19 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     switch (code) {
     case CLIENT_BACK:
         return request_back(m, in);
+    case CLIENT_MOVE_BACK: {
+        int32_t non_root;
+        if (AParcel_readInt32(in, &non_root) != STATUS_OK || (non_root != 0 && non_root != 1) || !END(in))
+            return platform_status(out, EX_ILLEGAL_ARGUMENT);
+        bool accepted = m->home_ready && overview_available(m) && m->overview == SHELL_ACTIVE &&
+                        m->resumed && (!m->depth || non_root);
+        if (accepted) {
+            printf("APK_MOVE_TO_BACK depth=%u non_root=%d\n", m->depth, non_root);
+            TRY(overview_transition(m, true));
+        }
+        TRY(platform_status(out, EX_NONE));
+        return AParcel_writeBool(out, accepted);
+    }
     case CLIENT_FINISH: {
         int32_t result, present, mode;
         TRY(AParcel_readInt32(in, &result));
@@ -1482,30 +1515,24 @@ static binder_status_t settings_transaction(AIBinder *binder, transaction_code_t
 static binder_status_t get_surface(AIBinder *binder, transaction_code_t code, const AParcel *in,
                                    AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
-    if (code >= 4 && code <= 6) {
-        // Keep the existing task and exact token. Only the application's
-        // own display grant may park or restore its current foreground top.
-        uint64_t state[5];
-        if (!END(in) || !app_caller(m, false) || !m->pkg.screen || !m->pkg.pause ||
-            bndroid_app_snapshot(state) != 0 || state[0] != APP_STARTED ||
-            m->pause_pending || m->pending_launch.target || m->pending_intent.target)
-            return platform_status(out, EX_ILLEGAL_STATE);
-        if (code == 6) {
+    if (code >= 4 && code <= 8) {
+        if (!END(in) || !app_caller(m, false) || !m->pkg.screen || !m->pkg.pause)
+            return platform_status(out, EX_SECURITY);
+        // A background request needs an attached display that can resume it.
+        if (code == 7) {
+            m->home_ready = true;
+            return platform_status(out, EX_NONE);
+        }
+        if (code == 8 || code == 6) {
             TRY(platform_status(out, EX_NONE));
-            return AParcel_writeBool(out, m->overview == SHELL_PARKED);
+            return AParcel_writeBool(out, code == 6 ? m->overview == SHELL_PARKED
+                                                  : m->overview == SHELL_PAUSING);
         }
         bool park = code == 4;
-        if (park ? (m->overview != SHELL_ACTIVE || !m->resumed)
-                 : (m->overview != SHELL_PARKED || m->resumed))
+        if (!overview_available(m) || (park ? (m->overview != SHELL_ACTIVE || !m->resumed)
+                                            : (m->overview != SHELL_PARKED || m->resumed)))
             return platform_status(out, EX_ILLEGAL_STATE);
-        const struct task_template *step = park ? &m->pkg.tasks.cover : &m->pkg.tasks.resume;
-        m->overview = park ? SHELL_PAUSING : SHELL_RESUMING;
-        m->resumed = false;
-        if (package_step(step, m->application, m->token, top_token(m), NULL) != STATUS_OK) {
-            m->failed = true;
-            return STATUS_FAILED_TRANSACTION;
-        }
-        printf("APK_OVERVIEW_%s depth=%u\n", park ? "PARK" : "RESTORE", m->depth);
+        TRY(overview_transition(m, park));
         return platform_status(out, EX_NONE);
     }
     if (code == 2 || code == 3) {

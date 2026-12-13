@@ -440,7 +440,14 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         info.update(metadata)
         props += f"split_count={len(members)}\ninstall_sha256={install}\n"
     if notes and os.environ.get("BNDROID_APK_GESTURES") == "1" and info.get("screen") == "capture":
-        info["gestures"] = True
+        info.update(gestures=True, home_check="draft")
+        props += "gestures=1\n"
+    if os.environ.get("BNDROID_APK_HOME_CHECK") == "1":
+        if (not local or info.get("screen") != "capture" or any("BNDROID_APK_" + key in os.environ for key in
+                ("PROFILE", "TCP", "TEMPORARY_CONTACTS", "VCARD", "FLOW", "GESTURES", "SHARE_OUT",
+                 "SDK_CONTACTS", "SDK_CLOCK", "SDK_PAINT"))):
+            raise ValueError("Invalid Home capture request")
+        info["home_check"] = "apk"
         props += "gestures=1\n"
     if "BNDROID_APK_SHARE_OUT" in os.environ:
         from android_share import validate_action

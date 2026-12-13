@@ -246,6 +246,12 @@ final class PanelHost {
         if (focused == target) target.keyFocus(true);
     }
 
+    boolean hasSecurePanel() {
+        for (Panel panel : panels)
+            if (visible(panel) && (panel.params.flags & LayoutParams.FLAG_SECURE) != 0) return true;
+        return false;
+    }
+
     boolean hasVisiblePanel() {
         for (Panel panel : panels) if (visible(panel)) return true;
         return false;

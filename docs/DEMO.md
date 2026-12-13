@@ -64,6 +64,8 @@ The desktop tracks one recent identity. Calculator and the bundled demo
 run inside Launcher and do not register a separate task. The other
 [Android session](milestones/androidbox/APK_PREVIEW.md#phone-gestures)
 can pause a running app, show its current screen and resume the same editor.
+That session has its own Home and calculator. It keeps the APK and
+clipboard inside its Android guest. The offline desktop remains separate.
 
 The wallpaper is an original generated landscape. The renderer samples
 a 180×400 RGB texture into the full display. The Android overlay uses a

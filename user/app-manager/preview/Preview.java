@@ -57,7 +57,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private int width, height, sequence;
     private long downTime;
     private SoftwareWindow window;
-    private boolean pendingInput;
+    private boolean pendingInput, hiddenFrame;
     private Flow flow;
     private PhoneShell shell;
     private boolean parking, parkedTask, resumePending, finishOnResume;
@@ -189,6 +189,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.setDensity(current.getResources().getDisplayMetrics().densityDpi);
             keyboard.attach(width, height);
+            if (shell != null) shell.command(grant, PhoneShell.ATTACH_HOME);
             WindowInput.install(current.getSystemService(android.view.inputmethod.InputMethodManager.class));
         } finally {
             data.recycle();
@@ -251,6 +252,9 @@ public final class Preview extends Instrumentation implements Application.Activi
         int ime = keyboard.bottomInset(panels.keyboardWindow());
         window.keyboardInset(keyboard.visible(), ime, width, height);
         if (!window.prepare(width, height)) return false;
+        hiddenFrame = (current.getWindow().getAttributes().flags
+                & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
+                || panels.hasSecurePanel() || (includeShell && share.visible());
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
@@ -287,7 +291,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (reply.readInt() != sequence || reply.dataAvail() != 0)
                 throw new RemoteException("Presentation acknowledgement");
             if (root == null) {
-                Log.i(TAG, "PREVIEW_OVERVIEW_FRAME seq=" + sequence);
+                Log.i(TAG, "PREVIEW_" + shell.frameName() + "_FRAME seq=" + sequence);
                 return;
             }
             if (switching && sequence > 1) {
@@ -309,14 +313,14 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (!parkedTask || resumePending) return;
         try {
             if (parking) {
-                if (!shell.command(grant, 6)) {
+                if (!shell.command(grant, PhoneShell.STOPPED)) {
                     handler.postDelayed(overview, 32);
                     return;
                 }
                 parking = false;
                 drawOverview();
             }
-            if (input() && !resumePending) drawOverview();
+            if ((input() || shell.clockChanged(true)) && !resumePending) drawOverview();
             if (!resumePending) handler.postDelayed(overview, 24);
         } catch (Exception failure) {
             throw new IllegalStateException("Overview failed", failure);
@@ -331,7 +335,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     private void unpark(boolean finish) throws RemoteException {
-        shell.command(grant, 5);
+        shell.command(grant, PhoneShell.RESTORE_TASK);
         resumePending = true;
         finishOnResume = finish;
     }
@@ -365,7 +369,8 @@ public final class Preview extends Instrumentation implements Application.Activi
                 if (reply.dataAvail() != 0 || scan < 1 || scan > 127 || meta < 0 || meta > 7
                         || (value != 1 && value != 2)) throw new RemoteException("Invalid keyboard event");
                 if (parkedTask) {
-                    if (scan == 1 && value == 1) unpark(false);
+                    if (scan == 1 && value == 1 && !shell.parkedBack()) unpark(false);
+                    else if (scan != 1) shell.parkedKey(scan, meta, value == 2);
                     return true;
                 }
                 if (share.visible()) {
@@ -390,13 +395,20 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (share.touch(action, x, y)) return true;
             if (shell != null) {
                 int decision = shell.touch(parkedTask, action, x, y);
-                if (decision == PhoneShell.PARK) {
+                if (decision == PhoneShell.PARK || decision == PhoneShell.HOME) {
                     // Capture the app alone. The previous scanout may still
                     // include Control Center, its dimming or a drag indicator.
                     if (!paintWindow(current.getWindow().getDecorView(), false)) return true;
-                    shell.snapshot(current, bitmap);
-                    parking = true;
-                    shell.command(grant, 4);
+                    if (decision == PhoneShell.HOME) {
+                        // Use the same ActivityClientController call an APK makes.
+                        // Pre-pause picks up both shell and app-initiated requests.
+                        if (!current.moveTaskToBack(true))
+                            Log.w(TAG, "PREVIEW_HOME_DECLINED");
+                    } else {
+                        shell.snapshot(current, bitmap, hiddenFrame, false);
+                        parking = true;
+                        shell.command(grant, PhoneShell.PARK_TASK);
+                    }
                     return true;
                 }
                 if (decision == PhoneShell.RESUME || decision == PhoneShell.CLOSE) {
@@ -464,7 +476,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (current == null || current.isFinishing()) return;
             boolean overlayChanged = toasts.poll(grant);
             boolean panelChanged = panels.invalidated();
-            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || share.changed() || window.invalidated())
+            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || share.changed()
+                    || (shell != null && shell.clockChanged(false)) || window.invalidated())
                 draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
@@ -530,6 +543,21 @@ public final class Preview extends Instrumentation implements Application.Activi
             releaseSurface();
         } catch (RemoteException error) {
             throw new IllegalStateException("Software preview close failed", error);
+        }
+    }
+    @Override public void onActivityPrePaused(Activity activity) {
+        if (shell == null || parking || parkedTask || activity != current || activity.isFinishing()
+                || surface == null || window == null) return;
+        try {
+            // A normal child launch / singleTop delivery also pauses the top.
+            // Only the manager knows if this pause is a move to the background.
+            if (shell.command(grant, PhoneShell.APP_PARKING)) {
+                shell.snapshot(activity, bitmap, hiddenFrame || panels.hasSecurePanel() || share.visible(), true);
+                parking = true;
+                Log.i(TAG, "PREVIEW_HOME_PARK");
+            }
+        } catch (RemoteException error) {
+            throw new IllegalStateException("Home request failed", error);
         }
     }
     @Override public void onActivityPaused(Activity activity) {

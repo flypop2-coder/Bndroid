@@ -130,7 +130,11 @@ to the 720×1600 image before QEMU window scaling.
 | Open Control Center | Pull down from the top 46 pixels. Switch the panel appearance, adjust software brightness or open the task card |
 | Dismiss the panel | Tap below it, swipe upward outside the slider, or go back |
 | Back | Drag inward from the left or right 30 pixels. Back closes the panel, keyboard or dialog first, then reaches the Activity |
-| Park the current Activity | Drag upward from the bottom 48 pixels by more than 165 pixels |
+| Show Recents | From the bottom 48 pixels, swipe up 166–479 pixels |
+| Go Home | From the bottom 48 pixels, swipe up 480 pixels or more |
+| Use Home | The dock opens the current app, calculator, Recents or Control Center. The resume button also restores the app |
+| Calculate | Tap numbers and operations, then =. Copy puts the result on the Android clipboard. Swipe in from the edge to go Home, open the app and use Ctrl+V |
+| Return from a task card to Home | Tap outside the card or swipe up from the bottom handle |
 | Resume | Tap the card or press Esc on the overview screen |
 | Close the page | Swipe the card up more than 280 pixels. A child Activity can return to its caller |
 | End the session | Press F12. Wait for the terminal to confirm cleanup |
@@ -141,18 +145,40 @@ to the 720×1600 image before QEMU window scaling.
   <img width="31%" src="../../assets/bndroid-android-resumed.png" alt="Restored draft">
 </p>
 
-The card is scoped to the current task. Secure windows hide their
-thumbnail. Control Center adjusts only the overlay appearance and guest
-dimming. There is no cross-package switcher or recovery after process
-death. Use [desktop mode](../../DEMO.md) separately to explore Home.
+The Android session has its own Home with a live clock, localized
+calendar, the current application icon and a calculator. When the app
+supplies an icon, the launcher reads its installed drawable. Recents
+shows the actual stopped Activity with its draft. Secure windows and
+secure dialogs hide their thumbnail. Home and the calculator run in
+the display adapter. They use no extra Android task or host clipboard.
+Control Center changes the shell appearance and display brightness.
+The separate [offline desktop](../../DEMO.md) runs without an Android SDK.
+
+Only one installed APK can run in this session. The calculator uses
+12 significant decimal digits and immediate operations. Tap the keys or
+use the number row, keypad, +, −, *, /, %, Backspace and Enter.
+AC or C resets the calculation. Ctrl+C copies the displayed result.
+Its memory and clipboard contents are local to this boot.
+There is no recovery of unsaved UI state after process death.
 
 `./Bndroid.command --demo gestures --capture` types an unsaved draft,
 checks that a short swipe cancels, opens and dismisses the shade, parks
-the Activity and restores it. It then opens the task card from Control
-Center, compares the two thumbnails and swipes the card away.
-Eight screenshots, pointer events, keyboard
-receipts, manager acknowledgements and Activity callbacks are checked.
-Other scripted captures keep the full touch area for app interactions.
+the Activity and restores it. A longer swipe requests Home through
+Android's `Activity.moveTaskToBack(true)`. The script opens Control
+Center on Home, returns to the dock, calculates 6 × 7 using a mix of
+touch and physical keys and copies the result to the Android clipboard. It returns to the original app, pastes,
+undoes, then types the two digits as a separate reference for the screenshot.
+It finishes by dismissing the task card. The check covers pointer and
+keyboard events, manager acknowledgements, Activity callbacks and guest
+frames.
+
+Use `--apk /path/to/app.apk --capture --check-home` to exercise Home, the
+shade, Recents and task restoration with a local APK. Choose a stable root
+screen and add `--settle 15` if needed. The check compares the main screen
+region before and after the round trip. It sends no typing to the app.
+A screen with continuous animation, a new Activity or a modal that
+intercepts the system edge may need manual inspection. Other scripted
+captures keep the full touch area for app interactions.
 
 ## Open an app with a request
 

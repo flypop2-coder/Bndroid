@@ -154,10 +154,17 @@ No host gallery is mounted.
 windows and in the dedicated gesture capture. The bottom swipe requests
 a pause on the current top token. The manager waits for the application
 to acknowledge pause and stop before exposing the overview. A tap sends
-the matching resume transaction. The stopped window returns to the same
-Activity and input connection. A card dismissal resumes and then finishes
+the matching resume transaction. On long swipes the foreground Activity
+calls `moveTaskToBack(true)` through Android's original client controller.
+An app can make that call directly once the shell has a display. The
+manager validates the token, task depth, caller and idle state. The
+pre-pause callback distinguishes this request from ordinary child
+navigation. [Home](preview/TaskHome.java), the calculator, Control Center
+and Recents share one stopped task. Changing tools does not trigger
+spurious resumes. The stopped window returns to the same Activity and
+editor. A card dismissal resumes and then finishes
 that Activity through the normal lifecycle. The preview keeps a scaled
-in-memory thumbnail unless the window uses FLAG_SECURE. It releases the
+in-memory thumbnail unless the window or an active panel uses FLAG_SECURE. It releases the
 thumbnail on return or detach. There is one card per display session.
 
 ## Package lifecycle

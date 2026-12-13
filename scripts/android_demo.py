@@ -179,7 +179,11 @@ def run(name, env, capture=False, apk=None, component=None):
             print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
         else:
             print(HINTS[name])
-        print("顶部下拉控制中心，左右边缘向内滑动返回，底部上滑看后台。点卡片继续，上滑卡片关闭页面。")
+        print({"zh-CN": "顶部下拉控制中心，侧滑返回。底部短上滑看后台，长上滑回桌面。点应用图标继续。",
+               "en-US": "Pull down for controls. Swipe in from an edge to go back. Swipe up briefly for Recents or farther for Home.",
+               "ja-JP": "上端から下にスワイプして操作。横から戻る。下端から短く上にスワイプで履歴、長く上にスワイプでホーム。",
+               "ko-KR": "위에서 아래로 쓸어 제어 센터 열기. 옆에서 밀어 뒤로 가기. 아래에서 짧게 올리면 최근 앱, 길게 올리면 홈."}
+              .get(env.get("BNDROID_ANDROID_LOCALE") or "zh-CN"))
         print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。")
         print("请等待终端显示已保存。强行关闭窗口会丢失本次修改。" if profile else "关闭后应用数据会清除。")
     print("首次构建可能需要几分钟。", flush=True)
@@ -231,6 +235,7 @@ def run(name, env, capture=False, apk=None, component=None):
             "capture-failed": "未取得完整的画面。",
             "tcp-bridge-failed": "TCP 转发未通过复核，请检查主机目标和应用的网络权限。",
             "checkpoint-failed": "应用存档未通过校验或写入失败。先前的存档已保留。",
+            "missing-home-proof": "桌面切换、任务暂停或原页面恢复未通过核对。请确认入口页面处于稳定状态。",
             "missing-flow-proof": "未能核对所有点击、输入和预期文字。请检查控件 ID 和当前画面。",
         }.get(failure, "会话未通过完整性检查。")
         try:
@@ -287,11 +292,13 @@ def run(name, env, capture=False, apk=None, component=None):
                 raise ValueError("未核实笔记的保存、清空和读回。")
             print(f"已核对保存、清空和读回的原文  {(folder / 'step_03.png').as_uri()}")
     if capture:
-        if env.get("BNDROID_APK_GESTURES"):
+        if env.get("BNDROID_APK_GESTURES") or env.get("BNDROID_APK_HOME_CHECK"):
             row = inspect(folder)
-            if not row or "task-resume" not in row["checks"]:
-                raise ValueError("未能核实手势与后台恢复。")
-            print(f"已核对短滑取消、下拉、侧滑及未保存草稿恢复。查看最近使用  {(folder / 'overview.png').as_uri()}")
+            if not row or not {"task-resume", "home-return"} <= set(row["checks"]):
+                raise ValueError("未能核实桌面与后台恢复。")
+            print(f"已验证底部上滑、进入桌面和恢复应用。查看桌面  {(folder / 'home.png').as_uri()}")
+            if "calculator-paste" in row["checks"]:
+                print(f"已核对从计算器复制到未保存的草稿。查看结果  {(folder / 'pasted.png').as_uri()}")
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
         if name == "contacts":
             _, row, _ = validate_capture(folder)
@@ -311,7 +318,7 @@ def run(name, env, capture=False, apk=None, component=None):
                     raise ValueError("未能核实全部指定的操作。")
                 result = folder / f"step_{len(plan['steps']):02d}.png"
                 print(f"逐步操作和文字核对已通过，查看最终画面  {result.as_uri()}")
-            elif "BNDROID_APK_SHARE_OUT" not in env:
+            elif "BNDROID_APK_SHARE_OUT" not in env and "BNDROID_APK_HOME_CHECK" not in env:
                 print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
@@ -393,7 +400,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
-           share_out=None, share_action=None):
+           share_out=None, share_action=None, check_home=False):
+    if check_home and (not capture or name != "apk" or flow is not None or share_out is not None
+                       or temporary_contacts or vcard is not None or profile is not None or tcp is not None):
+        raise ValueError("--check-home 只用于本地 APK 的独立临时截图会话，请同时指定 --apk 和 --capture。")
     if share_out is not None or share_action is not None:
         from android_share import directory, validate_action
         if (name not in ("apk", "notes") or share_out is None or profile is not None or tcp is not None
@@ -436,6 +446,8 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if check_home:
+        env["BNDROID_APK_HOME_CHECK"] = "1"
     if share_out is not None:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
         env["BNDROID_APK_SHARE_OUT"] = str(share_out)
@@ -672,6 +684,9 @@ Bndroid  ·  Android 应用快速上手
   要连同时钟、计算器、分账应用、临时名片和原版通讯录一起验收，在项目目录运行以下命令。
     ./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts
 
+  交互窗口底部长上滑回桌面，短上滑看后台。桌面计算器可复制结果，点应用图标继续并按 Ctrl+V 粘贴。
+  命令行给 --apk 和 --capture 加 --check-home 可核对真实应用的桌面往返。
+
   本地 APK 截图可指定 --settle 12 等待内容加载，或 --flow 文件名.json 逐步操作。
   只查看本说明不会启动虚拟机。""")
     print("  详细环境要求  " + str(ROOT / "docs/milestones/androidbox/APK_BINDING.md"))
@@ -731,7 +746,7 @@ def menu():
             print(" 19  读入文本        用随手记打开 UTF-8 文件，原文件只读")
             print(" 20  用 APK 打开文件  选择本机应用与文件，使用只读副本")
             print(" 21  手机桌面        雪山壁纸、控制中心、应用列表与最近使用")
-            print(" 22  Android 手势    随手记中下拉、侧滑返回和上滑后台")
+            print(" 22  Android 手势    随手记中下拉、侧滑、上滑后台和回桌面")
         else:
             print("\nBndroid  ·  Android 16  ·  " + language + "\n")
             for i, title in enumerate(MENU_LABELS[language], 1):
@@ -809,6 +824,7 @@ def main():
     parser.add_argument("--share-action", metavar="ID", help="截图时自动点击指定分享控件并确认导出")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
+    parser.add_argument("--check-home", action="store_true", help="配合 --apk --capture 核对退到桌面及恢复应用")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--locale", choices=SUPPORTED_LOCALES, help="选择桌面、Android 应用和分包语言")
@@ -843,6 +859,8 @@ def main():
         parser.error("--tcp 需要 --apk")
     if (args.share_out is not None or args.share_action is not None) and not (args.apk or args.demo == "notes"):
         parser.error("--share-out 需要 --apk 或 --demo notes")
+    if args.check_home and not (args.apk and args.capture):
+        parser.error("--check-home 需要 --apk 和 --capture")
     if args.profile is not None and not (args.apk or args.demo):
         parser.error("--profile 需要 --apk 或 --demo")
     if args.temporary_contacts and not args.apk:
@@ -880,7 +898,7 @@ def main():
                    with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
                    view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
                    open_file=args.open_file, temporary_media=args.temporary_media,
-                   share_out=args.share_out, share_action=args.share_action)
+                   share_out=args.share_out, share_action=args.share_action, check_home=args.check_home)
         else:
             menu()
     except ERRORS as error:

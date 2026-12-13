@@ -135,6 +135,44 @@ Both workflows use the [local input bridge](../../../user/app-manager/preview/Wi
 on the pinned Android 16 framework. These results do not cover externally
 installed IMEs, custom editors on other threads or other Android releases.
 
+## Android Home
+
+The [Home and task check](APK_PREVIEW.md#phone-gestures) covers the
+same Android process on both sides of a long upward swipe. It also
+checks task ownership using the Android 16 client controller and
+the manager's pause, stop and resume acknowledgements.
+
+```sh
+./Bndroid.command --demo gestures --locale zh-CN --capture
+./Bndroid.command --apk /path/to/gallery-52-foss-arm64-v8a-release.apk \
+  --open-file docs/assets/bndroid-mobile-ui-home.png --temporary-media \
+  --locale en-US --capture --settle 26 --check-home
+```
+
+In `check.Bec12Q` the Simplified Chinese notebook kept the original
+`alpine` draft through a card restore and a longer visit to Home.
+The calculator received 6 and × via touch, 7 from the keyboard and =
+via touch. The app was stopped during calculation. Copy, resume and
+Ctrl+V produced `alpine42`. The screenshot after pasting was identical
+to the one after undoing and typing 42. The run recorded 18 touches,
+11 key events and 70 frames.
+
+In `check.s8Fdee`, the English Fossify photo viewer supplied the icon in
+the dock and the snapshot in Recents. The check visited Control Center,
+dismissed it, opened the card, returned to Home and restored the viewer
+through the app icon. It recorded six touches and 24 frames. The first
+and last full 720 × 1600 guest PNGs were byte-identical, each with SHA-256
+`3827c483f93a0ad846a523fe01e89ffc57b5a6311b6cb595cd29fb8f308b9d77`.
+For other local APKs, use a stable screen. The general check compares
+the sampled body of the two screens and allows 5% of sampled values
+to change. A moving screen can fail even when Android resumed the app.
+
+<p>
+  <img width="31%" src="../../assets/bndroid-session-gallery.png" alt="Home with the installed Gallery icon">
+  <img width="31%" src="../../assets/bndroid-session-recent.png" alt="Recents with the live Gallery task paused">
+  <img width="31%" src="../../assets/bndroid-session-returned.png" alt="Returned to the unmodified photo viewer">
+</p>
+
 ## Local Android sharing
 
 The [share sheet](APK_PREVIEW.md#share-from-an-app) accepts implicit

@@ -29,9 +29,23 @@ Swipe up to unlock the desktop. Pull down from the top to adjust the
 display. Drag inward from the left edge to go back, or swipe up a short
 distance from the bottom bar to see the recent app. The offline desktop
 includes a bounded AndroidBox example. Full Framework sessions launch
-separately with the local Android SDK. Their task card pauses and
-resumes one live Activity. Add `--capture` to either command to run a
-guided check without a window.
+separately with the local Android SDK. In the interactive Android
+window, swipe up a little from the bottom edge for Recents or farther
+for Home. Tap the app icon in the dock to resume the same Activity.
+Add `--capture` to either command to run a guided check without a window.
+
+<p>
+  <img width="28%" src="docs/assets/bndroid-session-home.png" alt="Android Home with a live December calendar and the notebook in the dock">
+  <img width="28%" src="docs/assets/bndroid-session-calculator.png" alt="Calculator with a product copied to the session clipboard">
+  <img width="28%" src="docs/assets/bndroid-session-pasted.png" alt="The original notebook draft after pasting the result">
+</p>
+
+In option **22**, type a draft, go Home and use the calculator.
+Tap **Copy**, swipe in from a side, open the notebook in the dock and
+press **Ctrl+V**. The dock has one installed Android application and
+local tools. See the [gesture guide](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)
+for controls and the [APK checks](docs/milestones/androidbox/APK_MATRIX.md#android-home)
+for reproducible examples.
 
 ## Choose a language
 
