@@ -3,9 +3,11 @@
 A launcher Intent that returns successfully is not evidence that the next
 Activity survived, or that any particular app feature worked.
 """
+from contextlib import contextmanager, suppress
 from hashlib import sha256
 import re
 import struct
+import subprocess
 import time
 import xml.etree.ElementTree as ET
 import zlib
@@ -26,13 +28,41 @@ def current(device):
     return foreground(device.shell("dumpsys", "window", "displays"))
 
 
+PERMISSION_CONTROLLERS = {"com.google.android.permissioncontroller", "com.android.permissioncontroller"}
+NEEDS_PERMISSION = "Android 正在等待权限选择。请去掉 --capture，在模拟器窗口中自行选择。"
+
+
+@contextmanager
+def capture_issues(device, folder, report):
+    """Keep a last frame for a failed check, without touching a dialog or
+    adding device command lines, exception messages or raw inputs to the report.
+    """
+    try:
+        yield
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if folder is not None:
+            failure = {"after": report["checks"][-1] if report["checks"] else "startup", "kind": "verification"}
+            report["failure"] = failure
+            with suppress(OSError, ValueError, subprocess.SubprocessError):
+                front = current(device)
+                if front and front[0] in PERMISSION_CONTROLLERS | {HOME, NOTES, report.get("target")}:
+                    failure["focus"] = "/".join(front)
+                    if front[0] in PERMISSION_CONTROLLERS:
+                        failure.update(kind="permission-dialog", hint=NEEDS_PERMISSION)
+                    screen(device, folder, report, "stopped", front[0])
+        raise
+
+
 def wait_focus(device, package, limit=20):
     deadline = time.monotonic() + limit
     previous = None
     while time.monotonic() < deadline:
         found = current(device)
-        if found is not None and found == previous and found[0] == package:
-            return found
+        if found is not None and found == previous:
+            if found[0] == package:
+                return found
+            if found[0] in PERMISSION_CONTROLLERS:
+                raise ValueError(NEEDS_PERMISSION)
         previous = found
         time.sleep(.36)
     who = previous[0] if previous else "不可识别的窗口"
@@ -270,7 +300,7 @@ def notification_prompt(nodes, owner, title):
             ids = sorted({n.get("resource-id", "") for n in nodes if n.get("package") == owner})
             raise ValueError("无法核对临时系统的通知权限窗口  " + " ".join(ids)[:360])
         return matches[0]
-    if owner not in ("com.google.android.permissioncontroller", "com.android.permissioncontroller"):
+    if owner not in PERMISSION_CONTROLLERS:
         raise ValueError("未识别的系统权限控制器。")
     dialog = find("permission_message")
     accept = find("permission_allow_button")

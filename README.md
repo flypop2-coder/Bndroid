@@ -35,14 +35,25 @@ for Recents. Close the emulator to **erase the temporary session**.
 | `./Bndroid.command --demo desktop` | Offline Bndroid desktop | [Standalone phone interface](docs/DEMO.md) |
 
 For the SDK device, choose **30** and press Enter for Home or drop a
-trusted local APK at the prompt. Command-line users can also install
-several apps in one session.
+trusted local APK at the prompt. Drop several APKs together to launch
+the first with the rest installed. The shortcut also accepts paths
+directly and enables the four-language keyboard.
 
 ```sh
+./Bndroid-Android.command /path/to/app.apk /path/to/companion.apk
 ./Bndroid.command --android --locale zh-CN --bndroid-keyboard
 ./Bndroid.command --android --apk /path/to/app.apk --install /path/to/companion.apk
 ./Bndroid.command --android --locale en-US --capture --check-home
 ```
+
+To [open a document and save a copy](docs/milestones/androidbox/ANDROID_SDK.md#open-and-share),
+try this sample in Notes. Tap Share, choose **Save to Mac** and confirm
+the preview. Wait for the success message before closing Android.
+
+~~~sh
+mkdir -p .bndroid/exports
+./Bndroid-Android.command --open-file fixtures/art-runtime/notes/weekend.txt --share-out .bndroid/exports
+~~~
 
 The SDK device uses Android's own package and task managers, system
 settings and notification shade. The desktop includes an app library,

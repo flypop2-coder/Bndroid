@@ -51,6 +51,11 @@ def publish(target, data, share):
         suffix = ".png"
     elif data.startswith(b"\xff\xd8\xff"):
         suffix = ".jpg"
+    elif (len(data) >= 20 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+          and data[12:16] in (b"VP8 ", b"VP8L", b"VP8X") and int.from_bytes(data[4:8], "little") == len(data) - 8):
+        suffix = ".webp"
+    elif data.startswith((b"GIF87a", b"GIF89a")):
+        suffix = ".gif"
     name = "Bndroid-" + secrets.token_hex(10) + suffix
     output = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
     try:

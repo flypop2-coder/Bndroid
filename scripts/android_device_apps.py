@@ -15,6 +15,7 @@ from android_package_set import EXTENSIONS
 ROOT = Path(__file__).resolve().parents[1]
 HOME = "org.bndroid.home"
 HOME_ACTIVITY = "org.bndroid.preview.HomeActivity"
+TRANSFER = "org.bndroid.transfer"
 NOTES = "org.bndroid.notes"
 NOTES_ACTIVITY = NOTES + ".NoteActivity"
 ONE_APK = 1024**3
@@ -97,7 +98,7 @@ def prepare(paths, root, tools, locale):
     if len(paths) > MAX_PACKAGES:
         raise ValueError(f"本次最多可安装 {MAX_PACKAGES} 个外部应用。")
     apps = []
-    used = {HOME, NOTES}
+    used = {HOME, NOTES, TRANSFER}
     remaining = SESSION_BYTES
     for i, source in enumerate(paths):
         path = Path(source).expanduser().absolute()
@@ -127,7 +128,7 @@ def prepare(paths, root, tools, locale):
     return apps
 
 
-def build_builtin(root, sdk, apps):
+def build_builtin(root, sdk, apps, *, transfer=False):
     env = dict(clean_environment(), BNDROID_ART_PROBE_DIR=str(root),
                ANDROID_HOME=str(sdk.root), ANDROID_SDK_ROOT=str(sdk.root))
     # Only identifiers validated by metadata() can appear in this Java source.
@@ -137,7 +138,10 @@ def build_builtin(root, sdk, apps):
         "package org.bndroid.preview;\nfinal class Installed {\n"
         "    static final String[] PINNED = {" + ", ".join('"' + a.name + '"' for a in apps) + "};\n}\n")
     packages = []
-    for flag, stem, name in (("--android-home", "home", HOME), ("--android-notes", "notes", NOTES)):
+    targets = [("--android-home", "home", HOME), ("--android-notes", "notes", NOTES)]
+    if transfer:
+        targets.append(("--android-transfer", "transfer", TRANSFER))
+    for flag, stem, name in targets:
         result = subprocess.run(["bash", ROOT / "fixtures/art-runtime/build-app.sh", flag], env=env,
                                 capture_output=True, text=True, timeout=165)
         if result.returncode:

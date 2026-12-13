@@ -7,25 +7,25 @@ does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-The December 14 regression `suite.iornt3lz` completed all eight
+The December 14 regression `suite.fdvh4cid` completed all eight
 workflows in one invocation, with 86 screenshots. Each row below ran
 on the custom kernel, with separate temporary storage. The optional
 Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 
 | Application | Run | Checked |
 | --- | --- | --- |
-| SDK Paint | `check.a1s1Tf` | Canvas, touch and stroke |
-| Notes | `check.SG5A7R` | Reading and writing revisions, multilingual input and search |
-| Counter | `check.hxcyVl` | Native library, nested screens and returning results |
-| SDK Clock | `check.gUwwMX` | Tab navigation and stopwatch |
-| OpenCalc | `check.anu6UV` | Four steps and the visible result 42 |
-| Shared bill | `check.UQzyQF` | Feature splits, arithmetic, saving and restoring |
-| Contact card | `check.0wytEZ` | Fourteen steps with a temporary contact |
-| SDK Contacts | `check.oAvbOh` | Contacts and Organize tabs |
+| SDK Paint | `check.4YJ11i` | Canvas, touch and stroke |
+| Notes | `check.0HnMml` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.woEhGE` | Native library, nested screens and returning results |
+| SDK Clock | `check.9AU4CA` | Tab navigation and stopwatch |
+| OpenCalc | `check.51rha2` | Four steps and the visible result 42 |
+| Shared bill | `check.eLZjKa` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.EgkM5I` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.SqlsxT` | Contacts and Organize tabs |
 
 A second set of runs checked [Gallery](#photo-album), image delivery to
 Notes (`check.rBjcAf`), ten switches between two tasks (`check.hrVb3n`),
-notification actions (`check.JyPuCo`) and TextPad writeback (`check.Xt8viU`).
+notification actions (`check.PyBvcF`) and TextPad writeback (`check.Xt8viU`).
 These activities are independent of the eight-workflow suite.
 
 ## Reproduce the eight workflows
@@ -172,7 +172,7 @@ The launcher checks both the APK hash and its signer.
 | Run on December 14 | Evidence |
 | --- | --- |
 | Notes 15, API 35, `check.osSMdV` | Typed `abc`. Cancelled a selection and kept the draft. Selected three files in reverse order and checked the names, contents, URI modes and final text digest. The [result](../../assets/bndroid-picker-imported.png) includes the PNG. |
-| Notes 15, API 35, `check.JyPuCo` | Saved three versions, replaced one [card](../../assets/bndroid-session-notifications.png), opened version 2 by broadcast action and dismissed a new notification by swiping. The same session exercised calendar navigation, a stopwatch, both wallpapers, four shell languages, dimming and display sleep. |
+| Notes 15, API 35, `check.PyBvcF` | Saved three versions, replaced one [card](../../assets/bndroid-session-notifications.png), opened version 2 by broadcast action and dismissed a new notification by swiping. The same session exercised calendar navigation, a stopwatch, both wallpapers, four shell languages, dimming and display sleep. |
 | TextPad 65, API 36, `check.XZqZ0z` | Typed `alpine`, used Ctrl+S and accepted the [document sheet](../../assets/bndroid-textpad-create.png). Replaced the text with `cove` and saved again. Each write was reopened and hashed. The second write truncated the old contents. |
 | TextPad 65 with `--save-to`, `check.Xt8viU` | The explicitly selected host directory received a new mode 0600 file containing exactly the four bytes `cove` after a normal shutdown. |
 

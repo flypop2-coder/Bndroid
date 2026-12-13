@@ -129,19 +129,20 @@ class Device:
         self.serial = f"emulator-{port}"
         self.adb = [sdk.adb, "-s", self.serial]
 
-    def _command(self, *args, timeout=12, binary=False):
+    def _command(self, *args, timeout=12, binary=False, data=None):
         if self.process.poll() is not None:
             raise ValueError("本次临时模拟器已退出。")
-        out = subprocess.run([*self.adb, *args], env=self.env, capture_output=True, timeout=timeout, check=True)
+        out = subprocess.run([*self.adb, *args], env=self.env, capture_output=True, timeout=timeout, check=True,
+                             input=data)
         if binary:
             return out.stdout
         return out.stdout.decode("utf-8", "replace").strip()
 
-    def call(self, *args, timeout=12, binary=False):
+    def call(self, *args, timeout=12, binary=False, data=None):
         identities = self._command("emu", "avd", "name", timeout=5).splitlines()
         if not identities or identities[0] != self.name:
             raise ValueError("模拟器端口不属于本次临时设备，已停止操作。")
-        return self._command(*args, timeout=timeout, binary=binary)
+        return self._command(*args, timeout=timeout, binary=binary, data=data)
 
     def shell(self, *args, timeout=12):
         # adb shell joins its arguments before passing them to the device's

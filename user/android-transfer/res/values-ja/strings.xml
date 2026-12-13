@@ -1,0 +1,16 @@
+<resources>
+    <string name="title">Mac に保存</string>
+    <string name="confirm">コピーを確認</string>
+    <string name="subtitle">起動時に選んだフォルダに新しいファイルを保存します。元のファイルは変更されません。</string>
+    <string name="save">コピーを保存</string>
+    <string name="cancel">キャンセル</string>
+    <string name="success">Mac に保存しました。</string>
+    <string name="error">コピーできません。6 MiB 以下のファイルを 1 つ共有してください。</string>
+    <string name="used">1 回の起動につき 1 ファイルを保存できます。</string>
+    <string name="waiting">Mac の応答を待っています…</string>
+    <string name="wait_hint">保存が完了するまでこの画面を閉じないでください。</string>
+    <string name="done">完了</string>
+    <string name="text">テキスト</string>
+    <string name="file">ファイル</string>
+    <string name="unsupported">この項目を開けるアプリを選択してください。</string>
+</resources>

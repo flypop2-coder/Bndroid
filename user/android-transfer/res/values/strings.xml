@@ -1,0 +1,16 @@
+<resources>
+    <string name="title">Save to Mac</string>
+    <string name="confirm">Check this copy</string>
+    <string name="subtitle">Save one new file to the folder chosen at startup. The original will stay unchanged.</string>
+    <string name="save">Save copy</string>
+    <string name="cancel">Cancel</string>
+    <string name="success">The file has been saved on your Mac.</string>
+    <string name="error">This item could not be copied. Share one file of up to 6 MiB.</string>
+    <string name="used">You can save one file per session.</string>
+    <string name="waiting">Waiting for your Mac…</string>
+    <string name="wait_hint">Keep this screen open until the Mac confirms the save.</string>
+    <string name="done">Done</string>
+    <string name="text">Text</string>
+    <string name="file">File</string>
+    <string name="unsupported">Choose an app that can open this item.</string>
+</resources>

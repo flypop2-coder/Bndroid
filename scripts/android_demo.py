@@ -143,6 +143,19 @@ def local_path(raw):
     return path.resolve()
 
 
+def apk_selection(raw):
+    """Accept one literal path (including spaces) or Finder's quoted path list."""
+    raw = raw.strip()
+    if not raw:
+        return []
+    if Path(raw).expanduser().exists():
+        return [local_path(raw)]
+    parts = shlex.split(raw)
+    if not parts or not all(parts):
+        raise ValueError("请拖入至少一个可读取的 APK。")
+    return [local_path(Path(part)) for part in parts]
+
+
 def command(name, capture, apk=None, component=None):
     mode = "--capture" if capture else "--window"
     if name in ("contact-card", "contact-query"):
@@ -1022,11 +1035,12 @@ def menu():
                 if choice == "31":
                     run(locale=language, phone=True)
                     continue
-                raw = input({"zh-CN": "拖入 APK 或按回车打开桌面",
-                             "en-US": "Drop an APK or press Enter for Home",
-                             "ja-JP": "APK をドロップ、または Enter でホームへ",
-                             "ko-KR": "APK를 끌어놓거나 Enter를 눌러 홈 열기"}[language] + "  › ").strip()
-                run(local_path(raw) if raw else None, locale=language)
+                raw = input({"zh-CN": "可拖入多个 APK，打开第一个。直接回车进入桌面",
+                             "en-US": "Drop one or more APKs to launch the first, or press Enter for Home",
+                             "ja-JP": "複数の APK を追加して先頭を開く、または Enter でホームへ",
+                             "ko-KR": "APK를 여러 개 놓으면 첫 번째 앱이 열립니다. Enter로 홈 열기"}[language] + "  › ")
+                paths = apk_selection(raw)
+                run(paths[0] if paths else None, installs=paths[1:], locale=language)
             except ERRORS as error:
                 print(error, file=sys.stderr)
             except KeyboardInterrupt:
@@ -1145,7 +1159,9 @@ def main():
         try:
             run(args.apk, installs=args.install, locale=args.locale, capture=args.capture, entry=args.component,
                 settle=args.settle, online=args.online, flow=args.flow, photos=args.photo, files=args.picker_file,
-                keyboard=args.bndroid_keyboard, tour=args.check_home, phone=args.demo == "phone")
+                keyboard=args.bndroid_keyboard, tour=args.check_home, phone=args.demo == "phone",
+                open_file=args.open_file, view=args.view, search=args.search, share_text=args.share_text,
+                mime=args.mime_type, share_out=args.share_out)
         except ERRORS as error:
             print(error, file=sys.stderr)
             return 1

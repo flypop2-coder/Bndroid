@@ -515,7 +515,7 @@ nonempty file up to 6 MiB, subject to free space in the 8 MiB volume.
 The host checks the completed Android lifecycle, sealed volume, exact
 slot, size and SHA-256 before writing. It chooses a new random filename,
 uses exclusive creation with mode `0600` and never opens the result in
-another application. Text is UTF-8. PNG and JPEG signatures select image
+another application. Text is UTF-8. PNG, JPEG, WebP and GIF signatures select image
 extensions. Other streams receive `.bin`. There is no saved app profile.
 The export option cannot be combined with TCP forwarding, temporary
 contacts, a saved profile or a custom interaction script.

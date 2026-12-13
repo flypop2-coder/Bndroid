@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.bndroid.transfer" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+    <queries>
+        <intent><action android:name="android.intent.action.VIEW"/><data android:mimeType="*/*"/></intent>
+        <intent><action android:name="android.intent.action.SEND"/><data android:mimeType="*/*"/></intent>
+    </queries>
+    <application android:label="@string/title" android:icon="@drawable/transfer"
+        android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name=".LocalFile" android:authorities="org.bndroid.transfer.inbox"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <provider android:name=".Outbox" android:authorities="org.bndroid.transfer.outbox"
+            android:permission="android.permission.DUMP" android:exported="true"/>
+        <activity android:name=".Incoming" android:exported="true" android:excludeFromRecents="true"
+            android:permission="android.permission.DUMP" android:theme="@android:style/Theme.NoDisplay"/>
+        <activity android:name=".ExportSheet" android:exported="true" android:enabled="false"
+            android:excludeFromRecents="true" android:taskAffinity="org.bndroid.transfer.confirm"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

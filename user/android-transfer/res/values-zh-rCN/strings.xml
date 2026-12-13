@@ -1,0 +1,16 @@
+<resources>
+    <string name="title">存到 Mac</string>
+    <string name="confirm">确认这份副本</string>
+    <string name="subtitle">将在启动时选择的目录中存为新文件，原文件保持不变。</string>
+    <string name="save">保存副本</string>
+    <string name="cancel">取消</string>
+    <string name="success">文件已保存到 Mac。</string>
+    <string name="error">无法复制此内容。请一次分享一个不超过 6 MiB 的文件。</string>
+    <string name="used">每次启动只能导出一个文件。</string>
+    <string name="waiting">正在等待 Mac…</string>
+    <string name="wait_hint">在 Mac 确认保存前，请保持此页面打开。</string>
+    <string name="done">完成</string>
+    <string name="text">文字</string>
+    <string name="file">文件</string>
+    <string name="unsupported">请选择能打开该内容的应用。</string>
+</resources>

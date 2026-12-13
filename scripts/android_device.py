@@ -13,12 +13,13 @@ import time
 
 from android_avd import SDK, clean_environment, temporary_device
 from android_device_apps import HOME, ROOT, build_builtin, component, install, prepare, resolve
-from android_device_ui import back_home, notes_check, play, screen, select_home, start, wait_focus
+from android_device_ui import back_home, capture_issues, notes_check, play, screen, select_home, start, wait_focus
 from android_properties import SUPPORTED_LOCALES
 
 RUNS = ROOT / ".bndroid/android-sdk"
 OPTIONS = {"android", "apk", "install", "demo", "locale", "settle", "component", "capture", "flow",
-           "online", "photo", "picker_file", "bndroid_keyboard", "check_home"}
+           "online", "photo", "picker_file", "bndroid_keyboard", "check_home", "open_file", "mime_type",
+           "view", "search", "share_text", "share_out"}
 
 
 def validate_options(args):
@@ -46,6 +47,15 @@ def validate_options(args):
         raise ValueError("--settle 需要 --capture，等待时间为 0 到 60 秒。")
     if args.flow and (not args.apk or not args.capture):
         raise ValueError("--flow 需要 --apk 和 --capture。")
+    content = [k for k in ("open_file", "view", "share_text", "search") if getattr(args, k, None) is not None]
+    if len(content) > 1 or (content and (args.check_home or args.flow)):
+        raise ValueError("指定打开内容的启动方式不能与其他请求、--flow 或 --check-home 同时使用。")
+    if getattr(args, "mime_type", None) and content not in (["open_file"], ["view"]):
+        raise ValueError("--mime-type 需要 --view 或 --open-file。")
+    if content in (["view"], ["search"]) and not args.apk:
+        raise ValueError("--view 和 --search 需要指定 --apk。")
+    if getattr(args, "share_out", None) is not None and args.capture:
+        raise ValueError("--share-out 需要在 Android 分享面板中手动确认，请省略 --capture。")
     if args.photo and args.picker_file:
         raise ValueError("请分别使用 --photo 或 --picker-file，文件会复制到本次 Android 临时共享存储。")
     return True
@@ -105,6 +115,8 @@ def write_report(folder, report):
     (folder / "session.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     result = "已完成" if report["status"] == "ok" else "未通过"
     target = report.get("target", HOME)
+    issue = report.get("failure", {})
+    hint = ("<p>" + escape(issue.get("hint", "验收未完成。请查看最后成功的步骤和画面。")) + "</p>") if issue else ""
     checks = " · ".join(escape(c) for c in report["checks"])
     apps = "".join("<li>" + escape(a["package"]) + " · " + escape(a["version"]) +
                    "<br><code>" + a["install_sha256"] + "</code></li>" for a in report["apps"])
@@ -120,7 +132,7 @@ img{{width:100%;border-radius:24px}}figure{{margin:0;max-width:300px}}figcaption
 a,code{{color:#a5dafa}}h1{{line-height:1.2}}code,li{{overflow-wrap:anywhere}}code{{font-size:12px}}
 </style><body><header>Android SDK · API 36 · {report["locale"]} · {result}</header>
 <h1>{escape(target)}</h1><p>本机 Android 模拟器，使用一次性设备。此记录单独保留，不计入自研内核应用通过率。</p>
-<p>{checks}</p><section>{shots}</section><h2>本次安装</h2><ul>{apps}</ul>
+<p>{checks}</p>{hint}<section>{shots}</section><h2>本次安装</h2><ul>{apps}</ul>
 <a href="session.json">查看完整记录</a></body></html>"""
     (folder / "index.html").write_text(page)
 
@@ -141,9 +153,15 @@ def linked_flow(flow, app, selected):
 
 
 def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, settle=None, online=False,
-        flow=None, photos=None, files=None, keyboard=False, tour=False, phone=False):
+        flow=None, photos=None, files=None, keyboard=False, tour=False, phone=False,
+        open_file=None, view=None, search=None, share_text=None, mime=None, share_out=None):
+    from android_device_transfer import destination, dispatch, enable_export, prepare_request, wait_for_close
+    from android_device_apps import NOTES
+    content = any(v is not None for v in (open_file, view, search, share_text))
+    if (capture and share_out is not None) or (content and (tour or flow)):
+        raise ValueError("不能在自动验收中授权文件导出或混用多种启动请求。")
     if phone:
-        if any((apk, installs, entry, online, flow, photos, files)) or settle is not None:
+        if any((apk, installs, entry, online, flow, photos, files, content, share_out)) or settle is not None:
             raise ValueError("一键体验仅使用固定的本地输入。")
         keyboard = True
     locale = locale or "zh-CN"
@@ -158,7 +176,11 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
     if photos or files:
         print("你选择的文件将复制到临时 Android 共享存储。应用可以按系统权限读取、修改或删除副本及元数据。")
     paths = ([apk] if apk else []) + list(installs or [])
-    with interruptible(), tempfile.TemporaryDirectory(prefix="bndroid-apks-") as work:
+    if content:
+        print("将向指定应用发送启动内容。请使用可信应用，应用、截图或日志可能保留副本。", flush=True)
+    if share_out:
+        print("允许保存一个不超过 6 MiB 的文件。保存需要在临时设备中确认。", flush=True)
+    with interruptible(), destination(share_out) as target, tempfile.TemporaryDirectory(prefix="bndroid-apks-") as work:
         root = Path(work)
         if phone:
             from android_phone import prepare_phone
@@ -167,11 +189,14 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
             external = prepare(paths, root, sdk.tools, locale)
         items = import_files(root, photos, files)
         selected = component(entry, external[0].name) if entry else None
+        destination_app = external[0].name if apk else NOTES
+        request = prepare_request(destination_app, activity=selected, open_file=open_file, view=view,
+                                  search=search, share_text=share_text, mime=mime)
         if flow and (not apk or not capture):
             raise ValueError("操作脚本需要 --apk 和 --capture。")
         plan, keys = linked_flow(flow, external[0], selected or external[0].launch) if flow else (None, [])
         print("正在构建 Bndroid 桌面和随手记。", flush=True)
-        builtins = build_builtin(root, sdk, external)
+        builtins = build_builtin(root, sdk, external, transfer=bool(request or target))
         apps = builtins + external
         report = dict(runtime="android-sdk", sdk=36, abi="arm64-v8a", hardware="emulator", temporary=True,
                       locale=locale, online=online, started=datetime.now(timezone.utc).isoformat(),
@@ -181,13 +206,15 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
             report["checks"].append("local-phone-demo")
         if apk:
             report["target"] = external[0].name
+        folder = None
         if capture:
             RUNS.mkdir(parents=True, exist_ok=True)
             folder = Path(tempfile.mkdtemp(prefix="run.", dir=RUNS))
             print(f"本次 SDK 截图记录  {folder}", flush=True)
         print("正在启动一次性 Android 设备。", flush=True)
         try:
-            with temporary_device(sdk, locale, capture, online) as device:
+            with temporary_device(sdk, locale, capture, online) as device, \
+                    capture_issues(device, folder, report):
                 report["checks"] += ["temporary-avd", "api36", "locale", "gesture-navigation"]
                 if not online:
                     report["checks"].append("radios-off")
@@ -203,9 +230,16 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                 select_home(device)
                 report["checks"].append("bndroid-home")
                 if capture:
-                    time.sleep(settle if settle is not None and not apk else 1.5)
+                    time.sleep(settle if settle is not None and not apk and not request else 1.5)
                     screen(device, folder, report, "home", HOME)
-                if apk:
+                if target:
+                    enable_export(device)
+                if request:
+                    print(f"正在传递内容  {destination_app}", flush=True)
+                    dispatch(device, request, destination_app, capture, settle, folder, report)
+                    if capture:
+                        back_home(device, folder, report)
+                elif apk:
                     app = external[0]
                     try:
                         activity = resolve(device, app, selected)
@@ -240,8 +274,7 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                 if not capture:
                     print("已启动。顶部下拉打开通知，边缘内滑返回，底部上滑回桌面，上滑停住看后台。"
                           "关掉本次模拟器窗口或按 Ctrl+C 结束。", flush=True)
-                    if device.process.wait():
-                        raise ValueError("Android 模拟器异常退出。")
+                    wait_for_close(device, target)
                 report["status"] = "ok"
         except subprocess.CalledProcessError as exc:
             message = (exc.stderr or exc.stdout or b"")
@@ -258,7 +291,9 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
             print("已核对应用搜索、语言、壁纸、侧滑返回、上滑后台、版本搜索与通知点按。")
         if phone and tour:
             print("已核对桌面长按、移除与重新添加快捷方式，以及分包应用计算和恢复账单。")
-        if apk and not plan:
+        if request:
+            print("已核实随手记的输入内容和返回桌面。" if request.expected else "已核实目标应用前台画面和返回桌面。")
+        elif apk and not plan:
             print("已确认目标应用前台画面和返回桌面。应用功能需通过实际操作验证。")
         elif plan:
             print(f"已核对 {len(plan['steps'])} 步操作、预期文字和返回桌面。")

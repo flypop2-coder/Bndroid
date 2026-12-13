@@ -118,6 +118,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Open a read-only file, link, text share or search in a chosen SDK app and export one confirmed share through Android's chooser.
 - [x] Provide a one-click SDK demo with local APK verification, stream large split sets, customize Home shortcuts and preview a photo as wallpaper.
 - [x] Add a separately selectable [Android 16 SDK device](docs/milestones/androidbox/ANDROID_SDK.md) with Bndroid Home, trusted APK installation, a multilingual keyboard and independent evidence.
 

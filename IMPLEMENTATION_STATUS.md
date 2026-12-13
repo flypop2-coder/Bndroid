@@ -2,6 +2,26 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Send files to Android and save a copy — December 14, 2026
+
+The [SDK launcher](docs/milestones/androidbox/ANDROID_SDK.md#open-and-share)
+opens multiple local APKs in one session. A private provider sends a
+read-only file to the selected app. The device also accepts text, link
+and search intents. A separate opt-in Android share target exports one
+copy after an on-screen confirmation. The launch window remains available
+after the export.
+
+The Japanese device read the exact Chinese note (`run.7smm_vth`).
+The Korean device read a mixed-language share (`run.5682ykjm`). TextPad
+showed the read-only warning and the multilingual contents (`run.17gjs640`).
+The Gallery capture stopped at the expected permission dialog and recorded
+the final frame (`run.21sdv4gm`). In a visible device with two sample photos
+and a manual media permission choice, Gallery opened the supplied file.
+The share target returned the same 217,450 WebP bytes with mode 0600.
+A separate text export returned the same 109 bytes. Cancellation and
+a second share left the file count unchanged. The host passed 348 Python,
+134 service manager and 506 kernel library tests.
+
 ## Opening the phone and editing a document — December 14, 2026
 
 [Menu 31](docs/milestones/androidbox/ANDROID_SDK.md#one-click-demo)
@@ -46,10 +66,10 @@ Notes and switched among the four running apps. These observations
 are counted separately from the custom kernel runs.
 
 The [eight custom kernel applications](docs/milestones/androidbox/APK_MATRIX.md#reproduce-the-eight-workflows)
-passed together in `suite.iornt3lz` with 86 screenshots. The new
+passed together in `suite.fdvh4cid` with 86 screenshots. The new
 input code was exercised again with Notes (`check.Lxj50K`),
-the Korean gesture flow (`check.1S8wMs`), file picker
-(`check.in8Y8Y`), OpenCalc Home round trip (`check.4KmTib`) and
+the Korean gesture flow (`check.4DZkYv`), file picker
+(`check.osSMdV`), OpenCalc Home round trip (`check.4KmTib`) and
 two independent installed APKs (`check.39aajn`). Host checks passed
 326 Python tests, 134 service manager tests and 506 kernel library tests.
 

@@ -12,7 +12,8 @@ import zlib
 from android_avd import SDK, Device, avd_config, clean_environment, emulator_command, stop_owned
 from android_device import import_files, validate_options, write_report
 from android_device_apps import component, copy_single, install, metadata, Application
-from android_device_ui import foreground, locate, center, notification_prompt, start, swipe_and_hold, tree, verify_png
+from android_device_ui import (capture_issues, center, foreground, locate, notification_prompt, start,
+                               swipe_and_hold, tree, verify_png, wait_focus)
 
 
 class AndroidDeviceTests(unittest.TestCase):
@@ -220,6 +221,43 @@ class AndroidDeviceTests(unittest.TestCase):
         device.shell.return_value = "Error: cannot start"
         with self.assertRaises(ValueError):
             start(device, "org.test", "org.test.Activity", verify=False)
+
+    def test_drop_multiple_installers_also_accepts_an_unquoted_path_with_spaces(self):
+        from android_demo import apk_selection
+        with tempfile.TemporaryDirectory() as work:
+            first = Path(work) / "Example App.apk"
+            first.write_bytes(b"a")
+            other = Path(work) / "分账"
+            other.mkdir()
+            (other / "base.apk").write_bytes(b"b")
+            self.assertEqual(apk_selection(" "), [])
+            self.assertEqual(apk_selection(str(first)), [first.resolve()])
+            self.assertEqual(apk_selection(f"'{first}' {other} "), [first.resolve(), other.resolve()])
+            with self.assertRaises(ValueError):
+                apk_selection(f"'{first}' 'other.md'")
+
+    def test_permission_dialog_is_reported_without_tapping(self):
+        device = mock.Mock()
+        report = dict(checks=["installed"], target="org.example.app")
+        active = ("com.google.android.permissioncontroller", "android.permission.GrantPermissionsActivity")
+        with mock.patch("android_device_ui.current", return_value=active), \
+                mock.patch("android_device_ui.time.sleep"), mock.patch("android_device_ui.screen") as stop:
+            with self.assertRaisesRegex(ValueError, "--capture"), capture_issues(device, "dir", report):
+                wait_focus(device, "org.example.app")
+            stop.assert_called_once_with(device, "dir", report, "stopped", active[0])
+        self.assertEqual(report["failure"]["kind"], "permission-dialog")
+        self.assertEqual(report["failure"]["after"], "installed")
+        device.shell.assert_not_called()
+
+    def test_never_capture_an_unrelated_app_on_error(self):
+        report = dict(checks=[], target="org.actual")
+        with mock.patch("android_device_ui.current", return_value=("org.other", "org.other.Home")), \
+                mock.patch("android_device_ui.screen") as stop:
+            with self.assertRaises(ValueError), capture_issues(mock.Mock(), "dir", report):
+                raise ValueError("private file")
+            stop.assert_not_called()
+        self.assertNotIn("private", str(report))
+        self.assertNotIn("org.other", str(report))
 
     def test_report_contains_no_staging_paths(self):
         with tempfile.TemporaryDirectory() as work:

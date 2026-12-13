@@ -28,8 +28,11 @@ applications are distributed here.
 ```
 
 Double-click [Bndroid.command](../../../Bndroid.command) and choose **30**
-to start from the menu. Drop a trusted APK onto the prompt or press Enter
-to open the desktop. Option **23** selects the language before startup.
+to start from the menu. Drop one or several trusted APKs onto the prompt
+or press Enter to open the desktop. The first APK opens and the rest
+are installed. The shortcut also accepts paths before the flags, as in
+`./Bndroid-Android.command "My App.apk" tool.apk --locale ja-JP`.
+Option **23** selects the language before startup.
 Close the emulator window or press Ctrl+C in this terminal to end the session.
 
 - `--android` starts from the desktop. `--demo android` is a menu alias.
@@ -168,6 +171,75 @@ to the host originals. Notes supports plain text and one picture per
 import. Grant media or notification access through Android when needed.
 No blanket permission grant is issued to third-party packages.
 
+## Open and share
+
+~~~sh
+mkdir -p .bndroid/exports
+./Bndroid-Android.command --open-file fixtures/art-runtime/notes/example.txt --share-out .bndroid/exports
+./Bndroid.command --android --locale ko-KR --share-text 'Bndroid · 海湾 · 日本語 · 안녕하세요' --capture
+./Bndroid.command --android --apk .bndroid/demos/TextPad-v1.31.4.apk --open-file fixtures/art-runtime/notes/weekend.txt
+./Bndroid.command --android --apk /path/to/browser.apk --view 'https://example.org/' --online
+./Bndroid.command --android --apk /path/to/catalog.apk --search 'seaside'
+~~~
+
+Choose **one** launch action. Android opens it within the selected
+package. The target must handle that Android intent, including its URI
+and MIME type. Supply `--component` for a particular exported Activity.
+Links and search need an APK. Avoid sensitive arguments in the shell,
+which may retain command history. Apps can keep and share received data.
+
+* `--open-file` stages one nonempty regular file of up to 8 MiB and grants
+  read access to a temporary `content://` URI for `ACTION_VIEW`. The
+  destination receives the base name and content. No host directory is
+  mounted. `--mime-type` overrides detection or specifies a type for a link.
+  Use the receiver's Save As command when the editor requires a writable copy.
+* `--share-text` sends `ACTION_SEND`. `--view` and `--search` request
+  `ACTION_VIEW` and `ACTION_SEARCH`. Links cannot grant file or content
+  access. This mode uses a private shell pipe to send the request and
+  checks the SHA-256 of the staged bytes.
+* With no specified APK, a UTF-8 text file or text share opens in Notes.
+  Its editor accepts up to 2,000 UTF-16 code units. The input file limit
+  here is 8,192 bytes. `--capture` checks the editor text as well as
+  foreground ownership. Omit `--flow` and `--check-home` with these actions.
+
+**Saving a copy.** In a visible session `--share-out` enables a destination
+in Android's share sheet. Specify an existing, writable directory on the
+Mac. In Android tap Share and choose **Save to Mac** (存到 Mac).
+Expand the share panel if needed. Check the preview and size. Cancel
+leaves the destination available. Confirm **Save copy** to save one
+nonempty text or file of up to 6 MiB per boot. Wait for confirmation
+from the Mac before closing the window. The terminal prints the path.
+
+The receiver uses the private staged bytes for both preview and export.
+It recognizes the case where a receiving app shares the original read-only
+input back using Android's [caller URI permission check](https://developer.android.com/reference/android/app/ComponentCaller#checkContentUriPermission(android.net.Uri,%20int)).
+The host checks the length and SHA-256 and creates a new random name with
+mode 0600 in the opened directory. It never opens an exported file.
+Plain text uses `.txt`, recognized image signatures select `.png`, `.jpg`,
+`.gif` or `.webp`, and other data uses `.bin`. Only the saved file survives
+normal exit. Automated capture and the one-click demo exclude this option.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-incoming.png" alt="Original Chinese document in Notes">
+  <img width="23%" src="../../assets/bndroid-sdk-share-again.png" alt="Android share chooser with Save to Mac">
+  <img width="23%" src="../../assets/bndroid-sdk-share-confirm.png" alt="Preview of the 109-byte text file">
+  <img width="23%" src="../../assets/bndroid-sdk-share-ok.png" alt="Mac confirmed the write">
+</p>
+
+Fossify Gallery 1.14.3 requests full photo access, even with an input
+URI. The session below held only the two sample photos. Both were
+available after the Android permission choice. The exported WebP
+matched the original 217,450 bytes. The text workflow above also
+produced an identical 109-byte file. Cancelling a share and attempting
+a second confirmed export produced no extra files.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-read-editor.png" alt="TextPad in read-only mode">
+  <img width="23%" src="../../assets/bndroid-sdk-gallery2-picture.png" alt="Cove opened in Gallery">
+  <img width="23%" src="../../assets/bndroid-sdk-gallery2-confirm.png" alt="Image preview before confirmation">
+  <img width="23%" src="../../assets/bndroid-sdk-apps-ja.png" alt="App library after switching the desktop to Japanese">
+</p>
+
 ## Reproduce a capture
 
 ```sh
@@ -182,7 +254,9 @@ record under `.bndroid/android-sdk/run.*`. Deleting that run directory
 removes the saved result. Screens and logs may contain private data.
 The record identifies the runtime, language, package names, versions,
 signer and input digests, checks, focus and screenshot digests. Failed
-runs are marked explicitly. No APKs are retained in that record.
+runs are marked explicitly. A failed foreground check records the last
+completed step and, where available, a final frame from the target,
+Home, Notes or the Android permission dialog. No APKs are retained in that record.
 
 A plain APK capture checks installation, a foreground window belonging to
 the app and return to Home. Use `--settle 10` for a longer wait, up to
@@ -194,7 +268,7 @@ Android accessibility resource ID and compares visible text after
 actions. The SDK flow driver accepts ASCII letters, digits and spaces
 for typing. Apps with custom surfaces may expose no accessible nodes.
 
-With no `--apk`, the capture driver taps the Notes icon, enters a draft,
+With no APK or launch action, the capture driver taps the Notes icon, enters a draft,
 goes Home and reopens the task. It checks the text and opens Android's
 notification shade. With `--bndroid-keyboard` it also uses the on-screen
 keyboard to enter the four writing systems. Add `--check-home` for the

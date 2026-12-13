@@ -70,6 +70,21 @@ if [[ "${1:-}" == --bill ]]; then
   exit 0
 fi
 
+# Optional SDK-only sharing bridge. Input bytes are transferred separately.
+if [[ "${1:-}" == --android-transfer ]]; then
+  SOURCE="$ROOT/user/android-transfer"
+  DIR="$OUT/transfer"
+  mkdir -p "$DIR/classes" "$DIR/dex" "$DIR/generated"
+  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$DIR/res.zip"
+  "$TOOLS/aapt2" link -o "$DIR/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
+    --java "$DIR/generated" -I "$ANDROID" "$DIR/res.zip"
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$DIR/classes" \
+    "$SOURCE/"*.java "$DIR/generated/org/bndroid/transfer/R.java"
+  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$DIR/dex" "$DIR/classes/org/bndroid/transfer/"*.class
+  sign_app "$DIR" "$OUT/transfer.apk"
+  exit 0
+fi
+
 # The disposable SDK device uses the native HOME role. Only the artwork
 # and locale tables are shared with the custom kernel's display adapter.
 if [[ "${1:-}" == --android-home ]]; then
