@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.counter" android:versionCode="25" android:versionName="25.0">
+    package="org.bndroid.counter" android:versionCode="26" android:versionName="26.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <!-- Verify asynchronous denial in the offline guest. No camera access. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Process-private loopback. The guest has no route to an external host. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.READ_SYNC_STATS" />

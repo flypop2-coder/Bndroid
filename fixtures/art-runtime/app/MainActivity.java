@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
         ProfileCheck.verify(this);
         DeviceCheck.verify(this);
         PipeCheck.start();
+        LoopbackCheck.start();
         BroadcastCheck.start(this);
         ContentCheck.start(this);
         PowerCheck.verify(this);

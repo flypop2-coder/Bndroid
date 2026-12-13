@@ -15,6 +15,38 @@ const PREFIX: [&[u8]; 6] = [
     b"--exit-on-death",
 ];
 
+/// Private activation request from the verified application manager. Only
+/// a live application description table can receive the one-shot decision.
+pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
+
+pub fn authorize_loopback(
+    manager: (usize, Credentials),
+    target: (usize, Credentials),
+    decision: &mut Option<bool>,
+    value: u64,
+) -> Result<(), i64> {
+    if manager
+        != (
+            MANAGER,
+            Credentials {
+                uid: 1001,
+                gid: 1001,
+            },
+        )
+        || target != (APPLICATION, Credentials::APPLICATION)
+    {
+        return Err(1);
+    }
+    if value > 1 {
+        return Err(22);
+    }
+    if decision.is_some() {
+        return Err(114);
+    }
+    *decision = Some(value == 1);
+    Ok(())
+}
+
 pub fn requires_record(profiles: &[Profile]) -> bool {
     profiles
         .get(MANAGER)
@@ -199,6 +231,30 @@ mod tests {
         p[1].arguments = MANAGER_ARGS;
         p[2].arguments = APP_ARGS;
         p
+    }
+
+    #[test]
+    fn manager_may_decide_once_only_for_the_authenticated_app() {
+        let manager = (MANAGER, profiles()[MANAGER].credentials);
+        let app = (APPLICATION, Credentials::APPLICATION);
+        let mut decision = None;
+        for caller in [app, (MANAGER, app.1), (4, manager.1)] {
+            assert_eq!(authorize_loopback(caller, app, &mut decision, 1), Err(1));
+        }
+        for target in [manager, (APPLICATION, manager.1), (4, app.1)] {
+            assert_eq!(
+                authorize_loopback(manager, target, &mut decision, 1),
+                Err(1)
+            );
+        }
+        assert_eq!(authorize_loopback(manager, app, &mut decision, 2), Err(22));
+        assert_eq!(decision, None);
+        assert_eq!(authorize_loopback(manager, app, &mut decision, 0), Ok(()));
+        assert_eq!(authorize_loopback(manager, app, &mut decision, 1), Err(114));
+        assert_eq!(decision, Some(false));
+        let mut another = None;
+        assert_eq!(authorize_loopback(manager, app, &mut another, 1), Ok(()));
+        assert_eq!(another, Some(true));
     }
 
     #[test]

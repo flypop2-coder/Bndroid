@@ -1,8 +1,12 @@
-//! Anonymous byte pipes and AF_UNIX socket pairs. Endpoints only store
+//! Pipes, AF_UNIX socket pairs and session-private TCP streams. Endpoints only store
 //! numeric peer IDs. Last-close on a FileRef unlinks its endpoint without
 //! creating a cycle or invalidating queued bytes on the opposite side.
 use super::{ERR, HUP, Hub, IN, MAX_OBJECTS, OUT, Object};
 use alloc::collections::VecDeque;
+#[cfg(feature = "apk-runtime")]
+pub mod inet;
+#[cfg(all(test, feature = "apk-runtime"))]
+mod inet_tests;
 
 pub const LOCAL_CAPACITY: usize = 16 * 1024;
 const PIPE_BUF: usize = 4096;
@@ -16,6 +20,8 @@ pub enum LocalKind {
     Stream = 1,
     Datagram = 2,
     SeqPacket = 5,
+    #[cfg(feature = "apk-runtime")]
+    Tcp = 6,
 }
 
 impl LocalKind {
@@ -32,6 +38,8 @@ pub(super) struct Endpoint {
     shut_write: bool,
     bytes: VecDeque<u8>,
     sizes: VecDeque<u16>,
+    #[cfg(feature = "apk-runtime")]
+    inet: Option<inet::State>,
 }
 
 impl Endpoint {
@@ -52,7 +60,17 @@ impl Endpoint {
             shut_write: false,
             bytes,
             sizes,
+            #[cfg(feature = "apk-runtime")]
+            inet: None,
         })
+    }
+
+    fn require_connected(&self) -> Result<(), i64> {
+        #[cfg(feature = "apk-runtime")]
+        if self.inet.as_ref().is_some_and(|s| !s.connected()) {
+            return Err(107);
+        }
+        Ok(())
     }
 
     fn writable(&self) -> bool {
@@ -88,6 +106,10 @@ impl Endpoint {
 
 impl Hub {
     pub fn local_pair(&mut self, kind: LocalKind) -> Result<[u64; 2], i64> {
+        #[cfg(feature = "apk-runtime")]
+        if kind == LocalKind::Tcp {
+            return Err(95);
+        }
         if self.entries.len() > MAX_OBJECTS - 2 {
             return Err(23);
         }
@@ -123,6 +145,12 @@ impl Hub {
     }
 
     pub(super) fn local_mask(&self, s: &Endpoint) -> u32 {
+        #[cfg(feature = "apk-runtime")]
+        if let Some(ref socket) = s.inet
+            && !socket.connected()
+        {
+            return socket.unconnected_mask();
+        }
         let peer = self.local(s.peer).ok();
         let pipe = s.kind == LocalKind::Pipe;
         let eof = s.shut_read || peer.is_none_or(|p| p.shut_write);
@@ -151,11 +179,21 @@ impl Hub {
     }
 
     pub(super) fn local_closed(&mut self, endpoint: &Endpoint) {
-        self.notify(endpoint.peer, IN | RDHUP | OUT | HUP | ERR);
+        #[cfg(feature = "apk-runtime")]
+        if let Some(ref state) = endpoint.inet {
+            // Only listeners have pending children, with no nested listeners.
+            for &id in &state.pending {
+                self.close(id);
+            }
+        }
+        if endpoint.peer != 0 {
+            self.notify(endpoint.peer, IN | RDHUP | OUT | HUP | ERR);
+        }
     }
 
     pub fn shutdown_local(&mut self, id: u64, how: u64) -> Result<u64, i64> {
         let s = self.local_mut(id)?;
+        s.require_connected()?;
         if s.kind == LocalKind::Pipe {
             return Err(88);
         }
@@ -176,6 +214,7 @@ impl Hub {
 
     pub fn local_available(&self, id: u64) -> Result<usize, i64> {
         let s = self.local(id)?;
+        s.require_connected()?;
         if !s.readable() {
             return Ok(self.local(s.peer).map_or(0, |p| p.bytes.len()));
         }
@@ -185,6 +224,7 @@ impl Hub {
     /// EOF is ready even with no bytes left.
     pub fn local_read_ready(&self, id: u64) -> Result<bool, i64> {
         let s = self.local(id)?;
+        s.require_connected()?;
         if !s.readable() {
             return Err(9);
         }
@@ -228,6 +268,7 @@ impl Hub {
 
     pub fn local_write_ready(&self, id: u64, length: usize) -> Result<bool, i64> {
         let s = self.local(id)?;
+        s.require_connected()?;
         if !s.writable() {
             return Err(9);
         }

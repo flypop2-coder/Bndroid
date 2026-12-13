@@ -45,6 +45,18 @@ public final class NoteActivity extends Activity {
             } catch (SecurityException expected) {
                 Log.i(TAG, "NOTE_NETWORK_DENIED");
             }
+            if (checkSelfPermission(android.Manifest.permission.INTERNET)
+                    != android.content.pm.PackageManager.PERMISSION_DENIED)
+                throw new IllegalStateException("Unexpected stream permission");
+            try {
+                java.io.FileDescriptor fd = android.system.Os.socket(android.system.OsConstants.AF_INET6,
+                        android.system.OsConstants.SOCK_STREAM, 0);
+                android.system.Os.close(fd);
+                throw new IllegalStateException("Created an undeclared Internet socket");
+            } catch (android.system.ErrnoException expected) {
+                if (expected.errno != android.system.OsConstants.EACCES) throw new IllegalStateException(expected);
+                Log.i(TAG, "NOTE_LOOPBACK_DENIED");
+            }
             if (checkSelfPermission(android.Manifest.permission.WAKE_LOCK)
                     != android.content.pm.PackageManager.PERMISSION_DENIED)
                 throw new IllegalStateException("Unexpected wake lock grant");

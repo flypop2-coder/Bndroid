@@ -2,6 +2,29 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android process-private streams — December 13, 2026
+
+Counter v26 (check.qIy3tg) and Notebook v7 (check.FAOeEN) used the
+same ARM64 kernel and different INTERNET permissions on independent
+temporary disks. The [loopback check](fixtures/art-runtime/app/LoopbackCheck.java)
+used java.net sockets on worker threads. Two clients and two accepted
+streams exchanged 41 and 42 over IPv4 and IPv6 and observed half-close.
+A non-loopback connect returned ENETUNREACH. Counter recorded seven
+stream endpoints, two connects, two accepts and 45 poll object closures.
+Notebook received EACCES without INTERNET, created zero stream
+endpoints, then completed Pinyin and two SQLite revisions. The two
+guests reaped all 50 workers and executed 635,748 Linux calls, with
+no unsupported calls or bad addresses. This adds [local IPC](docs/milestones/androidbox/APK_BINDING.md#process-private-loopback)
+within one app. The guest still has no external network adapter.
+
+Host verification passed 495 tests on each kernel archive profile,
+127 service tests, 161 script tests and Clippy checks on the host and
+both ARM64 trace configurations. Offline review suite.7o1_oe46 combined
+the two new runs with the prior Paint, Clock, OpenCalc and bill splitter
+captures. It verified 47 screenshots and 102 links across six sessions
+targeting APIs 33–36. The six runs used different kernel revisions.
+The separate history lists 129 sessions in 56 groups.
+
 ## Install-time feature APKs — December 13, 2026
 
 The [bill splitter](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules)

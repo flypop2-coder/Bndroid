@@ -43,7 +43,7 @@ final class SessionCatalog {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     final List<FeatureInfo> features = new ArrayList<>();
     final String signers;
-    boolean networkState, wakeLock, syncSettings, syncStats;
+    boolean networkState, loopback, wakeLock, syncSettings, syncStats;
     private final Set<String> components;
     private final Signature[] history;
     private final boolean screen;
@@ -118,13 +118,14 @@ final class SessionCatalog {
             }
         }
         // Session-only normal permissions do not grant host device access,
-        // Internet, background execution or synchronization rights.
+        // external network routes, background execution or synchronization rights.
         if (pkg.requestedPermissions != null) {
             for (int i = 0; i < pkg.requestedPermissions.length; ++i) {
                 String name = pkg.requestedPermissions[i];
                 PermissionInfo platform = permissions.get(name);
                 if (platform == null || platform.getProtection() != PermissionInfo.PROTECTION_NORMAL) continue;
                 if (android.Manifest.permission.ACCESS_NETWORK_STATE.equals(name)) networkState = true;
+                else if (android.Manifest.permission.INTERNET.equals(name)) loopback = true;
                 else if (android.Manifest.permission.WAKE_LOCK.equals(name)) wakeLock = true;
                 else if (android.Manifest.permission.READ_SYNC_SETTINGS.equals(name)) syncSettings = true;
                 else if (android.Manifest.permission.READ_SYNC_STATS.equals(name)) syncStats = true;
@@ -407,6 +408,7 @@ final class SessionCatalog {
         PackageStage.writeItem(data, accounts);
         data.writeInt(syncSettings ? 1 : 0);
         data.writeInt(syncStats ? 1 : 0);
+        data.writeInt(loopback ? 1 : 0);
         data.writeInt(components.size());
         for (String name : components) data.writeString(name);
         writeWidgetResources(data, pkg);

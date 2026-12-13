@@ -474,7 +474,7 @@ show-when-locked and turn-screen-on preferences without affecting the host.
 
 To check another trusted APK, start with `--inspect`. Set the script's
 `package`, `component` and `install_sha256` from the inspection.
-Use the aggregate digest for configuration APKs. Each step names one
+Use the aggregate digest for feature or configuration APKs. Each step names one
 clickable resource entry in `tap`. Optionally specify `expect` with
 a TextView resource `id` and exact `text`. The last step requires an
 expectation. In a previous ordinary capture, the application's startup
@@ -629,7 +629,7 @@ and builds, so review it before sharing.
   input channels, multitouch, system IME, multiple tasks,
   background execution, general services and networking remain open.
   Timing, insets and animations can differ from system-composited windows.
-  Apps requiring remote providers, dynamic feature modules or other missing services
+  Apps requiring remote providers, on-demand features or other missing services
   may fail. `full_android_apps` stays false.
 
 ## Temporary application files
@@ -716,6 +716,12 @@ poll, nonblocking reads, vectored I/O and a duplicated writer. It verifies
 the status sent by closeWithError on a reliable pipe and a reply after a
 stream half-close. There is no path-based socket server, descriptor
 passing over Unix messages or external network adapter.
+
+The [private loopback adapter](APK_BINDING.md#process-private-loopback)
+adds IPv4 and IPv6 stream endpoints for applications declaring INTERNET.
+Counter v26 exchanges a byte and a reply over each address family,
+including half-close. Notebook v7 checks permission denial at socket
+creation. The virtual machine remains offline.
 
 ## Native library checks
 

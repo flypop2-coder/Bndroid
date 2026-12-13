@@ -193,6 +193,52 @@ impl FileRef {
             Some(PollFile { id: poll }),
         )
     }
+    #[cfg(feature = "apk-runtime")]
+    pub fn try_tcp(owner: u64, domain: u16, flags: u32) -> Result<Self, i64> {
+        if flags & !(0x800 | 0x80000) != 0 {
+            return Err(EINVAL);
+        }
+        let id = crate::linux_poll::with(|h| h.tcp(owner, domain))?;
+        Self::tcp_description(id, flags)
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn accept_tcp(&self, flags: u32) -> Result<Option<Self>, i64> {
+        if !self.is_tcp() {
+            return Err(88);
+        }
+        if flags & !(0x800 | 0x80000) != 0 {
+            return Err(EINVAL);
+        }
+        let listener = self.poll().ok_or(EBADF)?.id;
+        let Some(id) = crate::linux_poll::with(|h| h.tcp_accept(listener))? else {
+            return Ok(None);
+        };
+        Self::tcp_description(id, flags).map(Some)
+    }
+    #[cfg(feature = "apk-runtime")]
+    fn tcp_description(id: u64, flags: u32) -> Result<Self, i64> {
+        Self::create(
+            Target::Local {
+                kind: crate::linux_poll::LocalKind::Tcp,
+                inode: id,
+            },
+            2 | (flags & 0x800),
+            None,
+            None,
+            None,
+            Some(PollFile { id }),
+        )
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn is_tcp(&self) -> bool {
+        matches!(
+            self.target(),
+            Target::Local {
+                kind: crate::linux_poll::LocalKind::Tcp,
+                ..
+            }
+        )
+    }
     pub fn try_local_pair(
         kind: crate::linux_poll::LocalKind,
         flags: u32,
@@ -378,9 +424,14 @@ impl FileRef {
     pub fn log_connected(&self) -> bool {
         self.inner().log_connected.load(Ordering::Acquire)
     }
-    pub fn unix_socket_type(&self) -> Result<u32, i64> {
+    pub fn socket_type(&self) -> Result<u32, i64> {
         match self.target() {
             Target::UnixDatagram => Ok(2),
+            #[cfg(feature = "apk-runtime")]
+            Target::Local {
+                kind: crate::linux_poll::LocalKind::Tcp,
+                ..
+            } => Ok(1),
             Target::Local { kind, .. } if kind != crate::linux_poll::LocalKind::Pipe => {
                 Ok(kind as u32)
             }
@@ -390,12 +441,12 @@ impl FileRef {
     }
     // SO_RCVTIMEO/SO_SNDTIMEO follow the open description across dup/IPC.
     pub fn socket_timeout(&self, send: bool) -> Result<[i64; 2], i64> {
-        self.unix_socket_type()?;
+        self.socket_type()?;
         let value = self.inner().socket_timeouts_us[send as usize].load(Ordering::Acquire);
         Ok([(value / 1_000_000) as i64, (value % 1_000_000) as i64])
     }
     pub fn set_socket_timeout(&self, send: bool, secs: i64, micros: i64) -> Result<u64, i64> {
-        self.unix_socket_type()?;
+        self.socket_type()?;
         if !(0..1_000_000).contains(&micros) {
             return Err(33);
         }
@@ -411,7 +462,7 @@ impl FileRef {
         Ok(0)
     }
     pub fn shutdown(&self, how: u64) -> Result<u64, i64> {
-        let kind = self.unix_socket_type()?;
+        let kind = self.socket_type()?;
         if how > 2 {
             return Err(EINVAL);
         }
@@ -543,6 +594,8 @@ pub struct Table {
     entries: Vec<Option<Descriptor>>,
     #[cfg(feature = "apk-runtime")]
     pub private: crate::linux_private::Volume,
+    #[cfg(feature = "apk-runtime")]
+    pub loopback: Option<bool>,
 }
 impl Table {
     /// Reserve every destination before installing any descriptor. These are
@@ -598,6 +651,8 @@ impl Table {
             entries: Vec::new(),
             #[cfg(feature = "apk-runtime")]
             private: crate::linux_private::Volume::empty(),
+            #[cfg(feature = "apk-runtime")]
+            loopback: None,
         }
     }
     pub fn standard() -> Result<Self, i64> {
@@ -707,6 +762,15 @@ impl Table {
             close_on_exec,
         });
         Ok([a as u64, b as u64])
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn require_free_slot(&mut self) -> Result<(), i64> {
+        self.ensure_storage()?;
+        if self.entries.iter().any(Option::is_none) {
+            Ok(())
+        } else {
+            Err(EMFILE)
+        }
     }
     pub fn insert(&mut self, file: FileRef, minimum: u64, close_on_exec: bool) -> Result<u64, i64> {
         let first = usize::try_from(minimum).map_err(|_| EINVAL)?;

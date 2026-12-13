@@ -88,10 +88,22 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
 #[cfg(feature = "art-runtime")]
 fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
     let socket = file(r[0])?;
-    let kind = socket.unix_socket_type()?;
+    let kind = socket.socket_type()?;
     let mut bytes = [0; 16];
     let timeout = r[1] == 1 && matches!(r[2], 20 | 21);
     if r[8] == 208 {
+        #[cfg(feature = "apk-runtime")]
+        if socket.is_tcp() && !timeout {
+            if r[4] < 4 {
+                return Err(22);
+            }
+            let mut raw = [0; 4];
+            input(r[3], &mut raw)?;
+            let value = i32::from_le_bytes(raw);
+            let id = socket.poll().ok_or(EBADF)?.id;
+            bndroid_kernel::linux_poll::with(|h| h.tcp_option(id, r[1], r[2], Some(value)))?;
+            return Ok(0);
+        }
         if !timeout {
             return Err(92);
         }
@@ -105,13 +117,24 @@ fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
             i64::from_le_bytes(bytes[8..].try_into().unwrap()),
         );
     }
+    #[cfg(feature = "apk-runtime")]
+    let tcp = socket.is_tcp();
+    #[cfg(not(feature = "apk-runtime"))]
+    let tcp = false;
     let width = if timeout {
         let [seconds, micros] = socket.socket_timeout(r[2] == 21)?;
         bytes[..8].copy_from_slice(&seconds.to_le_bytes());
         bytes[8..].copy_from_slice(&micros.to_le_bytes());
         16
+    } else if tcp && r[1] == 1 && r[2] == 13 {
+        8 // SO_LINGER is disabled.
     } else {
         let value: u32 = match (r[1], r[2]) {
+            #[cfg(feature = "apk-runtime")]
+            (level, option) if tcp => {
+                let id = socket.poll().ok_or(EBADF)?.id;
+                bndroid_kernel::linux_poll::with(|h| h.tcp_option(id, level, option, None))? as u32
+            }
             (1, 3) => kind, // SO_TYPE
             (1, 4) => 0,    // SO_ERROR, no asynchronous transport errors
             (1, 30) => 0,   // SO_ACCEPTCONN

@@ -221,6 +221,8 @@ def inspect(folder):
             checks.extend(["AppOps", "offline", "traffic", "callbacks"])
         if denied:
             checks.append("network-denied")
+            if int(package["version"]) >= 7:
+                checks.append("loopback-denied")
             if int(package["version"]) >= 5:
                 checks.append("power-denied")
         for flag, label in (("counter_provider_query_verified", "provider"),
@@ -246,6 +248,8 @@ def inspect(folder):
                 checks.append("FileObserver")
             if int(package["version"]) >= 25:
                 checks.append("component queries")
+            if int(package["version"]) >= 26 and mode == "capture":
+                checks.append("loopback IPv4/IPv6")
             if int(package["version"]) >= 24 and package.get("screen"):
                 from android_task import entry_proof
                 from linux_runtime_evidence import parse_marker
@@ -374,7 +378,7 @@ def inspect(folder):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):

@@ -3,6 +3,8 @@
 #[cfg(feature = "apk-runtime")]
 pub mod inotify;
 mod local;
+#[cfg(feature = "apk-runtime")]
+pub use local::inet;
 pub mod select;
 pub use local::{LOCAL_CAPACITY, LocalKind, RDHUP};
 #[cfg(test)]
@@ -34,6 +36,9 @@ pub struct Stats {
     pub watch_adds: u64,
     pub watch_reads: u64,
     pub local: u64,
+    pub tcp: u64,
+    pub connects: u64,
+    pub accepts: u64,
     pub local_reads: u64,
     pub local_writes: u64,
     pub external: u64,
@@ -119,6 +124,9 @@ impl Hub {
                 watch_adds: 0,
                 watch_reads: 0,
                 local: 0,
+                tcp: 0,
+                connects: 0,
+                accepts: 0,
                 local_reads: 0,
                 local_writes: 0,
                 external: 0,

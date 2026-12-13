@@ -153,11 +153,16 @@ public final class CounterApplication extends Application {
             throw new IllegalStateException("Unexpected operation access");
         String access = android.Manifest.permission.ACCESS_NETWORK_STATE;
         int at = Arrays.asList(pkg.requestedPermissions).indexOf(access);
+        String internet = android.Manifest.permission.INTERNET;
+        int inet = Arrays.asList(pkg.requestedPermissions).indexOf(internet);
         if (at < 0 || (pkg.requestedPermissionsFlags[at] & PackageInfo.REQUESTED_PERMISSION_GRANTED) == 0
                 || checkSelfPermission(access) != PackageManager.PERMISSION_GRANTED
                 || getPackageManager().checkPermission(access, name) != PackageManager.PERMISSION_GRANTED
                 || getPackageManager().checkPermission(access, name + ".other") != PackageManager.PERMISSION_DENIED
-                || checkSelfPermission(android.Manifest.permission.INTERNET) != PackageManager.PERMISSION_DENIED)
+                || inet < 0 || (pkg.requestedPermissionsFlags[inet] & PackageInfo.REQUESTED_PERMISSION_GRANTED) == 0
+                || checkSelfPermission(internet) != PackageManager.PERMISSION_GRANTED
+                || getPackageManager().checkPermission(internet, name) != PackageManager.PERMISSION_GRANTED
+                || getPackageManager().checkPermission(internet, name + ".other") != PackageManager.PERMISSION_DENIED)
             throw new IllegalStateException("Unexpected network permission boundary");
 
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);

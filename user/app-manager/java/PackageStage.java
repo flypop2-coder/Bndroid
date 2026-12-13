@@ -296,7 +296,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(19);
+            data.writeInt(20);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -376,6 +376,7 @@ public final class PackageStage {
                     + " package=" + pkg.packageName + " sha256=" + spec.getProperty("sha256")
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
                     + " network_state=" + (catalog.networkState ? 1 : 0)
+                    + " loopback=" + (catalog.loopback ? 1 : 0)
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)

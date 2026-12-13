@@ -55,6 +55,8 @@ pub(super) struct Transfer {
     send: bool,
     packet: bool,
     flags: u64,
+    #[cfg(feature = "apk-runtime")]
+    source: Option<(u64, u64)>,
     segments: Vec<Segment>,
     bytes: Vec<u8>,
 }
@@ -72,6 +74,11 @@ impl Transfer {
                 return Err(88);
             }
             if r[4] != 0 || r[5] != 0 {
+                #[cfg(feature = "apk-runtime")]
+                if kind != LocalKind::Tcp || (send && r[4] != 0) {
+                    return Err(95);
+                }
+                #[cfg(not(feature = "apk-runtime"))]
                 return Err(95);
             }
             flags = r[3];
@@ -134,6 +141,8 @@ impl Transfer {
             send,
             packet,
             flags,
+            #[cfg(feature = "apk-runtime")]
+            source: (r[8] == 207 && r[4] != 0).then_some((r[4], r[5])),
             segments,
             bytes,
         })
@@ -179,6 +188,10 @@ impl Transfer {
         let Some(size) = poll::with(|hub| hub.peek_local(id, &mut self.bytes))? else {
             return Ok(None);
         };
+        #[cfg(feature = "apk-runtime")]
+        if let Some((address, length)) = self.source {
+            super::inet::write_name(id, true, address, length)?;
+        }
         let amount = size.min(self.bytes.len());
         let mut offset = 0;
         for s in &self.segments {
@@ -200,6 +213,23 @@ impl Transfer {
     }
 }
 
+#[cfg_attr(feature = "art-runtime", inline(never))]
+pub(super) fn timeout(file: &FileRef, send: bool) -> Result<Option<u64>, i64> {
+    let [sec, us] = file.socket_timeout(send)?;
+    if sec == 0 && us == 0 {
+        Ok(None)
+    } else {
+        linux_sync::deadline(
+            sec,
+            us * 1000,
+            crate::arch::aarch64::timer::frequency_hz(),
+            crate::arch::aarch64::timer::counter_value(),
+            false,
+        )
+        .map(Some)
+    }
+}
+
 pub(super) fn transfer(
     frame: *mut TrapFrame,
     r: &[u64; 31],
@@ -214,18 +244,7 @@ pub(super) fn transfer(
         } else if kind == LocalKind::Pipe {
             None
         } else {
-            let [sec, us] = file.socket_timeout(op.send)?;
-            if sec == 0 && us == 0 {
-                None
-            } else {
-                Some(linux_sync::deadline(
-                    sec,
-                    us * 1000,
-                    crate::arch::aarch64::timer::frequency_hz(),
-                    crate::arch::aarch64::timer::counter_value(),
-                    false,
-                )?)
-            }
+            timeout(&file, op.send)?
         };
         Ok(Call {
             file: Some(file),

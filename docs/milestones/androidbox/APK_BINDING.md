@@ -263,7 +263,7 @@ Preview exposes single-touch, basic pointing and portrait screens. No
 additional hardware is advertised for application-only launches. Up to
 128 permission descriptions come from requested declarations in the
 frozen framework-res manifest and the app's own namespaced definitions.
-ACCESS_NETWORK_STATE, WAKE_LOCK, READ_SYNC_SETTINGS and READ_SYNC_STATS
+ACCESS_NETWORK_STATE, INTERNET, WAKE_LOCK, READ_SYNC_SETTINGS and READ_SYNC_STATS
 are grantable. Each requires a manifest request and a normal permission
 definition in the platform catalog. These grants apply to the admitted app on the default device.
 The profile has no grant UI or camera service. The platform Activity posts
@@ -299,13 +299,13 @@ permission checks. The offline report rechecks those records.
 
 The launcher uses QEMU with no network adapter. A granted application
 can query ConnectivityManager and see the actual disconnected state.
-There are no active networks, interfaces, routes or proxies. TrafficStats
-reports zero bytes and packets for the current UID and the session.
+There are no active networks, external interfaces, routes or proxies.
+TrafficStats counts no external traffic and excludes local streams.
 The app may register up to 16 simultaneous default network callbacks.
 Each listener retains its Binder identities and an Android NetworkRequest
 with a fresh request ID. An exact release drops only the corresponding
 entry. All entries expire on process teardown. There is no transition
-to connected, no active network request or socket access.
+to connected, active network request or external socket route.
 
 The Counter checks a declared normal permission, queries current and
 legacy network APIs and registers and releases two callbacks. The Notes
@@ -318,6 +318,49 @@ no mutation, monitoring or operation-history APIs.
 The build checks Binder methods, signatures and transaction numbers in
 the frozen framework.jar and both connectivity libraries. Their digests
 are checked again when constructing the guest and reviewing captures.
+
+## Process-private loopback
+
+An application declaring the normal INTERNET permission can use
+[stream sockets](../../../kernel/src/linux_poll/local/inet.rs)
+between its own threads. The package parser consults the platform
+permission definition and the installed manifest. The application
+manager passes its decision once using the private
+`SET_APP_LOOPBACK` prctl after authenticating the attached ActivityThread
+and its Looper. Only the manager profile can do this for the application
+profile. Each decision lives in the target process's file table. A fresh
+process has no grant until its own binding. Access to network status
+uses ACCESS_NETWORK_STATE independently.
+
+The supported endpoints are 127.0.0.1, ::1 and the IPv4-mapped form
+of 127.0.0.1. An unspecified local bind still accepts only loopback
+connections. Other destinations fail before any external I/O. Server
+lookup requires the exact same process generation. Binder cannot
+transfer these descriptors to another process. The kernel has no DNS
+resolver, UDP endpoint, packet path, host forwarding or external
+network adapter in this profile.
+
+The [syscall adapter](../../../kernel/src/scheduler/linux_threads/io/inet.rs)
+handles local bind, listen, connect, accept, accept4, local and peer
+addresses, half-close, timeouts, FIONREAD and poll/epoll readiness.
+Each endpoint uses a 16 KiB receive queue. Listeners own up to 16
+pending endpoints. Closing the listener discards its pending queue
+and preserves already accepted streams. A process reserves one local
+port per bind across both address families. Privileged ports are
+unavailable. A successful connection completes synchronously, including
+on nonblocking descriptors. Full backlogs return connection refused.
+SO_REUSEADDR, TCP_NODELAY and SO_KEEPALIVE retain option values.
+There is no TIME_WAIT, retransmission, keepalive traffic or Nagle delay
+on this in-memory transport.
+
+The [Counter check](../../../fixtures/art-runtime/app/LoopbackCheck.java)
+uses java.net on worker threads for IPv4 and IPv6. Each client sends
+41 and closes its write side. The server observes EOF, replies with
+42, and ends the stream. An attempted connection to a documentation
+address must return ENETUNREACH. Notebook has no INTERNET declaration
+and must receive EACCES at socket creation. The local report checks
+the manager decision, attached application PID, accepted connection
+counts, and all poll resource closures.
 
 ## Session power and time
 

@@ -396,7 +396,11 @@ def poll_closed(poll):
         return False
     opened = int(poll["eventfds"]) + int(poll["epolls"]) + int(poll.get("external", 0)) + int(poll.get("timers", 0))
     watches = int(poll.get("inotify", 0))
-    return watches >= 0 and int(poll["closed"]) == opened + local + watches
+    tcp = int(poll.get("tcp", 0))
+    accepts = int(poll.get("accepts", 0))
+    connects = int(poll.get("connects", 0))
+    return (watches >= 0 and 0 <= accepts <= connects <= tcp
+            and int(poll["closed"]) == opened + local + watches + tcp)
 
 
 def apk_thread_pool(text, created, required=False):

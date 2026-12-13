@@ -204,6 +204,39 @@ def broadcast_proof(text, pid, pending=False, peers=False, manifest=False):
             < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
 
 
+def loopback_proof(text, stage, pid, package):
+    rows = [line for line in text.splitlines() if line.startswith("LINUX_APK_LOOPBACK ")]
+    enabled = stage.get("loopback")
+    counter = package.get("counter_demo") and int(package["version"]) >= 26
+    notes = package.get("notes_demo") and int(package["version"]) >= 7
+    if "loopback_policy" not in package:
+        return not rows and enabled is None and not counter and not notes
+    app = str(int(pid) & 0xffffffff)
+    marker = f"LINUX_APK_LOOPBACK pid={app} allowed={enabled}"
+    if (package["loopback_policy"] != 1 or enabled not in ("0", "1") or rows != [marker]
+            or not 0 <= text.find("ACTIVITY_THREAD_LOOPER_OK ") < text.find(marker) < text.find("APK_BIND_SENT ")):
+        return False
+    poll = parse_marker(text, "LINUX_POLL_OK")
+    if not poll or not all(poll.get(key, "").isdigit() for key in ("tcp", "accepts", "connects")):
+        return False
+    if enabled == "0" and any(poll[key] != "0" for key in ("tcp", "connects", "accepts")):
+        return False
+    if counter and enabled != "1" or notes and enabled != "0":
+        return False
+    if package.get("screen") != "capture":
+        return True
+    if counter:
+        success = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+                   "message=COUNTER_LOOPBACK_OK ipv4=1 ipv6=1 eof=2 reply=42 external=0")
+        return (int(poll["tcp"]) >= 7 and int(poll["connects"]) >= 2 and int(poll["accepts"]) >= 2
+                and [s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_LOOPBACK_" in s] == [success]
+                and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(success) < text.find("APK_SCREEN_CLOSED "))
+    if notes:
+        denied = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-notes message=NOTE_LOOPBACK_DENIED"
+        return text.splitlines().count(denied) == 1
+    return True
+
+
 def pipe_proof(text, pid):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_PIPE_OK bytes=6 eof=1 poll=1 error=1 duplex=1")
@@ -361,7 +394,8 @@ def catalog_proof(text, package, *, before_frame=False):
 
     stage = log(0, "bndroid-package", "PACKAGE_STAGE_OK")
     if (stage.get("signers") != package["signer_sha256"] or stage.get("uid") != "1003"
-            or stage.get("sha256") != package["sha256"] or not split_proof(stage, package)):
+            or stage.get("sha256") != package["sha256"] or not split_proof(stage, package)
+            or not loopback_proof(text, stage, entries[1][0], package)):
         return False
     if any(stage.get(key) != package.get(key) for key in ("timezone", "locale")):
         return False

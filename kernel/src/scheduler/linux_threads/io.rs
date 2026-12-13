@@ -1,5 +1,7 @@
 //! Blocking eventfd/epoll calls retain the original open file. Timer wakeups
 //! inspect readiness only; user copies and consumption run on the owner's stack.
+#[cfg(feature = "apk-runtime")]
+mod inet;
 mod local;
 use super::*;
 use alloc::vec::Vec;
@@ -15,6 +17,10 @@ struct Segment {
 }
 enum Operation {
     Transfer(local::Transfer),
+    #[cfg(feature = "apk-runtime")]
+    Accept {
+        flags: u64,
+    },
     #[cfg(feature = "apk-runtime")]
     Inotify {
         address: u64,
@@ -75,6 +81,17 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         #[cfg(feature = "art-runtime")]
         86 | 87 => timer_control(r),
         59 | 199 => local::pair(r),
+        #[cfg(feature = "apk-runtime")]
+        198 if matches!(r[0], 2 | 10) => inet::socket(r),
+        #[cfg(feature = "apk-runtime")]
+        200..=205 | 242 => match file(r[0]) {
+            Err(err) => Err(err),
+            Ok(f) if !f.is_tcp() && r[8] == 203 => return None,
+            Ok(f) if f.is_tcp() && matches!(r[8], 202 | 242) => {
+                return Some(inet::accept(frame, r, f));
+            }
+            Ok(f) => inet::control(f, r),
+        },
         29 if r[1] == 0x541b => {
             let f = file(r[0]).ok()?;
             #[cfg(feature = "apk-runtime")]
@@ -546,6 +563,10 @@ fn ready(call: &Call) -> Result<bool, i64> {
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { .. } => poll::with(|h| h.can_read(id)),
         Operation::Read(_) => poll::with(|h| h.can_read(id)),
+        #[cfg(feature = "apk-runtime")]
+        Operation::Accept { .. } => {
+            poll::with(|h| h.tcp_pending(id).map(|pending| pending.is_some()))
+        }
         Operation::Transfer(op) => op.ready(id),
         Operation::Write(value) => poll::with(|h| h.can_write(id, *value)),
         Operation::Poll { .. } | Operation::PollFds { .. } => unreachable!(),
@@ -623,6 +644,14 @@ fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     match &mut call.operation {
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { address, count } => read_inotify(id, *address, *count),
+        #[cfg(feature = "apk-runtime")]
+        Operation::Accept { flags } => inet::accept_ready(
+            call.file.as_ref().unwrap(),
+            *flags,
+            call.args[1],
+            call.args[2],
+            call.deadline,
+        ),
         Operation::Transfer(op) => op.attempt(id, call.deadline),
         Operation::PollFds { .. } => unreachable!(),
         Operation::Read(parts) => {
@@ -771,7 +800,7 @@ pub(super) fn evidence() {
     assert!((0..CONTEXT_COUNT).all(|c| slot(c).is_none()));
     let s = poll::with(|h| h.stats());
     crate::kprintln!(
-        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={} inotify={} watch_adds={} watch_reads={}",
+        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={} inotify={} watch_adds={} watch_reads={} tcp={} connects={} accepts={}",
         s.eventfds,
         s.epolls,
         s.closed,
@@ -793,7 +822,10 @@ pub(super) fn evidence() {
         s.local_writes,
         s.inotify,
         s.watch_adds,
-        s.watch_reads
+        s.watch_reads,
+        s.tcp,
+        s.connects,
+        s.accepts
     );
     assert_eq!((s.live, s.watches), (0, 0));
 }

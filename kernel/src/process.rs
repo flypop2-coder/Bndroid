@@ -2650,6 +2650,32 @@ pub fn linux_current_credentials() -> bndroid_kernel::linux_launch::Credentials 
         .linux_credentials
 }
 
+#[cfg(feature = "apk-runtime")]
+pub fn set_app_loopback(pid: u64, value: u64) -> Result<u64, i64> {
+    assert!(crate::arch::aarch64::irq_is_masked());
+    let caller = (
+        linux_security_profile(None).ok_or(1)?,
+        linux_current_credentials(),
+    );
+    if caller.0 != 1 {
+        return Err(1);
+    }
+    let pid = u32::try_from(pid).map_err(|_| 22)?;
+    let target = slots_mut()
+        .iter_mut()
+        .filter_map(|s| s.process.as_deref_mut())
+        .find(|p| p.image_id == UserImageId::LinuxApp && p.id.raw() as u32 == pid)
+        .ok_or(3)?;
+    bndroid_kernel::linux_apk::authorize_loopback(
+        caller,
+        (target.linux_profile, target.linux_credentials),
+        &mut target.linux_files.loopback,
+        value,
+    )?;
+    crate::kprintln!("LINUX_APK_LOOPBACK pid={} allowed={}", pid, value);
+    Ok(0)
+}
+
 #[cfg(feature = "linux-launch-runtime")]
 pub fn linux_security_profile(pid: Option<u32>) -> Option<usize> {
     assert!(crate::arch::aarch64::irq_is_masked());

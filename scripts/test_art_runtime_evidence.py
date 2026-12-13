@@ -20,6 +20,39 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_loopback_requires_matching_manager_decision_and_live_app_work(self):
+        from android_catalog import loopback_proof
+        from art_runtime_evidence import poll_closed
+        package = dict(loopback_policy=1, counter_demo=True, version=26, screen="capture")
+        stage = dict(loopback="1")
+        text = ("ACTIVITY_THREAD_LOOPER_OK pid=7\nLINUX_APK_LOOPBACK pid=7 allowed=1\n"
+                "APK_BIND_SENT pid=7\nAPK_ACTIVITY_SENT pid=7\n"
+                "ANDROID_LOG pid=4294967303 buffer=0 priority=4 tag=bndroid-counter "
+                "message=COUNTER_LOOPBACK_OK ipv4=1 ipv6=1 eof=2 reply=42 external=0\n"
+                "APK_SCREEN_CLOSED pid=7\nLINUX_POLL_OK tcp=7 connects=2 accepts=2\n")
+        self.assertTrue(loopback_proof(text, stage, "4294967303", package))
+        for old, new in (("tcp=7", "tcp=6"), ("connects=2", "connects=1"), ("accepts=2", "accepts=1"),
+                         ("allowed=1", "allowed=0"), ("pid=7 allowed", "pid=8 allowed"),
+                         ("external=0", "external=1"), ("pid=4294967303", "pid=7")):
+            self.assertFalse(loopback_proof(text.replace(old, new), stage, "4294967303", package))
+        self.assertFalse(loopback_proof(text, {}, "4294967303", package))
+        self.assertFalse(loopback_proof(text, stage, "4294967303", dict(package, loopback_policy=0)))
+        poll = dict(live="0", watches="0", eventfds="1", epolls="2", tcp="7",
+                    connects="2", accepts="2", closed="10")
+        self.assertTrue(poll_closed(poll))
+        self.assertFalse(poll_closed(dict(poll, accepts="3")))
+        self.assertFalse(poll_closed(dict(poll, closed="9")))
+
+    def test_no_stream_permission_means_no_endpoints(self):
+        from android_catalog import loopback_proof
+        notes = dict(loopback_policy=1, notes_demo=True, version=7, screen="capture")
+        text = ("ACTIVITY_THREAD_LOOPER_OK pid=7\nLINUX_APK_LOOPBACK pid=7 allowed=0\n"
+                "APK_BIND_SENT pid=7\nANDROID_LOG pid=7 buffer=0 priority=4 "
+                "tag=bndroid-notes message=NOTE_LOOPBACK_DENIED\nLINUX_POLL_OK tcp=0 connects=0 accepts=0\n")
+        self.assertTrue(loopback_proof(text, dict(loopback="0"), "7", notes))
+        self.assertFalse(loopback_proof(text.replace("tcp=0", "tcp=1"), dict(loopback="0"), "7", notes))
+        self.assertFalse(loopback_proof(text.replace("DENIED", "PASSED"), dict(loopback="0"), "7", notes))
+
     def test_local_broadcast_requires_exact_matching_callbacks(self):
         from android_catalog import broadcast_proof
         log = ("APK_ACTIVITY_SENT pid=4\n"

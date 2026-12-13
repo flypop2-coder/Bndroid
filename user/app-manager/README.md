@@ -85,7 +85,7 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 19 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 20 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -145,6 +145,12 @@ may discover them, subject to its manifest grant for network state.
 The catalog holds a Framework-encoded default request template when the
 app has that grant. Each listener uses a distinct ID. Release compares
 the full flat request before dropping the retained Binder objects.
+
+The package stage sends a separate decision for the normal INTERNET
+permission. After verifying the Looper callback the manager issues
+one [process-local socket decision](../../docs/milestones/androidbox/APK_BINDING.md#process-private-loopback)
+before `bindApplication`. This permits an application's own threads
+to exchange streams without creating an external route.
 
 The session exposes its own process identity, a singleton running process
 list, no prior exits and up to 64 manifest ServiceInfo records. No Android

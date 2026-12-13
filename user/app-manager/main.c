@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
 
@@ -201,7 +202,11 @@ static binder_status_t callback(AIBinder *binder, transaction_code_t code, const
            " callback_pid=%u original_handler=1\n",
            state[1], uid, profile, state[4], pid);
     if (m->pkg.name) {
+        // Only this manager can set the one-shot decision on this attached
+        // process. The kernel limits it to in-process loopback streams.
+        const int set_app_loopback = 0x424e4c50;
         if (bndroid_app_begin_bind(m->sequence, (uintptr_t)m->application) != 0 ||
+            prctl(set_app_loopback, (unsigned long)state[1], (unsigned long)m->pkg.catalog.loopback, 0UL, 0UL) ||
             package_bind(&m->pkg, m->application, m->elapsed, m->uptime) != STATUS_OK) {
             m->failed = true;
             return STATUS_FAILED_TRANSACTION;

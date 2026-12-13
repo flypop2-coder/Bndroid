@@ -11,13 +11,15 @@ pub struct FileTransfer {
 }
 impl FileTransfer {
     pub fn new(offset: usize, file: FileRef) -> Result<Self, i64> {
-        // Data-volume descriptors are scoped to their owning app. Sending
+        // Data, watch and loopback descriptors belong to one app. Sending
         // one outside that process would bypass its lifetime and accounting.
         #[cfg(feature = "apk-runtime")]
-        if matches!(
-            file.target(),
-            crate::linux_fd::Target::Private { .. } | crate::linux_fd::Target::Inotify
-        ) {
+        if file.is_tcp()
+            || matches!(
+                file.target(),
+                crate::linux_fd::Target::Private { .. } | crate::linux_fd::Target::Inotify
+            )
+        {
             return Err(95);
         }
         if file.binder().is_some() {

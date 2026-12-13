@@ -366,7 +366,8 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
     if (!take_item(in, &c->storage) || !take_item(in, &c->volume) || !take_item(in, &c->battery) ||
         !take_filter(&c->broadcast[0], in) || !take_filter(&c->broadcast[1], in) ||
         !take_item(in, &c->empty_accounts) || !OK(AParcel_readBool(in, &c->sync_settings)) ||
-        !OK(AParcel_readBool(in, &c->sync_stats)) || !take_components(c, in) ||
+        !OK(AParcel_readBool(in, &c->sync_stats)) || !OK(AParcel_readBool(in, &c->loopback)) ||
+        !take_components(c, in) ||
         !take_widgets(c, in, screen) || !OK(AParcel_readBool(in, &c->wake_lock)) ||
         !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen) ||
         !take_receivers(c, in, screen))
@@ -559,7 +560,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 19 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 20 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -1159,6 +1160,7 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
 
 static bool granted(const struct package *pkg, const char *permission) {
     return (pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE")) ||
+           (pkg->catalog.loopback && !strcmp(permission, "android.permission.INTERNET")) ||
            (pkg->catalog.wake_lock && !strcmp(permission, "android.permission.WAKE_LOCK")) ||
            (pkg->catalog.sync_settings && !strcmp(permission, "android.permission.READ_SYNC_SETTINGS")) ||
            (pkg->catalog.sync_stats && !strcmp(permission, "android.permission.READ_SYNC_STATS"));
