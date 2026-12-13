@@ -16,6 +16,7 @@ class ContractTests(unittest.TestCase):
             source += [f"Class #0\nClass descriptor : '{owner}'\n", f"name : '{name}'\n", f"type : '{signature}'\n"]
         self.assertEqual(module.extract(source), dict(zip(module.WANTED.values(), range(1, len(module.WANTED) + 1))))
         for bad in (source + source, source[:-1], [s.replace("value : 1", "value : 0") for s in source],
+                    [s.replace("getUriPermissions", "getLegacyUriPermissions") for s in source],
                     [s.replace("Landroid/net/Network;", "Landroid/net/NetworkInfo;") for s in source],
                     [s.replace("Landroid/app/IApplicationThread;J", "Landroid/app/IApplicationThread;I") for s in source]):
             with self.assertRaises(ValueError):

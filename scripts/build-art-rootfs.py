@@ -57,7 +57,7 @@ def service_profiles(mode, package=None):
             for service in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
                             "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut",
                             "mount", "batterystats", "batteryproperties", "account", "crossprofileapps",
-                            "restrictions", "uimode", "appwidget", "role", "textservices"):
+                            "restrictions", "uimode", "appwidget", "role", "textservices", "uri_grants"):
                 context = f"u:object_r:{service}_service:s0"
                 profiles[1]["service_grants"].append((3, context))
                 profiles[2]["service_grants"].append((2, context))

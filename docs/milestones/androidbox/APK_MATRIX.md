@@ -135,6 +135,40 @@ Both workflows use the [local input bridge](../../../user/app-manager/preview/Wi
 on the pinned Android 16 framework. These results do not cover externally
 installed IMEs, custom editors on other threads or other Android releases.
 
+## Local Android sharing
+
+The [share sheet](APK_PREVIEW.md#share-from-an-app) accepts implicit
+Android send requests from a foreground app. The automated commands below
+confirm the export. Run them with public test content and a fresh directory.
+
+```sh
+work="$(mktemp -d)"
+./Bndroid.command --demo notes --locale ko-KR --share-text 'Bndroid 你好 日本語 한글' \
+  --capture --share-out "$work" --share-action share
+printf '%s' 'Bndroid 你好 日本語 한글' | cmp - "$work"/*.txt
+
+./Bndroid.command --apk /path/to/gallery-52-foss-arm64-v8a-release.apk \
+  --open-file docs/assets/bndroid-mobile-ui-home.png --temporary-media \
+  --locale zh-CN --capture --settle 26 --share-out "$work" --share-action bottom_share
+cmp docs/assets/bndroid-mobile-ui-home.png "$work"/*.png
+```
+
+<p>
+  <img width="29%" src="../../assets/bndroid-share-text.png" alt="Korean share sheet with multilingual plain text">
+  <img width="29%" src="../../assets/bndroid-share-confirmed.png" alt="Copy confirmed and file queued before shutdown">
+  <img width="29%" src="../../assets/bndroid-share-gallery.png" alt="Chinese share sheet in the original Fossify photo viewer">
+</p>
+
+In `check.Y1GRQi` the Korean notebook shared its 31-byte draft, copied
+the same string through Android's clipboard service, queued UTF-8 export
+and dismissed the sheet. All four taps had distinct guest frame receipts.
+In `check.dsNMPu` the original Fossify build identified below queried
+persisted URI permissions twice. Its Android chooser shared the read-only
+content URI. The exported PNG matched all 129,974 input bytes, with
+SHA-256 `8e9bff2e2ff5961a5dcd4e817ed902d36bcf7470333188bfba65c9bc7034743d`.
+Both runs used new temporary volumes. The screenshots show session-local
+operations. The host writes the file only after a verified exit.
+
 ## Read-only PNG and task restoration
 
 [Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)

@@ -297,6 +297,9 @@ for interface, methods in {
         "canInteractAcrossProfiles": ("CROSS_ALLOWED", "(Ljava/lang/String;)Z"),
         "canRequestInteractAcrossProfiles": ("CROSS_REQUEST", "(Ljava/lang/String;)Z"),
     },
+    "android/app/IUriGrantsManager": {
+        "getUriPermissions": ("URI_PERMISSIONS", "(Ljava/lang/String;ZZ)Landroid/content/pm/ParceledListSlice;"),
+    },
     "android/content/IContentService": {
         "getMasterSyncAutomatically": ("CONTENT_MASTER_SYNC", "()Z"),
         "getMasterSyncAutomaticallyAsUser": ("CONTENT_MASTER_USER", "(I)Z"),

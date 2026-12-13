@@ -37,7 +37,9 @@ public final class Preview extends Instrumentation implements Application.Activi
     private final Handler handler = new Handler(Looper.getMainLooper());
     private IBinder grant;
     private IBinder surface;
-    private Activity current, rootActivity;
+    private volatile Activity current;
+    private Activity rootActivity;
+    private ShareSheet share;
     private static final class Stopped {
         final Activity activity;
         final SoftwareWindow window;
@@ -75,6 +77,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (options.getBoolean("gestures")) shell = new PhoneShell(language);
         entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
+        share = new ShareSheet(language, options, handler);
+        ShareIntents.install(getTargetContext(), options, () -> current, handler, share);
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("document")) LocalDocument.install(getTargetContext(), options);
         if (options.containsKey("contacts"))
@@ -256,6 +260,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             toasts.draw(canvas, width, height);
             if (includeShell && shell != null)
                 shell.overlay(canvas, bitmap.getPixel(width / 2, height - 25));
+            if (includeShell) share.draw(canvas);
             return true;
         } finally {
             canvas.setBitmap(null);
@@ -290,6 +295,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 Log.i(TAG, "PREVIEW_" + role + "_FRAME seq=" + sequence);
             }
             if (flow != null) flow.presented(root, sequence, panels.hasVisiblePanel());
+            share.presented(sequence);
             panels.presented(sequence);
             toasts.presented(grant, sequence);
             switching = reusing = false;
@@ -362,6 +368,10 @@ public final class Preview extends Instrumentation implements Application.Activi
                     if (scan == 1 && value == 1) unpark(false);
                     return true;
                 }
+                if (share.visible()) {
+                    if (scan == 1 && value == 1) share.dismiss();
+                    return true;
+                }
                 if (shell != null && shell.shadeOpen() && scan != 1) return true;
                 if (scan == 1) {
                     // No predictive animation on the software display. Esc
@@ -377,6 +387,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             int x = reply.readInt(), y = reply.readInt();
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
+            if (share.touch(action, x, y)) return true;
             if (shell != null) {
                 int decision = shell.touch(parkedTask, action, x, y);
                 if (decision == PhoneShell.PARK) {
@@ -453,7 +464,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (current == null || current.isFinishing()) return;
             boolean overlayChanged = toasts.poll(grant);
             boolean panelChanged = panels.invalidated();
-            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || window.invalidated())
+            if (switching || pendingInput || overlayChanged || panelChanged || editorChanged || share.changed() || window.invalidated())
                 draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
@@ -525,6 +536,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         try {
             keyboard.close();
             if (window != null) window.keyboardInset(false, 0, width, height);
+            share.pause(activity);
             panels.pause(activity);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Panel pause failed", error);

@@ -478,7 +478,7 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 15)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 16)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
@@ -601,6 +601,9 @@ def inspect(folder, *, pending_summary=None):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if package.get("share_action"):
+                from android_share import screens
+                required.update(screens(folder))
             if package.get("gestures"):
                 from android_gestures import NAMES, proof as gesture_proof, screens
                 from android_preview import capture_pixels as gesture_pixels
@@ -717,7 +720,7 @@ def inspect(folder, *, pending_summary=None):
             if (not re.fullmatch("[0-9a-f]{64}", sources.get(source, ""))
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
-    app_files = tcp = None
+    app_files = tcp = share = None
     if status == "framework-apk-passed":
         from android_tcp import proof as tcp_proof
         tcp = tcp_proof(text, package, summary.get("tcp_host"))
@@ -739,12 +742,20 @@ def inspect(folder, *, pending_summary=None):
                 checks.append("multiple TCP services")
         from android_checkpoint import proof as checkpoint_proof
         app_files = checkpoint_proof(text, package, summary)
-        if app_files:
+        if "share_out" in package or "share_action" in package:
+            from android_share import proof as share_proof
+            share = share_proof(text, package, app_files)
+            if share:
+                checks.append("share-export")
+                if package.get("share_action") and share["kind"] == "text":
+                    checks.append("share-copy")
+        elif app_files:
             checks.append("app-files")
     elif "app_files" in summary:
         raise ValueError("failed session cannot commit files")
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
+                share_out=package.get("share_out"), share=share, share_action=package.get("share_action"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 gestures=package.get("gestures"), entry_intent=package.get("entry_intent"), document=package.get("document"),
                 media_grants=package.get("media_grants"),

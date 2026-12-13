@@ -40,4 +40,5 @@
     <string name="matches">Matches · %1$d · Newest first</string>
     <string name="result_number">Version %1$d</string>
     <string name="blank">(Blank)</string>
+    <string name="share">Share</string>
 </resources>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.notes" android:versionCode="14" android:versionName="14.0">
+    package="org.bndroid.notes" android:versionCode="15" android:versionName="15.0">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
     <application android:label="@string/app_name" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">

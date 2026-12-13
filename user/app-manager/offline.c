@@ -354,6 +354,22 @@ static binder_status_t empty_slice(AParcel *out) {
     return AParcel_writeInt32(out, 0);
 }
 
+// The snapshot belongs to a process-local provider. It creates no incoming,
+// outgoing or persistable URI grants, even when the user saves an app profile.
+static binder_status_t uri_grants(const struct package *pkg, transaction_code_t code,
+                                  const AParcel *in, AParcel *out) {
+    if (code != URI_PERMISSIONS)
+        return STATUS_UNKNOWN_TRANSACTION;
+    if (!owner(in, pkg))
+        return platform_status(out, EX_SECURITY);
+    int32_t incoming, persisted;
+    if (!OK(AParcel_readInt32(in, &incoming)) || (incoming != 0 && incoming != 1) ||
+        !OK(AParcel_readInt32(in, &persisted)) || (persisted != 0 && persisted != 1) || !END(in))
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    printf("APK_URI_PERMISSIONS incoming=%d persisted=%d count=0\n", incoming, persisted);
+    return empty_slice(out);
+}
+
 // No launcher widget host or enabled provider registry is installed. The
 // framework also makes a background inheritance notification on construction.
 static binder_status_t widgets(const struct package *pkg, transaction_code_t code, const AParcel *in,
@@ -1085,6 +1101,9 @@ binder_status_t offline_query(struct offline_services *s, const struct package *
     } else if (binder == s->text) {
         name = "SPELL";
         result = text_services(code, in, out);
+    } else if (binder == s->uri_grants) {
+        name = "URI_GRANTS";
+        result = uri_grants(pkg, code, in, out);
     } else if (binder == s->widgets) {
         name = "WIDGET";
         result = widgets(pkg, code, in, out);
@@ -1154,6 +1173,8 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->roles);
     if (s->text)
         AIBinder_decStrong(s->text);
+    if (s->uri_grants)
+        AIBinder_decStrong(s->uri_grants);
     if (s->widgets)
         AIBinder_decStrong(s->widgets);
     if (s->mount)

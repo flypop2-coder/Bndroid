@@ -83,7 +83,7 @@ def index(rows, skipped):
             (row.get("app_files") or {}).get("slot"),
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
             json.dumps(row.get("entry_intent"), sort_keys=True), json.dumps(row.get("document"), sort_keys=True),
-            row.get("media_grants"), row.get("gestures"),
+            row.get("media_grants"), row.get("gestures"), row.get("share_out"), row.get("share_action"),
             (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
             (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
@@ -197,7 +197,9 @@ def element(row, latest):
             details += f" · 域名命中 {resolver['mapped']} 次 · 拒绝 {resolver['rejected']} 次"
         if roots := row.get("cacerts"):
             details += f" · 系统证书 {roots['count']} 张"
-    if state := row.get("app_files"):
+    if row.get("share_out"):
+        details += f" · 分享 {row['share']['bytes']} 字节" if row.get("share") else " · 未导出文件"
+    elif state := row.get("app_files"):
         details += f" · 本地存档 {state['slot'][:8]} · 已保存 {state['output']['generation']} 次"
     if row.get("temporary_contacts"):
         details += " · 临时通讯录"

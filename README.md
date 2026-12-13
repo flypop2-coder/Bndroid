@@ -112,6 +112,14 @@ Choose 19 to open a text file as a notebook draft, or 20 to
 [open a file in a trusted APK](docs/milestones/androidbox/APK_PREVIEW.md#open-a-read-only-file).
 The guest gets a read-only snapshot of the chosen file, up to 8 MiB.
 
+Choose **24** to [share a note](docs/milestones/androidbox/APK_PREVIEW.md#share-from-an-app).
+Select an existing folder, type some text, tap the share icon, then tap
+**Save to Mac**. Press F12 and wait for the terminal to confirm the export.
+The share sheet also lets you copy text within Android. For a trusted
+local APK, enable the same one-file export with `--share-out DIR`. This
+option uses a temporary volume and supports one file up to 6 MiB.
+The app and the share sheet run in the same process.
+
 The [APK guide](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)
 covers keyboard input, original SDK apps, capture and troubleshooting.
 See the [APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)

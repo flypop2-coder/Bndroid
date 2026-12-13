@@ -54,8 +54,12 @@ final class Flow {
     }
 
     static String digest(String value) {
+        return digest(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String digest(byte[] value) {
         try {
-            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(value);
             StringBuilder result = new StringBuilder(64);
             for (byte b : bytes) {
                 result.append(Character.forDigit((b >> 4) & 15, 16));

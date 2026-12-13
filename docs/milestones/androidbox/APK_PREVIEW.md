@@ -209,6 +209,55 @@ History groups requests by action and payload digest. A digest is
 not encryption. Commands, guest files, logs, images and optional local
 profiles may reveal the input. Use only non-sensitive examples.
 
+## Share from an app
+
+Use launcher option **24**, drop an existing output folder into the
+terminal and write a note. Tap the arrow in the top bar. **Copy in
+Android** puts plain text on this session's clipboard. **Save to Mac**
+queues the displayed content. Press F12 and wait for the terminal to
+print the new file's path. Closing the sheet after queuing leaves that
+export pending. To cancel before queuing, swipe down, press Esc or tap
+the dimmed area. Option 23 selects English, Simplified Chinese, Japanese
+or Korean. Without an output folder, the copy action still works.
+
+```sh
+folder="$(mktemp -d)"
+./Bndroid.command --demo notes --locale ja-JP --share-out "$folder"
+```
+
+With a trusted local APK, use `--apk /path/to/app.apk --share-out "$folder"`.
+The foreground Activity can launch an implicit `ACTION_SEND` directly or
+inside `ACTION_CHOOSER`. The local sheet accepts plain text up to 8,000
+UTF-16 code units or a single `content:` stream from a provider in the
+app process or the exact [document snapshot](#open-a-read-only-file).
+It reads the stream once and previews decodable images. The chooser
+does not contact other apps or grant an outside process access. Explicit
+recipients, multiple attachments, `file:` URIs and general cross-app
+routing are outside this implementation.
+
+An export session uses a fresh temporary disk. The host opens the chosen
+directory before boot. The guest receives a boolean and can queue one
+nonempty file up to 6 MiB, subject to free space in the 8 MiB volume.
+The host checks the completed Android lifecycle, sealed volume, exact
+slot, size and SHA-256 before writing. It chooses a new random filename,
+uses exclusive creation with mode `0600` and never opens the result in
+another application. Text is UTF-8. PNG and JPEG signatures select image
+extensions. Other streams receive `.bin`. There is no saved app profile.
+The export option cannot be combined with TCP forwarding, temporary
+contacts, a saved profile or a custom interaction script.
+
+Only enable this with trusted APKs. The sheet runs **inside the app
+process**, so enabling export gives that process the ability to supply
+a file. The confirmation UI and log entries are not a security boundary.
+Keep the directory private and avoid sensitive inputs. Captures include
+the preview, and logs contain sizes and hashes. The optional
+`--capture --share-action ID` mode taps the indicated first-screen
+control and confirms export automatically. It also copies plain text
+inside the guest. Use it only with an app and screen you have reviewed.
+
+The notebook is now version 15. Prior saved versions stay bound to
+their original APK. Use a fresh profile name when switching versions.
+
 ## Open a read-only file
 
 Choose 19 to open a UTF-8 text file in the notebook. Press Enter at

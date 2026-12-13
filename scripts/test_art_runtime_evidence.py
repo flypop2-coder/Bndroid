@@ -310,6 +310,9 @@ class EvidenceTests(unittest.TestCase):
         stage = cleanup.replace("reaped=5", "reaped=3") + "APK_SESSION_FAILED reason=package-stage uid=1003\n"
         flag = ("ANDROID_LOG pid=4 buffer=0 priority=6 tag=bndroid-package message=Package preparation failed "
                 "java.lang.IllegalStateException: Inconsistent feature flag test.key\n")
+        setup = "APK_SERVICE_SETUP_FAILED stage=package uid=1001\n"
+        self.assertEqual(apk_failure(setup + stage), "apk-service-setup")
+        self.assertEqual(apk_failure(setup.replace("1001", "10000") + stage), "apk-package-rejected")
         self.assertEqual(apk_failure(flag + stage), "apk-flag-storage")
         self.assertEqual(apk_failure(flag.replace("bndroid-package", "other") + stage), "apk-package-rejected")
         self.assertEqual(apk_failure(flag + stage.replace("live_pages=0", "live_pages=1")), "invalid-apk-failure")

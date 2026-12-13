@@ -40,6 +40,9 @@ def apk_failure(text):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-preview message=PREVIEW_EXCEPTION ", text, re.MULTILINE):
         return "apk-runtime-crash"
     if reason == "package-stage":
+        if (re.search(r"^APK_SERVICE_SETUP_FAILED stage=(?:package|activity) uid=1001$", text, re.MULTILINE)
+                and "APPLICATION_MANAGER_READY " not in text):
+            return "apk-service-setup"
         if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
                      r"message=Package preparation failed (?:android\.os\.flagging\.AconfigStorageReadException:|"
                      r"java\.lang\.IllegalStateException: (?:Invalid|Inconsistent|Incomplete) feature flag )",
@@ -729,9 +732,10 @@ def main():
     package = json.loads((artifacts / "rootfs.json").read_text())["package"] if mode == "framework-apk" else None
     from android_checkpoint import session
     name = os.environ.get("BNDROID_APK_PROFILE") if package else None
+    from android_share import destination
     try:
-        with session(package, name) as files:
-            return execute(artifacts, mode, timeout, package, files)
+        with session(package, name) as files, destination(package) as directory:
+            return execute(artifacts, mode, timeout, package, files, directory)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         if name is None:
             raise
@@ -739,7 +743,7 @@ def main():
         return 1
 
 
-def execute(artifacts, mode, timeout, package, files):
+def execute(artifacts, mode, timeout, package, files, share_directory=None):
     if not math.isfinite(timeout) or timeout <= 0:
         raise SystemExit("Timeout must be finite and positive")
     disk = artifacts / "storage.raw"
@@ -988,13 +992,23 @@ def execute(artifacts, mode, timeout, package, files):
             row = inspect(artifacts, pending_summary=summary)
             if not row or row.get("blocker") or row.get("app_files") != checkpoint:
                 raise ValueError("应用未通过启动和存档复核。")
-            files.commit()
+            if share_directory is not None:
+                from android_share import publish
+                share = row.get("share")
+                if share:
+                    output = publish(share_directory, files.shared_bytes(), share)
+                    print(f"已导出 {share['bytes']} 字节  {output}", flush=True)
+                else:
+                    print("本次会话没有确认导出，未保存文件。", flush=True)
+            else:
+                files.commit()
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
             print(f"无法提交应用存档，保留旧版本。{error}", file=sys.stderr)
             summary.pop("app_files", None)
             summary["status"] = status = "checkpoint-failed"
         else:
-            print(f"已保存应用文件，第 {checkpoint['output']['generation']} 次保存。{files.path}", flush=True)
+            if share_directory is None:
+                print(f"已保存应用文件，第 {checkpoint['output']['generation']} 次保存。{files.path}", flush=True)
     receipt.write_text(json.dumps(summary, indent=2) + "\n")
     print(f"ART_RUNTIME_RESULT status={status} evidence={artifacts}")
     for image in screenshots:

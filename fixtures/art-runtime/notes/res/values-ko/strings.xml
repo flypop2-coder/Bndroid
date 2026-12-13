@@ -40,4 +40,5 @@
     <string name="matches">%1$d개 일치 · 최신순</string>
     <string name="result_number">버전 %1$d</string>
     <string name="blank">(비어 있음)</string>
+    <string name="share">공유</string>
 </resources>

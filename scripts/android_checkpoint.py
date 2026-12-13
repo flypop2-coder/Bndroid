@@ -53,7 +53,7 @@ def seed(owner):
     return head + hashlib.sha256(head).digest()
 
 
-def validate(data, owner, package):
+def validate(data, owner, package, *, share=None):
     """Check the entire record without ever materializing a guest path on the host."""
     require(HEADER.size <= len(data) <= CAPACITY)
     magic, key, generation, count, size, digest = HEADER.unpack_from(data)
@@ -78,6 +78,8 @@ def validate(data, owner, package):
             require(path > previous and "\0" not in path and (not directory or n == 0))
             parent, _, leaf = path.rpartition("/")
             require(leaf not in ("", ".", "..") and ((path in roots and directory) or parent in dirs))
+            if share is not None and not directory and path == f"data/user/0/{package}/bndroid-share-out.bin":
+                share.append(data[at-n:at])
             previous = path
             if directory:
                 dirs.add(path)
@@ -150,6 +152,8 @@ class Session:
         self.result = None
 
     def read(self):
+        if self.path is None:
+            return seed(self.owner)
         try:
             fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
@@ -168,6 +172,8 @@ class Session:
         path = temporary / "volume.in"
         path.write_bytes(self.input)
         command.extend(["-fw_cfg", f"name=opt/bndroid/app-files,file={path}"])
+        if self.path is None:
+            return
         print(f"已载入应用存档，第 {self.before['generation']} 次保存，共 {self.before['entries']} 个条目。"
               if self.before["generation"] else "新建应用存档。", flush=True)
 
@@ -192,8 +198,15 @@ class Session:
         recorded(text, self.before, after)
         return dict(slot=self.owner.hex(), input=self.before, output=after)
 
+    def shared_bytes(self):
+        require(self.path is None and self.result is not None)
+        share = []
+        validate(self.result, self.owner, self.package, share=share)
+        require(len(share) == 1, "未找到已确认的分享文件。")
+        return share[0]
+
     def commit(self):
-        require(self.result is not None)
+        require(self.path is not None and self.result is not None)
         after = validate(self.result, self.owner, self.package)
         require(after["generation"] == self.before["generation"] + 1)
         require(self.read() == self.input, "存档已变化，保留原文件。")
@@ -213,6 +226,10 @@ class Session:
 
 @contextmanager
 def session(package, name):
+    if package and package.get("share_out"):
+        require(name is None and not package.get("tcp"), "导出需要独立的临时会话。")
+        yield Session(None, package["package"], identity(package, "share-out"))
+        return
     if name is None:
         yield None
         return

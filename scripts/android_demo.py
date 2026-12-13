@@ -164,6 +164,12 @@ def run(name, env, capture=False, apk=None, component=None):
     label = REVIEW_CASES[name][0] if name in REVIEW_CASES else labels.get(name, "本地 APK")
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     profile = env.get("BNDROID_APK_PROFILE")
+    if env.get("BNDROID_APK_SHARE_OUT"):
+        print("仅对可信应用启用导出。应用和分享面板在同一进程内，可向指定目录写入一个不超过 6 MiB 的新文件。")
+        if capture:
+            print("正在自动点击分享并确认保存。截图会记录分享内容。")
+        else:
+            print("在分享面板点「保存到 Mac」后按 F12 正常退出。请等待终端报告导出结果。")
     if profile:
         print(f"应用存档 · {profile}。仅正常退出并通过校验后保存，未加密。")
     if not capture:
@@ -212,6 +218,7 @@ def run(name, env, capture=False, apk=None, component=None):
         explanation = {
             "invalid-apk-boot-record": "内核收到的应用身份与安装包不一致。",
             "apk-flag-storage": "Android 系统开关未能通过核对。请检查本机 API 36.1 镜像与框架缓存是否匹配。",
+            "apk-service-setup": "系统服务注册失败，请检查应用管理器的服务权限和启动日志。",
             "apk-package-rejected": "Android 未接受此包的签名、组件或安装信息。",
             "apk-runtime-crash": "应用在 Android 中发生异常。",
             "invalid-thread-pool": "线程达到上限或回收记录异常，无法确认运行完整性。",
@@ -243,6 +250,12 @@ def run(name, env, capture=False, apk=None, component=None):
         spec = json.loads((folder / "summary.json").read_text())["package"]
         if not state or state["slot"] != profile_identity(spec, profile).hex():
             raise ValueError("无法核对本次存档。")
+    if "BNDROID_APK_SHARE_OUT" in env:
+        row = inspect(folder)
+        if not row or not row.get("share_out") or capture and "share-export" not in row["checks"]:
+            raise ValueError("无法核实分享导出结果。")
+        if capture:
+            print(f"查看分享面板  {(folder / 'share.png').as_uri()}")
     if "BNDROID_APK_ENTRY" in env:
         from android_entry import receipt
         expected = receipt(env["BNDROID_APK_ENTRY"])
@@ -264,7 +277,7 @@ def run(name, env, capture=False, apk=None, component=None):
             if "contact-card" not in row["checks"]:
                 raise ValueError("未能确认联系人详情。")
             print("已确认原版通讯录读取临时名片并显示详情。")
-        if capture and name == "notes" and not profile:
+        if capture and name == "notes" and not profile and "BNDROID_APK_SHARE_OUT" not in env:
             from android_entry import notes_plan
             from android_flow import identity
             plan = notes_plan(dict(package=row["package"], launcher=row["component"], sha256=row["sha256"]),
@@ -298,7 +311,7 @@ def run(name, env, capture=False, apk=None, component=None):
                     raise ValueError("未能核实全部指定的操作。")
                 result = folder / f"step_{len(plan['steps']):02d}.png"
                 print(f"逐步操作和文字核对已通过，查看最终画面  {result.as_uri()}")
-            else:
+            elif "BNDROID_APK_SHARE_OUT" not in env:
                 print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
@@ -379,7 +392,20 @@ def calculator(env, capture):
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
-           view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False):
+           view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
+           share_out=None, share_action=None):
+    if share_out is not None or share_action is not None:
+        from android_share import directory, validate_action
+        if (name not in ("apk", "notes") or share_out is None or profile is not None or tcp is not None
+                or temporary_contacts or vcard is not None or flow is not None):
+            raise ValueError("--share-out 需要独立的临时 APK 或随手记会话，不能同时使用存档、联网、通讯录或操作脚本。")
+        if capture != (share_action is not None):
+            raise ValueError("自动导出需要同时指定 --capture 和 --share-action 控件名。")
+        if share_action is not None:
+            validate_action(share_action)
+            if name == "notes" and (share_action != "share" or share_text is None):
+                raise ValueError("随手记自动导出需要 --share-action share 和 --share-text。")
+        share_out = directory(share_out)
     if temporary_media and (name != "apk" or open_file is None):
         raise ValueError("--temporary-media 需要本地 APK 和 --open-file。")
     if tcp is not None:
@@ -410,6 +436,11 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if share_out is not None:
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_SHARE_OUT"] = str(share_out)
+        if share_action:
+            env["BNDROID_APK_SHARE_ACTION"] = share_action
     if locale is not None:
         env["BNDROID_ANDROID_LOCALE"] = locale
     requests = [(kind, value) for kind, value in (("view", view), ("send", share_text), ("search", search))
@@ -634,6 +665,8 @@ Bndroid  ·  Android 应用快速上手
   命令行加 --profile work 可重复使用同名存档。存档位于 .bndroid/app-files/，不加密。
   仅相同签名和安装包可以读回，版本变化请使用新存档。通过 F12 正常退出后等待终端确认。
   选 2 和 4 仍然使用临时数据。临时通讯录无法与存档同时启用。
+  选 24，拖入已有文件夹，在随手记输入文字后点顶部的分享图标，再点「保存到 Mac」。
+  本地可信 APK 可加 --share-out 文件夹，单次最多导出一个 6 MiB 文件。按 F12 退出后查看结果。
   按 F12 退出会清理临时磁盘。截图和日志保留在 .bndroid/art-runtime/，请避免输入敏感内容。
   选 9 查看本机历史和未通过的原因。选 5 统一验收前三项，会依次启动三次虚拟机。
   要连同时钟、计算器、分账应用、临时名片和原版通讯录一起验收，在项目目录运行以下命令。
@@ -704,6 +737,10 @@ def menu():
             for i, title in enumerate(MENU_LABELS[language], 1):
                 print(f" {i:2}  {title}")
         print(" 23  Language  ·  简体中文  ·  日本語  ·  한국어")
+        print(" 24  " + {"zh-CN": "分享随手记      选择 Mac 导出目录，在应用内点分享",
+                        "en-US": "Share a note · Choose an export folder on Mac",
+                        "ja-JP": "メモを共有 · Mac の保存先を選択",
+                        "ko-KR": "메모 공유 · Mac에 저장할 폴더 선택"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
         if choice == "23":
@@ -717,8 +754,19 @@ def menu():
             continue
         if choice in ("0", "q", "Q"):
             return
+        if choice == "24":
+            try:
+                folder = input({"zh-CN": "拖入已有导出目录，直接回车取消",
+                                "en-US": "Drop an existing folder or press Enter to cancel",
+                                "ja-JP": "保存先フォルダをドロップ、空欄で中止",
+                                "ko-KR": "저장할 폴더를 드래그하거나 Enter로 취소"}[language] + " › ").strip()
+                if folder:
+                    launch("notes", interactive=True, locale=locale, share_out=dropped_path(folder))
+            except ERRORS as error:
+                print(error, file=sys.stderr)
+            continue
         if choice not in {str(i) for i in range(1, len(options) + 1)}:
-            print(f"0 – {len(options) + 1}")
+            print("0 – 24")
             continue
         try:
             name = options[int(choice) - 1]
@@ -757,6 +805,8 @@ def main():
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
     parser.add_argument("--tcp", action="append", metavar="HOST:PORT[=IP:PORT]",
                         help="为本地 APK 添加一个指定 TCP 服务，可重复使用，最多 16 个")
+    parser.add_argument("--share-out", metavar="DIR", help="允许可信应用通过分享面板导出一个文件到已有目录")
+    parser.add_argument("--share-action", metavar="ID", help="截图时自动点击指定分享控件并确认导出")
     parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
@@ -791,6 +841,8 @@ def main():
         parser.error("--vcard 需要 --apk 或 --demo contacts")
     if args.tcp is not None and not args.apk:
         parser.error("--tcp 需要 --apk")
+    if (args.share_out is not None or args.share_action is not None) and not (args.apk or args.demo == "notes"):
+        parser.error("--share-out 需要 --apk 或 --demo notes")
     if args.profile is not None and not (args.apk or args.demo):
         parser.error("--profile 需要 --apk 或 --demo")
     if args.temporary_contacts and not args.apk:
@@ -827,7 +879,8 @@ def main():
                    temporary_contacts=args.temporary_contacts, with_address=args.with_address,
                    with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
                    view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
-                   open_file=args.open_file, temporary_media=args.temporary_media)
+                   open_file=args.open_file, temporary_media=args.temporary_media,
+                   share_out=args.share_out, share_action=args.share_action)
         else:
             menu()
     except ERRORS as error:

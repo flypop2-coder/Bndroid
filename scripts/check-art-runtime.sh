@@ -67,7 +67,7 @@ elif [[ "$BNDROID_ART_MODE" == framework-bridge || "$BNDROID_ART_MODE" == framew
   USER_FEATURES+=,service-bridge-runtime
 elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   FEATURES+=,apk-runtime
-  if [[ -n "${BNDROID_APK_PROFILE:-}" ]]; then
+  if [[ -n "${BNDROID_APK_PROFILE:-}" || -n "${BNDROID_APK_SHARE_OUT:-}" ]]; then
     FEATURES+=,apk-checkpoint
   fi
   if [[ -n "${BNDROID_APK_TCP:-}" ]]; then

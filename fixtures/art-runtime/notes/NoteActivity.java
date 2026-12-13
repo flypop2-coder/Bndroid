@@ -93,6 +93,14 @@ public final class NoteActivity extends Activity {
         clear = findViewById(R.id.clear);
         restore = findViewById(R.id.restore);
         save = findViewById(R.id.save);
+        View share = findViewById(R.id.share);
+        share.setEnabled(false);
+        share.setAlpha(0.36f);
+        share.setOnClickListener(v -> {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, body.getText().toString());
+            startActivity(Intent.createChooser(send, getString(R.string.share)));
+        });
         find = findViewById(R.id.find_versions);
         if (android.os.Build.VERSION.SDK_INT < 31) find.setVisibility(View.GONE);
         find.setOnClickListener(v -> startActivityForResult(new Intent(this, VersionSearchActivity.class), CHOOSE_REVISION));
@@ -102,6 +110,8 @@ public final class NoteActivity extends Activity {
             public void beforeTextChanged(CharSequence text, int start, int removed, int added) {}
             public void onTextChanged(CharSequence text, int start, int removed, int added) {}
             public void afterTextChanged(Editable text) {
+                share.setEnabled(text.length() > 0);
+                share.setAlpha(text.length() > 0 ? 1f : 0.36f);
                 edits++;
                 count.setText(getString(R.string.count, text.length()));
                 state.setText(R.string.edited);

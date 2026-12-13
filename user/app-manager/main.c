@@ -575,6 +575,9 @@ static bool start_offline_services(struct manager *m) {
     if (!s->roles || !s->text || m->api.add(s->roles, "role") != EX_NONE ||
         m->api.add(s->text, "textservices") != EX_NONE)
         return false;
+    s->uri_grants = endpoint(m, "android.app.IUriGrantsManager", offline_transaction);
+    if (!s->uri_grants || m->api.add(s->uri_grants, "uri_grants") != EX_NONE)
+        return false;
     s->widgets = endpoint(m, "com.android.internal.appwidget.IAppWidgetService", offline_transaction);
     if (!s->widgets || m->api.add(s->widgets, "appwidget") != EX_NONE)
         return false;
@@ -1657,11 +1660,15 @@ int main(int argc, char **argv) {
         m.user = endpoint(&m, "android.os.IUserManager", user_transaction);
         if (!pm || !permission || !m.user || m.api.add(m.user, "user") != EX_NONE ||
             m.api.add(pm, "package") != EX_NONE || m.api.add(permission, "permissionmgr") != EX_NONE ||
-            !start_offline_services(&m))
+            !start_offline_services(&m)) {
+            printf("APK_SERVICE_SETUP_FAILED stage=package uid=%u\n", getuid());
             return 74;
+        }
     }
-    if (m.pkg.launch_activity && !start_activity_services(&m))
+    if (m.pkg.launch_activity && !start_activity_services(&m)) {
+        printf("APK_SERVICE_SETUP_FAILED stage=activity uid=%u\n", getuid());
         return 74;
+    }
     printf("APPLICATION_MANAGER_READY pid=%d uid=%u target_uid=%" PRIu64 " profile=%" PRIu64 " seq=%" PRIu64
            "\n",
            getpid(), getuid(), uid, profile, seq);

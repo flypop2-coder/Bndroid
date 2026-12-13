@@ -1,7 +1,7 @@
 {
   "package": "org.bndroid.notes",
   "component": "org.bndroid.notes.NoteActivity",
-  "install_sha256": "7e2d0cf8f8d60daa587dbbf86f091b5032cf6d98297efe924b5c593ffd5b1638",
+  "install_sha256": "ca153c0c5987165888e69d87b0b47d7d7265882e2674629bc057b53907caa9e2",
   "steps": [
     {
       "type": "body",

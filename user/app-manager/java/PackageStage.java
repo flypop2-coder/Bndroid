@@ -413,6 +413,11 @@ public final class PackageStage {
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
             if (preview != null) {
                 preview.putString("locale", sessionLocale.toLanguageTag());
+                preview.putBoolean("shareOut", "1".equals(spec.getProperty("share_out")));
+                ArrayList<String> authorities = new ArrayList<>();
+                for (ProviderInfo provider : providers)
+                    authorities.addAll(Arrays.asList(provider.authority.split(";")));
+                preview.putStringArrayList("shareAuthorities", authorities);
                 preview.putBoolean("gestures", "window".equals(spec.getProperty("screen"))
                         || "1".equals(spec.getProperty("gestures")));
             }

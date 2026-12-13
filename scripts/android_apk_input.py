@@ -442,7 +442,18 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if notes and os.environ.get("BNDROID_APK_GESTURES") == "1" and info.get("screen") == "capture":
         info["gestures"] = True
         props += "gestures=1\n"
-    if notes and intent and info["screen"] == "capture" and not os.environ.get("BNDROID_APK_PROFILE"):
+    if "BNDROID_APK_SHARE_OUT" in os.environ:
+        from android_share import validate_action
+        if (not (local or notes) or info.get("screen") not in ("capture", "window")
+                or any("BNDROID_APK_" + key in os.environ for key in
+                       ("PROFILE", "TCP", "TEMPORARY_CONTACTS", "VCARD", "FLOW", "GESTURES"))):
+            raise ValueError("Invalid share session")
+        if info["screen"] == "capture":
+            info["share_action"] = validate_action(os.environ.get("BNDROID_APK_SHARE_ACTION", ""))
+        info["share_out"] = True
+        props += "share_out=1\n"
+    if (notes and intent and info["screen"] == "capture" and not os.environ.get("BNDROID_APK_PROFILE")
+            and not info.get("share_out")):
         from android_entry import notes_plan
         from android_flow import encoded
         plan = notes_plan(info, wire, note_digest, locale=locale)
@@ -492,7 +503,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         raise ValueError("Unexpected notebook entry point")
     info.update(installation_sizes(data, libraries, splits))
     info.update(selection)
-    notebook = notes and not info.get("gestures") and "entry_intent" not in info
+    notebook = notes and not info.get("share_out") and not info.get("gestures") and "entry_intent" not in info
     info.update(certificates=certificates, offline_services=True, loopback_policy=1,
                 counter_demo=not local and not notes, notes_demo=notebook and not os.environ.get("BNDROID_APK_PROFILE"),
                 native_demo=not local and not notes and bool(libraries),
