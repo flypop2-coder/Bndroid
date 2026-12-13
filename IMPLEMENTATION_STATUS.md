@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Languages and Android editor focus — December 13, 2026
+
+The desktop, launcher and Android guest support [English, Simplified
+Chinese, Japanese and Korean](README.md#choose-a-language). Android
+apps supply their own translations. The software keyboard has four
+independently selectable input layouts. A single APK can use the
+Android 16 focus and input lifecycle to request the keyboard, restart an
+editor and hide the keyboard. Attached Views receive IME insets.
+
+The [workflow results](docs/milestones/androidbox/APK_MATRIX.md#app-controlled-keyboard)
+cover the original SDK Contacts search with three fictional records,
+the Japanese two-Activity notebook and a separate Korean-language APK
+run with 48 key presses. Host checks passed for 278 tests in scripts.
+The scope remains one app process on the software display, with local
+composition, limited word lists and no installed IME service.
+
 ## Phone interface and read-only documents — December 13, 2026
 
 Menu option 21 starts the [offline mobile desktop](docs/DEMO.md).

@@ -2,7 +2,6 @@ package org.bndroid.preview;
 
 import android.app.Activity;
 import android.graphics.Canvas;
-import android.graphics.Rect;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Log;
@@ -20,19 +19,26 @@ import android.widget.TextView;
 final class Keyboard {
     private final CompositionBar composition = new CompositionBar();
     private final TouchKeyboard keys;
-
-    Keyboard(PreviewLanguage language) {
-        keys = new TouchKeyboard(language);
-    }
-    private final Rect field = new Rect();
-    private int downX, downY;
-    private boolean tap;
+    private final boolean automatic;
+    private WindowInput source;
+    private WindowInput.Editor binding;
     private View owner;
     private InputConnection connection;
     private EditorInfo editor;
     private boolean reported;
+    private KeyCharacterMap map;
+
+    Keyboard(PreviewLanguage language, boolean automatic) {
+        this.automatic = automatic;
+        keys = new TouchKeyboard(language);
+    }
 
     void hide() {
+        if (source != null) source.request(false);
+        dismiss();
+    }
+
+    private void dismiss() {
         if (keys.visible()) Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=0");
         keys.close();
         composition.close(connection);
@@ -40,13 +46,17 @@ final class Keyboard {
 
     void close() {
         hide();
-        if (connection != null) connection.closeConnection();
+        forget();
+    }
+
+    private void forget() {
+        // Android's RemoteInputConnectionImpl owns closeConnection().
+        source = null;
+        binding = null;
         owner = null;
         connection = null;
         editor = null;
     }
-
-    private KeyCharacterMap map;
 
     void attach(int width, int height) {
         InputDevice touch = InputDevice.getDevice(0);
@@ -123,13 +133,22 @@ final class Keyboard {
                 && focus.isEnabled() && focus.isShown() && focus.hasFocus();
     }
 
-    boolean refresh(Activity activity, SoftwareWindow window) {
-        if (owner == null) return false;
-        boolean active = composition.active(), visible = keys.visible();
-        if (window == null || owner != window.focused(activity) || !usable(owner)) close();
-        else if (visible && !allowed()) hide();
-        else if (active && !canCompose()) composition.close(connection);
-        return (active && !composition.active()) || (visible && !keys.visible());
+    boolean refresh(Activity activity, SoftwareWindow window) throws ReflectiveOperationException {
+        boolean visible = keys.visible(), active = composition.active();
+        View focus = window == null ? null : window.focused(activity);
+        if (window == null || !usable(focus) || !focus.onCheckIsTextEditor()) {
+            if (owner != null) close();
+            return active || visible || (window != null && window.input.pending());
+        }
+        boolean wanted = automatic && window.input.requested();
+        if (owner != null || wanted) connect(window, focus);
+        if (wanted && allowed()) show(window);
+        else {
+            if (wanted && owner != null) window.input.request(false);
+            if (keys.visible()) hide();
+            else if (active && !canCompose()) composition.close(connection);
+        }
+        return visible != keys.visible() || active != composition.active() || window.input.pending();
     }
 
     boolean canCompose() {
@@ -168,15 +187,25 @@ final class Keyboard {
         return true;
     }
 
-    private void connect(Activity activity, View focus) {
-        if (owner != focus) close();
-        if (connection != null || !usable(focus) || !focus.onCheckIsTextEditor()) return;
-        editor = new EditorInfo();
-        editor.packageName = activity.getPackageName();
-        editor.fieldId = focus.getId();
-        connection = focus.onCreateInputConnection(editor);
+    private void connect(SoftwareWindow window, View focus) throws ReflectiveOperationException {
+        WindowInput.Editor served = window.input.current(focus, binding);
+        if (served != null && owner == focus && binding == served) return;
+        // An editor can call restartInput without moving focus. Release our
+        // composing state before borrowing the replacement connection.
+        if (source != null && source != window.input) source.request(false);
+        if (owner != null) {
+            // The previous connection has already been deactivated by IMM.
+            // Do not send finishComposingText to an obsolete editor.
+            forget();
+            dismiss();
+        }
+        if (served == null) return;
+        source = window.input;
+        binding = served;
+        editor = served.info;
+        connection = served.input;
         owner = focus;
-        if (connection != null && !reported) {
+        if (!reported) {
             Log.i("bndroid-preview", "PREVIEW_EDITOR_CONNECTED display=0");
             reported = true;
         }
@@ -184,44 +213,25 @@ final class Keyboard {
 
     private void show(SoftwareWindow window) {
         if (keys.visible() || !allowed()) return;
+        source.request(true);
         keys.open(composition.caret(owner, window), editor.inputType);
         Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=1");
     }
 
     boolean touch(int action, int x, int y) {
-        if (action == MotionEvent.ACTION_DOWN) {
-            tap = false;
-            downX = x;
-            downY = y;
-        }
-        if (keys.touch(this, composition, connection, action, x, y)
-                || composition.touch(connection, action, x, y)) return true;
-        if (action == MotionEvent.ACTION_DOWN) tap = true;
-        if (Math.abs(x - downX) > 22 || Math.abs(y - downY) > 22) tap = false;
-        return false;
+        return keys.touch(this, composition, connection, action, x, y)
+                || composition.touch(connection, action, x, y);
     }
 
-    void afterTouch(Activity activity, SoftwareWindow window, int x, int y) {
-        if (!tap || window == null || activity == null || activity.isFinishing()) return;
-        tap = false;
-        View focus = window.focused(activity);
-        if (!usable(focus) || !focus.onCheckIsTextEditor() || !focus.getGlobalVisibleRect(field)
-                || !field.contains(x - window.bounds.left, y - window.bounds.top)
-                || !field.contains(downX - window.bounds.left, downY - window.bounds.top)) {
-            if (keys.visible()) hide();
-            return;
-        }
-        connect(activity, focus);
-        show(window);
-    }
-
-    void draw(Canvas canvas, Activity activity, SoftwareWindow window) {
+    void draw(Canvas canvas, Activity activity, SoftwareWindow window) throws ReflectiveOperationException {
         refresh(activity, window);
         if (owner == null || (!keys.visible() && !composition.active())) return;
         int caret = composition.caret(owner, window);
         keys.draw(canvas, editor, composition, canCompose());
         composition.draw(canvas, caret, keys, canCompose());
     }
+
+    boolean visible() { return keys.visible(); }
 
     int bottomInset(SoftwareWindow window) {
         if (!keys.visible() || owner == null || window == null) return 0;
@@ -280,7 +290,7 @@ final class Keyboard {
             close();
             return;
         }
-        connect(activity, focus);
+        if (focus.onCheckIsTextEditor()) connect(window, focus);
         if (code == KeyEvent.KEYCODE_F3 && connection != null) {
             if (!repeat) {
                 if (keys.visible()) hide();

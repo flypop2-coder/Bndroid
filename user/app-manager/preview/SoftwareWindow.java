@@ -28,6 +28,7 @@ import java.lang.reflect.Method;
  */
 final class SoftwareWindow {
     final View decor;
+    final WindowInput input;
     private final Method setFrame;
     private final WindowManager.LayoutParams params;
     final Rect bounds = new Rect();
@@ -36,6 +37,7 @@ final class SoftwareWindow {
     private final Object info;
     private final Object insetState;
     private int keyboardHeight;
+    private boolean keyboardVisible;
     private final Rect dirty;
     private final Field drawingTime;
     private final Field needsLayout;
@@ -109,6 +111,7 @@ final class SoftwareWindow {
         Object controller = type.getMethod("getInsetsController").invoke(root);
         Object state = controller.getClass().getMethod("getState").invoke(controller);
         insetState = state;
+        input = new WindowInput(root, controller, decor);
         IBinder token = (IBinder)Activity.class.getMethod("getActivityToken").invoke(activity);
         wm.getMethod("getWindowInsets", int.class, IBinder.class, state.getClass())
                 .invoke(manager, display.getDisplayId(), token, state);
@@ -155,11 +158,12 @@ final class SoftwareWindow {
 
     // Publish on the real ViewRootImpl. A listener on an attached descendant
     // and getRootWindowInsets() must see the same result on each change.
-    void keyboardInset(int height, int screenWidth, int screenHeight) throws ReflectiveOperationException {
-        if (height == keyboardHeight) return;
+    void keyboardInset(boolean visible, int height, int screenWidth, int screenHeight)
+            throws ReflectiveOperationException {
+        if (height == keyboardHeight && visible == keyboardVisible) return;
         Class<?> source = Class.forName("android.view.InsetsSource");
         int id = source.getField("ID_IME").getInt(null);
-        if (height == 0) {
+        if (!visible) {
             insetState.getClass().getMethod("removeSource", int.class).invoke(insetState, id);
         } else {
             Object ime = insetState.getClass().getMethod("getOrCreateSource", int.class, int.class)
@@ -169,6 +173,7 @@ final class SoftwareWindow {
             source.getMethod("setVisible", boolean.class).invoke(ime, true);
         }
         keyboardHeight = height;
+        keyboardVisible = visible;
         needsInsets.setBoolean(root, true);
         needsLayout.setBoolean(root, true);
     }
@@ -217,12 +222,14 @@ final class SoftwareWindow {
     void keyFocus(boolean active) throws ReflectiveOperationException {
         Field focus = field(info, "mHasWindowFocus");
         if (focus.getBoolean(info) == active) return;
+        input.beforeFocus(active, params);
         focus.setBoolean(info, active);
         if (active) {
             touchMode(inTouchMode());
             if (!decor.isInTouchMode() && !decor.hasFocus()) decor.restoreDefaultFocus();
         }
         decor.dispatchWindowFocusChanged(active);
+        input.afterFocus(decor.findFocus(), active, params);
     }
 
     View focused(Activity activity) {
@@ -298,6 +305,7 @@ final class SoftwareWindow {
 
     void close() throws ReflectiveOperationException {
         focus(false);
+        input.detach();
         dispatch(decor, "dispatchDetachedFromWindow", new Class<?>[0]);
         dispatch(decor, "assignParent", new Class<?>[]{ViewParent.class}, (Object)null);
         field(info, "mRootView").set(info, null);

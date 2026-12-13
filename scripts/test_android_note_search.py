@@ -1,7 +1,7 @@
 """Check the complete Android 16 history request and return path."""
 import unittest
 
-from android_note_search import search_proof
+from android_note_search import ime_proof, search_proof, verify_search_keyboard
 from android_notes import DATABASE, PINYIN_KEYS
 from android_touch_keys import TOUCH_STEPS
 
@@ -32,6 +32,32 @@ class SearchTests(unittest.TestCase):
                        "APK_TASK_RESULT seq=1 visit=1", app + "NOTE_FOUND version=1 total=2",
                        host + "PARENT_RESTORED", "APK_FRAME seq=5 touches=26", "APK_SCREEN_CLOSED frames=5"])
         self.log = "\n".join(events) + "\n"
+
+    def test_ime_follows_the_active_editor(self):
+        prefix = "ANDROID_LOG pid=42 buffer=0 priority=4 tag="
+        host, app = prefix + "bndroid-preview message=PREVIEW_", prefix + "bndroid-notes message=NOTE_"
+        show = [app + "SEARCH_IME show=1 active=1", host + "TOUCH_KEYS visible=1",
+                app + "SEARCH_INSETS visible=1 bottom=524"]
+        hide = [app + "SEARCH_IME hide=1 active=1", host + "TOUCH_KEYS visible=0",
+                app + "SEARCH_INSETS visible=0 bottom=0"]
+        resumed = app + "EDITOR_RESUMED active=1 visible=0"
+        log = self.log.replace("APK_FRAME seq=1", "\n".join(show) + "\nAPK_FRAME seq=1")
+        log = log.replace("APK_FRAME seq=4", "\n".join(hide) + "\nAPK_FRAME seq=4")
+        log = log.replace("APK_FRAME seq=5", resumed + "\nAPK_FRAME seq=5")
+        self.assertTrue(ime_proof(log, "42"))
+        self.assertFalse(ime_proof(log, "43"))
+        for marker in [*show, *hide, resumed, "APK_KEY_FRAME seq=2", "APK_FRAME seq=4"]:
+            self.assertFalse(ime_proof(log.replace(marker, "absent"), "42"), marker)
+        self.assertFalse(ime_proof(log + resumed + "\n", "42"))
+        self.assertFalse(ime_proof(log.replace("bottom=524", "bottom=0"), "42"))
+
+    def test_ime_pixels_are_required_only_while_searching(self):
+        empty = bytes(720 * 1600 * 3)
+        opened = bytes(720 * 1152 * 3) + bytes.fromhex("fcfefd") * (720 * 448)
+        verify_search_keyboard(opened, empty)
+        for invalid in ((empty, empty), (opened, opened), (opened, empty[1:])):
+            with self.assertRaises(ValueError):
+                verify_search_keyboard(*invalid)
 
     def test_paged_search_returns_older_revision(self):
         self.assertTrue(search_proof(self.log, "42", 5))

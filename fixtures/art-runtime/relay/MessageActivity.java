@@ -43,7 +43,6 @@ public final class MessageActivity extends Activity {
         super.onCreate(saved);
         setContentView(R.layout.message);
         draft = findViewById(R.id.draft);
-        draft.setShowSoftInputOnFocus(false);
         draft.setSelection(draft.length());
         status = findViewById(R.id.status);
         latest = findViewById(R.id.latest);

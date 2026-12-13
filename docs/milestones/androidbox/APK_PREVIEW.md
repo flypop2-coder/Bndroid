@@ -636,8 +636,9 @@ editor's Android InputConnection for printable US keys, Shift, Caps Lock,
 line breaks, Backspace, Delete and Ctrl+A. Ctrl+C/X/V and Ctrl+Z/Y go to
 the focused View as shortcut events. Android's TextView checks the selection,
 password transformation and editability before copying or cutting. Its own
-undo history handles Ctrl+Z and Ctrl+Y. Navigation uses Android KeyEvents. The adapter checks focus before each keystroke and
-closes its connection on a change of editor, pause or teardown. App output and screenshot files can contain text.
+undo history handles Ctrl+Z and Ctrl+Y. Navigation uses Android KeyEvents. The adapter checks focus before each keystroke.
+Android manages editor connections on focus changes and restarts. The
+preview drops its reference on a change of editor, pause or teardown. App output and screenshot files can contain text.
 The broker reports counts and frame sequence numbers without raw key codes.
 The broker omits touch coordinates from interactive window sessions.
 Automated captures retain coordinates, logs and images for replay.
@@ -700,15 +701,25 @@ through Android WindowInsets.Type.ime(). The keyboard alone takes 448 px,
 the language row adds 76 px and a candidate strip takes 182 px in place
 of the row. The app decides how to apply the inset. For a low caret the
 floating keyboard near the top does not reserve bottom space.
-This overlay runs within the Android preview. System IME registration,
-host IME integration and the host clipboard remain unavailable. Scripted
-local APK flows keep automatic keyboard opening disabled.
+
+In a foreground software window, Android's InputMethodManager can request
+the keyboard with `showSoftInput` and dismiss it with `hideSoftInputFromWindow`.
+An app that opts out of automatic display on tap can still request the
+keyboard explicitly. Use F3 for manual control. Only the focused main-thread
+editor is served. Scripted local APK flows keep automatic opening disabled.
+The preview cannot install a system IME or access the host IME or clipboard.
 
 After both SQLite revisions have been checked, Notebook versions 8–12
-exercise 17 taps for Latin input, correction and Pinyin. Version 13
+exercise 17 taps for Latin input, correction and Pinyin. Versions 13 and later
 exercises 33 taps, including Japanese and Korean before dismissal.
 The app checks the resulting text and reports its own keyboard insets.
 The final mixed edit is left unsaved before the history search.
+
+Notebook v14 opens the keyboard when history search gains focus, labels
+the return key for search and hides the keyboard before displaying results.
+The capture build requests an input restart before opening. It checks
+the app's active editor and insets, keyboard pixels and focus on return
+to the original editor.
 
 ### Japanese and Korean
 

@@ -20,7 +20,45 @@ def point(text, pid, control):
     return x, y
 
 
-def restore(qmp, read, grab, wait, pid, first, multilingual=False):
+def verify_search_keyboard(opened, results):
+    def keys(image):
+        if len(image) != 720 * 1600 * 3:
+            raise ValueError("Invalid history screenshot dimensions")
+        return image[1152 * 720 * 3:].count(bytes.fromhex("fcfefd"))
+    if keys(opened) < 110000 or keys(results) > 10000:
+        raise ValueError("Expected a keyboard in search and an unobstructed result list")
+
+
+def ime_proof(text, pid):
+    """Correlate app calls, keyboard state, View insets and the next published frames."""
+    host = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_"
+    app = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-notes message=NOTE_"
+    if "APK_INPUT_METHOD_UNSUPPORTED" in text or "Ignoring showSoftInput()" in text:
+        return False
+    start = text.find(host + "PARENT_STOPPED\n")
+    if start < 0:
+        return False
+    lines = text[start:].splitlines()
+    expected = [
+        app + "SEARCH_IME show=1 active=1", host + "TOUCH_KEYS visible=1",
+        app + "SEARCH_INSETS visible=1 bottom=524",
+        app + "SEARCH_IME hide=1 active=1", host + "TOUCH_KEYS visible=0",
+        app + "SEARCH_INSETS visible=0 bottom=0", app + "EDITOR_RESUMED active=1 visible=0",
+    ]
+    if [line for line in lines if any(name in line for name in (
+            "NOTE_SEARCH_IME ", "PREVIEW_TOUCH_KEYS ", "NOTE_SEARCH_INSETS ", "NOTE_EDITOR_RESUMED "))] != expected:
+        return False
+    shown, hide, hidden, resumed = (lines.index(expected[n]) for n in (2, 3, 5, 6))
+    actions = [n for n, line in enumerate(lines) if line.startswith("APK_POINTER action=0 ")]
+    presses = [n for n, line in enumerate(lines) if line.startswith("APK_KEY_FRAME ")]
+    restore = host + "PARENT_RESTORED"
+    return (len(actions) == 2 and len(presses) == len(INPUT) and restore in lines
+            and shown < presses[0] <= presses[-1] < actions[0] < hide < hidden < actions[1] < lines.index(restore) < resumed
+            and any(line.startswith("APK_FRAME ") for line in lines[shown:presses[0]])
+            and any(line.startswith("APK_FRAME ") for line in lines[hidden:actions[1]]))
+
+
+def restore(qmp, read, grab, wait, pid, first, multilingual=False, ime=False):
     from android_touch_keys import steps
     from android_notes import ACTIONS
     prior = len(ACTIONS) + len(steps(multilingual))
@@ -28,7 +66,7 @@ def restore(qmp, read, grab, wait, pid, first, multilingual=False):
     offset = len(read())
     tap(qmp, *point(read(), pid, "find_versions"))
     wait(rf"NOTE_INDEXED versions=2$.*?^APK_FRAME seq=\d+ touches={prior + 1}$", offset)
-    grab("versions")
+    opened = grab("versions")
     for number, key in enumerate(INPUT, len(PINYIN_KEYS) + 1):
         offset = len(read())
         key_press(qmp, key)
@@ -36,10 +74,14 @@ def restore(qmp, read, grab, wait, pid, first, multilingual=False):
     offset = len(read())
     tap(qmp, *point(read(), pid, "search_versions"))
     wait(rf"NOTE_RESULTS matches=2 pages=2$.*?^APK_FRAME seq=\d+ touches={prior + 2}$", offset)
-    grab("matches")
+    results = grab("matches")
+    if ime:
+        verify_search_keyboard(opened, results)
     offset = len(read())
     tap(qmp, *OLDER)
     wait(rf"NOTE_FOUND version=1 total=2$.*?^APK_FRAME seq=\d+ touches={prior + 3}$", offset)
+    if ime:
+        wait(r"NOTE_EDITOR_RESUMED active=1 visible=0$", offset)
     if text_lines(grab("found"), True) != first:
         raise RuntimeError("Search result did not restore the selected SQLite revision")
 

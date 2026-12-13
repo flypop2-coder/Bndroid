@@ -235,6 +235,10 @@ def apk_status(text, package, attached, client, exits):
                     or closed.get("touches") != str(touches) or count != 0
                     or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard, pinyin, touch, search, multilingual)):
                 return "missing-keyboard-proof"
+            if int(package["version"]) >= 14:
+                from android_note_search import ime_proof
+                if not ime_proof(text, entries[1][0]):
+                    return "missing-input-method-focus"
             if not database_proof(text, entries[1][0]):
                 return "missing-sqlite-io"
             if int(package["version"]) >= 4 and not toast_proof(text, entries[1][0], int(closed["frames"])):

@@ -132,7 +132,6 @@ public final class CardActivity extends Activity {
         field.setPadding(dp(14), 0, dp(14), 0);
         field.setBackground(box(WHITE, 12));
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(64)});
-        field.setShowSoftInputOnFocus(false);
         form.addView(field, new LinearLayout.LayoutParams(MATCH_PARENT, dp(50)));
         return field;
     }

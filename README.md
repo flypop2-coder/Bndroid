@@ -88,7 +88,9 @@ for editing and input restrictions.
 </p>
 
 [Reproduce the touch and physical keyboard runs](docs/milestones/androidbox/APK_MATRIX.md#multilingual-editor-input)
-on temporary disks with the included notebook.
+on temporary disks with the included notebook. See how
+[Notebook and the original SDK Contacts app](docs/milestones/androidbox/APK_MATRIX.md#app-controlled-keyboard)
+open the keyboard when entering search and dismiss it when leaving.
 
 ## Run Android apps
 

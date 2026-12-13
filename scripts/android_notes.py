@@ -146,8 +146,9 @@ def text_lines(pixels, pinyin=False):
     # "42". Exclude its four columns, the action buttons and the status.
     if len(pixels) != 720 * 1600 * 3:
         raise ValueError("Unexpected notebook framebuffer extent")
-    # Exclude the caret after the one-line first revision as well.
-    first = b"".join(pixels[y*2160 + 80*3:y*2160 + 217*3] for y in range(323, 380))
+    # The empty editor also blinks at x=80..83. Exclude that stripe
+    # and the caret after the one-line first revision.
+    first = b"".join(pixels[y*2160 + 84*3:y*2160 + 217*3] for y in range(323, 380))
     second = b"".join(pixels[y*2160 + 80*3:y*2160 + 123*3] for y in range(386, 435))
     if pinyin:
         hanzi = b"".join(pixels[y*2160 + 132*3:y*2160 + 199*3] for y in range(386, 435))
@@ -190,7 +191,7 @@ def verify_pinyin(pixels):
         raise RuntimeError("Missing pinyin candidate bar or first candidate")
 
 
-def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False, multilingual=False, initial=None):
+def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False, multilingual=False, initial=None, ime=False):
     def wait(pattern, offset):
         limit = min(deadline, time.monotonic() + 12)
         while time.monotonic() < limit:
@@ -267,4 +268,4 @@ def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False, mul
         type_on_screen(qmp, read, grab, wait, owners[0], multilingual)
     if search:
         from android_note_search import restore
-        restore(qmp, read, grab, wait, owners[0], regions["first"], multilingual)
+        restore(qmp, read, grab, wait, owners[0], regions["first"], multilingual, ime)

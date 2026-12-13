@@ -71,7 +71,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         grant = options.getBinder("surface");
         PreviewLanguage language = new PreviewLanguage(options.getString("locale", "en-US"));
-        keyboard = new Keyboard(language);
+        keyboard = new Keyboard(language, !options.containsKey("flow"));
         if (options.getBoolean("gestures")) shell = new PhoneShell(language);
         entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
@@ -185,6 +185,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.setDensity(current.getResources().getDisplayMetrics().densityDpi);
             keyboard.attach(width, height);
+            WindowInput.install(current.getSystemService(android.view.inputmethod.InputMethodManager.class));
         } finally {
             data.recycle();
             reply.recycle();
@@ -244,13 +245,13 @@ public final class Preview extends Instrumentation implements Application.Activi
     private boolean paintWindow(View root, boolean includeShell) throws ReflectiveOperationException {
         keyboard.refresh(current, panels.keyboardWindow());
         int ime = keyboard.bottomInset(panels.keyboardWindow());
-        window.keyboardInset(ime, width, height);
+        window.keyboardInset(keyboard.visible(), ime, width, height);
         if (!window.prepare(width, height)) return false;
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
             root.draw(canvas);
-            if (!panels.draw(canvas, this, ime)) return false;
+            if (!panels.draw(canvas, this, keyboard.visible(), ime)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
             if (includeShell && shell != null)
@@ -265,6 +266,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (!paintWindow(root, true)) return;
         if (switching) controls(root, 0, 0);
         present(root);
+        SoftwareWindow active = panels.keyboardWindow();
+        if (active != null) active.input.presented(keyboard.visible());
     }
 
     private void present(View root) throws RemoteException {
@@ -418,8 +421,6 @@ public final class Preview extends Instrumentation implements Application.Activi
         e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
             if (!panels.touch(e)) current.dispatchTouchEvent(e);
-            if (action == MotionEvent.ACTION_UP && flow == null)
-                keyboard.afterTouch(current, panels.keyboardWindow(), x, y);
         } finally {
             e.recycle();
         }
@@ -523,7 +524,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     @Override public void onActivityPaused(Activity activity) {
         try {
             keyboard.close();
-            if (window != null) window.keyboardInset(0, width, height);
+            if (window != null) window.keyboardInset(false, 0, width, height);
             panels.pause(activity);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Panel pause failed", error);

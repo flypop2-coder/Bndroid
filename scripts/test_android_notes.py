@@ -95,6 +95,9 @@ class EditorProofTests(unittest.TestCase):
     def test_both_lines_must_change_and_restore_without_the_caret(self):
         screen = bytearray(720 * 1600 * 3)
         blank = text_lines(screen)
+        for y in range(325, 384):
+            screen[y*2160 + 80*3:y*2160 + 84*3] = bytes([42]) * 12
+        self.assertEqual(text_lines(screen), blank)
         screen[334 * 2160 + 180 * 3] = 127
         partial = text_lines(screen)
         screen[334 * 2160 + 219 * 3] = 127

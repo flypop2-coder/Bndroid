@@ -197,6 +197,46 @@ def body_difference(a, b):
     return sum(abs(x - y) > 25 for x, y in zip(a[120*2160:1350*2160:12], b[120*2160:1350*2160:12]))
 
 
+def ime_proof(text, pid):
+    """Acknowledge the SDK app's own request only after presenting the keyboard."""
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag="
+    preview = prefix + "bndroid-preview message=PREVIEW_"
+    root = f"ANDROID_LOG pid={pid} buffer=0 priority=3 tag=ViewRootImpl message=WindowInsets changed: ime:"
+    tracker = prefix + "ImeTracker message=" + PACKAGE + ":"
+    start = text.find(f"APK_POINTER action=1 x={SEARCH[0]} y={SEARCH[1]}\n")
+    close = text.find(f"APK_POINTER action=1 x={CLOSE_SEARCH[0]} y={CLOSE_SEARCH[1]}\n")
+    end = text.find(f"APK_POINTER action=0 x={FIRST_ROW[0]} y={FIRST_ROW[1]}\n")
+    if not 0 <= start < close < end or "APK_INPUT_METHOD_UNSUPPORTED" in text:
+        return False
+    search, leaving = text[start:close], text[close:end]
+    request = re.search(r"^" + re.escape(tracker) + r"([0-9a-f]+): onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT ", search, re.M)
+    if not request or "onFailed at PHASE_CLIENT" in search + leaving:
+        return False
+
+    def ordered(section, *patterns):
+        lines = iter(section.splitlines())
+        return all(any(re.fullmatch(pattern, line.rstrip()) for line in lines) for pattern in patterns)
+
+    return (ordered(search[request.start():], re.escape(preview + "EDITOR_CONNECTED display=0"),
+                    re.escape(preview + "TOUCH_KEYS visible=1"), re.escape(root + "[0,0,0,524]"),
+                    r"APK_FRAME seq=\d+ touches=3", re.escape(tracker + request[1] + ": onShown"),
+                    r"APK_KEY_FRAME seq=\d+ events=1")
+            and ordered(leaving, re.escape(tracker) + r"[0-9a-f]+: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT .*",
+                        re.escape(preview + "TOUCH_KEYS visible=0"), re.escape(root + "null"),
+                        r"APK_FRAME seq=\d+ touches=4"))
+
+
+def keyboard_top(pixels):
+    # Restrict the search exclusion to a recognizable docked preview keyboard.
+    # Older captures have the entire content area available.
+    bottom = pixels[1152*2160:]
+    if (bottom.count(bytes.fromhex("fcfefd")) < 110000 or bottom.count(bytes.fromhex("e0e9e4")) < 70000
+            or bottom.count(bytes.fromhex("185c50")) < 5500):
+        return 1350
+    strip = pixels[1076*2160:1144*2160]
+    return 1076 if strip.count(bytes.fromhex("123e39")) > 30000 else 1152
+
+
 def search_screens(first, opened, filtered, cleared):
     # Pinned SDK build and geometry. Check each sample avatar, one visible
     # result with a label, and the empty area below it. Ignore cursor blink.
@@ -207,16 +247,20 @@ def search_screens(first, opened, filtered, cleared):
         return sum(red < 148 for y in range(top, bottom)
                    for red in pixels[y*2160+left*3:y*2160+right*3:3])
 
+    end = keyboard_top(opened)
+    if keyboard_top(filtered) != end or keyboard_top(cleared) != end:
+        return False
+
     def empty(pixels):
         return (ink(pixels, 90, 267, 24, 107) > 1000
-                and ink(pixels, 0, 720, 143, 1350) < 50)
+                and ink(pixels, 0, 720, 143, end) < 50)
 
     return (all(ink(first, 55, 159, y-60, y+60) > 150 for y in (375, 550, 730))
             and empty(opened) and empty(cleared)
             and 250 < ink(filtered, 90, 267, 24, 107) < 900
             and ink(filtered, 48, 161, 170, 265) > 150
             and ink(filtered, 175, 456, 170, 265) > 600
-            and ink(filtered, 0, 720, 282, 1350) < 50)
+            and ink(filtered, 0, 720, 282, end) < 50)
 
 
 def navigate(qmp, read, grab, first, deadline, package):

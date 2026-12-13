@@ -111,7 +111,7 @@ def plan(digest, token, *, locale="zh-CN"):
 
 def capture(row, summary):
     package = summary["package"]
-    return (row.get("package") == PACKAGE and row.get("version") in (2, 3, 4)
+    return (row.get("package") == PACKAGE and row.get("version") in (2, 3, 4, 5)
             and row.get("component") == ENTRY and package.get("signer_sha256") == CERT
             and routes(package.get("tcp") or {})[0].get("name") == NAME and "flow" in row["checks"])
 
@@ -148,7 +148,7 @@ def verify(row, summary, evidence, log):
     else:
         verify_redirect(tcp, records, events, count)
         row["tls"] = [event[3] for event in events]
-        if row["version"] == 4:
+        if row["version"] in (4, 5):
             verify_network(tcp, log, pid)
             row["checks"].append("Network.openConnection")
         row["checks"].extend(["HTTPS redirect", "TrafficStats"])
@@ -215,7 +215,7 @@ def launch(root, env, capture, run):
                        env=dict(env, BNDROID_ART_PROBE_DIR=work), check=True, timeout=120)
         apk = Path(work) / "relay.apk"
         info = inspect_apk(apk, env)
-        if (info["package"] != PACKAGE or info["version"] != 4 or info["default"] != ENTRY
+        if (info["package"] != PACKAGE or info["version"] != 5 or info["default"] != ENTRY
                 or info["issues"] or info["signers"] != [CERT]
                 or not {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"}
                 <= set(info["permissions"])):

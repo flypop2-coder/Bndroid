@@ -43,7 +43,7 @@ def plan(digest, version=1, *, locale="zh-CN"):
         }
         return labels[value][("en-US", "ja-JP", "ko-KR").index(locale)]
 
-    if version not in (1, 2, 3):
+    if version not in (1, 2, 3, 4):
         raise ValueError("不支持的临时名片版本。")
     steps = STEPS if version == 1 else STEPS[:6] + DETAILS + STEPS[6:]
     data = dict(package=PACKAGE, component=ENTRY, install_sha256=digest,
@@ -66,7 +66,7 @@ def proof(text, pid, version=1):
     transitions = [line for line in lines if line.startswith(("APK_TASK_", "APK_CONTENT_START "))]
     detail = []
     last = 10
-    if version in (2, 3):
+    if version in (2, 3, 4):
         last += len(DETAILS)
         start = "APK_CONTENT_START result=0"
         opened = "APK_TASK_OPEN seq=1 visit=1"
@@ -89,7 +89,7 @@ def proof(text, pid, version=1):
         return False
     queries = []
     expected = events
-    if version == 3:
+    if version in (3, 4):
         services = prefix + "SERVICES dialer=0 held=0 spelling=0 providers=0"
         expected = [services, *events]
         queries = ["APK_ROLE_QUERY held_query=0 result=0", "APK_ROLE_QUERY held_query=1 result=0",
@@ -117,7 +117,7 @@ def proof(text, pid, version=1):
 
 
 def demo_capture(row, summary):
-    return (row["package"] == PACKAGE and row["component"] == ENTRY and row["version"] in (1, 2, 3)
+    return (row["package"] == PACKAGE and row["component"] == ENTRY and row["version"] in (1, 2, 3, 4)
             and summary["package"].get("signer_sha256") == CERT and "flow" in row["checks"]
             and row.get("flow_sha256") == identity(plan(row["install_sha256"], row["version"],
                                                        locale=row.get("locale") or "zh-CN")))
@@ -128,9 +128,9 @@ def verify(row, summary, text):
                       r"message=Calling main entry android\.app\.ActivityThread *$", text, re.M)
     if not demo_capture(row, summary) or len(pids) != 1 or not proof(text, pids[0], row["version"]):
         raise ValueError("缺少临时名片的签名、操作、读写或回滚记录。")
-    if row["version"] == 3:
+    if row["version"] in (3, 4):
         row["checks"].extend(["role-query", "spell-checkers"])
-    if row["version"] in (2, 3):
+    if row["version"] in (2, 3, 4):
         shots = summary["screenshots"]
         if (len({shots[f"step_{n:02d}.png"] for n in (6, 7, 8, 9)}) != 4
                 or shots["step_10.png"] != shots["step_06.png"]):
@@ -147,7 +147,7 @@ def launch(root, env, capture, run):
         source = Path(work) / "address.apk"
         env = dict(env, BNDROID_ANDROID_LOCALE=env.get("BNDROID_ANDROID_LOCALE", "zh-CN"), BNDROID_APK_TEMPORARY_CONTACTS="1")
         info = inspect_apk(source, env)
-        if (info["package"] != PACKAGE or info["version"] != 3 or info["issues"]
+        if (info["package"] != PACKAGE or info["version"] != 4 or info["issues"]
                 or info["default"] != ENTRY or info["signers"] != [CERT]):
             raise ValueError("临时名片安装包不符合要求。")
         env.update(BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"])

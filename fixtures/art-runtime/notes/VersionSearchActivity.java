@@ -22,6 +22,9 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -50,7 +53,30 @@ public final class VersionSearchActivity extends Activity {
     private TextView status, find;
     private LinearLayout list;
     private ScrollView scroll;
-    private boolean ready;
+    private boolean ready, opened, keyboardVisible;
+    private int indexed = -1;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && !opened && query != null) {
+            opened = true;
+            query.post(() -> {
+                if (!alive() || !query.hasWindowFocus() || !query.isFocused()) return;
+                InputMethodManager manager = getSystemService(InputMethodManager.class);
+                if (BuildConfig.CAPTURE) manager.restartInput(query);
+                boolean accepted = manager.showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
+                if (BuildConfig.CAPTURE && accepted && manager.isActive(query))
+                    Log.i(TAG, "NOTE_SEARCH_IME show=1 active=1");
+            });
+        }
+    }
+
+    private void reportReady() {
+        if (BuildConfig.CAPTURE && indexed >= 0 && keyboardVisible) {
+            Log.i(TAG, "NOTE_INDEXED versions=" + indexed);
+            indexed = -1;
+        }
+    }
     private int pageCount;
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -93,7 +119,21 @@ public final class VersionSearchActivity extends Activity {
         query.setBackground(box(0xfffffefa));
         query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(96)});
         query.setPadding(dp(14), 0, dp(10), 0);
-        query.setShowSoftInputOnFocus(false);
+        query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        int padding = page.getPaddingBottom();
+        page.setOnApplyWindowInsetsListener((view, insets) -> {
+            int type = WindowInsets.Type.ime();
+            int bottom = insets.getInsets(type).bottom;
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), padding + bottom);
+            boolean visible = insets.isVisible(type);
+            if (visible != keyboardVisible) {
+                keyboardVisible = visible;
+                if (BuildConfig.CAPTURE)
+                    Log.i(TAG, "NOTE_SEARCH_INSETS visible=" + (visible ? 1 : 0) + " bottom=" + bottom);
+                reportReady();
+            }
+            return insets;
+        });
         controls.addView(query, new LinearLayout.LayoutParams(0, dp(50), 1));
         find = text(controls, getString(R.string.search_go), 50, 16, 0xffffffff);
         find.setGravity(Gravity.CENTER);
@@ -191,7 +231,8 @@ public final class VersionSearchActivity extends Activity {
                         }
                         status.setText(getString(R.string.indexed, versions.size()));
                         enable(true);
-                        if (BuildConfig.CAPTURE) Log.i(TAG, "NOTE_INDEXED versions=" + versions.size());
+                        indexed = versions.size();
+                        reportReady();
                     }
                     @Override public void onSystemError(Throwable error) { fail("index"); }
                 });
@@ -212,6 +253,10 @@ public final class VersionSearchActivity extends Activity {
             status.setText(getString(R.string.letters_digits));
             return;
         }
+        InputMethodManager manager = getSystemService(InputMethodManager.class);
+        boolean hidden = manager.hideSoftInputFromWindow(query.getWindowToken(), 0);
+        if (BuildConfig.CAPTURE && hidden && manager.isActive(query))
+            Log.i(TAG, "NOTE_SEARCH_IME hide=1 active=1");
         enable(false);
         list.removeAllViews();
         matches.clear();

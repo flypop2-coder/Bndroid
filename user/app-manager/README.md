@@ -290,8 +290,19 @@ trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
 provider handles. The preview separately admits one input method client
 on display 0. The client and fallback connection are released at teardown.
-The broker forwards physical keyboard input to the preview's focused
-editor. This local InputConnection is independent of a system IME.
+[WindowInput](preview/WindowInput.java) dispatches the same pre-focus,
+post-focus and dismissal hooks as the frozen Android 16 ViewRootImpl.
+InputMethodManager creates the editor connection and manages restarts.
+A process-local adapter answers only startInputOrWindowGainedFocus
+with the platform's NO_IME result and the client's own start sequence.
+It keeps editor metadata and surrounding text in the app process.
+Other client operations still go through the original service. The
+keyboard borrows the connection only for a matching, active, main-thread
+editor. Framework owns deactivation. Each window's InsetsController
+tracks requested visibility separately from delivered inset geometry.
+The preview handles visibility updates for its own display. When the
+Framework supplies a tracking token, the display acknowledges it after
+presentation, or cancels the request if superseded or focus is lost.
 The [composition strip](preview/CompositionBar.java) is opt-in for
 ordinary text fields. Pinyin stays in the preview until a selection.
 [Japanese romaji](preview/Kana.java) and [Korean two-set](preview/Hangul.java)

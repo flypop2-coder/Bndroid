@@ -67,7 +67,7 @@ and opens a record in its original UI. Neither reads the Mac address book.
 
 ## Multilingual editor input
 
-The Android 16 guest ran Notebook v13 (min 28, target 35) twice, each
+The Android 16 guest ran Notebook v13 and v14 (min 28, target 35), each
 time on a fresh temporary disk. Use the [keyboard controls](APK_PREVIEW.md#touch-keyboard)
 interactively or run the touch sequence with the Chinese interface.
 
@@ -75,7 +75,7 @@ interactively or run the touch sequence with the Chinese interface.
 ./Bndroid.command --demo notes --locale zh-CN --capture
 ```
 
-In `check.vjfbi0` the app received bottom IME insets of 0, 524, 630,
+In `check.vjfbi0` (v13) the app received bottom IME insets of 0, 524, 630,
 524, 630, 524 and 0 pixels as the keyboard and candidates appeared and
 disappeared. The editor confirmed `Bndroid\n42你好 B1你好日本語한글`
 before the history view restored the first revision. The session recorded
@@ -97,10 +97,43 @@ BNDROID_ART_PROBE_DIR="$work" BNDROID_APK_NOTES=1 bash fixtures/art-runtime/buil
 The script checks the package, launcher and installation SHA-256.
 If your build produces a different digest, verify the local build and
 set `install_sha256` in a private copy of the script to the inspected value.
-In `check.WVVvaW`, 48 key presses and three taps entered, saved, cleared
-and restored `BN 你好日本語한글きょうカード까`. The script checks the actual
-editor text at each step. These runs use the local input bridge and the
-same app. They do not cover third-party IME services or custom editors.
+The example targets the v14 build. In `check.WVVvaW` (v13) and `check.NNK6et`
+(v14), 48 key presses and three taps entered, saved, cleared and restored
+`BN 你好日本語한글きょうカード까`. The script checks the actual editor text
+at each step. It never requests the touch keyboard.
+
+## App-controlled keyboard
+
+```sh
+./Bndroid.command --demo notes --locale ja-JP --capture
+./Bndroid.command --demo contacts --locale zh-CN --capture
+```
+
+<p>
+  <img width="30%" src="../../assets/bndroid-input-note-search.png" alt="Japanese notebook history with an active search keyboard">
+  <img width="30%" src="../../assets/bndroid-input-note-results.png" alt="Both SQLite versions after dismissing the keyboard">
+  <img width="30%" src="../../assets/bndroid-input-contact-search.png" alt="Original SDK Contacts filters three fictional records to Ada Chen">
+</p>
+
+In `check.wugWV8`, opening history in Notebook v14 transferred focus to
+another Activity. The app restarted input, requested the keyboard and
+received 524 pixels of bottom insets. The framework recorded a completed
+show request for both editors. Search dismissed the keyboard and returned
+two matches. After selecting the older revision, the first Activity
+reported an active editor with the keyboard hidden.
+
+In `check.66iDnC`, the unchanged Google Contacts APK from the local SDK
+requested the keyboard when opening search. Android reported the IME
+inset and acknowledged the request after frame 25. The same keyboard
+remained visible while typing `ada` and clearing it. The list contained
+just Ada Chen during the search. Closing search cleared the inset before
+frame 53. The script opened the contact, returned to the original list
+and closed the session after 80 frames. Only the three fictional records
+in [contacts.vcf](../../../fixtures/art-runtime/contacts.vcf) were supplied.
+
+Both workflows use the [local input bridge](../../../user/app-manager/preview/WindowInput.java)
+on the pinned Android 16 framework. These results do not cover externally
+installed IMEs, custom editors on other threads or other Android releases.
 
 ## Read-only PNG and task restoration
 

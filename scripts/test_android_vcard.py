@@ -129,6 +129,26 @@ class ImportTests(unittest.TestCase):
                          ("table=contacts filtered=1", "table=raw_contacts filtered=1"), ("display=0", "display=1")):
             self.assertFalse(contacts.search_proof(text.replace(old, new), prefix), old)
 
+    def test_contacts_ime_tracks_the_presented_request(self):
+        prefix = "ANDROID_LOG pid=5 buffer=0 priority=4 tag="
+        tracker = prefix + "ImeTracker message=com.google.android.contacts:"
+        root = "ANDROID_LOG pid=5 buffer=0 priority=3 tag=ViewRootImpl message=WindowInsets changed: ime:"
+        preview = prefix + "bndroid-preview message=PREVIEW_"
+        lines = ["APK_POINTER action=1 x=275 y=64",
+                 tracker + "96a: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false",
+                 preview + "EDITOR_CONNECTED display=0", preview + "TOUCH_KEYS visible=1",
+                 root + "[0,0,0,524]", "APK_FRAME seq=25 touches=3", tracker + "96a: onShown",
+                 "APK_KEY_FRAME seq=27 events=1", "APK_POINTER action=1 x=48 y=64",
+                 tracker + "7bc: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false",
+                 preview + "TOUCH_KEYS visible=0", root + "null", "APK_FRAME seq=53 touches=4",
+                 "APK_POINTER action=0 x=267 y=375"]
+        trace = "\n".join(lines) + "\n"
+        self.assertTrue(contacts.ime_proof(trace, "5"))
+        self.assertFalse(contacts.ime_proof(trace, "4"))
+        for marker in lines:
+            self.assertFalse(contacts.ime_proof(trace.replace(marker, ""), "5"), marker)
+        self.assertFalse(contacts.ime_proof(trace.replace("96a: onShown", "7bc: onShown"), "5"))
+
     def test_screen_content_and_bound_decode(self):
         def screen(*boxes):
             pixels = bytearray(b"\xff" * (720 * 1600 * 3))
@@ -145,6 +165,15 @@ class ImportTests(unittest.TestCase):
         self.assertFalse(contacts.search_screens(empty, empty, result, empty))
         self.assertFalse(contacts.search_screens(first, empty, result, result))
         self.assertFalse(contacts.search_screens(first, empty, empty, empty))
+        keyboard = (bytes.fromhex("123e39") * (68 * 720) + bytes(8 * 2160)
+                    + bytes.fromhex("fcfefd") * 160000 + bytes.fromhex("e0e9e4") * 100000
+                    + bytes.fromhex("185c50") * (448 * 720 - 260000))
+        opened = empty[:1076*2160] + keyboard
+        filtered = result[:1076*2160] + keyboard
+        self.assertTrue(contacts.search_screens(first, opened, filtered, opened))
+        self.assertFalse(contacts.search_screens(first, opened, result, opened))
+        filtered[880*2160:881*2160] = bytes(2160)
+        self.assertFalse(contacts.search_screens(first, opened, filtered, opened))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "capture.png"
             path.write_bytes(png(result))

@@ -478,7 +478,7 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 14)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 15)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
@@ -587,6 +587,12 @@ def inspect(folder, *, pending_summary=None):
                                     or text_lines(capture_pixels(folder / "first.png"), True)
                                     != text_lines(capture_pixels(folder / "found.png"), True)):
                                 raise ValueError("invalid notebook search captures")
+                            if int(package["version"]) >= 14:
+                                from android_note_search import ime_proof, verify_search_keyboard
+                                if not ime_proof(text, end["pid"]):
+                                    raise ValueError("missing IME focus or show/hide callbacks")
+                                verify_search_keyboard(capture_pixels(folder / "versions.png"), capture_pixels(folder / "matches.png"))
+                                checks.append("ime-focus")
                             checks.append("appsearch")
                         if toast:
                             from android_notes import toast_proof
@@ -639,11 +645,16 @@ def inspect(folder, *, pending_summary=None):
                 checks.extend(["tabs", "organize"])
                 if package.get("contact_search"):
                     required.update(("search.png", "filtered.png", "cleared.png"))
-                    from android_contacts import search_screens
+                    from android_contacts import ime_proof, keyboard_top, search_screens
                     from android_preview import capture_pixels
-                    if not search_screens(*(capture_pixels(folder / (name + ".png"))
-                                            for name in ("activity", "search", "filtered", "cleared"))):
+                    search_images = [capture_pixels(folder / (name + ".png"))
+                                     for name in ("activity", "search", "filtered", "cleared")]
+                    if not search_screens(*search_images):
                         raise ValueError("missing contact search result")
+                    if package.get("contact_detail") and keyboard_top(search_images[1]) == 1076:
+                        if not ime_proof(text, app["pid"]):
+                            raise ValueError("missing Contacts input method request or presentation")
+                        checks.append("ime-focus")
                     checks.append("contact-search")
                     if package.get("contact_detail"):
                         from android_contacts import body_difference, detail_screen, matches

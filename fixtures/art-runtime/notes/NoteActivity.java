@@ -96,7 +96,6 @@ public final class NoteActivity extends Activity {
         find = findViewById(R.id.find_versions);
         if (android.os.Build.VERSION.SDK_INT < 31) find.setVisibility(View.GONE);
         find.setOnClickListener(v -> startActivityForResult(new Intent(this, VersionSearchActivity.class), CHOOSE_REVISION));
-        body.setShowSoftInputOnFocus(false);
         state.setText(R.string.empty);
         count.setText(getString(R.string.count, 0));
         body.addTextChangedListener(new TextWatcher() {
@@ -209,8 +208,25 @@ public final class NoteActivity extends Activity {
                 getString(R.string.version, number, total));
     }
 
+    private boolean checkResume;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (BuildConfig.CAPTURE && focused && checkResume) {
+            checkResume = false;
+            body.post(() -> {
+                android.view.inputmethod.InputMethodManager manager =
+                        getSystemService(android.view.inputmethod.InputMethodManager.class);
+                if (body.hasWindowFocus() && manager.isActive(body)
+                        && !body.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime()))
+                    Log.i(TAG, "NOTE_EDITOR_RESUMED active=1 visible=0");
+            });
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (BuildConfig.CAPTURE && request == CHOOSE_REVISION && result == RESULT_OK) checkResume = true;
         if (request != CHOOSE_REVISION || result != RESULT_OK || data == null) return;
         long id = data.getLongExtra("revision", 0);
         if (id > 0) transact(null, 2, id);
