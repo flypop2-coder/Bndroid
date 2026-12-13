@@ -206,6 +206,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Render Android text toasts in the software preview, deliver callbacks after presentation and check cancellation and expiry.
 - [x] Report a full-screen window frame, dispatch Android insets and verify keyboard focus, button activation and touch handoff on the software display.
 - [x] Composite application PopupWindow decor trees on the software display and check focused Back, confirmation by touch and restoration of underlying Activity content.
+- [x] Account for APK, split and native-library installation sizes and select a bounded larger guest archive only when required.
 - [x] Load immutable rootfs file pages on demand for large APK-session mappings. Keep eager verifier windows and report file page faults separately from anonymous refaults.
 - [x] Propagate a validated Android time zone and locale through system properties, package parsing, Activity launch and capture receipts.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.

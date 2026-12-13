@@ -33,6 +33,23 @@ def archive(extra=None):
 
 
 class PackageTests(unittest.TestCase):
+    def test_signer_rotation_uses_the_unambiguous_api_36_certificate(self):
+        from android_apk_input import current_signers
+        old, new = "1" * 64, "2" * 64
+        legacy = f"Signer (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: {old}"
+        active = f"Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: {new}"
+        stamp = f"Source Stamp Signer certificate SHA-256 digest: {old}"
+        row = f"Signer #1 certificate SHA-256 digest: {new}"
+        report = f"Number of signers: 1\n{active}\n{legacy}\n{stamp}"
+        self.assertEqual(current_signers(report), [new])
+        self.assertEqual(current_signers(row + "\n" + stamp), [new])
+        self.assertEqual(current_signers(row + "\n" + row.replace("#1", "#2").replace(new, old)), [new, old])
+        for invalid in (legacy, stamp, row + "\n" + active, row + "\n" + row, row.replace("#1", "#2"),
+                        report.replace("=32", "=36"), report.replace("=33", "=37"),
+                        report.replace("signers: 1", "signers: 2"), report.replace("=24", "=35")):
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                current_signers(invalid)
+
     def test_manifest_is_single_numeric_and_canonical(self):
         package = manifest(BADGING)
         self.assertEqual(package["minimum"], 26)
@@ -53,6 +70,27 @@ class PackageTests(unittest.TestCase):
         for invalid in ("", ".Other", "MainActivity", "org.example/A", "a.b\nuid=0", "a." + "b"*254):
             with self.assertRaises(ValueError):
                 manifest(no_icon, invalid)
+
+    def test_archive_capacity_only_enlarges_oversize_apk_sessions(self):
+        from android_apk_input import MIB, archive_capacity
+        for size, expected in ((96, 320), (320, 320), (321, 352), (352, 352)):
+            self.assertEqual(archive_capacity(size * MIB, framework=True, apk=True), expected * MIB)
+        for limit, framework, apk in ((96, False, False), (320, True, False), (352, True, True)):
+            with self.assertRaises(ValueError):
+                archive_capacity(limit * MIB + 1, framework=framework, apk=apk)
+            self.assertEqual(archive_capacity(limit * MIB, framework=framework, apk=apk), limit * MIB)
+
+    def test_install_budgets_count_configuration_and_extracted_libraries(self):
+        from android_apk_input import installation_sizes
+        first = archive()
+        second = archive(("assets/text", b"12345"))
+        info = installation_sizes(first, {"x": b"abc"}, [("config.en", second)])
+        self.assertEqual(info["installed_bytes"], len(first) + len(second) + 3)
+        self.assertEqual(info["unpacked_bytes"], 2 * (8 + 8) + 5)
+        for setting, maximum in (("MAX_INSTALLED", info["installed_bytes"] - 1),
+                                 ("MAX_APK_BYTES", info["size"] - 1), ("MAX_UNPACKED", 36)):
+            with patch("android_apk_input." + setting, maximum), self.assertRaises(ValueError):
+                installation_sizes(first, {"x": b"abc"}, [("config.en", second)])
 
     def test_archive_bounds_and_native_abi(self):
         self.assertEqual(inspect_archive(archive()), {})

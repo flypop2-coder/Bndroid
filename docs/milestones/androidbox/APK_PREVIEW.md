@@ -35,10 +35,17 @@ without compiling the system, booting a guest or executing app code. It
 shows the package, version, SDK levels, code and library counts, signer
 and APK hashes, permissions and public MAIN candidates. Inspection
 checks the archive and signature. Only the guest can verify runtime
-compatibility. The 24 MiB combined APK ceiling is an upper bound. The 320 MiB
-guest archive also includes the SDK files and extracted arm64 libraries.
+compatibility. APK files may total 48 MiB. Declared uncompressed entries
+may total 128 MiB. The APKs plus extracted arm64 libraries may total 52 MiB.
+Inspection prints all three measurements. The builder sizes the read-only
+guest archive after adding runtime files and USTAR padding. It selects a
+352 MiB archive only when the standard 320 MiB capacity is insufficient.
+Both configurations use 1 GiB RAM and the same resident-page limit.
 
-Option 4 runs the same inspection before launch. When several entry
+Option 4 runs the same inspection before launch. If aapt2 omits the desktop
+icon in its summary, inspection can select a unique public MAIN + LAUNCHER
+filter from the full manifest. The guest rechecks the component.
+When several entry
 points are available, select a number or press Enter for the default
 icon. If there is no single default, the command line accepts
 `--component org.example.MainActivity`. The build checks the inspected

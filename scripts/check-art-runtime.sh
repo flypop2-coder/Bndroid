@@ -67,6 +67,27 @@ elif [[ "$BNDROID_ART_MODE" == framework-bridge || "$BNDROID_ART_MODE" == framew
 elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   FEATURES+=,apk-runtime
   USER_FEATURES+=,apk-runtime
+  # Select from the actual USTAR extent, including runtime, libraries, splits
+  # and record padding. Keep the normal kernel layout for smaller sessions.
+  ROOTFS_FEATURE="$(python3 - "$ARTIFACTS/rootfs.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+from scripts.android_apk_input import LARGE_ROOTFS, archive_capacity
+path = Path(sys.argv[1])
+size = path.with_suffix(".tar").stat().st_size
+receipt = json.loads(path.read_text())
+capacity = archive_capacity(size, framework=True, apk=True)
+if receipt["bytes"] != size or receipt["rootfs_capacity"] != capacity:
+    raise SystemExit("Rootfs size changed after assembly")
+if capacity == LARGE_ROOTFS:
+    print("apk-large-rootfs")
+PY
+)"
+  if [[ -n "$ROOTFS_FEATURE" ]]; then
+    FEATURES+=",$ROOTFS_FEATURE"
+    echo "本次会话启用 352 MiB 只读系统镜像。"
+  fi
   if [[ -n "${BNDROID_APK_SCREEN:-}" ]]; then
     FEATURES+=,apk-display
     if [[ "$BNDROID_APK_SCREEN" == --window ]]; then

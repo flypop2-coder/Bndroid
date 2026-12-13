@@ -2,6 +2,27 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Larger signed APKs and API-specific signers — December 13, 2026
+
+The [host](scripts/android_apk_input.py) checks compressed input,
+uncompressed entries and installed size including arm64 copies. It selects
+the 352 MiB read-only archive only above 320 MiB. Guest RAM and resident
+page limits stay unchanged. The kernel recorded 343,480,320 bytes for
+SDK Google Contacts and 353,966,080 bytes for SDK Calendar. The large
+profile passed 474 kernel tests and both ARM64 Clippy configurations.
+The Python suite passed 122 tests.
+
+The first host checks found a missing badging icon and API-specific
+certificate rotation. The revised launcher selects the sole manifest
+launcher when needed. It selects the current APK signer for guest API
+36 and still requires independent Framework verification. Both original
+APKs registered, including AndroidX multiprocess initializers in the
+default process. Contacts check.Pa8QLo published six providers before
+the missing account service interrupted Application initialization.
+Calendar check.RHFKai published four and failed on a missing cross-profile
+service. Neither run reached a first frame. Both reaped five native
+processes and left no live pages, tables or files.
+
 ## Immutable PendingIntent broadcasts — December 13, 2026
 
 [Session tokens](user/app-manager/senders.c) support immutable local

@@ -6,13 +6,16 @@ import re
 import subprocess
 import zipfile
 
-from android_apk_input import (ANDROID, component_name, install_digest, package_metadata,
+from android_apk_input import (ANDROID, MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, MIB, component_name,
+                               install_digest, installation_sizes, package_metadata,
                                split_records, tree, verified_package)
 
 MAIN = "android.intent.action.MAIN"
 LAUNCHER = "android.intent.category.LAUNCHER"
 ERRORS = {
-    "APK exceeds the temporary rootfs budget": "APK 超出当前的 24 MiB 上限。",
+    "APK exceeds the temporary rootfs budget": f"APK 合计超出当前的 {MAX_APK_BYTES // MIB} MiB 上限。",
+    "APK and extracted libraries exceed the session budget": f"安装包和提取的 arm64 库合计超出 {MAX_INSTALLED // MIB} MiB。",
+    "Uncompressed APK exceeds the session budget": f"APK 解压后合计超出 {MAX_UNPACKED // MIB} MiB。",
     "Unreadable APK archive": "文件损坏、已加密或使用了不支持的压缩格式。",
     "Split APK requires the full application": "这是配置包。请提供包含 base.apk 和配套配置包的文件夹。",
     "Invalid APK member": "请选择普通 APK 文件。每组最多 16 个配置包，目录中的 APK 不能是符号链接。",
@@ -52,8 +55,8 @@ def components(xml, package):
     reasons = []
     for _, kind, attrs, nested in children:
         if kind == "provider" and attrs.get("enabled") != "false":
-            if attrs.get("multiprocess") == "true" or attrs.get("process", package) != package:
-                reasons.append("包含多进程或独立进程的内容提供程序，当前会话无法安装。")
+            if attrs.get("process", package) != package:
+                reasons.append("包含独立进程的内容提供程序，当前会话无法安装。")
         if kind not in ("activity", "activity-alias"):
             continue
         if (attrs.get("enabled") == "false" or attrs.get("exported") == "false"
@@ -83,6 +86,7 @@ def inspect_apk(path, env):
     try:
         data, libs, signers, badging, xml, splits = verified_package(path, tools, discover=True)
         meta = package_metadata(badging)
+        sizes = installation_sizes(data, libs, splits)
     except ValueError as error:
         raise ValueError(ERRORS.get(str(error), "无法解析 APK 的签名、版本或清单。")) from error
     except FileNotFoundError as error:
@@ -93,8 +97,14 @@ def inspect_apk(path, env):
         raise ValueError("Android SDK 未能在限定时间内完成签名或清单检查。") from error
     entries, issues = components(xml, meta["package"])
     icons = re.findall(r"^launchable-activity: name='([^']+)'", badging, re.MULTILINE)
-    # Keep the existing CLI default when aapt2 identifies a single icon.
+    # aapt2 badging can omit a launcher in a resource-qualified app.
+    # Select only a unique, public MAIN+LAUNCHER filter from the verified
+    # manifest. Pass its full name to assembly when badging has no icon.
+    candidates = [name for name, icon in entries.items() if icon]
     default = icons[0] if len(icons) == 1 and entries.get(icons[0]) else None
+    fallback = not icons and len(candidates) == 1
+    if fallback:
+        default = candidates[0]
     if meta["package"] == "org.bndroid.preview":
         issues.append("包名与预览组件冲突。")
     if any(len(f"data/app/{meta['package']}/lib/arm64/{lib}") > 100 for lib in libs):
@@ -104,16 +114,19 @@ def inspect_apk(path, env):
         dex = sum(bool(re.fullmatch(r"classes(?:[2-9]|[1-9]\d+)?\.dex", name)) for name in archive.namelist())
     records = split_records(splits)
     digest = hashlib.sha256(data).hexdigest()
-    return dict(**meta, size=len(data) + sum(len(blob) for _, blob in splits), dex=dex,
+    return dict(**meta, **sizes, dex=dex,
                 native=len(libs), apk_sha256=digest, configuration_splits=records,
                 install_sha256=install_digest(digest, records),
-                signers=sorted(signers), entries=entries, default=default, permissions=permissions, issues=issues)
+                signers=sorted(signers), entries=entries, default=default, manifest_default=fallback,
+                permissions=permissions, issues=issues)
 
 
 def describe(info):
     print(f"\n{info['package']}  ·  版本号 {info['version']}  ·  {info['size'] / 1048576:.2f} MiB")
     print(f"最低 API {info['minimum']}，目标 API {info['target']}，{info['dex']} 个 DEX，"
           f"{info['native']} 个 arm64 原生库")
+    print(f"解压后共 {info['unpacked_bytes'] / MIB:.2f} MiB。提取的原生库占 {info['native_bytes'] / MIB:.2f} MiB，"
+          f"加上安装包共 {info['installed_bytes'] / MIB:.2f} MiB。")
     print("APK SHA-256   " + info["apk_sha256"])
     if info.get("configuration_splits"):
         print(f"配置包        {len(info['configuration_splits'])} 个，与基础包同版本、同签名")
@@ -151,6 +164,7 @@ def choose(info, component=None, interactive=False):
         return component
     names = list(info["entries"])
     default = info["default"]
+    automatic = default if info.get("manifest_default") else None
     if not names:
         raise ValueError("未识别出可用的 MAIN 入口，不能自动启动。")
     if interactive and (len(names) > 1 or not default):
@@ -160,11 +174,11 @@ def choose(info, component=None, interactive=False):
             if value == "0":
                 raise InterruptedError("已返回菜单。")
             if not value and default:
-                return None
+                return automatic
             if re.fullmatch(r"[1-9][0-9]{0,4}", value) and int(value) <= len(names):
                 selected = names[int(value) - 1]
-                return None if selected == default else selected
+                return automatic if selected == default else selected
             print("请输入列表中的编号。")
     if not default:
         raise ValueError("没有唯一的默认入口，请用 --component 指定上面列出的完整类名。")
-    return None
+    return automatic

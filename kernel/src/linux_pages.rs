@@ -5,7 +5,8 @@ use crate::memory::{self, OwnedFrame, PAGE_SIZE, PhysFrame};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 // Account explicitly for framework-res, the CJK font collection and APK
-// mappings. The 1 GiB APK guest has ~178k free frames after kernel/DTB.
+// mappings. The 1 GiB APK guest has ~176k free frames after kernel/DTB,
+// or ~168k with the larger archive. Both share the same resident cap.
 pub const MAX_PAGES: usize = if cfg!(feature = "apk-runtime") {
     155648
 } else if cfg!(feature = "framework-runtime") {

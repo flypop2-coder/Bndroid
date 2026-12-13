@@ -71,8 +71,10 @@ class InspectionTests(unittest.TestCase):
             A: {ANDROID}exported(0x01010010)=true
 """
         self.assertFalse(components(xml, "org.example")[1])
-        for field in ('process(0x01010011)=":other"', 'multiprocess(0x01010013)=true'):
-            remote = xml + f"            A: {ANDROID}{field}\n"
+        local = xml + f"            A: {ANDROID}multiprocess(0x01010013)=true\n"
+        self.assertFalse(components(local, "org.example")[1])
+        for provider in (xml, local):
+            remote = provider + f'            A: {ANDROID}process(0x01010011)=":other"\n'
             self.assertTrue(components(remote, "org.example")[1])
             self.assertFalse(components(remote + f"            A: {ANDROID}enabled(0x0101000e)=false", "org.example")[1])
         for wrong in ("", " E: activity", BASE + BASE,
@@ -93,6 +95,22 @@ class InspectionTests(unittest.TestCase):
             choose(info, "bad/path")
         self.assertIsNone(choose(dict(info, default="example.B")))
 
+    def test_unique_manifest_launcher_without_badging_icon(self):
+        badging = BADGING.split("launchable-activity:")[0]
+        for xml, expected in ((BASE + ICON + OTHER, "org.example.Main"),
+                              (BASE + ICON + view("extra.Launcher"), None), (BASE + OTHER, None)):
+            verified = (self.path.read_bytes(), {}, [SIGNER], badging, xml, [])
+            with patch("android_inspect.verified_package", return_value=verified):
+                info = inspect_apk(self.path, {})
+            self.assertEqual(info["default"], expected)
+            if expected:
+                self.assertEqual(choose(info), expected)
+                with patch("builtins.input", return_value=""):
+                    self.assertEqual(choose(info, interactive=True), expected)
+            else:
+                with self.assertRaises(ValueError):
+                    choose(info)
+
     def test_inspection_uses_verified_snapshot_and_never_launches(self):
         data = self.path.read_bytes()
         def tool(command, **_):
@@ -107,6 +125,9 @@ class InspectionTests(unittest.TestCase):
         with patch("android_apk_input.subprocess.run", side_effect=tool):
             info = inspect_apk(self.path, {})
         self.assertEqual(info["apk_sha256"], hashlib.sha256(data).hexdigest())
+        self.assertEqual(info["installed_bytes"], len(data))
+        self.assertEqual(info["native_bytes"], 0)
+        self.assertGreater(info["unpacked_bytes"], 0)
         self.assertEqual((info["default"], info["dex"], info["signers"]), ("org.example.Main", 2, [SIGNER]))
         self.assertEqual(info["permissions"], ["android.permission.CAMERA"])
         with patch.object(demo, "environment", return_value={}), patch.object(demo, "inspect_apk", return_value=info), \

@@ -67,7 +67,28 @@ def inspect(folder):
     if package["native"] not in ("true", "false") or not isinstance(package["counter_demo"], bool):
         raise ValueError("invalid package flags")
     checks = []
+    sizes = {}
+    if "rootfs_capacity" in root or "installed_bytes" in package:
+        from android_apk_input import MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, archive_capacity
+        keys = ("size", "unpacked_bytes", "native_bytes", "installed_bytes")
+        if any(type(package.get(k)) is not int for k in keys) or type(root.get("bytes")) is not int:
+            raise ValueError("missing APK sizes")
+        sizes = {k: package[k] for k in keys}
+        capacity = archive_capacity(root["bytes"], framework=True, apk=True)
+        if (root.get("rootfs_capacity") != capacity or not 0 < sizes["size"] <= MAX_APK_BYTES
+                or not 0 <= sizes["native_bytes"] < sizes["unpacked_bytes"] <= MAX_UNPACKED
+                or (sizes["native_bytes"] != 0) != (package["native"] == "true")
+                or sizes["installed_bytes"] != sizes["size"] + sizes["native_bytes"]
+                or sizes["installed_bytes"] > min(root["bytes"], MAX_INSTALLED)):
+            raise ValueError("inconsistent APK sizes")
+        sizes.update(rootfs_bytes=root["bytes"], rootfs_capacity=capacity)
     if status == "framework-apk-passed":
+        if sizes:
+            from linux_runtime_evidence import parse_marker
+            loaded = parse_marker(text, "LINUX_ROOTFS_OK")
+            if (not loaded or loaded.get("bytes") != str(sizes["rootfs_bytes"])
+                    or loaded.get("capacity") != str(sizes["rootfs_capacity"]) or loaded.get("writable") != "0"):
+                raise ValueError("different guest archive extent")
         if summary["disk_unchanged"] is not True or summary["apk_application_bound_verified"] is not True:
             raise ValueError("a pass lacks binding or disk proof")
         checks.append("bind")
@@ -333,7 +354,7 @@ def inspect(folder):
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
+    return dict(run=folder.name, storage=sizes, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),
                 minimum=int(package["minimum"]), target=int(package["target"]),

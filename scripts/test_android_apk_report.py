@@ -24,6 +24,26 @@ class ReportTests(unittest.TestCase):
                             disk_unchanged=True, apk_application_bound_verified=True)
         (self.folder / "serial.log").write_text("private app log\n")
 
+    def test_large_guest_capacity_and_installed_size_must_agree(self):
+        size = 331 * 1048576
+        limit = 352 * 1048576
+        self.root.update(bytes=size, rootfs_capacity=limit)
+        self.package.update(size=29 * 1048576, unpacked_bytes=49 * 1048576, native_bytes=0,
+                            installed_bytes=29 * 1048576)
+        serial = self.folder / "serial.log"
+        line = f"LINUX_ROOTFS_OK files=428 bytes={size} writable=0 capacity={limit}\n"
+        serial.write_text(line)
+        self.assertEqual(self.read()["storage"]["rootfs_capacity"], limit)
+        for changed in (line.replace(str(size), str(size - 1)), line.replace("writable=0", "writable=1"),
+                        line.replace(str(limit), "1"), line + line):
+            serial.write_text(changed)
+            with self.assertRaises(ValueError):
+                self.read()
+        serial.write_text(line)
+        self.package["installed_bytes"] += 1
+        with self.assertRaises(ValueError):
+            self.read()
+
     def read(self):
         for name, data in [("rootfs", self.root), ("summary", self.summary)]:
             (self.folder / (name + ".json")).write_text(json.dumps(data))

@@ -127,7 +127,12 @@ fn main() {
         "cargo:rustc-link-arg-bin=bndroid-kernel=-T{}",
         linker_script.display()
     );
-    let kernel_bss_limit = if env::var_os("CARGO_FEATURE_FRAMEWORK_RUNTIME").is_some() {
+    let kernel_bss_limit = if env::var_os("CARGO_FEATURE_APK_LARGE_ROOTFS").is_some() {
+        // Only APK sessions whose actual archive exceeds 320 MiB use a
+        // 352 MiB catalog. The image plus DTB must leave space in 1 GiB
+        // for 608 MiB of process pages, the heap, page tables and devices.
+        "0x58000000"
+    } else if env::var_os("CARGO_FEATURE_FRAMEWORK_RUNTIME").is_some() {
         // Full Framework boot jars/resources and app_process DSOs exceed the
         // ART-only root. Keep this separate 320 MiB catalog within a bounded
         // 352 MiB RW/NX image window in the 1 GiB Framework guest.

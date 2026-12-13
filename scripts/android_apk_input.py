@@ -38,7 +38,13 @@ def split_permissions(xml):
     return data
 
 
-MAX_APK_BYTES = 24 * 1024 * 1024
+MIB = 1024 * 1024
+MAX_APK_BYTES = 48 * MIB
+MAX_UNPACKED = 128 * MIB
+# Count both copies of libraries when the APK contains an uncompressed ELF.
+MAX_INSTALLED = 52 * MIB
+STANDARD_ROOTFS = 320 * MIB
+LARGE_ROOTFS = 352 * MIB
 MAX_SPLITS = 16
 ANDROID = "http://schemas.android.com/apk/res/android:"
 COMPONENT = r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+"
@@ -113,11 +119,43 @@ def manifest(badging, component=None):
     return info
 
 
+def archive_capacity(size, *, framework, apk):
+    if apk and not framework:
+        raise ValueError("APK requires the Framework runtime")
+    if size < 0:
+        raise ValueError("Invalid runtime archive size")
+    limit = STANDARD_ROOTFS if framework else 96 * MIB
+    if apk and size > limit:
+        limit = LARGE_ROOTFS
+    if size > limit:
+        raise ValueError("Rootfs exceeds the selected runtime profile's capacity")
+    return limit
+
+
+def installation_sizes(data, libraries, splits):
+    """Account from the verified snapshots, never reopen caller paths."""
+    blobs = [data] + [blob for _, blob in splits]
+    packed = sum(map(len, blobs))
+    native = sum(map(len, libraries.values()))
+    unpacked = 0
+    for blob in blobs:
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            unpacked += sum(entry.file_size for entry in archive.infolist())
+    if packed > MAX_APK_BYTES:
+        raise ValueError("APK exceeds the temporary rootfs budget")
+    if unpacked > MAX_UNPACKED:
+        raise ValueError("Uncompressed APK exceeds the session budget")
+    if packed + native > MAX_INSTALLED:
+        raise ValueError("APK and extracted libraries exceed the session budget")
+    return dict(size=packed, native_bytes=native, unpacked_bytes=unpacked, installed_bytes=packed + native)
+
+
 def check_archive(archive):
     """Check paths and declared sizes before invoking SDK tools or inflating entries."""
     names = archive.namelist()
-    if (len(names) > 16384 or len(set(names)) != len(names) or "AndroidManifest.xml" not in names
-            or sum(item.file_size for item in archive.infolist()) > 128 * 1024 * 1024):
+    if sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED:
+        raise ValueError("Uncompressed APK exceeds the session budget")
+    if len(names) > 16384 or len(set(names)) != len(names) or "AndroidManifest.xml" not in names:
         raise ValueError("Missing DEX/manifest, duplicate entries or oversized APK")
     for name in names:
         path = PurePosixPath(name)
@@ -156,23 +194,75 @@ def extract_libraries(archive, configuration=False):
     return native
 
 
+def current_signers(report):
+    """Extract only the signers that cover this API 36 guest from a verified APK.
+
+    apksigner prints SDK ranges for a v3.1 rotation and numbered entries for
+    co-signers. The source stamp and public key digests are separate records.
+    """
+    invalid = ValueError("Missing, oversized or ambiguous signer set")
+    rows = [line for line in report.splitlines()
+            if line.startswith("Signer ") and " certificate SHA-256 digest:" in line]
+    counts = re.findall(r"^Number of signers: ([0-9]{1,3})$", report, re.MULTILINE)
+    if not 1 <= len(rows) <= 16 or len(counts) > 1:
+        raise invalid
+    current, ranges = {}, []
+    for row in rows:
+        numbered = re.fullmatch(r"Signer #([1-9][0-9]?) certificate SHA-256 digest: ([0-9a-f]{64})", row)
+        if numbered:
+            index = int(numbered[1])
+            if ranges or index in current:
+                raise invalid
+            current[index] = numbered[2]
+            continue
+        interval = re.fullmatch(r"Signer \(minSdkVersion=([0-9]{1,10}), maxSdkVersion=([0-9]{1,10})\)"
+                                r" certificate SHA-256 digest: ([0-9a-f]{64})", row)
+        if not interval or current:
+            raise invalid
+        low, high = int(interval[1]), int(interval[2])
+        if (not 1 <= low <= high <= 2**31 - 1
+                or any(low <= end and start <= high for start, end, _ in ranges)):
+            raise invalid
+        ranges.append((low, high, interval[3]))
+    if ranges:
+        matches = [cert for low, high, cert in ranges if low <= 36 <= high]
+        if len(matches) != 1:
+            raise invalid
+        current[1] = matches[0]
+    if (sorted(current) != list(range(1, len(current) + 1))
+            or len(set(current.values())) != len(current)
+            or counts and int(counts[0]) != len(current)):
+        raise invalid
+    return [current[k] for k in sorted(current)]
+
+
 def verified_apk(source, tools, discover=False, *, configuration=False, minimum=None, budget=None):
     """Verify an immutable snapshot. Never use SDK tool output as a shell command."""
     # Folder members must be ordinary files within the supplied directory.
     with open(source, "rb", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("Invalid APK member")
-        data = stream.read(MAX_APK_BYTES + 1)
-    if len(data) > MAX_APK_BYTES:
+        remaining = MAX_APK_BYTES if budget is None else budget[0]
+        if info.st_size > remaining:
+            raise ValueError("APK exceeds the temporary rootfs budget")
+        data = stream.read(remaining + 1)
+    if len(data) > remaining:
         raise ValueError("APK exceeds the temporary rootfs budget")
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             check_archive(archive)
-            if budget is not None:
-                budget[0] -= len(data)
-                budget[1] -= sum(item.file_size for item in archive.infolist())
-                if min(budget) < 0:
-                    raise ValueError("APK exceeds the temporary rootfs budget")
+            native = sum(entry.file_size for entry in archive.infolist()
+                         if entry.filename.startswith("lib/arm64-v8a/") and entry.filename.endswith(".so"))
+            if budget is None:
+                budget = [MAX_APK_BYTES, MAX_UNPACKED, MAX_INSTALLED]
+            budget[0] -= len(data)
+            budget[1] -= sum(item.file_size for item in archive.infolist())
+            budget[2] -= len(data) + native
+            if budget[1] < 0:
+                raise ValueError("Uncompressed APK exceeds the session budget")
+            if budget[2] < 0:
+                raise ValueError("APK and extracted libraries exceed the session budget")
             if configuration or "classes.dex" in archive.namelist():
                 libraries = extract_libraries(archive, configuration)
             else:
@@ -203,10 +293,7 @@ def verified_apk(source, tools, discover=False, *, configuration=False, minimum=
         raise ValueError("Split APK requires the full application")
     if libraries is None:
         raise ValueError("Corrupt APK or missing standard DEX")
-    certificates = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([\da-f]{64})$",
-                              signature.stdout, re.MULTILINE)
-    if not 1 <= len(certificates) <= 16 or len(set(certificates)) != len(certificates):
-        raise ValueError("Missing, oversized or ambiguous signer set")
+    certificates = current_signers(signature.stdout)
     return data, libraries, certificates, badging, xml
 
 
@@ -247,7 +334,7 @@ def verified_package(source, tools, discover=False):
     if base_path not in paths:
         raise ValueError("Missing base APK")
     paths.remove(base_path)
-    budget = [MAX_APK_BYTES, 128 * 1024 * 1024]
+    budget = [MAX_APK_BYTES, MAX_UNPACKED, MAX_INSTALLED]
     data, libs, signers, badging, xml = verified_apk(base_path, tools, discover, budget=budget)
     base = package_metadata(badging)
     members = {}
@@ -347,6 +434,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
     inputs.update(files)
     if notes and (info["package"] != "org.bndroid.notes" or info["launcher"] != "org.bndroid.notes.NoteActivity"):
         raise ValueError("Unexpected notebook entry point")
+    info.update(installation_sizes(data, libraries, splits))
     info.update(certificates=certificates, offline_services=True, counter_demo=not local and not notes, notes_demo=notes,
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})

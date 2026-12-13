@@ -112,6 +112,13 @@ def element(row, latest):
     time = datetime.fromisoformat(row["recorded"]).astimezone().strftime("%Y-%m-%d %H:%M:%S")
     images = "".join(f'<a href="../{run}/{escape(shot)}">{escape(shot[:-4])}</a>' for shot in row["shots"])
     evidence = " · ".join(escape(c) for c in row["checks"])
+    sizes = row.get("storage")
+    storage = ""
+    if sizes:
+        values = [sizes[k] / 1048576 for k in ("size", "unpacked_bytes", "native_bytes", "installed_bytes",
+                                               "rootfs_bytes", "rootfs_capacity")]
+        storage = ("<p>安装包 {:.2f} MiB · 解压后 {:.2f} MiB · 提取库 {:.2f} MiB · 安装占用 {:.2f} MiB"
+                   " · 只读镜像 {:.2f} / {:.0f} MiB</p>").format(*values)
     first = f'<a href="../{run}/activity.png">首屏 ↗</a>' if "activity.png" in row["shots"] else ""
     return f"""<article data-latest="{int(latest)}" data-ok="{int(checked)}" data-gap="{int(bool(notes))}"
                        data-api="{row['target']}" data-mode="{row['mode']}">
@@ -121,7 +128,7 @@ def element(row, latest):
         {f'<ul>{notes}</ul>' if notes else ''}
         <details><summary>运行详情</summary><p>{escape(row['component'])}</p>
         <p>{result} · {escape(row['build'])}</p><p>安装包 SHA-256　{row['install_sha256']}</p>
-        <p>{evidence}</p><div class="shots">{images}</div></details></article>"""
+        {storage}<p>{evidence}</p><div class="shots">{images}</div></details></article>"""
 
 
 def page(data):

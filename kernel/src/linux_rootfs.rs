@@ -14,7 +14,9 @@ use core::{
 };
 
 use bndroid_kernel::linux_fs::{Archive, Kind, Node, Path};
-const ROOTFS_BYTES: usize = if cfg!(feature = "framework-runtime") {
+const ROOTFS_BYTES: usize = if cfg!(feature = "apk-large-rootfs") {
+    352 * 1024 * 1024
+} else if cfg!(feature = "framework-runtime") {
     320 * 1024 * 1024
 } else if cfg!(feature = "art-runtime") {
     96 * 1024 * 1024
@@ -147,9 +149,10 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
     let files = catalog.len();
     READY.store(true, Ordering::Release);
     crate::kprintln!(
-        "LINUX_ROOTFS_OK files={} bytes={} writable=0",
+        "LINUX_ROOTFS_OK files={} bytes={} writable=0 capacity={}",
         files,
-        file.size
+        file.size,
+        ROOTFS_BYTES
     );
     Ok(())
 }

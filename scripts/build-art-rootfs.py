@@ -10,7 +10,7 @@ import tarfile
 import zipfile
 
 from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
-from android_apk_input import include_apk
+from android_apk_input import archive_capacity, include_apk
 from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS,
                                      framework_inputs_complete, service_inputs_complete)
 
@@ -263,8 +263,10 @@ def main():
             entry = tarfile.TarInfo(name)
             entry.type, entry.mode = tarfile.DIRTYPE, 0o555
             archive.addfile(entry)
-    if args.output.stat().st_size > (320 if framework else 96) * 1024 * 1024:
-        raise SystemExit("Rootfs exceeds the selected runtime profile's capacity")
+    try:
+        capacity = archive_capacity(args.output.stat().st_size, framework=framework, apk=bind_apk)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     jars = ["/apex/com.android.art/javalib/" + name + ".jar" for name in
             ("core-oj", "core-libart", "okhttp", "bouncycastle", "apache-xml")]
     jars.append("/apex/com.android.i18n/javalib/core-icu4j.jar")
@@ -335,7 +337,9 @@ def main():
                 launch.append("data_package=" + profile["data_package"])
             launch += ["env=" + entry for entry in environment if profile["executable"] == "/system/bin/app_process64" or not entry.startswith(("CLASSPATH=", "BOOTCLASSPATH=", "DEX2OATBOOTCLASSPATH="))]
     args.output.with_suffix(".launch").write_text("\n".join(launch) + "\n")
-    receipt = {"source": provenance, "rootfs_sha256": hashlib.sha256(args.output.read_bytes()).hexdigest(),
+    with args.output.open("rb") as stream:
+        rootfs_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    receipt = {"source": provenance, "rootfs_sha256": rootfs_hash, "rootfs_capacity": capacity,
                "mode": args.mode,
                "files": file_count, "bytes": args.output.stat().st_size,
                "aliases": aliases, "namespace_mode": "verified source global and ART linker configuration"}

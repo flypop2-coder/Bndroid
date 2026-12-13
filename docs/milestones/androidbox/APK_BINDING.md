@@ -66,8 +66,11 @@ a bundle or download missing resources.
 ./Bndroid.command --apk /absolute/path/to/folder
 ```
 
-The total APK input limit is 24 MiB and the declared uncompressed limit
-is 128 MiB. The guest archive has an independent 320 MiB limit. The host
+The total APK input limit is 48 MiB and the declared uncompressed limit
+is 128 MiB. APKs and extracted native libraries together must fit in 52 MiB.
+The final immutable archive includes runtime files and padding. It selects
+the 320 MiB profile if it fits or the 352 MiB profile for larger APK sessions.
+Both profiles keep the same guest RAM and application page limits. The host
 checks matching package names, versions, signer sets and unique `config.*`
 names. It rejects extra DEX files in configuration APKs, duplicate libraries,
 extra components and symlink members. Each inspected file has a SHA-256
@@ -101,7 +104,10 @@ saves the first screen and sends no automatic taps.
 
 * The host bounds archive size and paths, rejects duplicate entries, checks
   DEX and arm64 payloads, and invokes SDK signature verification and badging
-  on a snapshot of the bytes included in the guest. Signer and content
+  on a snapshot of the bytes included in the guest. For version 3.1 key
+  rotation, the verifier may report several ranges. The host requires
+  disjoint intervals and one current signer covering guest API 36. Source
+  stamps do not participate in the app signer set. Signer and content
   digests identify the package. The certificate does not authorize services.
 * Original ServiceManager starts under UID 1000. The native application
   manager runs under UID 1001 and owns one immutable launch permit. Only
@@ -220,8 +226,10 @@ repeating alarm or exact-alarm permission grant.
 
 The parser builds the installed provider list with metadata for unlocked
 user 0. It accepts up to 16 enabled providers in the app's own process.
-An exported declaration is preserved but does not grant another process
-access in this single-app session. Authorities must be unique, including aliases separated by a
+Exported and multiprocess declarations are preserved. A provider marked
+multiprocess may install its local copy in the default app process, including
+AndroidX lifecycle initialization providers. No second instance or remote
+provider endpoint is created. Authorities must be unique, including aliases separated by a
 semicolon. The read-only settings authority is reserved. ActivityThread
 installs the list in descending initOrder before Application creation.
 Equal priorities preserve the original list order. The package service
@@ -291,8 +299,8 @@ these workloads. The CPU uses interpreter mode without a compiled boot image.
 ## Current limits
 
 Admission covers one signed application, one user, one default application
-process and one selected MAIN Activity. Exported, multiprocess and remote
-providers, shared-user installation, dynamic feature modules, separate
+process and one selected MAIN Activity. Providers that require a different
+process, shared-user installation, dynamic feature modules, separate
 DEX splits and direct bundle archives remain unsupported.
 Guest archive and catalog limits still apply. Native-library
 extraction is limited to arm64. Package queries expose the installed record

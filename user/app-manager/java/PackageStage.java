@@ -180,9 +180,9 @@ public final class PackageStage {
             require(pkg.packageName.equals(info.packageName)
                     && pkg.packageName.equals(info.processName)
                     && info.applicationInfo.uid == pkg.applicationInfo.uid
-                    // Exported metadata stays intact. This one-package manager
-                    // never transfers a provider handle to another process.
-                    && !info.multiprocess
+                    // multiprocess permits a local copy in each caller.
+                    // There is exactly one application process and no
+                    // cross-process provider handle in this session.
                     && info.name != null && info.name.length() <= 255 && components.add(info.name)
                     && info.authority != null && info.authority.length() <= 511
                     && result.size() < 16, "unsupported provider identity or process");

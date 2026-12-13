@@ -139,7 +139,8 @@ delivers the current state to up to eight registered listeners and returns
 NaN for hardware headroom forecasts. No host temperature is read.
 
 The handoff also includes a bounded directory of same-process providers.
-The exported flag is retained as metadata. All live endpoints stay local.
+Exported and multiprocess flags are retained as metadata for providers in
+the default process. Only that process installs a copy. All live endpoints stay local.
 The manager validates ordered provider publication against the
 trusted parser records and the attached thread before finishing the bind.
 It serves package queries from those records and never exposes live
