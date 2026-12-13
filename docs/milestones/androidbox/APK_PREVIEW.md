@@ -89,7 +89,7 @@ Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All eight current demos give 76 images. Older
+unavailable on older runs. All eight current demos give 82 images. Older
 captures of Notebook v7 or the version 1 bill splitter have four fewer
 images per app.
 Replace the example directory names with the ones from your runs.
@@ -223,10 +223,12 @@ The address must name an enabled provider installed by this app or the
 opted-in temporary address book. The child reads the record through
 ContentResolver with the same permissions as the parent. This adds no
 new access. The recipient can read the original action, address and
-scalar extras. VIEW, EDIT and an omitted action are accepted. The
+scalar extras. VIEW, EDIT and an omitted action are accepted. Android
+and legacy QUICK_CONTACT actions are constrained to the contacts path. The
 address does not select a destination. It must have an explicit target,
 a path-only content URI of up to 1,024 encoded bytes, no MIME type,
-identifier, query or fragment, and no launch or URI grant flags.
+identifier or fragment, and no launch or URI grant flags. The only
+query supported is `directory=0` on the local contacts authority.
 Cross-package dispatch, URI-based implicit resolution, startup handoff
 with data and returning a URI in an Activity result are still unsupported.
 
@@ -271,16 +273,21 @@ Option 14 (`--demo directory`) opens the same app with
 Select 整理 to see this device's options, then 通讯录 to return to the
 list. In option 14, click the search field and type `ada`. Ada Chen
 should be the only match. Press Backspace three times to clear the
-query. This leaves the search page open. F12 ends the session.
+query. Use the arrow at top left to leave search, tap Ada Chen and
+wait for the phone and email to appear. The app opens a fragment within
+the list Activity. Press Esc to return to the same list. F12 ends the
+session. Phone, video, SMS and email actions have no external handlers.
 
 The [capture check](../../../scripts/android_contacts.py) uses the three
 sample cards by default. It verifies the selected tabs, changed content
 and restored list in `activity.png`, `organize.png` and `contacts.png`.
 It then focuses the search field, types and clears `ada` using the
 virtual keyboard and saves `search.png`, `filtered.png` and `cleared.png`.
-The checks combine provider queries, input frames and the visible result
-areas for this APK and display size. With an explicit `--vcard`, capture
-runs only the two tab checks and skips the sample search.
+It leaves search, opens the first contact and returns. The last three
+images are `list.png`, `detail.png` and `returned.png`. The checks combine
+provider reads, AppSearch initialization, input frames and visible
+content for this APK and display size. With an explicit `--vcard`,
+capture runs only the two tab checks and skips sample interactions.
 
 The app logs missing Play Store and role services. The Google editor,
 settings, in-app file picker, ringtones, login and sync have no passing workflow.
@@ -371,7 +378,7 @@ away. Each operation closes the database and a fresh connection reads the
 selected revision. F12 ends the session and releases the private files. Do not use
 the demo for sensitive information or notes that need to survive a reboot.
 
-In capture mode QEMU sends 37 keys and shortcuts. The first line is
+The editor portion of the capture sends 37 keys and shortcuts. The first line is
 copied, deleted and pasted. After a line break and a Backspace correction,
 the capture opens Pinyin, cancels one spelling, types `nihao`, changes pages
 and selects 你好. It cuts both lines, pastes them, undoes the paste and redoes it.
@@ -401,6 +408,30 @@ The broker reports counts and frame sequence numbers without raw key codes.
 The broker omits touch coordinates from interactive window sessions.
 Automated captures retain coordinates, logs and images for replay.
 Keep all such records private.
+
+### Find a saved version
+
+In option 2, save two or more versions and tap 查找版本. Enter a word
+or prefix, then tap 搜索. Leave the field empty to list all saved
+versions. Newer entries come first. Tap a result to load that saved
+version into the editor. Tap 返回草稿 to keep the current draft.
+Selection replaces unsaved text. Save it first if you need it.
+
+The [search page](../../../fixtures/art-runtime/notes/VersionSearchActivity.java)
+uses Android AppSearch on API 31 and above. It builds a private index
+from the current SQLite history and asks for one hit per page. Selecting
+a hit fetches its document by ID, checks its contents and returns just the
+revision ID to the editor. The editor reopens SQLite to read the text.
+A search error leaves the stored revisions intact. The
+[temporary service](../../../user/app-manager/README.md#temporary-appsearch)
+is limited to this app and process. Its simple word splitting does not
+provide language-specific segmentation.
+
+Notebook v9 capture adds three taps and three keyboard events after
+the touch keyboard exercise. It opens 查找版本 (`versions.png`), types
+`bnd` and searches (`matches.png`), then selects the second result
+(`found.png`). The two rows come from separate AppSearch pages.
+The editor must show the same text pixels as the first SQLite revision.
 
 ### Touch keyboard
 
@@ -432,7 +463,7 @@ This is a local overlay. It does not change window insets, register
 a system IME, integrate with a host input method or expose the host
 clipboard. Scripted local APK flows keep automatic opening disabled.
 
-After both SQLite revisions have been checked, Notebook v8 sends
+After both SQLite revisions have been checked, Notebook v8 and later send
 17 tablet gestures without any additional hardware keys. These open the
 keyboard, add a space and uppercase B, correct 2 to 1, type nihao, select
 你好 and hide the keyboard. Four screenshots show the alphabet, the number
@@ -1007,7 +1038,10 @@ then returning from the timer keypad to the clock. It logged 371,897
 Linux calls, zero unknown calls, zero bad addresses and 36 reaped
 threads. Eight screenshots and the final lifecycle callbacks were recorded.
 This run did not set a timer or an alarm. Clock reported missing Play Store,
-AppSearch and battery statistics services.
+AppSearch and battery statistics services. A later run with
+[temporary AppSearch](../../../user/app-manager/README.md#temporary-appsearch)
+repeated these actions in `check.n45OBi`. Clock opened three sessions
+and submitted document batches without its earlier connection errors.
 
 ## Earlier local evidence from December 13, 2026
 

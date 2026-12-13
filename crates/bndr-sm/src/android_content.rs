@@ -32,15 +32,19 @@ pub fn activity_data(bytes: &[u8]) -> Option<Key> {
         return None;
     }
     let size = input.word()?;
+    let mut quick_contact = false;
     if size != -1 {
         let len = usize::try_from(size).ok()?;
-        if len > 64
-            || !matches!(
-                input.take(len)?,
-                b"android.intent.action.VIEW" | b"android.intent.action.EDIT"
-            )
-            || input.take(4 - len % 4)?.iter().any(|&b| b != 0)
-        {
+        let action = input.take(len)?;
+        match action {
+            b"android.intent.action.VIEW" | b"android.intent.action.EDIT" => {}
+            b"android.provider.action.QUICK_CONTACT"
+            | b"com.android.contacts.action.QUICK_CONTACT" => {
+                quick_contact = true;
+            }
+            _ => return None,
+        }
+        if input.take(4 - len % 4)?.iter().any(|&b| b != 0) {
             return None;
         }
     }
@@ -48,7 +52,11 @@ pub fn activity_data(bytes: &[u8]) -> Option<Key> {
     if input.word()? != -1 || input.word()? != -1 {
         return None;
     }
-    uri_body(uri, true)
+    let key = uri_body(uri, true)?;
+    if quick_contact && (!key.is_contacts() || !key.path().starts_with(b"/contacts/")) {
+        return None;
+    }
+    Some(key)
 }
 
 fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
@@ -67,9 +75,17 @@ fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
     {
         return None;
     }
-    // Observers ignore query and fragment. A delivered Intent preserves
-    // every byte, so accept only a path in the current Activity profile.
-    if activity && raw.iter().any(|&b| matches!(b, b'?' | b'#')) {
+    // Observers ignore query and fragment. Activity data preserves the
+    // original bytes. Only an explicit local contacts directory is allowed.
+    if activity
+        && raw
+            .iter()
+            .position(|&b| matches!(b, b'?' | b'#'))
+            .is_some_and(|index| {
+                !raw.starts_with(b"content://com.android.contacts/")
+                    || &raw[index..] != b"?directory=0"
+            })
+    {
         return None;
     }
     let location = raw
@@ -118,6 +134,10 @@ fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
 }
 
 impl Key {
+    fn is_contacts(&self) -> bool {
+        self.authority.split(|&c| c == 0).next() == Some(b"com.android.contacts".as_slice())
+    }
+
     fn path(&self) -> &[u8] {
         self.path.split(|&c| c == 0).next().unwrap_or_default()
     }
@@ -189,6 +209,33 @@ mod tests {
             value[tag] = 2;
             assert!(activity_data(&value).is_none());
         }
+    }
+
+    #[test]
+    fn quick_contact_only_accepts_personal_contacts() {
+        let uri = "content://com.android.contacts/contacts/lookup/local-1/1";
+        for action in [
+            "android.provider.action.QUICK_CONTACT",
+            "com.android.contacts.action.QUICK_CONTACT",
+        ] {
+            assert_eq!(activity_data(&intent(Some(action), uri)).unwrap(), key(uri));
+            let local = std::format!("{uri}?directory=0");
+            assert_eq!(
+                activity_data(&intent(Some(action), &local)).unwrap(),
+                key(uri)
+            );
+            for bad in [
+                "content://other/contacts/1",
+                "content://com.android.contacts/contacts_corp/1",
+                "content://com.android.contacts/contacts/1?directory=1",
+                "content://com.android.contacts/contacts/1?directory=0&directory=1",
+                "content://com.android.contacts/contacts/1?directory=0#fragment",
+                "content://com.android.contacts/contacts/1%2f2",
+            ] {
+                assert!(activity_data(&intent(Some(action), bad)).is_none());
+            }
+        }
+        assert!(activity_data(&intent(None, "content://other/contacts/1?directory=0")).is_none());
     }
 
     #[test]

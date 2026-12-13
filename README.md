@@ -10,7 +10,8 @@ The current system is a QEMU research prototype. General-purpose APK compatibili
 
 On a Mac with the [required local SDK and build tools](docs/milestones/androidbox/APK_BINDING.md#running-the-profile),
 double-click [Bndroid.command](Bndroid.command) for the Chinese launcher.
-Choose 14 to try the SDK's original Google Contacts app with sample data,
+Choose 14 to open Ada Chen's sample details in the SDK's original Google Contacts app,
+2 to write notes and [search saved versions](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version),
 12 to edit a card and copy fields from its [details](docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses),
 11 to split a bill or 4 to run a trusted local APK. Each guest uses a fresh
 temporary disk. F12 ends a session.

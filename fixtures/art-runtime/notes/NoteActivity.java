@@ -2,6 +2,7 @@ package org.bndroid.notes;
 
 import android.app.Activity;
 import android.app.NotificationManager;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -20,7 +21,8 @@ public final class NoteActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private EditText body;
     private TextView state, count, version;
-    private View previous, next, save, restore, clear;
+    private View previous, next, save, restore, clear, find;
+    private static final int CHOOSE_REVISION = 71;
     private long selected;
     private int number, total;
     private boolean busy, checkTouchInput;
@@ -78,6 +80,9 @@ public final class NoteActivity extends Activity {
         clear = findViewById(R.id.clear);
         restore = findViewById(R.id.restore);
         save = findViewById(R.id.save);
+        find = findViewById(R.id.find_versions);
+        if (android.os.Build.VERSION.SDK_INT < 31) find.setVisibility(View.GONE);
+        find.setOnClickListener(v -> startActivityForResult(new Intent(this, VersionSearchActivity.class), CHOOSE_REVISION));
         body.setShowSoftInputOnFocus(false);
         state.setText(R.string.empty);
         count.setText(getString(R.string.count, 0));
@@ -112,18 +117,29 @@ public final class NoteActivity extends Activity {
         previous.setEnabled(!busy && number > 1);
         next.setEnabled(!busy && number < total);
         restore.setEnabled(!busy && total != 0);
+        find.setEnabled(!busy && total != 0);
         save.setEnabled(!busy);
         clear.setEnabled(!busy);
         version.setText(total == 0 ? getString(R.string.history) :
                 getString(R.string.version, number, total));
     }
 
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != CHOOSE_REVISION || result != RESULT_OK || data == null) return;
+        long id = data.getLongExtra("revision", 0);
+        if (id > 0) transact(null, 2, id);
+    }
+
     private void transact(String write, int direction) {
+        transact(write, direction, selected);
+    }
+
+    private void transact(String write, int direction, long id) {
         if (busy) return;
         busy = true;
         buttons();
         int before = edits;
-        long id = selected;
         state.setText(write == null ? R.string.reading : R.string.saving);
         worker.execute(() -> {
             try {
@@ -176,6 +192,10 @@ public final class NoteActivity extends Activity {
             String expected = number == 1 ? "Bndroid" : "Bndroid\n42你好";
             if (total > 2 || !expected.equals(row.text))
                 throw new IllegalStateException("Wrong notebook version");
+            if (direction == 2) {
+                Log.i(TAG, "NOTE_FOUND version=" + number + " total=" + total);
+                return;
+            }
             String action = wrote ? (total == 1 ? "FIRST" : "SAVED") :
                     direction < 0 ? "PREVIOUS" : direction > 0 ? "LATEST" : "RESTORED";
             Log.i(TAG, "NOTE_" + action + " version=" + number + " total=" + total);

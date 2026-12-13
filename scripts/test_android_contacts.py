@@ -1,4 +1,4 @@
-"""The SDK Contacts workflow needs two real taps and both tab changes."""
+"""The signed SDK workflow needs real tabs, input, detail data and Back."""
 import unittest
 
 import android_contacts as contacts
@@ -28,6 +28,23 @@ class ContactsTests(unittest.TestCase):
             self.assertFalse(contacts.eligible(copy))
         self.assertFalse(contacts.eligible(dict(self.app, split_count=1)))
         self.assertFalse(contacts.eligible(dict(self.app, flow={"steps": []})))
+
+    def test_fragment_needs_search_session_data_and_frames(self):
+        tag = "ANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-preview message="
+        rows = ["APK_KEY_FRAME seq=40 events=6", "APK_POINTER action=1 x=48 y=64",
+                "APK_POINTER action=1 x=267 y=375", tag + "PREVIEW_APPSEARCH operation=initialize accepted=1",
+                tag + "PREVIEW_APPSEARCH operation=setSchema accepted=1",
+                tag + "PREVIEW_BOOK_RECORD table=entities rows=3", "APK_FRAME seq=50 touches=5",
+                tag + "PREVIEW_BOOK_QUERY table=contacts filtered=0 rows=3",
+                "APK_FRAME seq=60 touches=5", "APK_KEY_FRAME seq=60 events=7"]
+        text = "\n".join(rows) + "\n"
+        self.assertTrue(contacts.detail_proof(text, tag))
+        for a, b in [("events=6", "events=7"), ("pid=42", "pid=43"), ("accepted=1", "accepted=0"),
+                     ("setSchema", "getSchema"), ("table=contacts", "table=data"),
+                     ("rows=3", "rows=30"), ("x=267", "x=275"), ("seq=50 touches=5", "seq=50 touches=4"),
+                     ("KEY_FRAME seq=60", "KEY_FRAME seq=49")]:
+            self.assertFalse(contacts.detail_proof(text.replace(a, b), tag), a)
+        self.assertFalse(contacts.proof(dict(self.app, contact_detail=True), self.log, "42", self.closed))
 
     def test_require_tab_selection_and_visible_content(self):
         pixels = bytearray(b"\xef" * (720 * 1600 * 3))

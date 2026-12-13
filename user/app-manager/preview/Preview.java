@@ -66,6 +66,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         super.onCreate(options);
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         grant = options.getBinder("surface");
+        LocalSearch.install(getTargetContext().getPackageName());
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("contacts"))
             LocalContacts.install(getTargetContext(), options.getParcelable("contacts",

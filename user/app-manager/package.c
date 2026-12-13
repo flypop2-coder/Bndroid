@@ -1529,6 +1529,16 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
     case PM_QUERY_RECEIVERS:
     case PM_QUERY_PROVIDERS:
         return resolve_intent(&pkg->catalog, code, in, out);
+    case PM_MODULE_INFO:
+    case PM_INSTALLED_MODULES:
+        // Mounted boot libraries do not constitute installed, updatable
+        // packages. This single-APK session has no module metadata store.
+        if ((code == PM_MODULE_INFO && !read_string(in, &name)) ||
+            !OK(AParcel_readInt32(in, &value)) || !END(in))
+            return STATUS_BAD_VALUE;
+        TRY(platform_status(out, EX_NONE));
+        printf("APK_MODULE_QUERY list=%d count=0\n", code == PM_INSTALLED_MODULES);
+        return AParcel_writeInt32(out, 0); // null ModuleInfo or empty typed list
     case PM_QUERY_PROPERTY:
         // No product-level window compatibility properties are installed.
         // Android expects a present ParceledListSlice with zero elements.

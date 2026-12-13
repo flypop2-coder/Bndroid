@@ -45,7 +45,7 @@ HINTS = {
     "bill": "输入金额后用加减号调人数。点「暂存」可保存一份账单，修改后点「取回」恢复。退出后账单清除。",
     "opencalc": "点击数字和运算符进行计算，例如 6 × 7 =。计算历史仅在这次会话有效。",
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
-    "notes": "轻点编辑框或按 F3 打开触摸键盘，点「英」切换中文。F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
+    "notes": "保存后点「查找版本」，搜索关键词或留空查看全部，选择结果会替换当前草稿。轻点编辑框或按 F3 打开触摸键盘，点「英」切换中文。F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
     "apk": "仅限你信任的签名 APK 和分包。依赖其他系统服务的应用可能无法启动。",
 }
@@ -144,7 +144,7 @@ def run(name, env, capture=False, apk=None, component=None):
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     if not capture:
         if name == "contacts" and "BNDROID_APK_VCARD" in env:
-            print("可按姓名搜索临时名片。退出后清空，无网络和账户同步。")
+            print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
         else:
             print(HINTS[name])
         print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。关闭后应用数据会清除。")
@@ -210,6 +210,8 @@ def run(name, env, capture=False, apk=None, component=None):
             print(f"已核对「整理」和返回后的通讯录。查看整理页  {(folder / 'organize.png').as_uri()}")
             if "contact-search" in row["checks"]:
                 print(f"已核对单条搜索结果和清空后的搜索页。查看搜索结果  {(folder / 'filtered.png').as_uri()}")
+            if "contact-detail" in row["checks"]:
+                print(f"已核对联系人详情和返回后的列表。查看详情  {(folder / 'detail.png').as_uri()}")
         if name in ("apk", "opencalc", "bill", "address"):
             row = inspect(folder)
             if row and row.get("blocker"):
@@ -434,6 +436,7 @@ Bndroid  ·  Android 应用快速上手
   改回 2 人，再点「取回」。仅保留本次会话中最后暂存的一份账单。
   选 12 试用临时名片，可自行编辑或填入示例。保存后点「详情」，可复制电话和邮箱。
   选 13 打开原版空白通讯录。选 14 查看三张虚构名片，点击搜索框，输入 ada。
+  退出搜索，点 Ada Chen 查看电话和邮箱，按 Esc 返回列表。当前无法拨号或发送消息。
   使用自己的名片时运行 ./Bndroid.command --demo contacts --vcard 路径.vcf。
   --apk 也可搭配 --vcard，只向信任的应用提供数据。默认不导入名片，不读取本机通讯录。
   退出后清空，截图和应用日志可能包含联系人信息。
@@ -470,7 +473,7 @@ def menu():
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
-        print("  2  随手记          拼音输入和历史版本")
+        print("  2  随手记          拼音输入、查找和读回历史版本")
         print("  3  计数器          原生库、页面跳转和结果回传")
         print("  4  本地 APK        打开 APK、分包文件夹或 APKS / XAPK / APKM")
         print("  5  统一验收        顺序运行前三项，保存截图和报告")

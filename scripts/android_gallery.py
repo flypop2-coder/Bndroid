@@ -70,6 +70,9 @@ def gallery(captures):
             if "contact-search" in captures["contacts"][0]["checks"]:
                 steps += (("search", "开始搜索"), ("filtered", "搜索 ada"), ("cleared", "清空搜索"))
                 summary = "导入三张示例名片，切换页面，再搜索联系人和清空搜索"
+            if "contact-detail" in captures["contacts"][0]["checks"]:
+                steps += (("list", "关闭搜索"), ("detail", "查看 Ada Chen"), ("returned", "返回联系人列表"))
+                summary = "导入三张示例名片，搜索 ada，查看 Ada Chen 的详情并返回"
             cases["contacts"] = (*CONTACTS[:2], summary, steps)
     for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
@@ -86,6 +89,9 @@ def gallery(captures):
                 subtitle = "用实体键盘编辑两版笔记，再用触摸键盘输入字母、数字和中文"
                 scenes += (("keyboard", "打开触摸键盘"), ("symbols", "输入数字"),
                            ("candidates", "触摸选词"), ("mixed", "收起键盘"))
+            if "appsearch" in row["checks"]:
+                subtitle = "用键盘与拼音保存两版笔记，查找历史，再读回第一版"
+                scenes += (("versions", "查找版本"), ("matches", "找到两版"), ("found", "读回第一版"))
         if name == "counter" and "stack" in row["checks"]:
             subtitle = "从详情页选择增量，取消第二次选择，再把计数传回主页"
             scenes = scenes[:4] + (("steps", "选择增量"), ("chosen", "选中加 5"), ("kept", "取消后保留"),
@@ -99,6 +105,10 @@ def gallery(captures):
         featured = "activity" if name == "contacts" and "vcard-import" in row["checks"] else FEATURED[name]
         if name == "address" and "content-view" in row["checks"]:
             featured = "step_07"
+        if name == "contacts" and "contact-detail" in row["checks"]:
+            featured = "detail"
+        if name == "notes" and "appsearch" in row["checks"]:
+            featured = "matches"
         for index, (key, caption) in enumerate(scenes, 1):
             file = key + ".png"
             url = f"../{run}/{file}"

@@ -260,6 +260,35 @@ still stop. The original installation snapshot and running components are not
 rewritten or restarted. Enabling a component cannot add launch rights or
 templates excluded at installation. Overrides disappear at shutdown.
 
+## Temporary AppSearch
+
+Before Application.onCreate in a display session, [LocalSearch](preview/LocalSearch.java)
+attaches a process-local Android 16 IAppSearchManager to a Binder in
+the service cache. The Framework still creates AppSearchManager,
+AppSearchSession and SearchResults and dispatches their callbacks.
+Each call checks the attributed package, UID, user and target package.
+There is no remote service publication or external index. Unsupported
+operations return failures through the Android result or batch callback.
+
+[SearchIndex](preview/SearchIndex.java) holds up to eight temporary
+databases per process. Each accepts up to 64 schema types within 128 KiB,
+256 documents, 64 KiB per document and 512 KiB of serialized document
+data. Documents are keyed by namespace and ID. The adapter validates
+property types and cardinalities, expires TTLs, checks incompatible
+schema changes and copies document parcels on input and output.
+A direct executor can call the service again from a result callback.
+Callbacks run after releasing the index lock.
+
+Queries support words, field-qualified terms, exact or prefix matching
+on indexed strings, filters, top-level projections and basic score,
+time and usage ordering. A global query covers the caller's own databases.
+There are eight live page cursors per process. Android closes or advances
+each cursor by token. This is a bounded in-memory scan. It has no Icing
+backend, advanced query language, detailed relevance scoring, external
+visibility, durable indexes, observer registration or blob service.
+The [notebook](../../docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version)
+rebuilds its session index from committed SQLite rows.
+
 ## Temporary contact permissions
 
 The optional [temporary address book](../../docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book)

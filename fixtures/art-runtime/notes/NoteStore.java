@@ -64,6 +64,16 @@ final class NoteStore extends SQLiteOpenHelper {
         }
     }
 
+    java.util.List<Revision> history() {
+        java.util.List<Revision> versions = new java.util.ArrayList<>();
+        try (Cursor rows = getReadableDatabase().rawQuery(
+                "SELECT r.id,r.body,(SELECT count(*) FROM revisions WHERE id<=r.id)," +
+                "(SELECT count(*) FROM revisions) FROM revisions r ORDER BY r.id DESC LIMIT " + LIMIT, null)) {
+            while (rows.moveToNext()) versions.add(new Revision(rows));
+        }
+        return versions;
+    }
+
     Revision read(long current, int direction) {
         SQLiteDatabase db = getWritableDatabase();
         if (BuildConfig.CAPTURE) {
@@ -71,7 +81,8 @@ final class NoteStore extends SQLiteOpenHelper {
                     || !"ok".equals(DatabaseUtils.stringForQuery(db, "PRAGMA integrity_check", null)))
                 throw new IllegalStateException("Unexpected SQLite mode or integrity");
         }
-        String filter = direction == 0 ? "" : direction < 0 ? " WHERE r.id < ?" : " WHERE r.id > ?";
+        String filter = direction == 0 ? "" : direction == 2 ? " WHERE r.id = ?"
+                : direction < 0 ? " WHERE r.id < ?" : " WHERE r.id > ?";
         String[] args = direction == 0 ? null : new String[] {Long.toString(current)};
         String order = direction > 0 ? " ASC" : " DESC";
         String query = "SELECT r.id, r.body, (SELECT count(*) FROM revisions WHERE id<=r.id)," +

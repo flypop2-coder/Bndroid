@@ -170,6 +170,8 @@ def inspect(folder):
     sizes = {}
     if "vcard" in package and (not package.get("temporary_contacts") or not valid_facts(package["vcard"])):
         raise ValueError("invalid contact file profile")
+    if "contact_detail" in package and (package.get("contact_search") is not True or package["contact_detail"] is not True):
+        raise ValueError("invalid contact detail profile")
     if "contact_search" in package and (not package.get("contacts_demo") or package["contact_search"] is not True):
         raise ValueError("invalid contact search profile")
     if "temporary_contacts" in package and (mode not in ("window", "capture")
@@ -422,7 +424,7 @@ def inspect(folder):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7, 8)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7, 8, 9)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
@@ -492,7 +494,8 @@ def inspect(folder):
                         from android_notes import editor_proof
                         closed = parse_marker(text, "APK_SCREEN_CLOSED")
                         if (not closed or shots.get("cut.png") == shots.get("pasted.png")
-                                or not editor_proof(text, end["pid"], int(closed["frames"]), True, pinyin, touch_keys)):
+                                or not editor_proof(text, end["pid"], int(closed["frames"]), True, pinyin, touch_keys,
+                                                    int(package["version"]) >= 9)):
                             raise ValueError("missing notebook clipboard and edit proof")
                         checks.extend(["clipboard", "undo", "redo"])
                         required.update(("cut.png", "pasted.png", "undone.png"))
@@ -507,6 +510,16 @@ def inspect(folder):
                                 raise ValueError("missing distinct touch keyboard captures")
                             checks.append("touch-keyboard")
                             required.update(image + ".png" for image in IMAGES)
+                        if int(package["version"]) >= 9:
+                            from android_note_search import IMAGES as SEARCH_IMAGES
+                            from android_notes import text_lines
+                            from android_preview import capture_pixels
+                            required.update(image + ".png" for image in SEARCH_IMAGES)
+                            if (len({shots.get(image + ".png") for image in SEARCH_IMAGES}) != len(SEARCH_IMAGES)
+                                    or text_lines(capture_pixels(folder / "first.png"), True)
+                                    != text_lines(capture_pixels(folder / "found.png"), True)):
+                                raise ValueError("invalid notebook search captures")
+                            checks.append("appsearch")
                         if toast:
                             from android_notes import toast_proof
                             if (shots.get("toast.png") == shots.get("saved.png")
@@ -539,6 +552,17 @@ def inspect(folder):
                                             for name in ("activity", "search", "filtered", "cleared"))):
                         raise ValueError("missing contact search result")
                     checks.append("contact-search")
+                    if package.get("contact_detail"):
+                        from android_contacts import body_difference, detail_screen, matches
+                        required.update(("list.png", "detail.png", "returned.png"))
+                        first = capture_pixels(folder / "activity.png")
+                        if not detail_screen(first, capture_pixels(folder / "detail.png")):
+                            raise ValueError("missing contact details")
+                        for shot in ("list.png", "returned.png"):
+                            shown = capture_pixels(folder / shot)
+                            if not matches(shown, TABS[1][1]) or body_difference(first, shown) >= 400:
+                                raise ValueError("contact list was not restored")
+                        checks.append("contact-detail")
             if package.get("clock_demo"):
                 from android_clock import SCREENS, clock_proof
                 from linux_runtime_evidence import parse_marker
@@ -573,6 +597,7 @@ def inspect(folder):
     return dict(run=folder.name, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
                 vcard=package.get("vcard"), contact_search=package.get("contact_search"),
+                contact_detail=package.get("contact_detail"),
                 launch_policy_sha256=package.get("launch_policy_sha256"), storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),

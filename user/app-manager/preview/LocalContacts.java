@@ -78,8 +78,13 @@ public final class LocalContacts extends ContentProvider {
         List<String> path = ContactStore.path(uri);
         boolean item = path.size() == 2 && path.get(1).matches("[0-9]+");
         switch (path.get(0)) {
-            case "contacts": return item || path.contains("lookup")
-                    ? ContactsContract.Contacts.CONTENT_ITEM_TYPE : ContactsContract.Contacts.CONTENT_TYPE;
+            case "contacts":
+                if (path.size() >= 3 && path.get(path.size() - 1).equals("data"))
+                    return ContactsContract.Data.CONTENT_TYPE;
+                if (path.size() >= 3 && path.get(path.size() - 1).equals("entities"))
+                    return ContactsContract.RawContactsEntity.CONTENT_TYPE;
+                return item || path.size() >= 3 && "lookup".equals(path.get(1))
+                        ? ContactsContract.Contacts.CONTENT_ITEM_TYPE : ContactsContract.Contacts.CONTENT_TYPE;
             case "raw_contacts": return item ? ContactsContract.RawContacts.CONTENT_ITEM_TYPE
                     : ContactsContract.RawContacts.CONTENT_TYPE;
             case "phone_lookup": case "phone_lookup_enterprise":

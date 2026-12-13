@@ -11,6 +11,8 @@ SIGNER = "609c2be652b16855743e427399d3b05ff57a82b09709bbb1dc3a9890a6dad478"
 TABS = (("organize", 528), ("contacts", 190))
 Y = 1514
 SEARCH = (275, 64)
+CLOSE_SEARCH = (48, 64)
+FIRST_ROW = (267, 375)
 EXAMPLE = dict(count=3, rows=9, sha256="0375d77b83c362d4ffa7f195768e9cbd4609da9b0f4c82d0a86ef924884876a0")
 KEYS = ("a", "d", "a", "backspace", "backspace", "backspace")
 
@@ -27,10 +29,15 @@ def proof(package, text, pid, closed):
     positions = [(x, Y) for _, x in TABS]
     trace = package.get("contact_search", False)
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message="
+    detail = package.get("contact_detail", False)
+    if "contact_detail" in package and (detail is not True or not trace or not detail_proof(text, prefix)):
+        return False
     if trace:
-        if trace is not True or package.get("vcard") != EXAMPLE or not search_proof(text, prefix):
+        if trace is not True or package.get("vcard") != EXAMPLE or not search_proof(text, prefix, detail):
             return False
         positions.append(SEARCH)
+        if detail:
+            positions.extend((CLOSE_SEARCH, FIRST_ROW))
     if not eligible(package) or closed.get("touches") != str(len(positions)):
         return False
     ready = prefix + "PREVIEW_CONTACTS_READY grants=7 initial=" + str(package.get("vcard", {}).get("count", 0))
@@ -57,9 +64,10 @@ def proof(package, text, pid, closed):
     return count == len(positions) and visible and str(last) == closed.get("frames")
 
 
-def search_proof(text, prefix):
+def search_proof(text, prefix, detail=False):
     keys = list(re.finditer(r"^APK_KEY_FRAME seq=(\d+) events=(\d+)$", text, re.M))
-    if len(keys) != len(KEYS) or any(int(k[2]) != n for n, k in enumerate(keys, 1)):
+    expected = len(KEYS) + int(detail)
+    if len(keys) != expected or any(int(k[2]) != n for n, k in enumerate(keys, 1)):
         return False
     start = text.find(f"APK_POINTER action=1 x={SEARCH[0]} y={SEARCH[1]}\n")
     if not 0 <= start < text.find(prefix + "PREVIEW_EDITOR_CONNECTED display=0\n") < keys[0].start():
@@ -68,7 +76,8 @@ def search_proof(text, prefix):
         return False
     last = start
     for event in keys:
-        at = text.find(f"APK_FRAME seq={event[1]} touches=3\n", last)
+        touches = 5 if int(event[2]) > len(KEYS) else 3
+        at = text.find(f"APK_FRAME seq={event[1]} touches={touches}\n", last)
         if not last < at < event.start():
             return False
         last = event.start()
@@ -77,8 +86,33 @@ def search_proof(text, prefix):
     return (query + "0 rows=3" in text[:start].splitlines()
             and query + "1 rows=1" in text[keys[1].end():keys[3].start()].splitlines()
             and query + "1 rows=3" in text[keys[3].end():text.find("APK_KEYBOARD ")].splitlines()
-            and keyboard == [f"APK_KEYBOARD events={len(KEYS)} display=0"]
+            and keyboard == [f"APK_KEYBOARD events={expected} display=0"]
             and text.find(keyboard[0]) > keys[-1].end())
+
+
+def detail_proof(text, prefix):
+    # This APK loads its quick-contact fragment inside the existing list
+    # Activity. Back should restore the list without destroying the root.
+    if any(line.startswith(("APK_TASK_", "APK_CONTENT_START ", "APK_ACTIVITY_BACK ")) for line in text.splitlines()):
+        return False
+    close = text.find(f"APK_POINTER action=1 x={CLOSE_SEARCH[0]} y={CLOSE_SEARCH[1]}\n")
+    tap = text.find(f"APK_POINTER action=1 x={FIRST_ROW[0]} y={FIRST_ROW[1]}\n")
+    keys = [re.search(rf"^APK_KEY_FRAME seq=(\d+) events={n}$", text, re.M) for n in (6, 7)]
+    if not all(keys) or not keys[0].end() < close < tap < keys[1].start():
+        return False
+    fragment = text[tap:keys[1].start()]
+    lines = fragment.splitlines()
+    operations = [prefix + f"PREVIEW_APPSEARCH operation={op} accepted=1"
+                  for op in ("initialize", "setSchema")]
+    if [line for line in lines if line in operations] != operations:
+        return False
+    data = prefix + "PREVIEW_BOOK_RECORD table=entities rows=3"
+    restored = prefix + "PREVIEW_BOOK_QUERY table=contacts filtered=0 rows=3"
+    if data not in lines or restored not in lines:
+        return False
+    frames = [re.fullmatch(r"APK_FRAME seq=(\d+) touches=5", line)
+              for line in lines[lines.index(data) + 1:lines.index(restored)]]
+    return any(match and int(match[1]) < int(keys[1][1]) for match in frames)
 
 
 def selected(pixels, center):
@@ -152,6 +186,8 @@ def navigate(qmp, read, grab, first, deadline, package):
         if package.get("vcard") != EXAMPLE:
             raise ValueError("Contact search is limited to the fictional fixture")
         search(qmp, read, grab, first, deadline)
+        if package.get("contact_detail"):
+            visit(qmp, read, grab, first, deadline)
 
 
 def search(qmp, read, grab, first, deadline):
@@ -184,3 +220,47 @@ def search(qmp, read, grab, first, deadline):
                 cleared = grab("cleared")
                 if not search_screens(first, opened, filtered, cleared):
                     raise RuntimeError("Expected three contacts, one search result and an empty search box")
+
+
+def detail_screen(first, pixels):
+    if len(pixels) != 720 * 1600 * 3:
+        return False
+    # A blank window, tab switch or progress indicator is insufficient.
+    return (not selected(pixels, TABS[1][1]) and body_difference(first, pixels) > 1500
+            # Name, phone and email appear asynchronously in this pinned APK.
+            and all(sum(v < 148 for v in pixels[start*2160:end*2160:12]) > 320
+                    for start, end in ((555, 650), (930, 1045), (1080, 1199))))
+
+
+def visit(qmp, read, grab, first, deadline):
+    def wait_for(offset, marker, name, check):
+        until = min(time.monotonic() + 32, deadline)
+        while time.monotonic() < until:
+            part = read()[offset:]
+            if any(s in part for s in ("FATAL EXCEPTION", "PREVIEW_EXCEPTION ", "kernel panic:",
+                                       "APK_TASK_REJECTED ", "APK_TASK_SCHEDULE_FAILED", "APK_SESSION_FAILED")):
+                raise RuntimeError("Contacts failed while opening " + name)
+            if re.search(marker, part, re.M):
+                pixels = grab(name)
+                if check(pixels):
+                    time.sleep(1.0)
+                    stable = grab(name)
+                    if check(stable) and body_difference(pixels, stable) < 300:
+                        return
+            time.sleep(0.5)
+        grab(name)
+        raise TimeoutError("Missing Contacts content for " + name)
+
+    def restored(pixels):
+        return matches(pixels, TABS[1][1]) and body_difference(first, pixels) < 400
+
+    offset = len(read())
+    tap(qmp, *CLOSE_SEARCH)
+    wait_for(offset, r"^APK_FRAME seq=\d+ touches=4$", "list", restored)
+    offset = len(read())
+    tap(qmp, *FIRST_ROW)
+    wait_for(offset, r"PREVIEW_BOOK_(?:RECORD|QUERY) table=entities (?:filtered=0 )?rows=3$",
+             "detail", lambda p: detail_screen(first, p))
+    offset = len(read())
+    key_press(qmp, "esc")
+    wait_for(offset, r"^APK_KEY_FRAME seq=\d+ events=7$", "returned", restored)

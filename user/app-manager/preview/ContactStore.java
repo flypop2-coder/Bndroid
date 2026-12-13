@@ -95,7 +95,12 @@ final class ContactStore {
         db.execSQL("CREATE VIEW entities AS SELECT c.contact_id AS _id,c.*,i._id AS data_id,i.raw_contact_id," +
                 "i.mimetype,i.is_primary,i.is_super_primary,i.data_version,i.res_package," +
                 "i.data1,i.data2,i.data3,i.data4,i.data5,i.data6,i.data7,i.data8,i.data9,i.data10,i.data11," +
-                "i.data12,i.data13,i.data14,i.data15,i.data_sync1,i.data_sync2,i.data_sync3,i.data_sync4 " +
+                "i.data12,i.data13,i.data14,i.data15,i.data_sync1,i.data_sync2,i.data_sync3,i.data_sync4," +
+                "0 AS is_read_only,0 AS carrier_presence,0 AS times_used,0 AS last_time_used," +
+                "NULL AS preferred_phone_account_component_name,NULL AS preferred_phone_account_id," +
+                "NULL AS mode,NULL AS chat_capability,NULL AS status,NULL AS status_ts," +
+                "NULL AS status_res_package,NULL AS status_label,NULL AS status_icon," +
+                "NULL AS group_sourceid,NULL AS presence_data_id " +
                 "FROM identities c LEFT JOIN items i ON c.contact_id=i.raw_contact_id");
         db.execSQL("CREATE VIEW provider_status AS SELECT 1 AS _id,CASE WHEN exists(SELECT 1 FROM raw)" +
                 " THEN 0 ELSE 2 END AS status," + started + " AS database_creation_timestamp");
@@ -177,6 +182,7 @@ final class ContactStore {
     private static final class Target {
         String table;
         String where;
+        boolean record;
         boolean filtering;
         void search(String value) {
             filtering = true;
@@ -208,10 +214,19 @@ final class ContactStore {
                 if (second.equals("enterprise") && n == 2) break;
                 if (isFilter(second) && n <= 3) {
                     if (n == 3) target.search(p.get(2));
-                } else if (second.equals("lookup") && (n == 3 || n == 4)) {
+                } else if (second.equals("lookup") && n >= 3 && n <= 5) {
+                    // A lookup key identifies the aggregate. A supplied numeric
+                    // ID is only a hint and may be stale. Apply the same key to
+                    // child Data/Entity queries instead of returning every row.
+                    String last = p.get(n - 1);
+                    boolean child = n >= 4 && (last.equals("entities") || last.equals("data"));
+                    if (n == 5 && !child) throw new IllegalArgumentException("Invalid contact lookup");
+                    if (n == (child ? 5 : 4)) id(p.get(3));
+                    if (child) target.table = last;
                     String key = p.get(2);
+                    target.record = true;
                     if (!key.matches("local-[1-9][0-9]{0,17}")) target.add("0");
-                    else target.add("_id=" + id(key.substring(6)));
+                    else target.add("contact_id=" + id(key.substring(6)));
                 } else if (second.equals("strequent") && (n == 2
                         || ((n == 3 || n == 4) && p.get(2).equals("filter")))) {
                     target.add("starred=1");
@@ -222,9 +237,12 @@ final class ContactStore {
                     target.add("0"); // No usage history in this profile.
                 } else if (n == 3 && ("data".equals(p.get(2)) || "entities".equals(p.get(2)))) {
                     target.table = p.get(2);
+                    target.record = true;
                     target.add("contact_id=" + id(second));
-                } else if (n == 2) target.add("_id=" + id(second));
-                else if (n != 1) throw new IllegalArgumentException("Unsupported contact path");
+                } else if (n == 2) {
+                    target.record = true;
+                    target.add("_id=" + id(second));
+                } else if (n != 1) throw new IllegalArgumentException("Unsupported contact path");
                 break;
             case "raw_contacts":
                 if (n == 3 && ("data".equals(p.get(2)) || "entity".equals(p.get(2)))) {
@@ -307,6 +325,13 @@ final class ContactStore {
         if (order != null) order = order.replaceAll("(?i)COLLATE\\s+LOCALIZED\\b", "COLLATE NOCASE");
         String limit = uri.getQueryParameter("limit");
         if (limit != null && !limit.matches("[0-9]{1,4}")) throw new IllegalArgumentException("Invalid contact limit");
+        if (traceSearch && columns != null) {
+            for (String column : columns) {
+                if (column != null && column.matches("[_a-zA-Z][_a-zA-Z0-9]{0,63}") && !column.equals("_count")
+                        && !fields.get(target.table).containsKey(column))
+                    Log.w("bndroid-preview", "PREVIEW_BOOK_COLUMN table=" + target.table + " column=" + column);
+            }
+        }
         Cursor result = sql.query(db, columns, selection, args, null, null, order, limit);
         try {
             if (target.table.equals("contacts") && uri.getBooleanQueryParameter(
@@ -314,6 +339,8 @@ final class ContactStore {
                     && (columns == null || !java.util.Arrays.asList(columns).contains("_count")))
                 setIndex(result, sql, selection, args, order, limit);
             if (traceSearch) {
+                if (target.record)
+                    Log.i("bndroid-preview", "PREVIEW_BOOK_RECORD table=" + target.table + " rows=" + result.getCount());
                 Log.i("bndroid-preview", "PREVIEW_BOOK_QUERY table=" + target.table
                         + " filtered=" + (target.filtering ? 1 : 0) + " rows=" + result.getCount());
             }

@@ -97,6 +97,8 @@ for interface, methods in {
         "getComponentEnabledSetting": ("PM_COMPONENT_STATE", "(Landroid/content/ComponentName;I)I"),
         "setComponentEnabledSetting": ("PM_SET_COMPONENT",
             "(Landroid/content/ComponentName;IIILjava/lang/String;)V"),
+        "getModuleInfo": ("PM_MODULE_INFO", "(Ljava/lang/String;I)Landroid/content/pm/ModuleInfo;"),
+        "getInstalledModules": ("PM_INSTALLED_MODULES", "(I)Ljava/util/List;"),
         "getApplicationInfo": ("PM_APPLICATION_INFO", "(Ljava/lang/String;JI)Landroid/content/pm/ApplicationInfo;"),
         "getInstrumentationInfoAsUser": ("PM_INSTRUMENTATION", "(Landroid/content/ComponentName;II)Landroid/content/pm/InstrumentationInfo;"),
         "queryProperty": ("PM_QUERY_PROPERTY", "(Ljava/lang/String;I)Landroid/content/pm/ParceledListSlice;"),

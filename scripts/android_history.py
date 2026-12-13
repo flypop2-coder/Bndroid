@@ -76,7 +76,7 @@ def index(rows, skipped):
         identity = tuple(row[k] for k in ("package", "component", "install_sha256", "mode",
                                           "framework_sha256", "build", "locale", "timezone")) + (
             row.get("flow_sha256"), row.get("temporary_contacts"), row.get("contacts_demo"),
-            (row.get("vcard") or {}).get("sha256"), row.get("contact_search"))
+            (row.get("vcard") or {}).get("sha256"), row.get("contact_search"), row.get("contact_detail"))
         if identity in groups:
             continue
         groups.add(identity)
@@ -107,6 +107,8 @@ def label(row):
         return "名片详情与复制"
     if "flow" in checks:
         return "点击与文字核对"
+    if {"contact-detail", "contact-search", "vcard-import"} <= checks:
+        return "原版通讯录搜索与详情"
     if {"contact-search", "vcard-import", "temporary-contacts"} <= checks:
         return "名片导入与搜索"
     if {"tabs", "organize", "temporary-contacts"} <= checks:
@@ -115,6 +117,8 @@ def label(row):
         return "秒表与切页"
     if "stroke" in checks:
         return "触控绘画"
+    if {"appsearch", "SQLite", "keyboard"} <= checks:
+        return "编辑与版本搜索"
     if {"SQLite", "keyboard"} <= checks:
         return "编辑与存档"
     if {"navigation", "results", "taps"} <= checks:

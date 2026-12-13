@@ -219,10 +219,15 @@ def apk_status(text, package, attached, client, exits):
             touch = int(package["version"]) >= 8
             touches = len(ACTIONS) + (len(TOUCH_STEPS) if touch else 0)
             events = len(entry_keys(clipboard, pinyin))
+            search = int(package["version"]) >= 9
+            if search:
+                from android_note_search import INPUT, TAPS
+                touches += TAPS
+                events += len(INPUT)
             keyboard = parse_marker(text, "APK_KEYBOARD")
             if (not keyboard or keyboard.get("display") != "0" or keyboard.get("events") != str(events)
                     or closed.get("touches") != str(touches) or count != 0
-                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard, pinyin, touch)):
+                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard, pinyin, touch, search)):
                 return "missing-keyboard-proof"
             if not database_proof(text, entries[1][0]):
                 return "missing-sqlite-io"

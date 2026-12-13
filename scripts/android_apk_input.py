@@ -376,7 +376,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
             from android_contacts import EXAMPLE
             if not info.get("contacts_demo") or facts != EXAMPLE:
                 raise ValueError("Automatic Contacts search requires the example cards")
-            info["contact_search"] = True
+            info.update(contact_search=True, contact_detail=True)
             props += "contact_search=1\n"
     if members:
         info.update(metadata)

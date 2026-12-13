@@ -3,8 +3,14 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:background="#F5F1E8"
     android:paddingHorizontal="22dp" android:paddingTop="44dp" android:paddingBottom="26dp">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="@string/title" android:textSize="34sp" android:textStyle="bold" android:textColor="#223F3C"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:text="@string/title" android:textSize="34sp" android:textStyle="bold" android:textColor="#223F3C"/>
+        <Button android:id="@+id/find_versions" android:layout_width="104dp" android:layout_height="42dp"
+            android:backgroundTint="#DCE7DC" android:textColor="#1A4B40" android:textSize="15sp"
+            android:text="查找版本"/>
+    </LinearLayout>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginTop="6dp" android:textSize="14sp" android:textColor="#6D695E"
         android:text="@string/session"/>

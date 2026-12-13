@@ -16,13 +16,20 @@ IMAGES = tuple(name for _, _, name in TOUCH_STEPS if name)
 MATCH = "NOTE_TOUCH_MATCH latin=1 number=1 pinyin=1"
 
 
-def touch_proof(text, pid, frames):
+def touch_proof(text, pid, frames, search=False):
     from android_notes import ACTIONS, DATABASE
     owner = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag="
     note, preview = owner + "bndroid-notes message=", owner + "bndroid-preview message="
     before, sep, after = text.partition(note + DATABASE + "\n")
+    if search:
+        from android_note_search import search_proof
+        if not search_proof(text, pid, frames):
+            return False
+        # Verify all touch-keyboard steps up to the first history tap.
+        boundary = list(re.finditer(r"^APK_POINTER action=0 ", after, re.M))
+        after = after[:boundary[len(TOUCH_STEPS)].start()]
     if (not sep or "APK_KEY_FRAME " in after or "PREVIEW_TOUCH_KEYS " in before or "NOTE_TOUCH_MATCH " in before
-            or after.count("APK_SCREEN_CLOSED ") != 1):
+            or after.count("APK_SCREEN_CLOSED ") != (0 if search else 1)):
         return False
     expected = {1: [preview + "PREVIEW_TOUCH_KEYS visible=1"],
                 10: [preview + "PREVIEW_PINYIN_MODE enabled=1"],
@@ -57,7 +64,8 @@ def touch_proof(text, pid, frames):
                 phase, callbacks = 0, []
         elif line.startswith("APK_SCREEN_CLOSED "):
             closed = line.endswith(f" frames={frames} touches={len(ACTIONS) + len(TOUCH_STEPS)}")
-    return closed and last == frames and count == len(TOUCH_STEPS) and not callbacks and phase == 0
+    complete = (not closed and last < frames) if search else (closed and last == frames)
+    return complete and count == len(TOUCH_STEPS) and not callbacks and phase == 0
 
 
 def verify_keys(images):

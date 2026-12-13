@@ -35,10 +35,10 @@ def entry_keys(clipboard, pinyin):
     return PINYIN_KEYS if pinyin else CLIP_KEYS if clipboard else KEYS
 
 
-def editor_proof(text, pid, frames, clipboard=False, pinyin=False, touch=False):
+def editor_proof(text, pid, frames, clipboard=False, pinyin=False, touch=False, search=False):
     if touch:
         from android_touch_keys import touch_proof
-        if not pinyin or not touch_proof(text, pid, frames):
+        if not pinyin or not touch_proof(text, pid, frames, search):
             return False
         # A second composition uses only the tablet, after the verified
         # keyboard and SQLite steps. Keep historical keyboard counts stable.
@@ -189,12 +189,12 @@ def verify_pinyin(pixels):
         raise RuntimeError("Missing pinyin candidate bar or first candidate")
 
 
-def edit(qmp, read, grab, deadline, pinyin=False, touch=False):
+def edit(qmp, read, grab, deadline, pinyin=False, touch=False, search=False):
     def wait(pattern, offset):
         limit = min(deadline, time.monotonic() + 12)
         while time.monotonic() < limit:
             text = read()[offset:]
-            if any(key in text for key in ("FATAL EXCEPTION", "kernel panic:", "APK_SESSION_FAILED", "NOTE_DATABASE_ERROR")):
+            if any(key in text for key in ("FATAL EXCEPTION", "kernel panic:", "APK_SESSION_FAILED", "NOTE_DATABASE_ERROR", "NOTE_SEARCH_FAILED")):
                 raise RuntimeError("Notebook stopped during input")
             if re.search(pattern, text, re.MULTILINE | re.DOTALL):
                 return
@@ -260,3 +260,6 @@ def edit(qmp, read, grab, deadline, pinyin=False, touch=False):
     if touch:
         from android_touch_keys import type_on_screen
         type_on_screen(qmp, read, grab, wait, owners[0])
+    if search:
+        from android_note_search import restore
+        restore(qmp, read, grab, wait, owners[0], regions["first"])

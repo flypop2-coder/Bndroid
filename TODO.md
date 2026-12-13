@@ -243,6 +243,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Split large verified installation records across bounded Binder transactions and validate a three-part handoff for the original SDK Google Contacts APK.
 - [x] Run [original SDK Contacts](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts) with an empty temporary provider. Exercise the main list and Organize tab through the QEMU tablet.
 - [x] Import [temporary vCards](docs/milestones/androidbox/APK_PREVIEW.md#import-selected-vcards) transactionally and check search and clear in SDK Contacts with Android keyboard input.
+- [x] Open a sample contact in the original SDK app, verify the name, phone and email are rendered, and use Back to return to the list.
+- [x] Provide [temporary AppSearch](user/app-manager/README.md#temporary-appsearch) and exercise prefix search, paging, ID lookup and selection of an older [notebook revision](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version).
 - [x] Check PhoneLookup aggregate IDs and removal of stale normalized numbers after edits and deletion.
 - [x] Record [eight Android 16 workflows](docs/milestones/androidbox/APK_MATRIX.md) with the same Framework and launch policy, two kernel archive capacities, package versions, target SDKs, tested actions and remaining blockers.
 - [ ] Expand the versioned compatibility matrix with additional unmodified APKs and reproduce the remaining gaps across device builds.

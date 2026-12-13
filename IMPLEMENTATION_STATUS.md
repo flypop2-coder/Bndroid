@@ -2,6 +2,40 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## AppSearch, original Contacts details and notebook history — December 13, 2026
+
+Opening a record in the SDK Google Contacts app originally crashed when
+the detail fragment tried to create a session on a missing AppSearchManager.
+The [local Android 16 service](user/app-manager/README.md#temporary-appsearch)
+now handles schema, document, query and result callbacks for the foreground
+app. Its in-memory data expires with the process. It cannot search other
+apps, persist across boots or run advanced Icing queries.
+
+- In `check.YnzXLN` the original [Contacts](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
+  app opened Ada Chen after search and clear. The provider returned three
+  rows for that contact. Her name, phone and email appeared together.
+  Back restored the list in the original Activity. The package manager
+  now handles queries for installed modules. Phone and mail actions,
+  Google editing and sync have no verified workflow.
+- In `check.qLbfsB` [Notebook v9](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version)
+  indexed two SQLite revisions, searched for `bnd` and received one
+  document per page. A lookup by ID returned the selected revision.
+  The editor read it from SQLite and matched the first saved text on
+  screen. The run used 40 keyboard events, 26 taps and 120 frames.
+- In `check.n45OBi` Google Clock completed the stopwatch and timer keypad
+  workflow. It opened three sessions and submitted batches without the
+  connection failures observed in `check.6n3A0K`. The run did not check
+  individual Clock documents or background alarms.
+
+[Eight workflows](docs/milestones/androidbox/APK_MATRIX.md) in
+`suite.r086fkv6` combined these three new captures with five earlier
+runs. All 82 screenshot digests matched. The review counted 411 frames
+and 77 gestures. All 253 worker threads were reaped. Base disks were
+unchanged. The gallery loaded and switched images at 430, 1050 and
+1440 pixels wide. Rust formatting and bndr-sm Clippy passed, along with
+130 bndr-sm tests and 201 host script tests. These observations cover
+one Framework build and selected foreground workflows.
+
 ## Local content addresses and contact details — December 13, 2026
 
 A foreground Activity can pass a [local content address](docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses)
