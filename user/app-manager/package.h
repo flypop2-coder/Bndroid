@@ -89,7 +89,10 @@ struct widget_metadata {
     int32_t count, selected;
     char (*keys)[512];
 };
+enum { CONTACTS_READ = 1, CONTACTS_WRITE = 2, CONTACTS_ACCOUNTS = 4 };
 struct session_catalog {
+    int32_t contact_grants;
+    AParcel *contacts;
     int32_t widget_count;
     struct widget_metadata *widgets;
     bool network_state, wake_lock, sync_settings, sync_stats, loopback;
@@ -126,6 +129,9 @@ struct package {
     int32_t target;
     int64_t version;
     AParcel *splits, *application, *info, *activity, *bind, *tick;
+    AParcel *pending;
+    uint32_t pending_pid;
+    int32_t pending_total, pending_parts;
     bool launch_activity, screen;
     bool providers_published;
     int32_t provider_count;
@@ -161,7 +167,8 @@ const struct named_item *package_service_intent(const struct session_catalog *ca
 bool package_has_authority(const struct package *pkg, const char *authority);
 bool package_load_splits(struct package *pkg);
 void package_close(struct package *pkg);
-binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out);
+binder_status_t package_publish(struct package *pkg, uint32_t pid, bool multipart, const AParcel *in,
+                                AParcel *out);
 binder_status_t package_query(struct package *pkg, transaction_code_t code, const AParcel *in, AParcel *out,
                               int32_t uid);
 binder_status_t package_permissions(struct package *pkg, transaction_code_t code, const AParcel *in,

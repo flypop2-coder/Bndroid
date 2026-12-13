@@ -11,10 +11,12 @@ import tempfile
 
 import android_paint
 import android_clock
+import android_contacts
 from android_sdk_image import Image, require
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = {
+    "contacts": ("product", "/app/GoogleContacts/GoogleContacts.apk", android_contacts),
     "paint": ("system", "/system/app/EasterEgg/EasterEgg.apk", android_paint),
     "clock": ("product", "/app/PrebuiltDeskClockGoogle/PrebuiltDeskClockGoogle.apk", android_clock),
 }
@@ -30,7 +32,8 @@ def read_demo(source, dump, name="paint"):
         info = subprocess.run([*command, source], capture_output=True, text=True,
                               check=True, timeout=30).stdout
         match = re.search(r"\bSize:\s+(\d+)", info)
-        require(match and "regular file" in info and 0 < int(match[1]) <= min(length, 24 * 1024**2),
+        limit = (32 if name == "contacts" else 24) * 1024**2
+        require(match and "regular file" in info and 0 < int(match[1]) <= min(length, limit),
                 "missing or oversized SDK application")
         data = subprocess.run([*command, "--cat", source], check=True,
                               capture_output=True, timeout=30).stdout
@@ -66,6 +69,12 @@ def main():
         env["BNDROID_APK_SHA256"] = app.EXPECTED
         if args.capture and args.app == "paint":
             env["BNDROID_APK_SDK_PAINT"] = "1"
+        if args.app == "contacts":
+            env["BNDROID_ANDROID_LOCALE"] = "zh-CN"
+            env["BNDROID_APK_TEMPORARY_CONTACTS"] = "1"
+            if args.capture:
+                env["BNDROID_APK_SETTLE_SECONDS"] = "24"
+                env["BNDROID_APK_SDK_CONTACTS"] = "1"
         if args.app == "clock":
             env.setdefault("BNDROID_ANDROID_LOCALE", "zh-CN")
         if args.capture and args.app == "clock":

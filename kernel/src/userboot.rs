@@ -25,30 +25,8 @@ pub const USER_IMAGE_START: usize = mmu::INIT_USER_WINDOW_START;
 pub const USER_IMAGE_END: usize = USER_IMAGE_START + mmu::MAX_USER_LOAD_PAGES * PAGE_SIZE;
 #[cfg(feature = "el0-fault-containment-self-test")]
 pub const USER_CODE_START: usize = USER_IMAGE_START;
-#[cfg(any(feature = "storage-server-runtime", feature = "bionic-dynamic-runtime"))]
-pub const USER_STACK_PAGES: usize = 64;
-#[cfg(all(
-    not(feature = "storage-server-runtime"),
-    not(feature = "bionic-dynamic-runtime"),
-    feature = "androidbox-interactive0"
-))]
-pub const USER_STACK_PAGES: usize = 20;
-#[cfg(all(
-    not(feature = "storage-server-runtime"),
-    not(feature = "bionic-dynamic-runtime"),
-    not(feature = "androidbox-interactive0"),
-    any(feature = "androidbox-apk-install0", feature = "androidbox-dex0")
-))]
-pub const USER_STACK_PAGES: usize = 8;
-#[cfg(all(
-    not(feature = "storage-server-runtime"),
-    not(feature = "bionic-dynamic-runtime"),
-    not(feature = "androidbox-interactive0"),
-    not(feature = "androidbox-apk-install0"),
-    not(feature = "androidbox-dex0")
-))]
-pub const USER_STACK_PAGES: usize = 4;
-const _: () = assert!(USER_STACK_PAGES <= mmu::USER_STACK_PAGE_LIMIT);
+// Keep the mapped range, RLIMIT_STACK and the layout validator in sync.
+pub const USER_STACK_PAGES: usize = mmu::USER_STACK_PAGE_LIMIT;
 pub const USER_STACK_GUARD_LOW: usize =
     mmu::INIT_USER_WINDOW_END - (USER_STACK_PAGES + 2) * PAGE_SIZE;
 pub const USER_STACK_START: usize = USER_STACK_GUARD_LOW + PAGE_SIZE;

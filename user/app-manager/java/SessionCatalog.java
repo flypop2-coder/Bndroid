@@ -44,6 +44,8 @@ final class SessionCatalog {
     final List<FeatureInfo> features = new ArrayList<>();
     final String signers;
     boolean networkState, loopback, wakeLock, syncSettings, syncStats;
+    ProviderInfo contacts;
+    int contactGrants;
     private final Set<String> components;
     private final ActivityRoutes routes;
     private final Signature[] history;
@@ -52,7 +54,7 @@ final class SessionCatalog {
     private final Map<String, PermissionInfo> permissions = new LinkedHashMap<>();
 
     SessionCatalog(PackageInfo pkg, boolean screen, String expected, List<IntentFilter> mainFilters,
-                   Set<String> declared, ActivityRoutes routes) throws Exception {
+                   Set<String> declared, ActivityRoutes routes, boolean temporaryContacts) throws Exception {
         this.routes = routes;
         components = declared;
         this.mainFilters = mainFilters;
@@ -83,6 +85,36 @@ final class SessionCatalog {
         if (history == null || history.length < 1 || history.length > 16)
             throw new IllegalStateException("Unsupported signing history");
         readPermissions(pkg);
+        if (temporaryContacts) enableContacts(pkg);
+    }
+
+    // This capability is exclusively for an empty, process-private address
+    // book. No host data, account credentials or contact sync are present.
+    private void enableContacts(PackageInfo pkg) {
+        String[] permissionsForBook = {android.Manifest.permission.READ_CONTACTS,
+                android.Manifest.permission.WRITE_CONTACTS, android.Manifest.permission.GET_ACCOUNTS};
+        if (!screen || pkg.requestedPermissions == null)
+            throw new IllegalStateException("Missing temporary address book request");
+        for (int bit = 0; bit < permissionsForBook.length; ++bit) {
+            String requested = permissionsForBook[bit];
+            int at = Arrays.asList(pkg.requestedPermissions).indexOf(requested);
+            PermissionInfo platform = permissions.get(requested);
+            if (at < 0 || platform == null || !"android".equals(platform.packageName)
+                    || platform.getProtection() != PermissionInfo.PROTECTION_DANGEROUS) continue;
+            contactGrants |= 1 << bit;
+            pkg.requestedPermissionsFlags[at] |= PackageInfo.REQUESTED_PERMISSION_GRANTED;
+        }
+        if ((contactGrants & 1) == 0)
+            throw new IllegalStateException("READ_CONTACTS not requested from this platform");
+        contacts = new ProviderInfo();
+        contacts.packageName = pkg.packageName;
+        contacts.applicationInfo = pkg.applicationInfo;
+        contacts.processName = pkg.applicationInfo.processName;
+        contacts.authority = android.provider.ContactsContract.AUTHORITY;
+        contacts.name = "org.bndroid.preview.LocalContacts";
+        contacts.readPermission = permissionsForBook[0];
+        contacts.writePermission = permissionsForBook[1];
+        contacts.exported = false;
     }
 
     private static byte[] digest(byte[] data) throws Exception {
@@ -403,7 +435,7 @@ final class SessionCatalog {
         }
     }
 
-    void write(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
+    void write(Parcel data, PackageInfo pkg, ActivityInfo launcher, List<Integer> boundaries) throws Exception {
         writeDevice(data);
         // The manager inserts one validated String8 in place of the null
         // action. Keep separate Android encodings for implicit and self.
@@ -415,6 +447,8 @@ final class SessionCatalog {
         data.writeInt(syncSettings ? 1 : 0);
         data.writeInt(syncStats ? 1 : 0);
         data.writeInt(loopback ? 1 : 0);
+        data.writeInt(contactGrants);
+        if (contacts != null) PackageStage.writeItem(data, contacts);
         data.writeInt(components.size());
         for (String name : components) data.writeString(name);
         writeWidgetResources(data, pkg);
@@ -428,12 +462,16 @@ final class SessionCatalog {
                 PackageStage.writeItem(data, service);
             }
         }
+        boundaries.add(data.dataPosition());
         writeLocalServices(data, pkg);
         writeReceivers(data, pkg);
         data.writeInt(networkState ? 1 : 0);
         if (networkState) writeDefaultRequest(data);
+        boundaries.add(data.dataPosition());
         writeResolutions(data, pkg, launcher);
+        boundaries.add(data.dataPosition());
         writeList(data, Collections.singletonList(pkg));
+        boundaries.add(data.dataPosition());
         writeList(data, Collections.singletonList(pkg.applicationInfo));
         InstallSourceInfo origin = InstallSourceInfo.class.getConstructor(String.class, SigningInfo.class,
                 String.class, String.class).newInstance(null, null, null, null);

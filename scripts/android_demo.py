@@ -35,9 +35,13 @@ REVIEW_CASES = {
     **ALL_DEMOS,
     "opencalc": ("OpenCalc", "com.darkempire78.opencalculator", {"flow", "text", "taps"}),
     "bill": ("一起算", "org.bndroid.bill", {"flow", "text", "taps", "isolated-modules", "feature-dex"}),
+    "address": ("临时名片", "org.bndroid.address", {"flow", "text", "taps", "temporary-contacts"}),
+    "contacts": ("原版通讯录", "com.google.android.contacts", {"tabs", "organize", "temporary-contacts", "multipart"}),
 }
 HINTS = {
+    "contacts": "使用临时空白通讯录，点击底部「整理」或「通讯录」切换。无网络和账号同步，退出后清空。",
     "paint": "在画布上按住鼠标拖动绘画。",
+    "address": "填写姓名、电话和邮箱，或点「填入示例」。可保存、收藏、查找和删除名片。退出后清空。",
     "bill": "输入金额后用加减号调人数。点「暂存」可保存一份账单，修改后点「取回」恢复。退出后账单清除。",
     "opencalc": "点击数字和运算符进行计算，例如 6 × 7 =。计算历史仅在这次会话有效。",
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
@@ -125,10 +129,10 @@ def local_path(raw):
 
 def command(name, capture, apk=None, component=None):
     mode = "--capture" if capture else "--window"
-    if name in ("paint", "clock"):
+    if name in ("paint", "clock", "contacts"):
         return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", name, mode]
     cmd = [ROOT / "scripts/run-android-apk.sh", mode]
-    if name in ("apk", "opencalc", "bill"):
+    if name in ("apk", "opencalc", "bill", "address"):
         if component:
             cmd += ["--component", component]
         return cmd + ["--", local_path(apk)]
@@ -198,7 +202,10 @@ def run(name, env, capture=False, apk=None, component=None):
         raise ValueError(f"{explanation}  {failure}\n运行日志  {folder / 'serial.log'}")
     if capture:
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
-        if name in ("apk", "opencalc", "bill"):
+        if name == "contacts":
+            validate_capture(folder)
+            print(f"已核对「整理」和返回后的通讯录。查看整理页  {(folder / 'organize.png').as_uri()}")
+        if name in ("apk", "opencalc", "bill", "address"):
             row = inspect(folder)
             if row and row.get("blocker"):
                 raise ValueError(f"首屏要求 {row['blocker']}，应用无法继续。临时磁盘已释放。")
@@ -229,6 +236,9 @@ def validate_capture(folder):
                 or summary["package"].get("signer_sha256") != CALC_CERT):
             raise ValueError("OpenCalc 版本、签名或操作记录不匹配。")
     text = (folder / "serial.log").read_text(errors="replace")
+    if name == "address":
+        from android_address import verify
+        verify(row, summary, text)
     if name == "bill":
         from android_bill import verify
         verify(row, summary, text)
@@ -283,7 +293,10 @@ def calculator(env, capture):
 
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
-           with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None):
+           with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
+           temporary_contacts=False, with_address=False, with_contacts=False):
+    if temporary_contacts and name != "apk":
+        raise ValueError("--temporary-contacts 仅适用于 --apk。")
     if flow is not None and (name != "apk" or not capture):
         raise ValueError("--flow 需要 --apk 和 --capture")
     if name == "history":
@@ -307,6 +320,11 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             if info["issues"] or not info["entries"]:
                 raise ValueError("未找到可直接启动的入口。")
             return
+        if temporary_contacts:
+            if "android.permission.READ_CONTACTS" not in info["permissions"]:
+                raise ValueError("应用没有声明读取联系人权限，无法启用临时通讯录。")
+            env["BNDROID_APK_TEMPORARY_CONTACTS"] = "1"
+            print("已选择空白临时通讯录。按清单允许读写临时联系人并查询空账户列表。退出后清空，无法访问本机通讯录。")
         component = choose(info, component, interactive)
         env["BNDROID_APK_SHA256"] = info["apk_sha256"]
         env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
@@ -316,7 +334,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             check_identity(plan, info["package"], component or info["default"], info["install_sha256"])
             env["BNDROID_APK_FLOW"] = json.dumps(plan, separators=(",", ":"))
             print(f"已核对安装包与操作脚本，共 {len(plan['steps'])} 次点击。")
-    preflight(env, name in ("paint", "clock", "suite", "check"), name in ("counter", "suite", "check"))
+    preflight(env, name in ("paint", "clock", "contacts", "suite", "check"), name in ("counter", "suite", "check"))
     if name == "check":
         return
     RUNS.mkdir(exist_ok=True, parents=True)
@@ -332,6 +350,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
                 cases.append("opencalc")
             if with_bill:
                 cases.append("bill")
+            if with_address:
+                cases.append("address")
+            if with_contacts:
+                cases.append("contacts")
             for case in cases:
                 try:
                     folder = run_demo(case, env, True)
@@ -350,6 +372,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
 def run_demo(name, env, capture):
     if name == "opencalc":
         return calculator(env, capture)
+    if name == "address":
+        import android_address
+        folder = android_address.launch(ROOT, env, capture, run)
+        if capture:
+            validate_capture(folder)
+        return folder
     if name == "bill":
         import android_bill
         folder = android_bill.launch(ROOT, env, capture, run)
@@ -379,6 +407,8 @@ Bndroid  ·  Android 应用快速上手
   选 10 打开本机原版 OpenCalc 3.2.1。按 6 × 7 = 可看到 42。
   选 11 打开「一起算」，输入 100，选 3 人，再输入 .02。点「暂存」，清空金额、
   改回 2 人，再点「取回」。仅保留本次会话中最后暂存的一份账单。
+  选 12 试用临时名片，可自行编辑，也可填入虚构示例。仅使用本次会话的空白通讯录。
+  选 13 打开本机 SDK 的原版通讯录，可切换到「整理」再返回。两项演示的数据彼此独立。
   点击窗口使键盘生效。Esc 返回，F12 正常退出，部分键盘需同时按 Fn。
   Esc 依次取消拼写、收起触摸键盘、返回。交互窗口最长运行约十分钟。
 
@@ -388,6 +418,8 @@ Bndroid  ·  Android 应用快速上手
   带 toc.pb 的 APKS 可自动匹配 API 36、arm64-v8a、320 dpi 和当前语言。
   默认语言为 en-US，检查和运行本地应用时可加 --locale zh-CN 选中文。
   无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
+  --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
+  该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
   当前适合离线应用。联网、相机、GPU 图形和 Google Play 服务尚不可用。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
@@ -395,8 +427,8 @@ Bndroid  ·  Android 应用快速上手
   应用文件和数据库仅在本次会话可用。每个应用有 8 MiB 临时存储。
   按 F12 退出会清理临时磁盘。截图和日志保留在 .bndroid/art-runtime/，请避免输入敏感内容。
   选 9 查看本机历史和未通过的原因。选 5 统一验收前三项，会依次启动三次虚拟机。
-  要连同时钟、计算器和分账应用一起验收，在项目目录运行以下命令。
-    ./Bndroid.command --suite --with-clock --with-opencalc --with-bill
+  要连同时钟、计算器、分账应用、临时名片和原版通讯录一起验收，在项目目录运行以下命令。
+    ./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts
 
   本地 APK 截图可指定 --settle 12 等待内容加载，或 --flow 文件名.json 逐步操作。
   只查看本说明不会启动虚拟机。""")
@@ -406,7 +438,7 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts"]
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
@@ -420,6 +452,8 @@ def menu():
         print("  9  兼容性记录      离线复核运行结果和接口诊断")
         print(" 10  OpenCalc        第三方离线计算器" + ("" if CALC_APK.is_file() else "（需要本地 APK）"))
         print(" 11  一起算          输入账单金额和人数，按分平摊")
+        print(" 12  临时名片        新建、编辑、查询、收藏和删除联系人")
+        print(" 13  原版通讯录      本机 SDK 的通讯录，使用独立临时数据")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -447,10 +481,12 @@ def main():
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
-    group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器和分账")
+    group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器、分账、临时名片和原版通讯录")
     group.add_argument("--history", action="store_true", help="从已有记录生成本机兼容性报告，不启动虚拟机")
-    group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至六份现有记录，不启动虚拟机")
+    group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至八份现有记录，不启动虚拟机")
     parser.add_argument("--with-opencalc", action="store_true", help="统一验收时加入原版 OpenCalc 3.2.1")
+    parser.add_argument("--with-contacts", action="store_true", help="统一验收时加入 SDK 原版通讯录")
+    parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
     parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
@@ -458,13 +494,20 @@ def main():
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
     parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
+    parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    if args.temporary_contacts and not args.apk:
+        parser.error("--temporary-contacts 需要 --apk")
     if args.locale and not (args.apk or args.inspect):
         parser.error("--locale 需要 --inspect 或 --apk")
     if args.flow is not None and not (args.apk and args.capture):
         parser.error("--flow 需要 --apk 和 --capture")
+    if args.with_contacts and not args.suite:
+        parser.error("--with-contacts 需要 --suite")
+    if args.with_address and not args.suite:
+        parser.error("--with-address 需要 --suite")
     if args.with_bill and not args.suite:
         parser.error("--with-bill 需要 --suite")
     if args.with_opencalc and not args.suite:
@@ -485,7 +528,9 @@ def main():
         elif args.check or args.suite or args.demo or args.apk:
             name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
-                   flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale)
+                   flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
+                   temporary_contacts=args.temporary_contacts, with_address=args.with_address,
+                   with_contacts=args.with_contacts)
         else:
             menu()
     except ERRORS as error:

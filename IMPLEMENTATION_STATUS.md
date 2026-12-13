@@ -2,6 +2,59 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## SDK Contacts and a temporary address book — December 13, 2026
+
+The [original SDK Contacts app](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
+is available as menu option 13. Session `check.Ziz0K3` ran version
+3239333 from the signed SDK APK. It showed the Chinese empty list,
+switched to 整理 and returned to 通讯录. The two list captures were
+byte-identical. The guest presented 57 frames, reaped all 60 workers
+and released its temporary disk. The editor, import, ringtones and sync
+in this app have no verified workflow. The default permission profile
+still does not grant contacts access.
+
+The [temporary provider](user/app-manager/README.md#temporary-contact-permissions)
+uses the app's process and an in-memory Android SQLite database. Every
+launch starts empty. The package parser checks READ_CONTACTS,
+WRITE_CONTACTS and GET_ACCOUNTS independently against signed declarations
+and the platform permission catalog. There is no host address book,
+external account or cross-process data source. In `check.XdKixl` the
+[contact card](docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book)
+checked a failed batch rollback, added and renamed a contact, changed its
+star, searched, cancelled a deletion and finally removed the contact.
+Ten taps produced four committed notifications. Filtered counts matched
+the list and no orphaned data remained. The session also checked a
+category-only sticky query and rejection of mismatched URI and MIME
+constraints, plus enabling and disabling absent shortcuts.
+
+The first SDK attempts exposed several independent runtime limits.
+[Bounded Binder transfers](docs/milestones/androidbox/APK_BINDING.md#large-package-handoff)
+now carry large installation records without widening the Binder window.
+Contacts sent 1,119,372 bytes in three parts and Clock sent 705,352 in two.
+Dynamic receivers parse bounded data constraints. Screen sessions now
+set the AndroidRuntime boot property as well as the process arguments,
+and Runtime.maxMemory() reported 41,943,040 bytes in every passing run.
+A [1 MiB initial stack](docs/milestones/androidbox/APK_BINDING.md#display-memory-and-stacks)
+with guard pages allowed the original interpreted layout to complete.
+The provider implements filtered count queries.
+
+The [eight-app review](docs/milestones/androidbox/APK_MATRIX.md) combined
+the Contacts navigation run and seven fresh sequential HVF sessions.
+The captures share the same Android 16 Framework and launch policy.
+Contacts used the 352 MiB archive kernel and the others used 320 MiB.
+Across these sessions 235 workers were reaped, 364 frames presented
+and 67 touch sequences completed. All eight runs reported zero unsupported
+calls and zero bad addresses across 2,692,008 Linux calls. Missing optional
+services included role, AppSearch and text services. All temporary images
+were released. The offline gallery verified 69 PNGs and 148 links.
+Browser checks exercised all 69 selectors at widths 430, 1050 and 1440.
+The history view grouped 156 local receipts into 65 groups.
+
+All 188 host script tests passed. Both kernel library profiles passed
+495 tests each, and bndr-sm passed 127. Workspace formatting, host Clippy
+and ARM64 release Clippy passed, including the large traced profile.
+This covers the listed workflows on one SDK image. A4 through A6 remain open.
+
 ## Package-directed Activity starts — December 13, 2026
 
 The [version 21 handoff](user/app-manager/README.md#same-package-navigation)

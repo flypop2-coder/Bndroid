@@ -63,7 +63,7 @@ This index follows the milestone locations established on GitHub. English pages 
 | [APK binding](docs/milestones/androidbox/APK_BINDING.md) | Signed package admission, Application startup and private content providers |
 | [APK preview](docs/milestones/androidbox/APK_PREVIEW.md) | SDK Paint and Clock, SQLite notes, arm64 JNI, keyboard input, launch handoff and nested Activity results |
 | [Third-party APK interaction](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) | Original OpenCalc, digest-bound tap sequences and TextView checks |
-| [Android APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md) | Six workflows on one Android 16 build with three original apps, three repository examples and separate Contacts and Calendar diagnostics |
+| [Android APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md) | Eight workflows on one Android 16 build with four unmodified applications, four repository examples and separate permission and Play services diagnostics |
 | [Components in Android features](docs/milestones/androidbox/APK_BINDING.md#reproduce-the-isolated-loader-example) | Independent feature contexts for a private provider, explicit service and manifest receiver with a complete draft save and restore |
 | [Package-directed Activities](docs/milestones/androidbox/APK_PREVIEW.md#package-directed-activities) | Verified manifest filters, unique destination selection, live component settings and nested result delivery |
 | [Touch keyboard](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard) | Android editor connection, touch-only Latin and Chinese typing, correction, gesture capture and keyboard dismissal |

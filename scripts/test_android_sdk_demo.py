@@ -12,6 +12,23 @@ spec.loader.exec_module(sdk)
 
 
 class SdkTests(unittest.TestCase):
+    @patch.object(sdk, "read_demo", return_value=b"demo")
+    @patch.object(sdk.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
+    def test_contacts_requests_an_isolated_profile_only_for_its_own_guest(self, run, read):
+        for mode in ("--window", "--capture"):
+            with patch("sys.argv", ["tool", "--app", "contacts", mode]), \
+                    patch.dict("os.environ", BNDROID_APK_SDK_CLOCK="1", BNDROID_APK_FLOW="old"):
+                self.assertEqual(sdk.main(), 0)
+            env = run.call_args.kwargs["env"]
+            self.assertEqual(env["BNDROID_APK_SHA256"], sdk.android_contacts.EXPECTED)
+            self.assertNotIn("BNDROID_APK_FLOW", env)
+            self.assertNotIn("BNDROID_APK_SDK_CLOCK", env)
+            self.assertEqual(env["BNDROID_APK_TEMPORARY_CONTACTS"], "1")
+            self.assertEqual(env["BNDROID_ANDROID_LOCALE"], "zh-CN")
+            self.assertEqual("BNDROID_APK_SDK_CONTACTS" in env, mode == "--capture")
+            self.assertEqual(read.call_args.args[-1], "contacts")
+            self.assertFalse(run.call_args.args[0][-1].exists())
+
     @patch.object(sdk, "Image")
     @patch.object(sdk.subprocess, "run")
     def test_clock_requires_its_own_contiguous_partition_and_digest(self, run, image):

@@ -10,6 +10,8 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Package-directed Activity lookup, launch and results](milestones/androidbox/APK_PREVIEW.md#package-directed-activities)
 - [Touch keyboard, Chinese candidates and editor shortcuts](milestones/androidbox/APK_PREVIEW.md#touch-keyboard)
 - [Android APK compatibility matrix and reproducible workflows](milestones/androidbox/APK_MATRIX.md)
+- [Original SDK Google Contacts](milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
+- [Temporary contacts and the contact card](milestones/androidbox/APK_PREVIEW.md#temporary-address-book)
 - [Feature APKs and the four-APK bill splitter](milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
 - [Automatic APKS selection for API 36, arm64, density and locale](milestones/androidbox/APK_BINDING.md#indexed-apks)
 - [Single-device APKS, XAPK and APKM archives](milestones/androidbox/APK_BINDING.md#single-device-archives)

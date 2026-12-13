@@ -388,7 +388,7 @@ static binder_status_t query(AIBinder *binder, transaction_code_t code, const AP
     const char *sid = m->api.calling_sid();
     if (!sid || m->api.check_access(sid, APPLICATION_CONTEXT, "service_manager", "find", NULL) != 0)
         return platform_status(out, EX_SECURITY);
-    if ((code == 2 || (code == 3 && m->pkg.launch_activity) || (code == 4 && m->pkg.screen)) &&
+    if ((code == 2 || code == 5 || (code == 3 && m->pkg.launch_activity) || (code == 4 && m->pkg.screen)) &&
         m->pkg.name) {
         uint32_t pid, uid, profile;
         if (!peer(m, &pid, &uid, &profile) || !pid || uid != 1003 || profile != 4)
@@ -409,7 +409,7 @@ static binder_status_t query(AIBinder *binder, transaction_code_t code, const AP
                 result = AParcel_writeStrongBinder(out, m->settings);
             return result;
         }
-        return package_publish(&m->pkg, pid, in, out);
+        return package_publish(&m->pkg, pid, code == 5, in, out);
     }
     if (code != 1)
         return STATUS_UNKNOWN_TRANSACTION;

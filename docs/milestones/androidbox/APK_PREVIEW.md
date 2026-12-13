@@ -11,7 +11,7 @@ The runner saves its receipts, screenshots and logs in a local
 Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
 it from a terminal. Type `?` or run `./Bndroid.command --guide` to read
 the Chinese walkthrough offline. Its menu opens the SDK Paint Activity,
-SDK Clock, SQLite notebook, JNI Counter, OpenCalc, 一起算 or a trusted local APK. You can drag an APK
+SDK Clock, SDK Contacts, SQLite notebook, JNI Counter, OpenCalc, 一起算, 临时名片 or a trusted local APK. You can drag an APK
 path or a [folder of base, feature and configuration APKs](APK_BINDING.md#configuration-apks)
 into the terminal after choosing option 4. It also accepts a
 [single-device APKS, XAPK or APKM](APK_BINDING.md#single-device-archives).
@@ -30,11 +30,13 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --demo counter
 ./Bndroid.command --demo clock
 ./Bndroid.command --demo bill
+./Bndroid.command --demo address
+./Bndroid.command --demo contacts
 ./Bndroid.command --inspect /path/to/trusted.apk
 ./Bndroid.command --apk /path/to/trusted.apk --capture
 ./Bndroid.command --suite
 ./Bndroid.command --suite --with-clock
-./Bndroid.command --suite --with-clock --with-opencalc --with-bill
+./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts
 ./Bndroid.command --history
 ```
 
@@ -63,7 +65,10 @@ manifest, process, signer and component policy.
 When capturing a local APK, the launcher waits five seconds after the first
 frame to allow asynchronous content to load. Use `--apk /path/to/trusted.apk
 --capture --settle 12` to wait twelve seconds instead. Supported delays are
-0 to 60 seconds. A supplied APK receives only the session exit key by
+0 to 60 seconds. If the first capture is still a single solid color, the
+launcher waits up to 15 more seconds within its remaining budget. A crash,
+exit or permanently blank frame fails the capture. Later steps require
+the normal visual evidence. A supplied APK receives only the session exit key by
 default. Add an explicit [interaction script](#opencalc-and-local-interaction-scripts)
 to send taps and verify text.
 Review the resulting screen to check for a splash screen or a dialog.
@@ -78,11 +83,13 @@ their original local folders. Keep those folders alongside the report.
 
 Add `--with-clock` for SDK Clock, `--with-opencalc` for the locally
 supplied calculator or `--with-bill` for the [four-APK bill splitter](APK_BINDING.md#install-time-feature-modules).
+Add `--with-address` for the [contact card](#temporary-address-book)
+and `--with-contacts` for [Google Contacts](#original-sdk-contacts).
 Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All six current demos give 55 images. Older
+unavailable on older runs. All eight current demos give 69 images. Older
 captures of Notebook v7 or the version 1 bill splitter have four fewer
 images per app.
 Replace the example directory names with the ones from your runs.
@@ -217,6 +224,70 @@ Focusable panels can consume Back. Nonmodal panels may request an outside
 touch. Closing or parking an Activity also detaches or hides its panels.
 System surfaces, other displays, transition timing, drag and drop and
 global window management remain out of scope.
+
+## Original SDK Contacts
+
+Option 13 runs the unmodified Google Contacts APK from the local SDK
+image. The [SDK reader](../../../scripts/run-android-sdk-demo.py) reads
+the product partition without mounting it and verifies the APK digest.
+The APK is staged in a temporary directory. The guest checks the package
+signature and opens the public MAIN alias
+`com.android.contacts.activities.PeopleActivity` with Chinese resources.
+Each run opts into a new [temporary address book](#temporary-address-book).
+
+```sh
+./Bndroid.command --demo contacts
+./Bndroid.command --demo contacts --capture
+```
+
+Allow time for the initial layout. The list shows 尚无联系人. Select
+整理 to see this device's options, then 通讯录 to return to the empty
+list. F12 ends the session. The [capture check](../../../scripts/android_contacts.py)
+waits for the content, sends both taps via the virtual tablet and
+checks the selected tabs, changed content, restored list and shutdown.
+It saves `activity.png`, `organize.png` and `contacts.png`.
+
+The two tabs work offline with the frozen APK and screen geometry. The
+app logs missing Play Store and role services. The Google editor,
+settings, import, ringtones, login and sync have no passing workflow.
+Use option 12 to create, edit, find and delete a contact in the separate
+repository example. Its data never crosses into option 13.
+
+## Temporary address book
+
+Menu option 12 opens [临时名片](../../../fixtures/art-runtime/address/CardActivity.java).
+Each launch gets an empty local address book. Type a name, phone and
+email or choose 填入示例. Press 保存名片 to store the three fields.
+Edit and save again, use 收藏 to mark the contact or 查询 to search
+by name. 删除 asks for confirmation. 取消删除 preserves the entry.
+The UI edits one card and the provider can hold more.
+
+```sh
+./Bndroid.command --demo address
+./Bndroid.command --demo address --capture
+./Bndroid.command --apk /path/to/trusted.apk --temporary-contacts
+```
+
+The last command opts in for one trusted local APK. The default launcher
+grants no contacts permissions. With the option enabled, Android must
+verify a platform READ_CONTACTS declaration. The parser checks
+WRITE_CONTACTS and GET_ACCOUNTS separately. The local provider checks
+writes even for its own UID. There are no accounts, host contacts, SIM
+entries or internet connections. The guest discards all contacts when
+the process exits. Logs and screenshots remain on the host. Use fictional
+values for demonstrations.
+
+The [provider](../../../user/app-manager/preview/LocalContacts.java)
+uses Android ContentResolver, ContactsContract, SQLite and registered
+content observers. A RawContact maps to one aggregate. Local data rows
+can hold names, phone numbers and email addresses. Up to 256 contacts
+and 2,048 data rows are available. Each batch accepts up to 128 operations.
+Android assigns back references within the batch and an error rolls back
+the entire transaction. Only committed changes send notifications.
+Supported paths include contact lists and IDs, raw contacts, data,
+name filters, filtered `_count` queries, exact telephone lookup, local directories and status.
+Account sync, aggregation, photos, device profiles, remote directories
+and general ContactsProvider compatibility remain open.
 
 ## Temporary notebook and keyboard
 
@@ -366,6 +437,9 @@ also accepts older 19-image runs that predate the overlay.
 
 ## Local Android broadcasts
 
+The guest parses categories and bounded URI and MIME constraints on
+dynamic registrations. Its data-free broadcasts cannot match filters
+that require a scheme or MIME type. This includes sticky power queries.
 Use `Context.registerReceiver` with an action-only IntentFilter and
 `Context.RECEIVER_NOT_EXPORTED`. Each custom action starts with the app's
 package name and a dot, for example `org.example.notes.SAVED`. Send an
@@ -611,8 +685,9 @@ reports private when the package names or screens are sensitive.
 
 The default view selects the newest receipt by local summary modification
 time for each installation digest, package, entry point, Framework build,
-locale, time zone, execution mode and interaction script. Select all records to see earlier
-attempts. Filter by target API, mode, outcome or diagnostics. Diagnostics
+locale, time zone, execution mode, temporary contacts profile and interaction
+script. SDK Contacts tab checks are grouped separately from a plain capture.
+Select all records to see earlier attempts. Filter by target API, mode, outcome or diagnostics. Diagnostics
 are counted separately for passing and failing runs. A warning alone does
 not establish a cause. Incomplete receipts and identified native termination
 probes are listed separately. No missing run is inferred to be a success.

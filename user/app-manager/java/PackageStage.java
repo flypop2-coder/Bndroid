@@ -289,6 +289,41 @@ public final class PackageStage {
         }
     }
 
+    // The platform Binder window is shared with other transactions. Split large
+    // catalogs only at complete record boundaries, never inside an FD or Binder.
+    private static final int PART_BYTES = 512 * 1024;
+
+    private static void publishParts(IBinder manager, Parcel data, List<Integer> boundaries) throws Exception {
+        int base = boundaries.get(0), total = data.dataSize() - base;
+        require(total <= 4 * PART_BYTES, "package handoff exceeds 2 MiB");
+        boundaries.add(data.dataSize());
+        int offset = 0, count = 0;
+        while (offset < total) {
+            int end = offset;
+            for (int boundary : boundaries) {
+                if (boundary - base - offset > PART_BYTES) break;
+                end = boundary - base;
+            }
+            require(end > offset && ++count <= 8, "package record exceeds Binder window");
+            Parcel part = Parcel.obtain(manager);
+            Parcel response = Parcel.obtain();
+            try {
+                part.writeInterfaceToken(CONTROL);
+                part.writeInt(22);
+                part.writeInt(total);
+                part.writeInt(offset);
+                part.appendFrom(data, base + offset, end - offset);
+                require(manager.transact(5, part, response, 0), "package handoff part");
+                response.readException();
+                require(response.dataAvail() == 0, "unexpected part reply");
+            } finally {
+                response.recycle();
+                part.recycle();
+            }
+            offset = end;
+        }
+    }
+
     private static void publish(Properties spec, PackageInfo pkg, SessionCatalog catalog, FileDescriptor fd)
             throws Exception {
         IBinder manager = (IBinder) Class.forName("android.os.ServiceManager")
@@ -297,8 +332,10 @@ public final class PackageStage {
         Parcel data = Parcel.obtain(manager);
         Parcel reply = Parcel.obtain();
         try {
+            List<Integer> boundaries = new ArrayList<>();
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(21);
+            boundaries.add(data.dataPosition());
+            data.writeInt(22);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -307,12 +344,14 @@ public final class PackageStage {
             data.writeLong(pkg.getLongVersionCode());
             writeItem(data, pkg.applicationInfo);
             writeItem(data, pkg);
+            boundaries.add(data.dataPosition());
             ActivityInfo launcher = null;
             for (ActivityInfo activity : pkg.activities)
                 if (activity.name.equals(spec.getProperty("launcher"))) launcher = activity;
             require(launcher != null, "missing installed activity");
             writeItem(data, launcher);
-            catalog.write(data, pkg, launcher);
+            catalog.write(data, pkg, launcher, boundaries);
+            boundaries.add(data.dataPosition());
             writeItem(data, new Intent(Intent.ACTION_TIME_TICK)
                     .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY | Intent.FLAG_RECEIVER_FOREGROUND));
             List<ProviderInfo> providers = localProviders(pkg);
@@ -323,14 +362,29 @@ public final class PackageStage {
                 writeItem(data, info);
             }
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
+            if (catalog.contacts != null) {
+                for (ProviderInfo provider : providers) {
+                    require(!provider.name.equals(catalog.contacts.name)
+                            && !Arrays.asList(provider.authority.split(";")).contains(catalog.contacts.authority),
+                            "temporary contacts conflict with a declared provider");
+                }
+                preview.putParcelable("contacts", catalog.contacts);
+                preview.putInt("contactGrants", catalog.contactGrants);
+            }
             if (preview != null && "capture".equals(spec.getProperty("screen")) && spec.containsKey("flow"))
                 preview.putString("flow", spec.getProperty("flow"));
+            boundaries.add(data.dataPosition());
             new ThreadWriter(data, Integer.parseInt(spec.getProperty("bind")))
                     .encode(pkg.applicationInfo, providers, fd, preview);
+            boundaries.add(data.dataPosition());
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {
                 ActivityStage.write(manager, data, pkg.activities, launcher,
                         Integer.parseInt(spec.getProperty("transaction")), preview != null,
                         Boolean.parseBoolean(spec.getProperty("explicit_main")));
+            }
+            if (data.dataSize() > PART_BYTES) {
+                publishParts(manager, data, boundaries);
+                return;
             }
             require(manager.transact(2, data, reply, 0), "package handoff");
             reply.readException();
@@ -362,7 +416,8 @@ public final class PackageStage {
             Log.i(TAG, "Parsed " + pkg.packageName + " data_dir=" + pkg.applicationInfo.dataDir);
             Class<?> features = Class.forName("android.content.pm.SystemFeaturesCache");
             SessionCatalog catalog = new SessionCatalog(pkg, spec.containsKey("screen"),
-                    spec.getProperty("signer_sha256"), mainFilters, declared, routes);
+                    spec.getProperty("signer_sha256"), mainFilters, declared, routes,
+                    "1".equals(spec.getProperty("temporary_contacts")));
             Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
             Class<?> memory = Class.forName("com.android.internal.os.ApplicationSharedMemory");
@@ -380,6 +435,7 @@ public final class PackageStage {
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + " loopback=" + (catalog.loopback ? 1 : 0)
+                    + " contact_grants=" + catalog.contactGrants
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
                     + " sync_settings=" + (catalog.syncSettings ? 1 : 0)
                     + " sync_stats=" + (catalog.syncStats ? 1 : 0)

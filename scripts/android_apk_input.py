@@ -338,6 +338,17 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
             info.update(screen=screen[2:], input_devices=True, window_metrics=True)
+    if os.environ.get("BNDROID_APK_TEMPORARY_CONTACTS") == "1":
+        if not local or not info.get("screen"):
+            raise ValueError("Temporary contacts require a local APK with a screen")
+        if not re.search(r"^uses-permission: name='android\.permission\.READ_CONTACTS'", badging, re.M):
+            raise ValueError("Temporary contacts require a declared READ_CONTACTS permission")
+        info["temporary_contacts"] = 1
+    if os.environ.get("BNDROID_APK_SDK_CONTACTS") == "1":
+        from android_contacts import eligible
+        if not local or members or not eligible(info) or "BNDROID_APK_FLOW" in os.environ:
+            raise ValueError("Automatic navigation requires the frozen SDK Contacts Activity")
+        info["contacts_demo"] = True
     if os.environ.get("BNDROID_APK_SDK_CLOCK") == "1":
         from android_clock import eligible
         if not local or members or not eligible(info):

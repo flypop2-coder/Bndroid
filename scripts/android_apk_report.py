@@ -100,6 +100,11 @@ def gaps(text):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
                  r"message=Package preparation failed .*?Failed to collect certificates from ", text, re.MULTILINE):
         result.add("Framework certificate verification failed")
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
+                 r"message=Package preparation failed android\.os\.TransactionTooLargeException:", text, re.M):
+        result.add("Package handoff exceeded Binder window")
+    if re.search(r"^APK_RECEIVER_REJECTED add=[01] offset=\d+ size=\d+ error=-?\d+$", text, re.M):
+        result.add("Receiver registration rejected")
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=7 tag=GraphicBufferMapper ", text, re.MULTILINE):
         result.add("Graphics allocator failure")
     for number in re.findall(r"^(?:LINUX_SIGNAL_FATAL pid=\d+ tid=\d+ signal=|"
@@ -162,6 +167,10 @@ def inspect(folder):
     checks = []
     blocker = None
     sizes = {}
+    if "temporary_contacts" in package and (mode not in ("window", "capture")
+            or type(package["temporary_contacts"]) is not int or package["temporary_contacts"] != 1
+            or "signer_sha256" not in package):
+        raise ValueError("invalid temporary contacts profile")
     if "device_set" in package:
         from android_device_apks import MAX_ITEMS
         from android_splits import MAX_SPLITS
@@ -204,6 +213,15 @@ def inspect(folder):
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
+            if "APK_PACKAGE_ASSEMBLED " in text:
+                checks.append("multipart")
+            heap = root.get("boot_properties", {}).get("dalvik.vm.heapsize")
+            if heap is not None or "message=PREVIEW_HEAP " in text:
+                if heap != "40m" or "message=PREVIEW_HEAP " not in text or mode not in ("capture", "window"):
+                    raise ValueError("inconsistent managed heap evidence")
+                checks.append("heap-40m")
+            if package.get("temporary_contacts"):
+                checks.append("temporary-contacts")
             if "timezone" in package or "locale" in package:
                 if any(package.get(key) != root.get("boot_properties", {}).get("persist.sys." + key)
                        for key in ("timezone", "locale")):
@@ -413,6 +431,8 @@ def inspect(folder):
             raise ValueError("inconsistent toast receipt")
         if ("flow" in package) != (summary.get("flow_verified") is True):
             raise ValueError("inconsistent interaction receipt")
+        if bool(package.get("contacts_demo")) != (summary.get("contacts_navigation_verified") is True):
+            raise ValueError("inconsistent Contacts receipt")
         if bool(package.get("clock_demo")) != (summary.get("clock_navigation_verified") is True):
             raise ValueError("inconsistent Clock receipt")
         if mode == "capture":
@@ -495,6 +515,15 @@ def inspect(folder):
                     raise ValueError("missing interaction and visible text evidence")
                 required.update(step + ".png" for step in names(package["flow"]))
                 checks.extend(["flow", "taps", "text"])
+            if package.get("contacts_demo"):
+                from android_contacts import TABS, proof as contacts_navigation
+                from linux_runtime_evidence import parse_marker
+                closed, app = parse_marker(text, "APK_SCREEN_CLOSED"), parse_marker(text, "APK_PROCESS_END")
+                if (not app or not closed or not contacts_navigation(package, text, app["pid"], closed)
+                        or shots.get("organize.png") in (shots.get("activity.png"), shots.get("contacts.png"))):
+                    raise ValueError("missing Contacts navigation")
+                required.update(tab + ".png" for tab, _ in TABS)
+                checks.extend(["tabs", "organize"])
             if package.get("clock_demo"):
                 from android_clock import SCREENS, clock_proof
                 from linux_runtime_evidence import parse_marker
@@ -527,6 +556,7 @@ def inspect(folder):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
     return dict(run=folder.name, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+                temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
                 launch_policy_sha256=package.get("launch_policy_sha256"), storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),

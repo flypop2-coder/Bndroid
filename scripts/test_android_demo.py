@@ -79,6 +79,23 @@ class DemoTests(unittest.TestCase):
                 demo.calculator(env, True)
             self.assertEqual(run.call_count, 2)
 
+    def test_eight_capture_suite_and_the_two_distinct_address_books(self):
+        cases = []
+        def capture(case, env, save):
+            self.assertTrue(save)
+            cases.append(case)
+            return self.root / ("check." + case)
+        with patch.object(demo, "RUNS", self.root), patch.object(demo, "environment", return_value={}), \
+                patch.object(demo, "preflight"), patch.object(demo, "run_demo", side_effect=capture), \
+                patch.object(demo, "report") as report:
+            demo.launch("suite", with_clock=True, with_bill=True, with_opencalc=True,
+                        with_address=True, with_contacts=True)
+            self.assertEqual(cases, list(demo.REVIEW_CASES))
+            self.assertEqual(cases[-2:], ["address", "contacts"])
+            self.assertEqual(len(cases), 8)
+            report.assert_called_once_with([self.root / ("check." + case) for case in cases])
+        self.assertEqual(demo.command("contacts", False)[-3:], ["--app", "contacts", "--window"])
+
     def test_suite_continues_after_failure_without_publishing_a_pass(self):
         with patch.object(demo, "RUNS", self.root), patch.object(demo, "environment", return_value={}), \
                 patch.object(demo, "preflight"), patch.object(demo, "run") as run, patch.object(demo, "report") as report:

@@ -241,6 +241,10 @@ def apk_status(text, package, attached, client, exits):
             from android_flow import proof as flow_proof
             if not flow_proof(package, text, entries[1][0], closed):
                 return "missing-flow-proof"
+        if package.get("contacts_demo"):
+            from android_contacts import proof as contacts_navigation
+            if not contacts_navigation(package, text, entries[1][0], closed):
+                return "missing-contacts-navigation"
         if package.get("clock_demo"):
             from android_clock import clock_proof
             if not clock_proof(package, text, entries[1][0], closed):
@@ -864,6 +868,7 @@ def main():
                                             and status == "framework-apk-passed"),
                "notes_sqlite_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
                "flow_verified": bool(capture and package.get("flow") and status == "framework-apk-passed"),
+               "contacts_navigation_verified": bool(capture and package.get("contacts_demo") and status == "framework-apk-passed"),
                "clock_navigation_verified": bool(capture and package.get("clock_demo") and status == "framework-apk-passed"),
                "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),

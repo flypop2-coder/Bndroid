@@ -25,6 +25,28 @@ def settle_seconds(value):
     return seconds
 
 
+class UniformScreen(RuntimeError):
+    """The guest has submitted a frame without any visible content."""
+
+
+def first_frame(grab, read, deadline):
+    # Some Activities submit a solid window background before the first
+    # fragment draw. Retry only that transient case within the capture budget.
+    until = min(deadline, time.monotonic() + 15)
+    while True:
+        try:
+            return grab("activity")
+        except UniformScreen:
+            remaining = until - time.monotonic()
+            if remaining <= 0:
+                raise
+            log = read()
+            if any(marker in log for marker in ("FATAL EXCEPTION", "kernel panic:", "APK_SESSION_FAILED",
+                                                "APK_SCREEN_CLOSED", "PREVIEW_EXCEPTION")):
+                raise RuntimeError("APK exited before drawing content")
+            time.sleep(min(0.5, remaining))
+
+
 def capture(socket, artifacts, package, deadline):
     qmp = Qmp(str(socket), timeout=10)
     serial = artifacts / "serial.log"
@@ -36,7 +58,7 @@ def capture(socket, artifacts, package, deadline):
         screenshot(qmp, str(path))
         pixels = ppm_pixels(path)
         if pixels == pixels[:3] * (720 * 1600):
-            raise RuntimeError("Guest returned a uniform screen")
+            raise UniformScreen("Guest returned a uniform screen")
         if save:
             data = png(pixels)
             path.with_suffix(".png").write_bytes(data)
@@ -59,10 +81,14 @@ def capture(socket, artifacts, package, deadline):
                 if any(marker in log for marker in ("FATAL EXCEPTION", "kernel panic:", "APK_SESSION_FAILED")):
                     raise RuntimeError("APK failed while waiting for its screen")
                 time.sleep(min(0.2, remaining))
-        first = grab("activity")
+        first = first_frame(grab, read, deadline)
         if "flow" in package:
             from android_flow import play
             play(qmp, read, grab, deadline, package)
+            return records
+        if package.get("contacts_demo"):
+            from android_contacts import navigate
+            navigate(qmp, read, grab, first, deadline, package)
             return records
         if package.get("clock_demo"):
             from android_clock import navigate_clock

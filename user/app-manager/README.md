@@ -85,7 +85,16 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 21 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 22 handoff includes a verified [session catalog](java/SessionCatalog.java).
+For larger apps [PackageStage](java/PackageStage.java) splits the completed
+handoff at record boundaries. Each part carries up to 512 KiB. The manager
+accepts up to eight consecutive parts from one authenticated parser PID,
+with a total limit of 2 MiB. It duplicates Binder references and descriptors
+with Parcel.appendFrom, verifies offsets and total bytes and runs the
+ordinary package validator only after complete reassembly. An incomplete
+transfer never registers an application. Smaller apps use a single transaction.
+The Binder window and per-record limits stay unchanged.
+
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
@@ -251,6 +260,24 @@ still stop. The original installation snapshot and running components are not
 rewritten or restarted. Enabling a component cannot add launch rights or
 templates excluded at installation. Overrides disappear at shutdown.
 
+## Temporary contact permissions
+
+The optional [temporary address book](../../docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book)
+adds a three-bit grant mask to the verified catalog for screen sessions.
+The parser checks the requested platform permissions and their protection
+levels. An opt-in session needs READ_CONTACTS. WRITE_CONTACTS and GET_ACCOUNTS
+are independent. AppOps, permission queries and the installed package flags
+agree on the requested subset. A declared authority or class collision
+aborts installation. The adapter has no host bridge or external provider.
+
+The preview attaches a non-exported Android ContentProvider before
+Application.onCreate. ActivityThread holds its local transport. The same
+process owns all rows. [ContactStore](preview/ContactStore.java) uses
+an in-memory SQLite database with foreign keys, strict query builders
+and transactional writes. Provider metadata, observer routing and write
+access are confined to this installation. The session logs grants and
+operation markers without recording field values in the adapter.
+
 ## Content and time observers
 
 The [content endpoint](content.c) checks caller identity, user 0, target SDK
@@ -264,7 +291,12 @@ The callback carries only the matches for this registration. There is
 no external sync or cross-package dispatch.
 
 [Dynamic receivers](receivers.c) are bounded to 32 application endpoints.
-The guest accepts action-only filters for user 0. It dispatches TIME_TICK
+For user 0 the manager parses actions, categories, schemes, MIME types,
+scheme-specific parts, authorities and paths. The guest emits broadcasts
+without data or categories. Subscriptions requiring data receive none of
+these, even for a sticky query. Separate filters on the same endpoint
+retain their own matching actions. IntentFilter extras and relative URI
+groups remain unsupported. The manager dispatches TIME_TICK
 on minute changes, using the verified Framework Intent, the guest wall
 clock and the app's scheduleRegisteredReceiver endpoint. The only sticky
 Intent is BATTERY_CHANGED. Querying it with a null receiver returns the
@@ -322,7 +354,9 @@ process can call them. The app can list and cancel jobs in named and
 default namespaces. There are no pending jobs or job history. A job
 submission returns RESULT_FAILURE and releases the parcel without
 executing the target or retaining callbacks. An invalid job ID has reason
--2. Dynamic and pinned shortcut lists are empty. The session cannot
+-2. Dynamic and pinned shortcut lists are empty. Enabling, disabling or
+removing IDs checks the calling package and user 0. There are no matching
+records to change. Disabled messages may use plain text. The session cannot
 publish launcher shortcuts or accept a pin request.
 
 AppWidgetManager has no active host, enabled widget registry or RemoteViews

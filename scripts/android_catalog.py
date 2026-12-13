@@ -364,6 +364,37 @@ def alarm_proof(text, pid):
             < text.find(expected[-1]) < text.find("APK_SCREEN_CLOSED "))
 
 
+def assembly_proof(text, parser_pid):
+    rows = [line for line in text.splitlines() if line.startswith("APK_PACKAGE_ASSEMBLED ")]
+    if not rows:
+        return True
+    match = re.fullmatch(r"APK_PACKAGE_ASSEMBLED pid=(\d+) parts=([1-8]) bytes=([1-9]\d{0,6})", rows[0])
+    if not match or len(rows) != 1 or match[1] != parser_pid:
+        return False
+    length = int(match[3])
+    return (length % 4 == 0 and length <= min(2 * 1024 * 1024, int(match[2]) * 512 * 1024)
+            and 0 <= text.find(rows[0]) < text.find("APK_REGISTERED pid=" + parser_pid + " "))
+
+
+def heap_proof(text, pid):
+    rows = [line for line in text.splitlines() if "message=PREVIEW_HEAP " in line]
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview "
+              "message=PREVIEW_HEAP max_bytes=41943040")
+    return rows == [marker] and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("APK_BOUND ")
+
+
+def contacts_proof(text, stage, pid, package):
+    grants = stage.get("contact_grants", "0")
+    rows = [line for line in text.splitlines() if "message=PREVIEW_CONTACTS_READY " in line]
+    if "temporary_contacts" not in package:
+        return grants == "0" and not rows
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview "
+              f"message=PREVIEW_CONTACTS_READY grants={grants} initial=0")
+    return (type(package["temporary_contacts"]) is int and package["temporary_contacts"] == 1
+            and package.get("screen") in ("capture", "window") and grants in ("1", "3", "5", "7")
+            and rows == [marker] and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("APK_BOUND "))
+
+
 def catalog_proof(text, package, *, before_frame=False):
     signers = package.get("certificates")
     if (not isinstance(signers, list) or not 1 <= len(signers) <= 16
@@ -395,6 +426,9 @@ def catalog_proof(text, package, *, before_frame=False):
     stage = log(0, "bndroid-package", "PACKAGE_STAGE_OK")
     if (stage.get("signers") != package["signer_sha256"] or stage.get("uid") != "1003"
             or stage.get("sha256") != package["sha256"] or not split_proof(stage, package)
+            or not assembly_proof(text, stage.get("pid"))
+            or ("message=PREVIEW_HEAP " in text and not heap_proof(text, entries[1][0]))
+            or not contacts_proof(text, stage, entries[1][0], package)
             or not loopback_proof(text, stage, entries[1][0], package)):
         return False
     if any(stage.get(key) != package.get(key) for key in ("timezone", "locale")):

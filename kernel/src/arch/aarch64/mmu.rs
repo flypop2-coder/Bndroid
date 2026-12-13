@@ -47,7 +47,14 @@ pub const MAX_USER_LOAD_PAGES: usize = if cfg!(feature = "bionic-dynamic-runtime
     256
 };
 #[cfg(any(feature = "storage-server-runtime", feature = "bionic-dynamic-runtime"))]
-pub const USER_STACK_PAGE_LIMIT: usize = 64;
+// An interpreted Android View hierarchy can exhaust 256 KiB before
+// its first layout. Reserve a 1 MiB main stack for APK display guests.
+// The guard pages, per-thread mappings and kernel stacks stay separate.
+pub const USER_STACK_PAGE_LIMIT: usize = if cfg!(feature = "apk-display") {
+    256
+} else {
+    64
+};
 #[cfg(all(
     not(feature = "storage-server-runtime"),
     not(feature = "bionic-dynamic-runtime"),

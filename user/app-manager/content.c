@@ -38,6 +38,10 @@ static bool uri(const AParcel *in, struct change *item) {
            OK(AParcel_setDataPosition(in, item->at + item->length));
 }
 
+static bool contacts(const struct package *pkg, const char *authority, int grant) {
+    return (pkg->catalog.contact_grants & grant) && !strcmp(authority, "com.android.contacts");
+}
+
 static binder_status_t observe(struct content *s, const struct package *pkg, bool add, const AParcel *in,
                                AParcel *out) {
     struct change item;
@@ -49,7 +53,8 @@ static binder_status_t observe(struct content *s, const struct package *pkg, boo
     if (!OK(AParcel_readStrongBinder(in, &target)) || !target || !AIBinder_isRemote(target) ||
         (add &&
          (!integer(in, 0) || !integer(in, pkg->target) ||
-          (strcmp(item.key.authority, "settings") && !package_has_authority(pkg, item.key.authority)))) ||
+          (strcmp(item.key.authority, "settings") && !contacts(pkg, item.key.authority, CONTACTS_READ) &&
+           !package_has_authority(pkg, item.key.authority)))) ||
         !END(in) || !AIBinder_associateClass(target, s->observer_type)) {
         if (target)
             AIBinder_decStrong(target);
@@ -122,7 +127,8 @@ static binder_status_t notify(struct content *s, const struct package *pkg, cons
     for (int i = 0; i < count; ++i) {
         if (!uri(in, &items[i]))
             goto done;
-        if (!package_has_authority(pkg, items[i].key.authority)) {
+        if (!package_has_authority(pkg, items[i].key.authority) &&
+            !contacts(pkg, items[i].key.authority, CONTACTS_WRITE)) {
             error = EX_SECURITY;
             goto done;
         }

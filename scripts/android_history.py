@@ -70,7 +70,8 @@ def index(rows, skipped):
     latest, issues, groups, api = [], {}, set(), {}
     for row in rows:
         identity = tuple(row[k] for k in ("package", "component", "install_sha256", "mode",
-                                          "framework_sha256", "build", "locale", "timezone")) + (row.get("flow_sha256"),)
+                                          "framework_sha256", "build", "locale", "timezone")) + (
+            row.get("flow_sha256"), row.get("temporary_contacts"), row.get("contacts_demo"))
         if identity in groups:
             continue
         groups.add(identity)
@@ -99,6 +100,8 @@ def label(row):
         return "未通过"
     if "flow" in checks:
         return "点击与文字核对"
+    if {"tabs", "organize", "temporary-contacts"} <= checks:
+        return "通讯录与整理"
     if {"tabs", "stopwatch"} <= checks:
         return "秒表与切页"
     if "stroke" in checks:
@@ -119,6 +122,8 @@ def element(row, latest):
     color = "ok" if checked else "fail"
     brief = " · ".join([row["abi"], mode, f'版本 {row["version"]}'])
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
+    if row.get("temporary_contacts"):
+        details += " · 临时通讯录"
     if row.get("flow_sha256"):
         details += " · 操作脚本 " + row["flow_sha256"][:12]
     notes = "".join(f"<li>{escape(g)}</li>" for g in row["gaps"])
@@ -181,7 +186,7 @@ ul{padding-left:20px;margin:8px 0}table{width:100%;border-collapse:collapse}td,t
 [hidden]{display:none!important}output{display:block;margin:14px 0}nav{gap:20px}
 </style><header><b>BNDROID</b><nav><a href="history.json">JSON</a><a href="report.md">明细表</a></nav></header>""" + f"""
 <h1>本机兼容性记录</h1><p>{packages} 个应用 · {len(rows)} 份记录 · 最近的 {total} 组中有 {verified} 组通过对应检查</p>
-<p>每组按安装包、入口、框架、地区、运行方式和操作脚本区分，以本机记录修改时间排序。结果仅覆盖实际执行的步骤。</p>
+<p>每组按安装包、入口、框架、地区、临时通讯录权限、运行方式和操作流程区分，以本机记录修改时间排序。结果仅覆盖实际执行的步骤。</p>
 <p>未计入 {excluded['probe']} 次故障探针和 {excluded['incomplete']} 份无法复核的记录。</p>
 <section><details><summary>最近各组记录中的接口诊断 · {len(data['diagnostics'])} 项</summary>
 <p>同一条诊断也可能出现在成功的运行中。出现次数无法直接说明故障原因。</p>

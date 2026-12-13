@@ -203,6 +203,12 @@ def main():
                 # before SurfaceFlinger and a VSync source are available.
                 properties["debug.choreographer.vsync"] = "false"
                 mutable.append("debug.choreographer.vsync")
+            if os.environ.get("BNDROID_APK_SCREEN"):
+                # AndroidRuntime appends its own -Xmx after the arguments from
+                # app_process. Its default of 16m otherwise wins. Both VMs
+                # share this read-only ceiling, and never run concurrently.
+                properties["dalvik.vm.heapsize"] = "40m"
+                mutable.append("dalvik.vm.heapsize")  # no write grant
         inputs["dev/__properties__"] = encode_properties(properties, mutable=mutable)
     if args.mode == "memfd":
         inputs["system/bin/memfd-probe"] = (args.dex.parent / "memfd-probe").read_bytes()
@@ -332,11 +338,13 @@ def main():
         if args.mode == "framework-client" or activity_thread:
             profiles[2]["args"] = arguments[2:]
         if bind_apk:
-            if package.get("screen"):
-                # A software bitmap and the app's view hierarchy share the
-                # target heap. The short-lived parser retains its own limit.
-                profiles[2]["args"] = ["-Xmx40m" if arg == "-Xmx16m" else arg for arg in profiles[2]["args"]]
             profiles[4]["args"] = arguments[2:-3] + ["PackageStage"]
+            if package.get("screen"):
+                # Keep process arguments consistent with the boot property.
+                for index in (2, 4):
+                    profiles[index]["args"] = [
+                        "-Xmx" + properties["dalvik.vm.heapsize"] if arg == "-Xmx16m" else arg
+                        for arg in profiles[index]["args"]]
             profiles[4]["classpath"] = "/system/p.dex"
         compiled = profiles
         if reusable:

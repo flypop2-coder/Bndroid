@@ -322,6 +322,8 @@ for interface, methods in {
         "setDynamicShortcuts": ("SHORTCUT_SET", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z"),
         "updateShortcuts": ("SHORTCUT_UPDATE", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z"),
         "addDynamicShortcuts": ("SHORTCUT_ADD", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z"),
+        "enableShortcuts": ("SHORTCUT_ENABLE", "(Ljava/lang/String;Ljava/util/List;I)V"),
+        "disableShortcuts": ("SHORTCUT_DISABLE", "(Ljava/lang/String;Ljava/util/List;Ljava/lang/CharSequence;II)V"),
         "removeDynamicShortcuts": ("SHORTCUT_REMOVE", "(Ljava/lang/String;Ljava/util/List;I)V"),
         "removeLongLivedShortcuts": ("SHORTCUT_REMOVE_LONG", "(Ljava/lang/String;Ljava/util/List;I)V"),
         "removeAllDynamicShortcuts": ("SHORTCUT_CLEAR", "(Ljava/lang/String;I)V"),

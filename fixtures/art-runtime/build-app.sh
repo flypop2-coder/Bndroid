@@ -32,6 +32,19 @@ align_and_sign() {
     --v4-signing-enabled false --out "$output" "$aligned"
 }
 
+if [[ "${1:-}" == --address ]]; then
+  SOURCE="$ROOT/fixtures/art-runtime/address"
+  mkdir -p "$OUT/generated" "$OUT/classes" "$OUT/dex"
+  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/res.zip"
+  "$TOOLS/aapt2" link -o "$OUT/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
+    --java "$OUT/generated" -I "$ANDROID" "$OUT/res.zip"
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/classes" \
+    "$SOURCE/"*.java "$OUT/generated/org/bndroid/address/R.java"
+  "$TOOLS/d8" --min-api 30 --lib "$ANDROID" --output "$OUT/dex" "$OUT/classes/org/bndroid/address/"*.class
+  sign_app "$OUT" "$OUT/address.apk"
+  exit 0
+fi
+
 if [[ "${1:-}" == --bill ]]; then
   source "$ROOT/fixtures/art-runtime/bill/build.sh"
   exit 0

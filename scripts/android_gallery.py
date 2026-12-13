@@ -21,7 +21,15 @@ OPENCALC = ("OpenCalc", "原版 APK 3.2.1", "输入 6 × 7，核对预览值，�
 BILL = ("一起算", "独立模块", "将 100 元分给 3 人，再多加两分，每人正好 33.34 元",
         (("activity", "打开账单"), ("step_01", "输入 1"), ("step_02", "输入 10"), ("step_03", "两人平分"),
          ("step_04", "三人分摊"), ("step_05", "输入小数点"), ("step_06", "输入角"), ("step_07", "三人平分")))
-FEATURED = {"bill": "step_04", "opencalc": "step_04", "paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
+ADDRESS = ("临时名片", "Android 通讯录", "新建名片、修改姓名、收藏、查询，再取消和确认删除",
+           (("activity", "空白名片"), ("step_01", "填入示例"), ("step_02", "批量保存"),
+            ("step_03", "修改姓名"), ("step_04", "更新名片"), ("step_05", "收藏"),
+            ("step_06", "查询读回"), ("step_07", "请求删除"), ("step_08", "取消删除"),
+            ("step_09", "再次确认"), ("step_10", "删除完成")))
+CONTACTS = ("原版通讯录", "Android 16 SDK", "在空白临时通讯录中打开「整理」，再返回联系人列表",
+            (("activity", "空白通讯录"), ("organize", "切到整理"), ("contacts", "返回通讯录")))
+FEATURED = {"contacts": "organize", "address": "step_05", "bill": "step_04", "opencalc": "step_04",
+            "paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
 
 
 def kernel_note(captures):
@@ -46,6 +54,10 @@ def gallery(captures):
             cases["bill"] = (BILL[0], BILL[1], "分摊余数，暂存账单，清空金额、修改人数后再取回",
                              BILL[3] + (("step_08", "暂存账单"), ("step_09", "清空金额"),
                                         ("step_10", "改成两人"), ("step_11", "取回金额和人数")))
+    if "address" in captures:
+        cases["address"] = ADDRESS
+    if "contacts" in captures:
+        cases["contacts"] = CONTACTS
     for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
         if name == "notes" and "clipboard" in row["checks"]:
@@ -91,7 +103,7 @@ def gallery(captures):
           <fieldset><legend>{title}的操作步骤</legend>{''.join(steps)}</fieldset>
           <footer>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
         </article>""")
-    columns = 3 if len(cards) == 6 else len(cards)
+    columns = 4 if len(cards) == 8 else (3 if len(cards) >= 6 else len(cards))
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -1,23 +1,24 @@
 # Android APK compatibility matrix
 
-December 13, 2026 · Android 16 · ARM64 · one guest build
+December 13, 2026 · Android 16 · ARM64 · one Framework build
 
 Each row describes an observed workflow. A successful first frame by itself
 does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-## Reproduce the six workflows
+## Reproduce the eight workflows
 
 Use the [local toolchain and SDK](APK_BINDING.md#running-the-profile) and
 [install the pinned OpenCalc input locally](APK_PREVIEW.md#opencalc-and-local-interaction-scripts).
-The SDK supplies [Paint](APK_PREVIEW.md#original-android-16-sdk-paint-demo)
-and [Clock](APK_PREVIEW.md#original-sdk-clock). The launcher builds the
-three Bndroid examples from the repository.
+The SDK supplies [Paint](APK_PREVIEW.md#original-android-16-sdk-paint-demo),
+[Clock](APK_PREVIEW.md#original-sdk-clock) and
+[Contacts](APK_PREVIEW.md#original-sdk-contacts). The launcher builds the
+four Bndroid examples from the repository.
 
 ```sh
 ./Bndroid.command --check
-./Bndroid.command --suite --with-clock --with-opencalc --with-bill
+./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts
 ```
 
 The suite opens one app per boot and sends tablet and keyboard events.
@@ -33,6 +34,7 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | --- | ---: | --- | --- | --- |
 | SDK Paint · `com.android.egg` | 12 | 36 / 36 | Launch PaintActivity, draw a continuous tablet stroke and check changed pixels across three regions. | Explicit public MAIN entry. Other Easter egg activities are untested. |
 | SDK Google Clock 7.5 · `com.google.android.deskclock` | 76002074 | 23 / 33 | Open the clock, start the stopwatch, observe time advance, pause, reset, visit the timer keypad and return to the clock. | Foreground only. Play Store and AppSearch were unavailable. Background alarms and sound are unverified. |
+| [SDK Google Contacts](APK_PREVIEW.md#original-sdk-contacts) · `com.google.android.contacts` | 3239333 | 29 / 36 | Load the empty address book, tap 整理, verify the device options and return to 通讯录. The restored list matches the initial capture. | Session-only contacts grant. Play Store and role service unavailable. Contact editing in this app, import and sync are unverified. |
 | [OpenCalc 3.2.1](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1) · `com.darkempire78.opencalculator` | 54 | 21 / 35 | Tap 6, ×, 7 and =. Check 42 in the live preview and in the committed result. | One pinned third-party release and one [calculator flow](../../../fixtures/art-runtime/opencalc.json). |
 
 ## Repository examples
@@ -42,14 +44,18 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | Notebook · `org.bndroid.notes` | 8 | 28 / 35 | Convert nihao to 你好, cut, paste, undo, redo, save and read two SQLite revisions. Check rollback, reopen, database integrity and denied socket access without INTERNET. Use 17 additional taps to enter and correct Latin text and digits, select 你好 by touch and dismiss the keyboard. |
 | Counter · `org.bndroid.counter` | 27 | 28 / 36 | Load JNI and assets, update views, open the picker [by action](APK_PREVIEW.md#package-directed-activities) and class, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
 | [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 2 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. Save, clear, switch to two people and restore the total and original headcount. |
+| [Contact card](APK_PREVIEW.md#temporary-address-book) · `org.bndroid.address` | 1 | 30 / 36 | Check a failed batch leaves the address book empty. Add a card, rename it, favorite it, search, cancel a deletion and then confirm. Verify four change notifications and an empty final list. |
 
 The bill splitter exercises the signed APKS end to end. Host inspection
 of the version 1 members in a folder, APKS, XAPK and APKM produced the
 same installation digest. Version 2 adds a service, provider and broadcast
-receiver in two different features. The new bill actions and the
-[Notebook keyboard](APK_PREVIEW.md#touch-keyboard) add four screenshots
-each, bringing the gallery to 55 screens. See [supported archive limits](APK_BINDING.md#single-device-archives)
+receiver in two different features. See the [archive limits](APK_BINDING.md#single-device-archives)
 before trying a different package.
+
+The gallery contains 69 images. The two contact workflows use separate
+empty databases. The repository example checks transactional writes,
+filtered counts and notifications. The SDK app checks navigation in its
+own unmodified UI. Neither reads the Mac address book.
 
 ## Additional packaging check
 
@@ -62,13 +68,15 @@ after tapping Clear. Chinese selection was checked on the host. See the
 
 ## Earlier observations outside the suite
 
-These two SDK apps used the same Framework on earlier Bndroid kernel
-revisions. Neither counts as a working application. To see blocked
-sessions alongside successful launches, run `./Bndroid.command --history`.
+These earlier runs used the same Framework. With the default permission
+profile, Contacts could not get past its permission request. The working
+SDK demo explicitly enables an isolated address book. Calendar still
+requires an unavailable service. Run `./Bndroid.command --history` to
+compare sessions with the same package, entry point and permission profile.
 
 | App and package | Version code | Min / target SDK | Observed blocker |
 | --- | ---: | --- | --- |
-| Contacts · `com.google.android.contacts` | 3239333 | 29 / 36 | PeopleActivity transferred control to RequestPermissionsActivity. The app found no requestable permissions and closed before drawing its first frame. |
+| Contacts, default permissions · `com.google.android.contacts` | 3239333 | 29 / 36 | PeopleActivity transferred control to RequestPermissionsActivity. The app found no requestable permissions and closed before drawing its first frame. |
 | Calendar · `com.google.android.calendar` | 2017693769 | 26 / 36 | The first screen required Google Play services. Although the process completed its lifecycle check, calendar interaction was blocked. |
 
 ## Environment and evidence
@@ -86,21 +94,25 @@ IME, GPU, audio, background execution or physical-device support.
 | --- | --- |
 | SDK fingerprint | `google/sdk_gphone64_arm64/emu64a:16/BP41.250916.009.A1/14246511:user/release-keys` |
 | Framework SHA-256 | `d034b45d297fd6a113ed320ba39362e92acd93dcab2f9e49f14ce5cb2ebcd1d4` |
-| Kernel SHA-256 | `9888567d26394a6bb2fbb861993b4a9fd002d342db3f25a42912621ac445b595` |
-| Launch policy SHA-256 | `271fb1581795313664ddfaeb1a9c60897f2aa472dba4aceb17fc9571479afd9a` |
+| 320 MiB archive kernel SHA-256 | `9012e99a9498faa42fcbad0180bdc9964caaa3aff4ce1b64a252d0538faab9d3` |
+| 352 MiB archive kernel SHA-256 | `4ae71446de21593a16a6de36abf908a20f0ef72a510756320bfad37c218ad1e5` |
+| Launch policy SHA-256 | `5e51eb45c9beba48a3750820159299c4afe11f2de3764b95e29253ae72b00bbe` |
 
-Paint, Clock and OpenCalc come from the six-app suite at commit
-`f19f5bf`. Offline review combines these with newer sessions for
-Notebook v8, Counter v27 and the version 2 bill splitter. The kernel and Framework
-match across all six runs. The user-space adapters evolved between runs.
-A rerun creates new directories.
+The guest selects the [archive capacity](APK_BINDING.md#configuration-apks)
+from its actual read-only image size. SDK Contacts uses the larger kernel
+and the other seven apps use the standard one. Both use a 1 MiB initial
+user stack and a verified 40 MiB ART heap ceiling for display sessions.
+The review combines the SDK Contacts navigation run with the seven
+other captures. A rerun creates new directories.
 APKs, disk images, screenshots and guest logs stay local.
 
 | Application | Local run | Install SHA-256 prefix | Locale | Screens | Guest seconds |
 | --- | --- | --- | --- | ---: | ---: |
-| Paint | check.xEBDZu | c1a8d15e2ccd | en-US | 2 | 67.0 |
-| Notebook | check.DRlRey | 011bb9338297 | en-US | 17 | 86.3 |
-| Counter | check.r5wyHr | fd9427dc900a | en-US | 11 | 124.6 |
-| Clock | check.So3oN8 | 2aba6cf39d51 | zh-CN | 8 | 158.4 |
-| OpenCalc | check.wvKyOH | 43b6befd1fec | zh-CN | 5 | 74.5 |
-| Bill splitter | check.8lcrdW | 1313f2d1f165 | zh-CN | 12 | 64.2 |
+| Paint | check.wPZmEN | c1a8d15e2ccd | en-US | 2 | 46.6 |
+| Notebook | check.OzmUOq | 011bb9338297 | en-US | 17 | 70.5 |
+| Counter | check.9jAtOi | fd9427dc900a | en-US | 11 | 109.8 |
+| Clock | check.6n3A0K | 2aba6cf39d51 | zh-CN | 8 | 97.4 |
+| OpenCalc | check.XmvYij | 43b6befd1fec | zh-CN | 5 | 60.7 |
+| Bill splitter | check.sObGw8 | 1313f2d1f165 | zh-CN | 12 | 63.7 |
+| Contact card | check.XdKixl | 52d012b51e10 | zh-CN | 11 | 72.7 |
+| Google Contacts | check.Ziz0K3 | 2b0d72b6af32 | zh-CN | 3 | 105.7 |

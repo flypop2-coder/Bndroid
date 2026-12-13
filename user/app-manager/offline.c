@@ -462,6 +462,8 @@ static binder_status_t shortcuts(const struct package *pkg, transaction_code_t c
         if (!read_name(in, &name, false))
             return STATUS_BAD_VALUE;
         break;
+    case SHORTCUT_ENABLE:
+    case SHORTCUT_DISABLE:
     case SHORTCUT_REMOVE:
     case SHORTCUT_REMOVE_LONG:
         TRY(AParcel_readInt32(in, &count));
@@ -470,6 +472,27 @@ static binder_status_t shortcuts(const struct package *pkg, transaction_code_t c
         for (int32_t i = 0; i < count; ++i)
             if (!read_name(in, &name, false))
                 return STATUS_BAD_VALUE;
+        if (code == SHORTCUT_DISABLE) {
+            // Empty shortcut store. Validate the optional plain TextUtils
+            // message and resource ID without interpreting application spans.
+            int32_t message, resource;
+            TRY(AParcel_readInt32(in, &message));
+            if (message == 1) {
+                int32_t size;
+                uint8_t bytes[1028];
+                if (!integer(in, 1) || !OK(AParcel_readInt32(in, &size)) || size < 0 || size > 1024)
+                    return STATUS_BAD_VALUE;
+                int32_t at = AParcel_getDataPosition(in), length = (size + 4) & ~3;
+                if (!flat_bytes(in, at, length, bytes) || bytes[size] ||
+                    !OK(AParcel_setDataPosition(in, at + length)))
+                    return STATUS_BAD_VALUE;
+            } else if (message != 0) {
+                return STATUS_BAD_VALUE;
+            }
+            TRY(AParcel_readInt32(in, &resource));
+            if (message && resource)
+                return STATUS_BAD_VALUE;
+        }
         break;
     default:
         return STATUS_UNKNOWN_TRANSACTION;
@@ -521,10 +544,13 @@ static binder_status_t app_ops(const struct package *pkg, transaction_code_t cod
     bool self = uid == (int32_t)AIBinder_getCallingUid() && !strcmp(name.data, pkg->name);
     if (code == OPS_PACKAGE)
         return answer(out, self ? ALLOWED : ERRORED);
-    // Frozen AppOpsManager.OP_WAKE_LOCK = 40. Only the declared, session-local
-    // partial wake lock is available. Other controlled resources stay off.
+    // Frozen AppOpsManager IDs for the session-local capabilities.
     int32_t mode = self && device == 0 ? IGNORED : ERRORED;
-    if (mode == IGNORED && operation == 40 && pkg->catalog.wake_lock)
+    int contacts = pkg->catalog.contact_grants;
+    if (mode == IGNORED && ((operation == 40 && pkg->catalog.wake_lock) ||
+                            (operation == 4 && (contacts & CONTACTS_READ)) ||
+                            (operation == 5 && (contacts & CONTACTS_WRITE)) ||
+                            (operation == 62 && (contacts & CONTACTS_ACCOUNTS))))
         mode = ALLOWED;
     if (!note)
         return answer(out, mode);

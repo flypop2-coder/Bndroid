@@ -339,6 +339,18 @@ rejects a supplied boot record.
   Binder, descriptor, page, table and event cleanup. Parser and application
   can reuse a Linux PID slot. Their generation-qualified log IDs must differ.
 
+### Large package handoff
+
+For a package whose component metadata, provider records and task
+templates exceed 512 KiB, the [parser](../../../user/app-manager/java/PackageStage.java)
+splits the handoff between complete records. The manager checks the
+parser identity, offset, total extent and launch state before joining
+each part. Only a complete, validated handoff installs the package.
+The limit is 2 MiB across at most eight parts. Individual records retain
+their 256 KiB bound. Binder references and the feature cache descriptor
+survive the parser's exit. The original SDK Contacts installation sent
+1,119,372 bytes across three transactions.
+
 ## Session package queries
 
 The Android 16 package service exposes one installed package for user 0,
@@ -358,7 +370,8 @@ frozen framework-res manifest and the app's own namespaced definitions.
 ACCESS_NETWORK_STATE, INTERNET, WAKE_LOCK, READ_SYNC_SETTINGS and READ_SYNC_STATS
 are grantable. Each requires a manifest request and a normal permission
 definition in the platform catalog. These grants apply to the admitted app on the default device.
-The profile has no grant UI or camera service. The platform Activity posts
+A local APK can separately opt into [temporary contact permissions](APK_PREVIEW.md#temporary-address-book)
+for this run. The profile has no grant UI or camera service. The platform Activity posts
 the normal asynchronous denial callback. Counter v4 and later declare an optional
 camera, check its protection level and call requestPermissions on resume.
 The guest must deliver one denial and leave checkSelfPermission unchanged.
@@ -480,6 +493,20 @@ An app can use a listener while its session is alive. No scheduled alarm
 survives exit. [Immutable broadcast PendingIntents](APK_PREVIEW.md#deferred-broadcasts)
 support inexact one-shot alarms. Automatic restart, repeating alarms and
 exact-alarm permission grants remain unsupported.
+
+## Display memory and stacks
+
+Display profiles set the boot property `dalvik.vm.heapsize` and the
+app_process arguments to 40 MiB. The package parser and target ART VMs
+run one at a time. The preview reports Runtime.maxMemory() so offline
+review can check the effective ceiling. On the SDK Contacts build,
+setting the command line alone left the app with 16 MiB.
+
+Each process in an `apk-display` guest receives a 1 MiB initial user
+stack, bounded by the original guard pages. The same limit feeds address
+space validation and RLIMIT_STACK. This accommodates deeply nested
+interpreted View layouts. Clone stacks, kernel stacks and non-display
+profiles retain their existing limits.
 
 ## Thread capacity
 

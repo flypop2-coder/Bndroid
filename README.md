@@ -10,15 +10,16 @@ The current system is a QEMU research prototype. General-purpose APK compatibili
 
 On a Mac with the [required local SDK and build tools](docs/milestones/androidbox/APK_BINDING.md#running-the-profile),
 double-click [Bndroid.command](Bndroid.command) for the Chinese launcher.
-Try the bill splitter with option 11, or choose option 4 to run a trusted
-local APK. Each guest uses a fresh temporary disk. F12 ends a session.
+Use option 13 for the SDK's original Google Contacts app, 12 to edit a
+contact card, 11 to split a bill or 4 to run a trusted local APK. Each guest uses a fresh temporary disk. F12 ends a session.
 The [APK guide](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)
 covers keyboard input, original SDK apps, capture and troubleshooting.
 See the [APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)
-for tested versions, six interactive workflows and two known blockers.
+for tested versions, eight interactive workflows and known limitations.
 
 ```sh
 ./Bndroid.command --check
+./Bndroid.command --demo contacts
 ./Bndroid.command --demo bill
 ./Bndroid.command --inspect /path/to/application.apk
 ./Bndroid.command --apk /path/to/application.apk
@@ -98,7 +99,11 @@ Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md)
 
 Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a local package without running it. Option 4 also checks the selected file and offers a choice of public MAIN entry points. The build verifies the selected file's hash again before launch. To capture a screen after asynchronous loading, use `./Bndroid.command --apk /path/to/trusted.apk --capture --settle 12`. The default delay is five seconds.
 
-An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. Run all six demos with `./Bndroid.command --suite --with-clock --with-opencalc --with-bill`.
+An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. Run all eight demos with `./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts`.
+
+Option 13 opens the [original SDK Contacts app](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts). Try the bottom tabs 通讯录 and 整理. No Google account or Play services are available. Each launch starts with a separate empty address book.
+
+Use option 12 or `./Bndroid.command --demo address` to edit a [temporary contact card](docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book). A trusted local app can use an empty session-only address book with `--apk /path/to/app.apk --temporary-contacts`. The guest cannot read your Mac's contacts.
 
 Use option 11 or `./Bndroid.command --demo bill` for [一起算](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), a local bill splitter built from four signed APKs. Enter 100, change the group to three people and enter .02. The amount per person updates to ¥33.34. Use 暂存 to save the bill and 取回 to recover both values after editing. The draft lasts until the app exits. Add `--capture` for eleven automated presses, or add `--with-bill` to a suite.
 

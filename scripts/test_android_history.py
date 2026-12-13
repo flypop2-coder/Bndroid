@@ -52,6 +52,15 @@ class HistoryTests(unittest.TestCase):
             self.assertIn(fragment, html)
         self.assertTrue(history.passed(row(gaps=["Play Store missing"])))
 
+    def test_contacts_tabs_have_a_separate_profile_and_label(self):
+        first = row(temporary_contacts=1, checks=["temporary-contacts"])
+        tabs = row("check.tabs", temporary_contacts=1, contacts_demo=True,
+                   checks=["tabs", "organize", "temporary-contacts"])
+        self.assertEqual(history.index([first, tabs], [])["latest"], ["check.A", "check.tabs"])
+        self.assertEqual(history.label(tabs), "通讯录与整理")
+        self.assertIn("首屏", history.label(first))
+        self.assertEqual(history.label(dict(tabs, status="missing-contacts-navigation")), "未通过")
+
     def test_flow_diagnostics_are_distinct_from_normal_first_frames(self):
         completed = row(flow_sha256="f" * 64, checks=["flow", "taps", "text"])
         self.assertIn("操作脚本 " + "f" * 12, history.element(completed, True))

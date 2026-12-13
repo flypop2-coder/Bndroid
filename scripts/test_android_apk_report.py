@@ -242,6 +242,12 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(runtime_progress(log + first + last)["stage"], "before-frame")
         self.assertEqual(runtime_progress(log + "APK_FRAME seq=1 touches=0\n" + closed + destroyed)["stage"], "frame")
 
+    def test_large_package_failure_diagnostics_exclude_payloads(self):
+        text = ("ANDROID_LOG pid=12 buffer=0 priority=6 tag=bndroid-package message=Package preparation failed "
+                "android.os.TransactionTooLargeException: data parcel size 1119464 bytes private\n"
+                "APK_RECEIVER_REJECTED add=1 offset=80 size=92 error=-3\n")
+        self.assertEqual(gaps(text), ["Package handoff exceeded Binder window", "Receiver registration rejected"])
+
     def test_thread_capacity_and_legacy_clone_diagnostics(self):
         line = "LINUX_THREAD_POOL capacity=96 peak=96 exhausted="
         self.assertEqual(gaps(line + "0\n"), [])

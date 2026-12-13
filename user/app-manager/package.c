@@ -100,6 +100,8 @@ static void close_catalog(struct session_catalog *c) {
         free(c->widgets[i].keys);
     free(c->widgets);
     free(c->components);
+    if (c->contacts)
+        AParcel_delete(c->contacts);
     if (c->empty_accounts)
         AParcel_delete(c->empty_accounts);
     close_filter(&c->broadcast[0]);
@@ -154,7 +156,16 @@ static void close_catalog(struct session_catalog *c) {
         AParcel_delete(c->compatibility);
 }
 
+static void discard_pending(struct package *pkg) {
+    if (pkg->pending)
+        AParcel_delete(pkg->pending);
+    pkg->pending = NULL;
+    pkg->pending_pid = 0;
+    pkg->pending_total = pkg->pending_parts = 0;
+}
+
 void package_close(struct package *pkg) {
+    discard_pending(pkg);
     close_catalog(&pkg->catalog);
     close_tasks(&pkg->tasks);
     if (pkg->devices.keyboard)
@@ -373,6 +384,9 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
         !take_filter(&c->broadcast[0], in) || !take_filter(&c->broadcast[1], in) ||
         !take_item(in, &c->empty_accounts) || !OK(AParcel_readBool(in, &c->sync_settings)) ||
         !OK(AParcel_readBool(in, &c->sync_stats)) || !OK(AParcel_readBool(in, &c->loopback)) ||
+        !OK(AParcel_readInt32(in, &c->contact_grants)) ||
+        (c->contact_grants && (!screen || !(c->contact_grants & CONTACTS_READ) ||
+                               (c->contact_grants & ~7) || !take_item(in, &c->contacts))) ||
         !take_components(c, in) ||
         !take_widgets(c, in, screen) || !OK(AParcel_readBool(in, &c->wake_lock)) ||
         !take_named_items(in, 64, &c->services, &c->service_count) || !take_local_services(c, in, screen) ||
@@ -596,15 +610,13 @@ bool package_has_authority(const struct package *pkg, const char *authority) {
     return false;
 }
 
-binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel *in, AParcel *out) {
-    uint64_t state[5];
-    if (pkg->bind || bndroid_app_snapshot(state) != 0 || state[0] != 1)
-        return platform_status(out, EX_ILLEGAL_STATE);
+static binder_status_t register_package(struct package *pkg, uint32_t pid, uint64_t expected_uid,
+                                        const AParcel *in, AParcel *out) {
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 21 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 22 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
-        uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
+        uid != (int32_t)expected_uid || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
         return platform_status(out, EX_ILLEGAL_ARGUMENT);
     struct package next = {0};
@@ -650,6 +662,63 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
            " uid=%d sha256=%s providers=%d\n",
            pid, pkg->name, pkg->launcher, target, version, uid, pkg->digest, pkg->provider_count);
     return platform_status(out, EX_NONE);
+}
+
+// Keep partial handoffs private. appendFrom acquires the embedded objects
+// before the sender's transaction is released, including the feature cache FD.
+static bool append_part(struct package *pkg, uint32_t pid, const AParcel *in) {
+    const int32_t limit = 512 * 1024;
+    int32_t protocol, total, offset;
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 22 || !OK(AParcel_readInt32(in, &total)) ||
+        total < 4 || total > 4 * limit || (total & 3) || !OK(AParcel_readInt32(in, &offset)) ||
+        offset < 0 || offset >= total || (offset & 3) || pkg->pending_parts >= 8)
+        return false;
+    int32_t at = AParcel_getDataPosition(in);
+    if (at < 0 || at >= AParcel_getDataSize(in))
+        return false;
+    int32_t bytes = AParcel_getDataSize(in) - at;
+    if (bytes > limit || bytes > total - offset || (bytes & 3))
+        return false;
+    if (!pkg->pending) {
+        if (offset || !(pkg->pending = AParcel_create()))
+            return false;
+        pkg->pending_pid = pid;
+        pkg->pending_total = total;
+    }
+    if (pid != pkg->pending_pid || total != pkg->pending_total ||
+        offset != AParcel_getDataSize(pkg->pending) ||
+        !OK(AParcel_appendFrom(in, pkg->pending, at, bytes)) ||
+        AParcel_getDataSize(pkg->pending) != offset + bytes)
+        return false;
+    ++pkg->pending_parts;
+    return true;
+}
+
+binder_status_t package_publish(struct package *pkg, uint32_t pid, bool multipart, const AParcel *in,
+                                AParcel *out) {
+    uint64_t state[5];
+    if (pkg->bind || bndroid_app_snapshot(state) != 0 || state[0] != 1 || (!multipart && pkg->pending)) {
+        discard_pending(pkg);
+        return platform_status(out, EX_ILLEGAL_STATE);
+    }
+    if (!multipart)
+        return register_package(pkg, pid, state[2], in, out);
+    if (!append_part(pkg, pid, in)) {
+        discard_pending(pkg);
+        return platform_status(out, EX_ILLEGAL_ARGUMENT);
+    }
+    if (AParcel_getDataSize(pkg->pending) < pkg->pending_total)
+        return platform_status(out, EX_NONE);
+    binder_status_t status;
+    if (OK(AParcel_setDataPosition(pkg->pending, 0))) {
+        printf("APK_PACKAGE_ASSEMBLED pid=%u parts=%d bytes=%d\n", pid, pkg->pending_parts,
+               pkg->pending_total);
+        status = register_package(pkg, pid, state[2], pkg->pending, out);
+    } else {
+        status = platform_status(out, EX_ILLEGAL_STATE);
+    }
+    discard_pending(pkg);
+    return status;
 }
 
 binder_status_t package_bind(struct package *pkg, AIBinder *thread, int64_t elapsed, int64_t uptime) {
@@ -1238,7 +1307,11 @@ binder_status_t package_setting(struct package *pkg, transaction_code_t code, co
 }
 
 static bool granted(const struct package *pkg, const char *permission) {
-    return (pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE")) ||
+    int contacts = pkg->catalog.contact_grants;
+    return ((contacts & CONTACTS_READ) && !strcmp(permission, "android.permission.READ_CONTACTS")) ||
+           ((contacts & CONTACTS_WRITE) && !strcmp(permission, "android.permission.WRITE_CONTACTS")) ||
+           ((contacts & CONTACTS_ACCOUNTS) && !strcmp(permission, "android.permission.GET_ACCOUNTS")) ||
+           (pkg->catalog.network_state && !strcmp(permission, "android.permission.ACCESS_NETWORK_STATE")) ||
            (pkg->catalog.loopback && !strcmp(permission, "android.permission.INTERNET")) ||
            (pkg->catalog.wake_lock && !strcmp(permission, "android.permission.WAKE_LOCK")) ||
            (pkg->catalog.sync_settings && !strcmp(permission, "android.permission.READ_SYNC_SETTINGS")) ||
@@ -1612,6 +1685,10 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         return AParcel_writeInt32(out, 0);
     }
     if (code == PM_PROVIDER_INFO || code == PM_RESOLVE_PROVIDER) {
+        if (pkg->catalog.contacts && value == 0 &&
+            (named ? found && !strcmp(component.text, "org.bndroid.preview.LocalContacts")
+                   : !strcmp(name.text, "com.android.contacts")))
+            return append(pkg->catalog.contacts, out);
         for (int32_t i = 0; value == 0 && i < pkg->provider_count; i++) {
             struct local_provider *provider = &pkg->providers[i];
             if (!(flags & 0x200) && disabled(&pkg->catalog, provider->component))

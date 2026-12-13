@@ -41,6 +41,41 @@ class WindowTests(unittest.TestCase):
         late[3], late[4] = late[4], late[3]
         self.assertFalse(panel_proof("\n".join(late + ["APK_ACTIVITY_BACK seq=1"]), "42", 38))
 
+    def test_screen_heap_and_large_handoff_need_the_right_process_and_order(self):
+        from android_catalog import heap_proof, assembly_proof
+        heap = prefix("44", "preview") + "PREVIEW_HEAP max_bytes=41943040"
+        text = "APK_BIND_SENT pid=4\n" + heap + "\nAPK_BOUND pid=4\n"
+        self.assertTrue(heap_proof(text, "44"))
+        for log in (text + heap, text.replace("44 ", "45 "), text.replace("41943040", "16777216"),
+                    text.replace("APK_BOUND ", "MISSING ")):
+            self.assertFalse(heap_proof(log, "44"))
+        part = "APK_PACKAGE_ASSEMBLED pid=4 parts=3 bytes=1119372\n"
+        registered = "APK_REGISTERED pid=4 package=org.example\n"
+        self.assertTrue(assembly_proof(part + registered, "4"))
+        self.assertTrue(assembly_proof(registered, "4"))
+        for log in (registered + part, part * 2 + registered, part.replace("parts=3", "parts=2") + registered,
+                    part.replace("pid=4", "pid=5") + registered, part.replace("1119372", "1119375") + registered,
+                    part.replace("parts=3 bytes=1119372", "parts=8 bytes=2097156") + registered):
+            self.assertFalse(assembly_proof(log, "4"))
+
+    def test_first_frame_retries_only_a_live_blank_screen(self):
+        from unittest.mock import Mock, patch
+        from android_preview import first_frame, UniformScreen
+        with patch("android_preview.time.monotonic", return_value=10), patch("android_preview.time.sleep"):
+            grab = Mock(side_effect=[UniformScreen(), b"visible"])
+            self.assertEqual(first_frame(grab, lambda: "", 30), b"visible")
+            self.assertEqual(grab.call_count, 2)
+            for line in ("FATAL EXCEPTION", "APK_SCREEN_CLOSED", "PREVIEW_EXCEPTION",
+                         "APK_SESSION_FAILED", "kernel panic:"):
+                grab = Mock(side_effect=UniformScreen())
+                with self.assertRaisesRegex(RuntimeError, "exited"):
+                    first_frame(grab, lambda: line, 30)
+                grab.assert_called_once_with("activity")
+            with self.assertRaises(UniformScreen):
+                first_frame(Mock(side_effect=UniformScreen()), lambda: "", 10)
+            with self.assertRaises(OSError):
+                first_frame(Mock(side_effect=OSError()), lambda: "", 30)
+
     def test_generic_capture_settle_time_is_finite_and_bounded(self):
         from android_preview import settle_seconds
         for value in ("-1", "61", "nan", "inf", "foo"):

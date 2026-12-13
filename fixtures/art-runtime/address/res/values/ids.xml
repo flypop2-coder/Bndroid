@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="add" type="id" />
+    <item name="rename" type="id" />
+    <item name="find" type="id" />
+    <item name="remove" type="id" />
+    <item name="star" type="id" />
+    <item name="cancel" type="id" />
+    <item name="person" type="id" />
+    <item name="status" type="id" />
+    <item name="editor" type="id" />
+    <item name="phone" type="id" />
+    <item name="email" type="id" />
+</resources>

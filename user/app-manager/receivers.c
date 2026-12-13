@@ -30,9 +30,63 @@ static void release(struct receivers *s, int i) {
 static binder_status_t deliver(AIBinder *app, AIBinder *target, const AParcel *intent, bool sticky,
                                int32_t result);
 
+static bool bounded(const AParcel *in, int32_t max, int32_t *value) {
+    return OK(AParcel_readInt32(in, value)) && *value >= 0 && *value <= max;
+}
+
+// All emitted broadcasts currently have no URI, MIME type or categories.
+// Categories in a filter need not appear in an Intent. A nonempty scheme
+// or type requirement, however, must never become an action-only match.
+static bool constraints(const AParcel *in, bool *accept) {
+    struct name item;
+    int32_t present, count, n, kind;
+    for (int i = 0; i < 5; ++i) {
+        if (!bounded(in, 1, &present))
+            return false;
+        if (!present)
+            continue;
+        if (!bounded(in, 64, &count))
+            return false;
+        bool empty_scheme = false;
+        for (int j = 0; j < count; ++j) {
+            if (!read_name(in, &item, true) || item.length < 1)
+                return false;
+            empty_scheme |= item.length == 1;
+        }
+        // Categories, schemes, static types, resolved types and MIME groups.
+        if (count && ((i == 1 && !empty_scheme) || i >= 2))
+            *accept = false;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (!bounded(in, 32, &count))
+            return false;
+        if (count)
+            *accept = false;
+        for (int j = 0; j < count; ++j) {
+            if (!read_name(in, &item, true) || item.length < 1)
+                return false;
+            if (i == 1) {
+                // AuthorityEntry: original host, canonical host, wildcard, port.
+                if (!read_name(in, &item, true) || item.length < 1 || !bounded(in, 1, &kind) ||
+                    !OK(AParcel_readInt32(in, &n)) || n < -1 || n > 65535)
+                    return false;
+            } else {
+                // PatternMatcher: pattern, type and optional compiled glob.
+                if (!bounded(in, 4, &kind) || !OK(AParcel_readInt32(in, &n)) || n < -1 || n > 2048)
+                    return false;
+                for (int k = 0; k < n; ++k)
+                    if (!OK(AParcel_readInt32(in, &kind)))
+                        return false;
+            }
+        }
+    }
+    return true;
+}
+
 static bool filter(const AParcel *in, bool *tick, bool *battery, const char *package,
                    struct receiver_actions *actions, int *local) {
-    int32_t count, priority, order;
+    int32_t count, priority, order, attribute;
+    bool accept = true;
     struct name action;
     if (!integer(in, 1) || !OK(AParcel_readInt32(in, &count)) || count < 0 || count > 64)
         return false;
@@ -47,13 +101,17 @@ static bool filter(const AParcel *in, bool *tick, bool *battery, const char *pac
         if (*local < 0)
             return false;
     }
-    // Android 16 encodes five optional string lists, then SSP, authority
-    // and path counts. An action-only filter has no matching constraints.
-    for (int i = 0; i < 8; ++i)
-        if (!integer(in, 0))
-            return false;
-    return OK(AParcel_readInt32(in, &priority)) && integer(in, 0) && integer(in, 0) && integer(in, 0) &&
-           integer(in, 0) && OK(AParcel_readInt32(in, &order)) && integer(in, 0) && integer(in, 0);
+    if (!constraints(in, &accept) || !OK(AParcel_readInt32(in, &priority)) ||
+        !bounded(in, 1, &attribute) || !bounded(in, 1, &attribute) || !bounded(in, 1, &attribute) ||
+        !bounded(in, 2, &attribute) || !OK(AParcel_readInt32(in, &order)) ||
+        !integer(in, 0) || !integer(in, 0))
+        return false;
+    if (!accept) {
+        *tick = *battery = false;
+        *local = 0;
+        printf("APK_RECEIVER_FILTER requires_data=1\n");
+    }
+    return true;
 }
 
 static binder_status_t broadcast(struct receivers *s, const struct package *pkg, AIBinder *app,
@@ -142,6 +200,9 @@ binder_status_t receivers_update(struct receivers *s, const struct package *pkg,
         }
     }
 done:
+    if (error != EX_NONE)
+        printf("APK_RECEIVER_REJECTED add=%d offset=%d size=%d error=%d\n", add,
+               AParcel_getDataPosition(in), AParcel_getDataSize(in), error);
     if (target)
         AIBinder_decStrong(target);
     binder_status_t status = platform_status(out, error);
