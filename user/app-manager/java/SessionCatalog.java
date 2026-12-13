@@ -278,7 +278,7 @@ final class SessionCatalog {
         List<ActivityInfo> eligible = new ArrayList<>();
         if (screen && pkg.receivers != null) {
             for (ActivityInfo receiver : pkg.receivers) {
-                if (receiver.enabled && receiver.permission == null && receiver.splitName == null
+                if (receiver.enabled && receiver.permission == null
                         && receiver.targetActivity == null && receiver.name != null
                         && receiver.name.length() <= 255 && pkg.packageName.equals(receiver.packageName)
                         && pkg.applicationInfo.processName.equals(receiver.processName)
@@ -308,7 +308,7 @@ final class SessionCatalog {
         if (screen && pkg.services != null) {
             for (int i = 0; i < pkg.services.length; ++i) {
                 ServiceInfo service = pkg.services[i];
-                if (service.enabled && service.permission == null && service.splitName == null
+                if (service.enabled && service.permission == null
                         && service.name != null && service.name.length() <= 255
                         && pkg.packageName.equals(service.packageName)
                         && pkg.applicationInfo.processName.equals(service.processName)

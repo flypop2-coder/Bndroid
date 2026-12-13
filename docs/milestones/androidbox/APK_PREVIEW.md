@@ -79,7 +79,8 @@ Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All six current demos give 47 images.
+unavailable on older runs. All six current demos give 51 images. Earlier
+captures of the version 1 bill splitter have seven taps and four fewer images.
 Replace the example directory names with the ones from your runs.
 
 ```sh
@@ -318,9 +319,9 @@ that case. No payload is forwarded or delivered locally.
 ### Explicit manifest receivers
 
 In a foreground session, an explicit broadcast can target an enabled
-BroadcastReceiver in the same APK and process. The receiver must have no
-component permission or split dependency. The guest accepts up to 64 such
-targets. The original ActivityThread instantiates the class and runs its
+BroadcastReceiver in the same package and process. The receiver must have
+no component permission. The base APK and verified install-time code
+features may supply the receiver. The guest accepts up to 64 such targets. The original ActivityThread instantiates the class and runs its
 callback on the main thread. A receiver can have no action, or an action
 from the app's namespace. An optional printable ASCII Intent identifier
 without spaces can contain up to 255 bytes. The identifier and component
@@ -364,7 +365,9 @@ for installation and process restrictions.
 ## Local Android services
 
 In a foreground window or capture, an app can start, stop and bind an
-ordinary Service from its own package and process. Use an explicit
+ordinary Service from its own package and process, including an
+[installed code feature](APK_BINDING.md#install-time-feature-modules).
+Use an explicit
 component Intent with optional scalar extras. Bind with BIND_AUTO_CREATE
 or bind an already started service. Each instance accepts eight distinct
 ServiceConnection objects. New connections share the published Binder.

@@ -2,6 +2,27 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Services, providers and receivers in Android features — December 13, 2026
+
+The [version 2 bill splitter](docs/milestones/androidbox/APK_BINDING.md#reproduce-the-isolated-loader-example)
+used a private provider and manifest receiver in the amount module
+and an explicit service in the bill module. Android's installed component
+metadata supplied the split-specific class loaders. Run `check.8lcrdW`
+recorded provider publication before binding completed, one service
+start, one receiver dispatch, one observer notification and clean
+teardown. Saving ¥100.02 for three people, clearing the input, changing
+the group to two and restoring the draft recovered both values.
+All eleven tablet actions passed. The 64.2-second guest presented
+25 frames and reaped all 20 workers.
+
+All 166 host tests passed. Offline review of the earlier six captures
+produced the same version 1 JSON. The [updated matrix](docs/milestones/androidbox/APK_MATRIX.md)
+replaces only the bill session. Gallery `suite.sp8utx75` contains 51 verified
+screens and 110 working links. The gallery passed switching and layout
+checks at 430, 1050 and 1440 pixels. The five unchanged APKs were
+reviewed from the original captures. All six use the same kernel and
+Framework. The local history contains 136 sessions in 57 groups.
+
 ## Six APK workflows on one kernel — December 13, 2026
 
 The [versioned compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)

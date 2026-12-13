@@ -12,7 +12,7 @@ public final class BillApplication extends Application {
                 || !Arrays.equals(app.splitSourceDirs, app.splitPublicSourceDirs))
             throw new IllegalStateException("Incomplete bill modules");
         // Neither feature should be resolvable through the isolated base.
-        for (String type : new String[]{"Amount", "BillActivity"}) {
+        for (String type : new String[]{"Amount", "BillActivity", "DraftProvider", "SavedReceiver", "DraftService"}) {
             try {
                 getClassLoader().loadClass(getPackageName() + "." + type);
                 throw new IllegalStateException("Unexpected feature in base loader");

@@ -42,6 +42,10 @@ def gallery(captures):
         cases["opencalc"] = OPENCALC
     if "bill" in captures:
         cases["bill"] = BILL
+        if "draft-restore" in captures["bill"][0]["checks"]:
+            cases["bill"] = (BILL[0], BILL[1], "分摊余数，暂存账单，清空金额、修改人数后再取回",
+                             BILL[3] + (("step_08", "暂存账单"), ("step_09", "清空金额"),
+                                        ("step_10", "改成两人"), ("step_11", "取回金额和人数")))
     for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
         if name == "notes" and "clipboard" in row["checks"]:

@@ -157,6 +157,7 @@ public final class PackageStage {
                     && Arrays.equals(app.splitPublicSourceDirs, pkg.applicationInfo.splitPublicSourceDirs),
                     "incomplete installed splits");
         }
+        SplitStage.checkComponents(pkg, spec);
         require(pkg.activities != null, "no installed launchable activities for user 0");
         return pkg;
     }

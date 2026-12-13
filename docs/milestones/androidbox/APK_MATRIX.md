@@ -41,11 +41,13 @@ app interactively, run `./Bndroid.command --demo bill` and press F12 to exit.
 | --- | ---: | --- | --- |
 | Notebook · `org.bndroid.notes` | 7 | 28 / 35 | Convert nihao to 你好, cut, paste, undo, redo, save and read two SQLite revisions. Check rollback, reopen, database integrity and denied socket access without INTERNET. |
 | Counter · `org.bndroid.counter` | 26 | 28 / 36 | Load JNI and assets, update views, return nested Activity results, exercise providers and services, exchange data over process-private IPv4 and IPv6 streams and reject an external destination. |
-| [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 1 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. |
+| [Bill splitter](APK_BINDING.md#install-time-feature-modules) · `org.bndroid.bill` | 2 | 28 / 34 | Open a single-device APKS with a base, two code features and a feature configuration. Split 100 three ways into 33.34, 33.33 and 33.33, then split 100.02 into three equal shares of 33.34. Save, clear, switch to two people and restore the total and original headcount. |
 
 The bill splitter exercises the signed APKS end to end. Host inspection
-of the same four members in a folder, XAPK and APKM produced the same
-installation digest. See [supported archive limits](APK_BINDING.md#single-device-archives)
+of the version 1 members in a folder, APKS, XAPK and APKM produced the
+same installation digest. Version 2 adds a service, provider and broadcast
+receiver in two different features. Its four extra actions bring the
+gallery to 51 screens. See [supported archive limits](APK_BINDING.md#single-device-archives)
 before trying a different package.
 
 ## Earlier observations outside the suite
@@ -77,9 +79,12 @@ IME, GPU, audio, background execution or physical-device support.
 | Kernel SHA-256 | `9888567d26394a6bb2fbb861993b4a9fd002d342db3f25a42912621ac445b595` |
 | Launch policy SHA-256 | `271fb1581795313664ddfaeb1a9c60897f2aa472dba4aceb17fc9571479afd9a` |
 
-The following identifiers locate the original captures on the test host.
-A rerun creates new directories. Only the digest prefixes and measurements
-are published here. APKs, disk images, screenshots and guest logs stay local.
+The first five rows come from the six-app suite at commit `f19f5bf`.
+A fresh version 2 bill session replaced the version 1 example during
+offline review. All six rows share the same kernel and Framework.
+Version 1 used check.kPJEJ8 with digest prefix 08e3bc384fe4, eight
+screens and 111.0 guest seconds. A rerun creates new directories.
+APKs, disk images, screenshots and guest logs stay local.
 
 | Application | Local run | Install SHA-256 prefix | Locale | Screens | Guest seconds |
 | --- | --- | --- | --- | ---: | ---: |
@@ -88,4 +93,4 @@ are published here. APKs, disk images, screenshots and guest logs stay local.
 | Counter | check.iphdsO | 45a92b35ac80 | en-US | 11 | 196.7 |
 | Clock | check.So3oN8 | 2aba6cf39d51 | zh-CN | 8 | 158.4 |
 | OpenCalc | check.wvKyOH | 43b6befd1fec | zh-CN | 5 | 74.5 |
-| Bill splitter | check.kPJEJ8 | 08e3bc384fe4 | zh-CN | 8 | 111.0 |
+| Bill splitter | check.8lcrdW | 1313f2d1f165 | zh-CN | 12 | 64.2 |

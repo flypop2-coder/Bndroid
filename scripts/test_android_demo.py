@@ -166,6 +166,16 @@ class DemoTests(unittest.TestCase):
             self.assertIn("6 项通过", six)
             self.assertIn("../check.bill/step_07.png", six)
             self.assertIn("部分历史记录", six)
+            draft_row = dict(bill_row, checks=["flow", "draft-restore"])
+            draft_shots = {**bill_shots, **{f"step_{i:02}.png": "0" * 64 for i in range(8, 12)}}
+            new = {key: (item, images) for key, item, images in mixed}
+            new["bill"] = draft_row, draft_shots
+            restored = gallery(new)
+            self.assertIn("../check.bill/step_11.png", restored)
+            self.assertIn("取回金额和人数", restored)
+            new["bill"] = draft_row, bill_shots
+            with self.assertRaisesRegex(ValueError, "截图"):
+                gallery(new)
             for _, record, _ in mixed:
                 record["kernel_sha256"] = "9" * 64
             with patch.object(demo, "validate_capture", side_effect=mixed), patch("sys.stdout", new_callable=io.StringIO) as output:

@@ -1,6 +1,12 @@
 package org.bndroid.bill;
 
 import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
@@ -17,6 +23,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
@@ -29,8 +36,49 @@ public final class BillActivity extends Activity {
     private static final int MUTED = 0xff58736b;
     private static final int[] DIGITS = {R.id.digit0, R.id.digit1, R.id.digit2, R.id.digit3,
             R.id.digit4, R.id.digit5, R.id.digit6, R.id.digit7, R.id.digit8, R.id.digit9};
-    private final Amount model = new Amount();
-    private TextView amount, result, shares, heading, count, less, more;
+    private Amount model = new Amount();
+    private Amount saved;
+    private boolean pending, restored;
+    private TextView amount, result, shares, heading, count, less, more, save, restore;
+    private final ContentObserver observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean self, Collection<Uri> uris, int flags) {
+            if (isDestroyed()) return;
+            if (!pending || self || flags != ContentResolver.NOTIFY_UPDATE || uris.size() != 1
+                    || !uris.contains(DraftProvider.URI))
+                throw new IllegalStateException("Unexpected draft change");
+            saved = readDraft();
+            pending = false;
+            Log.i("bndroid-bill", "BILL_SAVED_OK notified=1");
+            render();
+        }
+    };
+
+    private Amount readDraft() {
+        Amount draft = DraftProvider.load(getContentResolver());
+        if (draft == null) throw new IllegalStateException("Missing saved bill");
+        return draft;
+    }
+
+    private void saveDraft() {
+        pending = true;
+        Intent request = new Intent(this, DraftService.class)
+                .putExtra("amount", model.input()).putExtra("people", model.people());
+        if (!request.getComponent().equals(startService(request)))
+            throw new IllegalStateException("Feature service unavailable");
+    }
+
+    private void restoreDraft() {
+        model = readDraft();
+        if (!model.input().equals(saved.input()) || model.people() != saved.people())
+            throw new IllegalStateException("Draft changed during restore");
+        restored = true;
+        Log.i("bndroid-bill", "BILL_RESTORED_OK amount=1 people=1");
+    }
+
+    @Override protected void onDestroy() {
+        getContentResolver().unregisterContentObserver(observer);
+        super.onDestroy();
+    }
 
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -77,6 +125,7 @@ public final class BillActivity extends Activity {
         states.addState(new int[0], box(bg, 18));
         button.setBackground(states);
         button.setOnClickListener(view -> {
+            restored = false;
             action.run();
             render();
         });
@@ -88,6 +137,13 @@ public final class BillActivity extends Activity {
     }
 
     private void render() {
+        boolean current = saved != null && model.input().equals(saved.input()) && model.people() == saved.people();
+        save.setEnabled(!pending && !current);
+        save.setText(pending ? "暂存中" : current ? "已暂存" : "暂存");
+        save.setTextColor(current ? TEAL : INK);
+        restore.setEnabled(!pending && saved != null && !current);
+        restore.setText(restored ? "已取回" : "取回");
+        restore.setAlpha(restore.isEnabled() || restored ? 1 : 0.42f);
         amount.setText("¥" + model.input());
         amount.setTextSize(model.input().length() > 7 ? 27 : 34);
         count.setText(model.people() + " 人");
@@ -145,9 +201,15 @@ public final class BillActivity extends Activity {
             }
         };
         top.addView(mark, dp(32), dp(32));
-        gap(top, 10);
-        text(top, title, 22, INK, 0, 44).setTypeface(Typeface.DEFAULT_BOLD);
-        key(top, R.id.clear, "清空", 15, 64, model::clear).setContentDescription("清空金额");
+        gap(top, 9);
+        text(top, title, 21, INK, 0, 44).setTypeface(Typeface.DEFAULT_BOLD);
+        save = key(top, R.id.save, "暂存", 14, 57, this::saveDraft);
+        save.setContentDescription("暂存这次会话的账单");
+        gap(top, 6);
+        restore = key(top, R.id.restore, "取回", 14, 57, this::restoreDraft);
+        restore.setContentDescription("取回上次暂存的金额和人数");
+        gap(top, 6);
+        key(top, R.id.clear, "清空", 14, 57, () -> model.clear()).setContentDescription("清空金额");
 
         LinearLayout card = line(root, 168, true);
         card.setBackground(box(INK, 26));
@@ -185,13 +247,15 @@ public final class BillActivity extends Activity {
                 if (r == 3 && c == 0) {
                     key(row, R.id.dot, ".", 30, 0, () -> model.append('.')).setContentDescription("小数点");
                 } else if (r == 3 && c == 2) {
-                    key(row, R.id.delete, "退格", 17, 0, model::erase);
+                    key(row, R.id.delete, "退格", 17, 0, () -> model.erase());
                 } else {
                     int d = r == 3 ? 0 : r * 3 + c + 1;
                     key(row, DIGITS[d], Integer.toString(d), 26, 0, () -> model.append((char) ('0' + d)));
                 }
             }
         }
+        getContentResolver().registerContentObserver(DraftProvider.URI, false, observer);
+        saved = DraftProvider.load(getContentResolver());
         render();
         setContentView(root);
     }

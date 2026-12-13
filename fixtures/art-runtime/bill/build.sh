@@ -12,7 +12,7 @@ for module in base amount bill zh; do
   elif [[ $module == zh ]]; then
     resources+=(-A "$BILL/zh/assets")
   fi
-  "$TOOLS/aapt2" link -o "$work/unsigned.apk" --version-code 1 \
+  "$TOOLS/aapt2" link -o "$work/unsigned.apk" --version-code 2 \
     --manifest "$BILL/$module/AndroidManifest.xml" "${resources[@]}"
   if [[ $module == zh ]]; then
     align_and_sign "$work/unsigned.apk" "$OUT/packages/$module.apk"

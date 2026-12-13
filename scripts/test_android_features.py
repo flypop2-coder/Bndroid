@@ -57,8 +57,20 @@ class AmountCheck {
         assert bill.breakdown().equals("1 人付 ¥33.34，2 人付 ¥33.33");
         for (char key : "..029".toCharArray()) bill.append(key);
         assert bill.input().equals("100.02") && bill.even() && bill.share().equals("¥33.34");
+        Amount saved = Amount.fromDraft(bill.input(), bill.people());
         bill.erase();
         assert bill.input().equals("100.0") && !bill.even();
+        assert saved.breakdown().equals("3 人平分，合计 ¥100.02");
+        assert Amount.fromDraft("0.", 99).input().equals("0.");
+        assert Amount.fromDraft("999999.99", 2).share().equals("¥499999.99");
+        for (String bad : new String[]{"", "-1", "1.000", "10.2a", "04", "1000000", ".1", null}) {
+            try { Amount.fromDraft(bad, 3); throw new AssertionError(); }
+            catch (IllegalArgumentException expected) {}
+        }
+        for (int count : new int[]{1, 100}) {
+            try { Amount.fromDraft("9", count); throw new AssertionError(); }
+            catch (IllegalArgumentException expected) {}
+        }
         bill.clear();
         for (char key : ".01".toCharArray()) bill.append(key);
         assert bill.breakdown().equals("1 人付 ¥0.01，2 人付 ¥0.00");
@@ -124,7 +136,7 @@ class FeatureTests(unittest.TestCase):
         for bad, reason in ((ENTRY.replace('"amount"', '"absent"'), "dependency"),
                             (ENTRY.replace('"amount"', '"bill"'), "dependency"),
                             (ENTRY.replace("hasCode(0x0101000c)=true", "hasCode(0x0101000c)=false"), "Executable"),
-                            (ENTRY.replace("E: activity ", "E: service "), "manifest"),
+                            (ENTRY.replace("E: activity ", "E: instrumentation "), "manifest"),
                             (ENTRY + ENTRY[ENTRY.index("      E: uses-split"):], "manifest")):
             self.xml["bill"] = bad
             with self.assertRaisesRegex(ValueError, reason):
@@ -137,6 +149,24 @@ class FeatureTests(unittest.TestCase):
         self.xml["zh"] = ZH.replace("bill", "absent")
         with self.assertRaisesRegex(ValueError, "dependency"):
             verified_package(self.root, self.root)
+
+    def test_explicit_feature_components_are_not_public_main_entries(self):
+        for kind in ("service", "receiver", "provider"):
+            with self.subTest(kind=kind):
+                xml = FEATURE + ICON.replace("E: activity ", f"E: {kind} ")
+                self.xml["amount"] = xml.replace(".Main", ".Other")
+                info = inspect_apk(self.root, {})
+                self.assertEqual(info["entries"], {"org.demo.Main": True})
+                self.assertEqual(choose(info), "org.demo.Main")
+                for bad in (xml.replace("=true", "=false", 2),
+                            xml.replace("hasCode(0x0101000c)=true", "hasCode(0x0101000c)=false"),
+                            xml.replace("exported(0x01010010)=true", 'splitName(0x01010549)="bill"'),
+                            xml.replace("name(0x01010003)", "notName(0x01010003)", 1)):
+                    with self.assertRaises(ValueError):
+                        split_manifest(bad, dict(package="org.demo", version=8))
+        self.xml["amount"] = FEATURE + ICON.replace("E: activity ", "E: provider ").replace(
+            "exported(0x01010010)=true", 'process(0x01010011)=":remote"')
+        self.assertTrue(any("独立进程" in reason for reason in inspect_apk(self.root, {})["issues"]))
 
     def test_code_free_features_and_dex_layout(self):
         xml = FEATURE.replace("hasCode(0x0101000c)=true", "hasCode(0x0101000c)=false")
@@ -184,10 +214,36 @@ class FeatureTests(unittest.TestCase):
         self.assertFalse(split_proof(dict(proof, install=digest), dict(pkg, install_sha256=digest)))
         self.assertNotEqual(digest, info["install_sha256"])
 
+    def test_draft_proof_requires_provider_service_broadcast_and_observer(self):
+        log = "ANDROID_LOG pid=4294967300 buffer=0 priority=4 tag=bndroid-bill message=BILL_"
+        flow = log.replace("bndroid-bill message=BILL_", "bndroid-preview message=PREVIEW_FLOW step=")
+        events = ["APK_BIND_SENT pid=4", log + "PROVIDER_OK split=amount",
+                  "APK_PROVIDERS_READY pid=4 uid=10000 seq=1 count=1", "APK_BOUND pid=4",
+                  "APK_ACTIVITY_SENT pid=4", log + "MODULES_OK loaders=3 isolated=1 asset=1",
+                  "APK_CONTENT_REGISTER descendants=0", "APK_FRAME seq=1 touches=0", flow + "7 seq=16",
+                  "APK_SERVICE_CREATE slot=0 name=org.bndroid.bill.DraftService",
+                  "APK_SERVICE_START slot=0 id=1", "APK_SERVICE_DONE slot=0 kind=0 id=0 result=0",
+                  log + "SERVICE_OK split=bill", "APK_MANIFEST_RECEIVER scheduled=1",
+                  "APK_BROADCAST_SEND scoped=0 delivered=1", "APK_SERVICE_STOP slot=0 id=1",
+                  "APK_SERVICE_DONE slot=0 kind=1 id=1 result=2", log + "RECEIVER_OK split=amount",
+                  "APK_CONTENT_NOTIFY uris=1 delivered=1", "APK_SERVICE_DONE slot=0 kind=2 id=0 result=0",
+                  log + "SAVED_OK notified=1", flow + "10 seq=25",
+                  log + "RESTORED_OK amount=1 people=1", flow + "11 seq=27",
+                  "APK_ACTIVITY_PAUSED uid=10000", "APK_CONTENT_UNREGISTER removed=1", "APK_SCREEN_CLOSED pid=5"]
+        text = "\n".join(events)
+        self.assertTrue(bill.draft_proof(text, "4294967300"))
+        self.assertEqual(len(bill.plan("e" * 64)["steps"]), 11)
+        for event in events:
+            with self.subTest(missing=event):
+                self.assertFalse(bill.draft_proof(text.replace(event, ""), "4294967300"))
+        self.assertFalse(bill.draft_proof(text, "4"))
+        self.assertFalse(bill.draft_proof(text + "\n" + events[13], "4294967300"))
+        self.assertFalse(bill.draft_proof(text.replace("split=amount", "split=bill"), "4294967300"))
+
     def test_bill_claim_requires_class_loader_log_in_the_attached_vm(self):
         digest = hashlib.sha256(b"fixture").hexdigest()
-        row = dict(component=bill.ENTRY, package=bill.PACKAGE, install_sha256=digest,
-                   isolated_splits=True, flow_sha256=identity(bill.plan(digest)),
+        row = dict(component=bill.ENTRY, package=bill.PACKAGE, install_sha256=digest, version=1,
+                   isolated_splits=True, flow_sha256=identity(bill.plan(digest, 1)),
                    split_apks=[dict(name=name, kind=kind, parent=parent) for name, kind, parent in bill.MODULES])
         summary = dict(package=dict(signer_sha256=bill.CERT))
         text = ("ANDROID_LOG pid=7 buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry android.app.ActivityThread\n"

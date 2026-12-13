@@ -1,4 +1,6 @@
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ComponentInfo;
+import android.content.pm.PackageInfo;
 
 import java.io.File;
 import java.io.InputStream;
@@ -40,6 +42,30 @@ final class SplitStage {
         int index = Arrays.binarySearch(names, name);
         require(index >= 0 && features[index], "missing feature dependency");
         return index;
+    }
+
+    // Only publish component callbacks for the installed code features.
+    // verify() has already checked every receipt name, path, digest and
+    // code flag against PackageParser. ActivityThread consumes splitName
+    // directly to create its class loader and split-specific Context.
+    private static void components(ComponentInfo[] entries, PackageInfo pkg, Properties spec) {
+        if (entries == null) return;
+        for (ComponentInfo entry : entries) {
+            if (!entry.enabled || entry.splitName == null) continue;
+            int index = pkg.splitNames == null ? -1 : Arrays.binarySearch(pkg.splitNames, entry.splitName);
+            require(index >= 0 && "code".equals(spec.getProperty("split." + index + ".kind"))
+                    && pkg.packageName.equals(entry.packageName) && entry.applicationInfo != null
+                    && entry.applicationInfo.uid == pkg.applicationInfo.uid
+                    && Arrays.equals(pkg.splitNames, entry.applicationInfo.splitNames)
+                    && Arrays.equals(pkg.applicationInfo.splitSourceDirs, entry.applicationInfo.splitSourceDirs),
+                    "invalid component split");
+        }
+    }
+
+    static void checkComponents(PackageInfo pkg, Properties spec) {
+        components(pkg.services, pkg, spec);
+        components(pkg.receivers, pkg, spec);
+        components(pkg.providers, pkg, spec);
     }
 
     static String verify(File dir, ApplicationInfo app, String[] paths, int[] flags, Properties spec,

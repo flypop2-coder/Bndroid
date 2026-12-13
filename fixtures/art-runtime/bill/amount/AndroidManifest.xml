@@ -2,5 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.bndroid.bill" split="amount" android:isFeatureSplit="true">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34"/>
-    <application android:hasCode="true"/>
+    <application android:hasCode="true">
+        <provider android:name=".DraftProvider" android:authorities="org.bndroid.bill.draft"
+            android:exported="false"/>
+        <receiver android:name=".SavedReceiver" android:exported="false"/>
+    </application>
 </manifest>

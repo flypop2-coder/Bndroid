@@ -158,9 +158,12 @@ A feature may depend on one other feature through `uses-split`.
 A configuration named `feature.config.qualifier` must target that feature
 through `configForSplit`. Missing targets, cycles, configurations used as
 parents and DEX in code-free modules are rejected. Code modules require
-`classes.dex` and consecutive secondary DEX names. Feature application
-children are limited to activities, aliases and metadata. Their components
-remain subject to the normal process, permission and entry rules.
+`classes.dex` and consecutive secondary DEX names. Features may contain
+activities, aliases and metadata. Code features can also declare providers,
+services and receivers. The host rejects a component that assigns one of
+these callbacks to a different split. The guest validates the installed
+split name, APK paths, code flag and UID for each enabled callback with
+a split owner. The usual process, permission and entry rules still apply.
 
 [SplitStage](../../../user/app-manager/java/SplitStage.java) compares
 Android's PackageLite dependencies, parsed package, DEX flags, installed
@@ -181,14 +184,29 @@ or application binary is added to the repository.
 | APK | Parent | Function |
 | --- | --- | --- |
 | base.apk | none | Application, resource IDs and isolated loading policy |
-| amount.apk | base | Integer-cent keypad and division |
-| bill.apk | amount | Exported MAIN Activity and interactive UI |
+| amount.apk | base | Integer-cent division, private draft provider and save notification receiver |
+| bill.apk | amount | Exported MAIN Activity, interactive UI and private save service |
 | zh.apk | bill | Chinese title in the feature's configuration assets |
 
 The base fails startup if it can resolve either feature class. The
 Activity checks the two parent class loaders and reads the configuration
 asset. Seven tablet presses check ¥100.00 split between two, a one-cent
 remainder with three people, and ¥100.02 split evenly between three.
+Version 2 adds four presses. Save the draft (暂存), clear the amount
+(清空), subtract one participant (−) and restore (取回). The final
+breakdown must again show a total of ¥100.02 for three people.
+
+The [provider](../../../fixtures/art-runtime/bill/amount/DraftProvider.java)
+starts before Application.onCreate. The [service](../../../fixtures/art-runtime/bill/bill/DraftService.java)
+receives a snapshot, updates the provider and sends a private explicit
+broadcast before stopping itself. The [receiver](../../../fixtures/art-runtime/bill/amount/SavedReceiver.java)
+queries the provider and checks the saved contents before notifying
+the Activity's ContentObserver. Restore reads a separate copy through
+ContentResolver. Editing the screen cannot change the stored draft.
+One save replaces the previous draft and exiting the app removes it.
+Android loads each component from its own feature on the main thread.
+There is no persistent database, external storage or background worker.
+
 Use `--suite --with-bill` to include these operations in the gallery.
 The keypad accepts up to six whole digits, two fractional digits and
 2–99 people. Clear preserves the group size.

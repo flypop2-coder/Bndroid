@@ -98,9 +98,16 @@ def split_manifest(xml, base):
         if uses or not valid_name(name, "config", parent):
             raise ValueError("Invalid split manifest")
         return name, "config", parent
-    if (parent or code not in ("true", "false")
-            or any(node[1] not in {"activity", "activity-alias", "meta-data"} for node in apps[0][3])):
+    if parent or code not in ("true", "false"):
         raise ValueError("Invalid split manifest")
+    for _, tag, component, _ in apps[0][3]:
+        if tag in ("activity", "activity-alias", "meta-data"):
+            continue
+        # Android resolves these classes using ComponentInfo.splitName. Never
+        # let a feature direct a lifecycle callback to a different module.
+        if (tag not in ("provider", "service", "receiver") or code != "true"
+                or component.get("splitName", name) != name or not component.get("name")):
+            raise ValueError("Invalid split manifest")
     if uses:
         parent = uses[0][2].get("name")
         if not parent or uses[0][3]:

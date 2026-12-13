@@ -6,6 +6,8 @@
     <item type="id" name="count"/>
     <item type="id" name="less"/>
     <item type="id" name="more"/>
+    <item type="id" name="save"/>
+    <item type="id" name="restore"/>
     <item type="id" name="clear"/>
     <item type="id" name="dot"/>
     <item type="id" name="delete"/>
