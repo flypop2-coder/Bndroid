@@ -675,7 +675,6 @@ mod tests {
 
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             0,
             BNDROID_SYSTEM_PARTITION_TYPE_GUID,
             TEST_UNIQUE_GUID,
@@ -690,7 +689,6 @@ mod tests {
 
     fn write_entry(
         disk: &mut TestDisk,
-        table_lba: u64,
         index: usize,
         type_guid: RawGuid,
         unique_guid: RawGuid,
@@ -699,7 +697,7 @@ mod tests {
         name: &[u16],
     ) {
         let byte_offset = index * TEST_ENTRY_SIZE as usize;
-        let lba = table_lba as usize + byte_offset / SECTOR_SIZE;
+        let lba = PRIMARY_ENTRY_ARRAY_LBA as usize + byte_offset / SECTOR_SIZE;
         let offset = byte_offset % SECTOR_SIZE;
         let entry = &mut disk.sectors[lba][offset..offset + TEST_ENTRY_SIZE as usize];
         entry.fill(0);
@@ -828,7 +826,6 @@ mod tests {
         let mut disk = valid_disk();
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             1,
             BNDROID_DATA_PARTITION_TYPE_GUID,
             [0x33; 16],
@@ -852,7 +849,6 @@ mod tests {
 
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             2,
             BNDROID_DATA_PARTITION_TYPE_GUID,
             [0x44; 16],
@@ -873,7 +869,6 @@ mod tests {
         let mut disk = valid_disk();
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             1,
             BNDROID_DATA_PARTITION_TYPE_GUID,
             [0x33; 16],
@@ -883,7 +878,6 @@ mod tests {
         );
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             2,
             BNDROID_APPDATA_PARTITION_TYPE_GUID,
             [0x54; 16],
@@ -951,7 +945,6 @@ mod tests {
         let mut disk = valid_disk();
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             2,
             BNDROID_APPDATA_PARTITION_TYPE_GUID,
             [0x54; 16],
@@ -961,7 +954,6 @@ mod tests {
         );
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             3,
             BNDROID_PACKAGES_PARTITION_TYPE_GUID,
             [0x81; 16],
@@ -1014,7 +1006,6 @@ mod tests {
         let mut outside = valid_disk();
         write_entry(
             &mut outside,
-            PRIMARY_ENTRY_ARRAY_LBA,
             2,
             BNDROID_APPDATA_PARTITION_TYPE_GUID,
             [0x54; 16],
@@ -1034,7 +1025,6 @@ mod tests {
         {
             write_entry(
                 &mut duplicate,
-                PRIMARY_ENTRY_ARRAY_LBA,
                 index,
                 BNDROID_APPDATA_PARTITION_TYPE_GUID,
                 guid,
@@ -1053,7 +1043,6 @@ mod tests {
         let mut primary_crc = valid_disk();
         write_entry(
             &mut primary_crc,
-            PRIMARY_ENTRY_ARRAY_LBA,
             2,
             BNDROID_APPDATA_PARTITION_TYPE_GUID,
             [0x54; 16],
@@ -1163,7 +1152,6 @@ mod tests {
         let mut reversed = valid_disk();
         write_entry(
             &mut reversed,
-            PRIMARY_ENTRY_ARRAY_LBA,
             0,
             BNDROID_SYSTEM_PARTITION_TYPE_GUID,
             TEST_UNIQUE_GUID,
@@ -1181,7 +1169,6 @@ mod tests {
         let mut outside = valid_disk();
         write_entry(
             &mut outside,
-            PRIMARY_ENTRY_ARRAY_LBA,
             0,
             BNDROID_SYSTEM_PARTITION_TYPE_GUID,
             TEST_UNIQUE_GUID,
@@ -1203,7 +1190,6 @@ mod tests {
         let second_guid = [0x5a; 16];
         write_entry(
             &mut disk,
-            PRIMARY_ENTRY_ARRAY_LBA,
             1,
             BNDROID_SYSTEM_PARTITION_TYPE_GUID,
             second_guid,
@@ -1265,16 +1251,7 @@ mod tests {
         );
 
         let mut missing = valid_disk();
-        write_entry(
-            &mut missing,
-            PRIMARY_ENTRY_ARRAY_LBA,
-            0,
-            [0x77; 16],
-            TEST_UNIQUE_GUID,
-            10,
-            20,
-            &[],
-        );
+        write_entry(&mut missing, 0, [0x77; 16], TEST_UNIQUE_GUID, 10, 20, &[]);
         copy_table(&mut missing);
         reseal(&mut missing);
         assert_eq!(

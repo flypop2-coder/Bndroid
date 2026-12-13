@@ -485,7 +485,7 @@ mod tests {
             if *kind == b'2' {
                 header[157..157 + data.len()].copy_from_slice(data);
             }
-            header[257..265].copy_from_slice(b"ustar\000");
+            header[257..265].copy_from_slice(b"ustar\x0000");
             let checksum: u64 = header.iter().map(|b| u64::from(*b)).sum();
             header[148..156].copy_from_slice(alloc::format!("{checksum:06o}\0 ").as_bytes());
             result.extend_from_slice(&header);

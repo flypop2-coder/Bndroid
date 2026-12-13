@@ -552,7 +552,7 @@ mod tests {
         let event = InputEvent {
             event_type: 0x1234,
             code: 0x5678,
-            value: -0x1234_567,
+            value: -0x0123_4567,
         };
         assert_eq!(InputEvent::from_wire(event.to_wire()), event);
         assert_eq!(size_of::<InputEvent>(), 8);
@@ -908,13 +908,12 @@ mod tests {
         );
         assert!(tracker.pressed());
         assert!(tracker.has_pending_report());
-        assert_eq!(
+        assert!(
             tracker
                 .observe(InputEvent::syn_report())
                 .unwrap()
                 .unwrap()
-                .pressed,
-            true
+                .pressed
         );
     }
 
