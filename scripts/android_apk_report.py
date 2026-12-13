@@ -162,6 +162,18 @@ def inspect(folder):
     checks = []
     blocker = None
     sizes = {}
+    if "device_set" in package:
+        from android_device_apks import MAX_ITEMS
+        from android_splits import MAX_SPLITS
+        device = package["device_set"]
+        if (not isinstance(device, dict) or device.keys() != {"variant", "locale", "selected", "skipped"}
+                or device["locale"] not in ("en-US", "zh-CN") or device["locale"] != package.get("locale")
+                or any(type(device[k]) is not int for k in ("variant", "selected", "skipped"))
+                or not 0 <= device["variant"] <= 0xffffffff or not 1 <= device["selected"] <= MAX_SPLITS + 1
+                or not 0 <= device["skipped"] < MAX_ITEMS - device["selected"]
+                or type(package.get("split_count", 0)) is not int
+                or device["selected"] != package.get("split_count", 0) + 1):
+            raise ValueError("inconsistent APKS device selection")
     if "rootfs_capacity" in root or "installed_bytes" in package:
         from android_apk_input import MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, archive_capacity
         keys = ("size", "unpacked_bytes", "native_bytes", "installed_bytes")
@@ -187,7 +199,8 @@ def inspect(folder):
             raise ValueError("a pass lacks binding or disk proof")
         checks.append("bind")
         policy = package["counter_demo"] and int(package["version"]) >= 4
-        if "signer_sha256" in package or policy or "configuration_splits" in package or "split_apks" in package:
+        if ("signer_sha256" in package or policy or "configuration_splits" in package
+                or "split_apks" in package or "device_set" in package):
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
@@ -196,6 +209,8 @@ def inspect(folder):
                        for key in ("timezone", "locale")):
                     raise ValueError("different boot time zone or locale")
                 checks.append("region")
+            if "device_set" in package:
+                checks.append("device-selection")
             if package.get("configuration_splits") or package.get("split_apks"):
                 checks.append(f"splits={package['split_count']}")
             if package.get("split_apks"):
@@ -510,7 +525,8 @@ def inspect(folder):
                 timezone=package.get("timezone"), locale=package.get("locale"),
                 disk_unchanged=summary.get("disk_unchanged") is True,
                 linux_calls=int(runtime["linux_calls"]) if "linux_calls" in runtime else None,
-                elapsed_seconds=summary.get("elapsed_seconds"), gaps=gaps(text), **runtime_progress(text))
+                elapsed_seconds=summary.get("elapsed_seconds"), gaps=gaps(text),
+                **({"device_set": package["device_set"]} if "device_set" in package else {}), **runtime_progress(text))
 
 
 def markdown(rows):

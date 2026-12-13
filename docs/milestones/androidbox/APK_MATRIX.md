@@ -50,6 +50,15 @@ receiver in two different features. Its four extra actions bring the
 gallery to 51 screens. See [supported archive limits](APK_BINDING.md#single-device-archives)
 before trying a different package.
 
+## Additional packaging check
+
+A localized build of Notebook v7 exercised [indexed APKS selection](APK_BINDING.md#indexed-apks)
+outside the suite. The English and Chinese installation sets each matched
+the three files chosen by bundletool 1.18.1 from twelve APKs. The English
+guest (check.xivix0) displayed the selected language and showed Cleared
+after tapping Clear. Chinese selection was checked on the host. See the
+[recorded results](../../../IMPLEMENTATION_STATUS.md#indexed-apks-device-selection--december-13-2026).
+
 ## Earlier observations outside the suite
 
 These two SDK apps used the same Framework on earlier Bndroid kernel

@@ -105,12 +105,12 @@ def launch(root, env, capture, run):
             for path in sorted(folder.glob("*.apk")):
                 name = "base-master.apk" if path.name == "base.apk" else path.name
                 archive.write(path, "splits/" + name)
+        env = dict(env, BNDROID_ANDROID_LOCALE="zh-CN")
         info = inspect_apk(package_set, env)
         if (not expected_modules(info) or info["version"] != 2 or info["issues"] or info["signers"] != [CERT]
                 or info["default"] != ENTRY or info["dex"] != 3):
             raise ValueError("分账演示缺少入口、计算模块或界面资源。")
-        env = dict(env, BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"],
-                   BNDROID_ANDROID_LOCALE="zh-CN")
+        env = dict(env, BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"])
         if capture:
             env["BNDROID_APK_FLOW"] = json.dumps(plan(info["install_sha256"]), separators=(",", ":"))
         return run("bill", env, capture, package_set, ENTRY)

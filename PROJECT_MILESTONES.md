@@ -65,6 +65,7 @@ This index follows the milestone locations established on GitHub. English pages 
 | [Third-party APK interaction](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) | Original OpenCalc, digest-bound tap sequences and TextView checks |
 | [Android APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md) | Six workflows on one Android 16 build with three original apps, three repository examples and separate Contacts and Calendar diagnostics |
 | [Components in Android features](docs/milestones/androidbox/APK_BINDING.md#reproduce-the-isolated-loader-example) | Independent feature contexts for a private provider, explicit service and manifest receiver with a complete draft save and restore |
+| [APKS device selection](docs/milestones/androidbox/APK_BINDING.md#indexed-apks) | Compare SDK, ABI, language and density targets with the temporary guest, then verify selected APKs and required split types |
 | [Single-device APK archives](docs/milestones/androidbox/APK_BINDING.md#single-device-archives) | Host inspection of APKS, XAPK and APKM, plus an end-to-end four-APK install from APKS |
 | [Local demo launcher](Bndroid.command) | Chinese menu for interactive and captured sessions, supplied APKs and offline evidence review |
 

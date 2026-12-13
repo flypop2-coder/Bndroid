@@ -187,7 +187,27 @@ def install_digest(base_digest, records, isolated=None):
     return hashlib.sha256(manifest.encode("ascii")).hexdigest()
 
 
+def required_types(xml, splits):
+    """Check the signed Android split-type declarations, including a lone base."""
+    required, supplied = set(), set()
+    for manifest in [xml] + [s.manifest for s in splits]:
+        if not manifest:
+            continue
+        attrs, _ = manifest_root(manifest)
+        for key, result in (("requiredSplitTypes", required), ("splitTypes", supplied)):
+            raw = attrs.get(key, "")
+            if not raw:
+                continue
+            for value in raw.split(","):
+                if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}", value):
+                    raise ValueError("Invalid split manifest")
+                result.add(value)
+    if not required <= supplied:
+        raise ValueError("Missing required split types")
+
+
 def split_metadata(base_digest, xml, splits):
+    required_types(xml, splits)
     if not splits:
         return {}
     records = split_records(splits)

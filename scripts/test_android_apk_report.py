@@ -46,6 +46,17 @@ class ReportTests(unittest.TestCase):
                 self.read()
             (self.folder / path).write_bytes(payload)
 
+    def test_device_selection_agrees_with_session_locale_and_split_count(self):
+        valid = dict(locale="en-US", selected=1, skipped=4, variant=2)
+        self.package.update(locale="en-US", device_set=valid)
+        self.summary["status"] = "apk-closed-before-frame"
+        self.assertEqual(self.read()["device_set"], valid)
+        for changes in (dict(variant=-1), dict(skipped=127), dict(variant=True), dict(locale="zh-CN"),
+                        dict(selected=2), dict(extra="x")):
+            self.package["device_set"] = dict(valid, **changes)
+            with self.assertRaisesRegex(ValueError, "device selection"):
+                self.read()
+
     def test_large_guest_capacity_and_installed_size_must_agree(self):
         size = 331 * 1048576
         limit = 352 * 1048576

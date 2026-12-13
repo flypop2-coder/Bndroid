@@ -9,6 +9,7 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Signed Android APKs, temporary disks and local app demos](milestones/androidbox/APK_PREVIEW.md)
 - [Android APK compatibility matrix and reproducible workflows](milestones/androidbox/APK_MATRIX.md)
 - [Feature APKs and the four-APK bill splitter](milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
+- [Automatic APKS selection for API 36, arm64, density and locale](milestones/androidbox/APK_BINDING.md#indexed-apks)
 - [Single-device APKS, XAPK and APKM archives](milestones/androidbox/APK_BINDING.md#single-device-archives)
 - [Application-local IPv4 and IPv6 streams](milestones/androidbox/APK_BINDING.md#process-private-loopback)
 - [Third-party OpenCalc and interaction scripts](milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts)

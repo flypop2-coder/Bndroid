@@ -142,7 +142,8 @@ class InspectionTests(unittest.TestCase):
                 demo.launch("apk", self.path)
             self.assertEqual(run.call_args.args[1]["BNDROID_APK_SHA256"], info["apk_sha256"])
             with patch.object(demo, "RUNS", self.root):
-                demo.launch("apk", self.path, capture=True, settle=12)
+                demo.launch("apk", self.path, capture=True, settle=12, locale="zh-CN")
+            self.assertEqual(run.call_args.args[1]["BNDROID_ANDROID_LOCALE"], "zh-CN")
             self.assertEqual(run.call_args.args[1]["BNDROID_APK_SETTLE_SECONDS"], "12.0")
             with self.assertRaises(ValueError):
                 demo.launch("apk", self.path, capture=True, settle=float("nan"))

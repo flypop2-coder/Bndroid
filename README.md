@@ -24,9 +24,11 @@ for tested versions, six interactive workflows and two known blockers.
 ./Bndroid.command --apk /path/to/application.apk
 ```
 
-A [single device APK set](docs/milestones/androidbox/APK_BINDING.md#single-device-archives)
-may also be supplied as a folder or unencrypted APKS, XAPK or APKM
-archive. Choose a matching build for arm64-v8a and 320 dpi. These guest
+An [indexed APKS](docs/milestones/androidbox/APK_BINDING.md#indexed-apks)
+can select its APKs for Android 16, arm64-v8a, 320 dpi and the requested
+language. Try `./Bndroid.command --inspect /path/to/app.apks --locale zh-CN`.
+For a [folder or archive without an index](docs/milestones/androidbox/APK_BINDING.md#single-device-archives),
+supply one matching set of APKs. These guest
 sessions have no external network, Google Play services or persistent
 app data. The mobile shell below is a separate demonstration.
 

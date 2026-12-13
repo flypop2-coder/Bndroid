@@ -207,7 +207,7 @@ def current_signers(report):
     return [current[k] for k in sorted(current)]
 
 
-def verified_apk(source, tools, discover=False, *, split=False, minimum=None, budget=None):
+def verified_apk(source, tools, *, split=False, minimum=None, budget=None):
     """Verify an immutable snapshot. Never use SDK tool output as a shell command."""
     remaining = MAX_APK_BYTES if budget is None else budget[0]
     data = read_snapshot(source, remaining, "APK exceeds the temporary rootfs budget")
@@ -247,10 +247,9 @@ def verified_apk(source, tools, discover=False, *, split=False, minimum=None, bu
         if not split:
             badging = subprocess.run([tools / "aapt2", "dump", "badging", snapshot], check=True,
                                      capture_output=True, text=True, timeout=30).stdout
-        xml = ""
-        if discover or split:
-            xml = subprocess.run([tools / "aapt2", "dump", "xmltree", "--file", "AndroidManifest.xml", snapshot],
-                                 capture_output=True, text=True, timeout=30, check=True).stdout
+        # A lone APK may declare mandatory resource or ABI split types.
+        xml = subprocess.run([tools / "aapt2", "dump", "xmltree", "--file", "AndroidManifest.xml", snapshot],
+                             capture_output=True, text=True, timeout=30, check=True).stdout
     if re.search(r"^package: .* split='", badging, re.MULTILINE):
         raise ValueError("Split APK requires the full application")
     if libraries is None:
@@ -259,16 +258,23 @@ def verified_apk(source, tools, discover=False, *, split=False, minimum=None, bu
     return data, libraries, certificates, badging, xml
 
 
-def verified_package(source, tools, discover=False):
+def verified_package(source, tools, *, locale="en-US", selection_info=None):
     """Read each file from the same snapshot used for its SDK signature check."""
     if source.is_dir():
-        return verified_folder(source, tools, discover)
+        return verified_folder(source, tools)
     if source.suffix.lower() in EXTENSIONS:
-        return verify_container(source, tools, discover, MAX_APK_BYTES, MAX_UNPACKED, verified_folder, check_archive)
-    return (*verified_apk(source, tools, discover), [])
+        result, selected, digests = verify_container(
+            source, tools, MAX_APK_BYTES, MAX_UNPACKED, verified_folder, check_archive, locale)
+        if selected:
+            selected.verify(package_metadata(result[3])["package"], digests, result[-1])
+            if selection_info is not None:
+                selection_info.update(device_set=dict(variant=selected.variant, locale=locale,
+                                                      selected=len(selected.paths), skipped=selected.skipped))
+        return result
+    return (*verified_apk(source, tools), [])
 
 
-def verified_folder(source, tools, discover):
+def verified_folder(source, tools):
     paths = []
     for path in source.iterdir():
         if path.suffix.lower() != ".apk":
@@ -281,7 +287,7 @@ def verified_folder(source, tools, discover):
         raise ValueError("Missing base APK")
     paths.remove(base_path)
     budget = [MAX_APK_BYTES, MAX_UNPACKED, MAX_INSTALLED]
-    data, libs, signers, badging, xml = verified_apk(base_path, tools, discover or bool(paths), budget=budget)
+    data, libs, signers, badging, xml = verified_apk(base_path, tools, budget=budget)
     base = package_metadata(badging)
     members = {}
     for path in sorted(paths):
@@ -309,7 +315,9 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
     if notes and (local or os.environ.get("BNDROID_APK_NATIVE") == "1"):
         raise ValueError("Select one local APK, Notes or Counter")
     source = Path(local).expanduser() if local else work / ("notes.apk" if notes else "counter.apk")
-    data, libraries, certificates, badging, xml, splits = verified_package(source, tools)
+    selection = {}
+    data, libraries, certificates, badging, xml, splits = verified_package(
+        source, tools, locale=locale, selection_info=selection)
     checksum = hashlib.sha256(data).hexdigest()
     expected = os.environ.get("BNDROID_APK_SHA256")
     if expected is not None and checksum != expected:
@@ -385,6 +393,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
     if notes and (info["package"] != "org.bndroid.notes" or info["launcher"] != "org.bndroid.notes.NoteActivity"):
         raise ValueError("Unexpected notebook entry point")
     info.update(installation_sizes(data, libraries, splits))
+    info.update(selection)
     info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes,
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})

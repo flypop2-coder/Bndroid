@@ -190,7 +190,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Support [install-time code modules](docs/milestones/androidbox/APK_BINDING.md#install-time-feature-modules), dependency and configuration validation, isolated class loaders and a feature-owned MAIN Activity.
 - [x] Read a [preselected APKS, XAPK or unencrypted APKM](docs/milestones/androidbox/APK_BINDING.md#single-device-archives) through the same bounded split verification and installation checks as a folder.
 - [x] Run a same-process [service, receiver and provider in verified code features](docs/milestones/androidbox/APK_BINDING.md#reproduce-the-isolated-loader-example) and restore a single in-session bill draft after editing.
-- [ ] Extend split support to device-specific bundle selection and on-demand module lifecycle.
+- [x] Select [indexed APKS variants](docs/milestones/androidbox/APK_BINDING.md#indexed-apks) by SDK, ARM64 ABI, density and locale, then verify signed split names, required types and the installation digest.
+- [ ] Extend split support to conditional features, asset delivery, on-demand module lifecycle and other targeting dimensions.
 - [x] Inspect local APK identity, code, permissions and launcher candidates before boot and check the selected digest again at build time.
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
 - [x] Admit same-process exported provider metadata without cross-app access. Support session ContentObserver callbacks, dynamic action-only receiver registration and TextClock attachment.

@@ -105,6 +105,47 @@ metadata and its JNI function during startup. A successful run writes
 `COUNTER_SPLIT_OK` to the session log. As with other local APKs, capture
 saves the first screen and sends no automatic taps.
 
+## Indexed APKS
+
+When an unencrypted `.apks` contains a root `toc.pb`, the launcher
+[selects APKs](../../../scripts/android_device_apks.py) for Android API 36,
+arm64-v8a, 320 dpi and one locale. This works offline with existing SDK
+tools. No additional bundletool installation or Android device is needed.
+Use the same locale for inspection, execution and any package-bound flow.
+
+```sh
+./Bndroid.command --inspect /path/to/app.apks --locale zh-CN
+./Bndroid.command --apk /path/to/app.apks --locale zh-CN
+```
+
+The default is `en-US` unless `BNDROID_ANDROID_LOCALE` is set.
+An explicit `--locale` wins. Inspection shows the variant number,
+selected and skipped counts and the selected installation digest.
+The selector decodes a bounded subset of bundletool 1.18.1's
+`BuildApksResult`. It compares SDK minima and alternatives, matches
+the guest ABI, uses the preferred resource density and matches the
+language or its fallback. The highest matching variant number wins.
+A standalone APK or a base plus install-time modules may be selected.
+Modules marked on-demand are skipped. Missing dependencies, unknown
+targeting dimensions and malformed indexes fail before installation.
+There is no automatic fallback to installing every file in the archive.
+
+The index is limited to 512 KiB. All archive members still count against
+the outer limits below, including APKs for other devices. Only selected
+APKs are unpacked, checked with apksigner and installed. Their package
+name, split IDs, version, signing certificates, required split types
+and dependencies come from their own manifests and verification results.
+The launcher compares the index's package and split IDs against these
+results, then repeats selection and checks the install digest at build
+time. A different locale can change that digest. A standalone base
+declaring required split types also needs the matching configuration
+files outside indexed mode.
+
+Instant, SDK and asset modules, texture formats, device groups,
+countries and multi-ABI conditions are outside this profile.
+For unsupported targeting, provide a preselected device set instead.
+Direct AAB installation, encrypted containers and OBBs remain unsupported.
+
 ## Single-device archives
 
 Use option 7 to inspect and option 4 to open an **unencrypted ZIP**
@@ -116,7 +157,7 @@ following from the repository root.
 ./Bndroid.command --apk /path/to/selected.apks --capture
 ```
 
-Supply one universal APK or one already selected set with a base and
+For APKS without an index, XAPK and APKM, supply one universal APK or one already selected set with a base and
 up to 16 matching splits, all at the same directory level. Paths such as
 `splits/base-master.apk` and `splits/base-en.apk` are accepted.
 When the base has an arbitrary filename, the [reader](../../../scripts/android_package_set.py)
@@ -134,10 +175,8 @@ directory. Repacking or renaming unchanged APKs keeps the same installation
 digest. The [interaction script](APK_PREVIEW.md#opencalc-and-local-interaction-scripts)
 therefore works with the same signed files in a folder or an archive.
 
-The reader does not interpret a bundle's targeting tables or choose
-among multiple variants. Supply the intended language, 320 dpi and
-arm64-v8a set. Direct AAB input, encrypted containers and additional
-asset installation are outside this profile.
+For these preselected inputs, supply the intended language, 320 dpi
+and arm64-v8a set. Only indexed APKS use automatic variant selection.
 
 ## Install-time feature modules
 

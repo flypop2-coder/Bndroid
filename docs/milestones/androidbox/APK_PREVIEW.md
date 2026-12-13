@@ -15,7 +15,10 @@ SDK Clock, SQLite notebook, JNI Counter, OpenCalc, 一起算 or a trusted local 
 path or a [folder of base, feature and configuration APKs](APK_BINDING.md#configuration-apks)
 into the terminal after choosing option 4. It also accepts a
 [single-device APKS, XAPK or APKM](APK_BINDING.md#single-device-archives).
-The launcher detects
+An [indexed APKS](APK_BINDING.md#indexed-apks) can contain multiple
+device variants. Use `--locale en-US` or `--locale zh-CN` with
+`--inspect` and `--apk` to choose the language for both package
+selection and the Android guest. The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
 `BNDROID_ART_ACCEL` to override this choice. The menu disables the crash
 probe and always releases generated disk images after a normal exit.

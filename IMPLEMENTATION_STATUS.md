@@ -2,6 +2,31 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Indexed APKS device selection — December 13, 2026
+
+The launcher now [selects split APKs](docs/milestones/androidbox/APK_BINDING.md#indexed-apks)
+from an indexed archive for the guest's SDK, ABI, density and language.
+Both inspection and assembly use the requested locale and repeat signed
+manifest verification. The index alone cannot establish package identity.
+A missing required split type fails even with a correctly signed base APK.
+
+A local bundletool 1.18.1 build of Notebook v7 added English, Chinese and
+French resource alternatives and density splits for this check. Two SDK
+variants shared configuration APKs. Of twelve APKs, both Bndroid and
+bundletool selected the same three by filename and SHA-256 for each locale.
+Both selected base-master_2 and xhdpi. The language differed. The English
+installation digest started with d12158419c27 and the Chinese digest
+with c475d6baec7c. Omitting the required density split was rejected.
+
+Run `check.xivix0` launched the English selection from the original APKS
+through `--apk`, `--locale en-US` and a digest-bound flow. A tap on Clear
+changed the status to Cleared. Android displayed 17 frames, reaped all
+20 workers and completed 288,739 Linux calls in 48.3 guest seconds.
+The Chinese variant was checked on the host only. The temporary example
+is separate from the six-app gallery. All 174 host script tests passed.
+No additional runtime dependency, APK, SDK file or signing material
+was added to the repository.
+
 ## Services, providers and receivers in Android features — December 13, 2026
 
 The [version 2 bill splitter](docs/milestones/androidbox/APK_BINDING.md#reproduce-the-isolated-loader-example)

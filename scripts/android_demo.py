@@ -119,7 +119,7 @@ def local_path(raw):
     if path.suffix.lower() == ".aab":
         raise ValueError("请先导出适用于 arm64-v8a 的已签名安装包。不能直接运行 AAB。")
     if path.is_symlink() or not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() not in (".apk", *EXTENSIONS):
-        raise ValueError("请选择可读取的单文件 APK、含 base.apk 的目录或已选好版本的 APKS、XAPK、APKM。")
+        raise ValueError("请选择可读取的单文件 APK、含 base.apk 的目录、APKS 或单版本 XAPK、APKM。")
     return path.resolve()
 
 
@@ -283,13 +283,17 @@ def calculator(env, capture):
 
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
-           with_clock=False, flow=None, with_opencalc=False, with_bill=False):
+           with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None):
     if flow is not None and (name != "apk" or not capture):
         raise ValueError("--flow 需要 --apk 和 --capture")
     if name == "history":
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if locale is not None:
+        if name not in ("inspect", "apk") or locale not in ("en-US", "zh-CN"):
+            raise ValueError("--locale 只适用于检查和运行本地应用。")
+        env["BNDROID_ANDROID_LOCALE"] = locale
     if settle is not None:
         from android_preview import settle_seconds
         if name != "apk" or not capture:
@@ -380,8 +384,9 @@ Bndroid  ·  Android 应用快速上手
 运行自己的 APK
   只使用可信签名应用。选 7 查看签名、大小、权限和入口，选 4 运行。
   将单个 APK 或含 base.apk 和配套分包的文件夹拖到终端，再按回车。
-  也可拖入只含一组安装包的 APKS、XAPK 或未加密 APKM。外层压缩包不能含 OBB。
-  有多种设备版本时，请先选好适用于 arm64-v8a、320 dpi 的一组分包。
+  带 toc.pb 的 APKS 可自动匹配 API 36、arm64-v8a、320 dpi 和当前语言。
+  默认语言为 en-US，检查和运行本地应用时可加 --locale zh-CN 选中文。
+  无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
   当前适合离线应用。联网、相机、GPU 图形和 Google Play 服务尚不可用。
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
@@ -438,7 +443,7 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
     group.add_argument("--demo", choices=REVIEW_CASES, help="运行本地演示")
-    group.add_argument("--apk", type=Path, help="运行 APK、分包目录或单版本 APKS / XAPK / APKM")
+    group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
     group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器和分账")
@@ -450,10 +455,13 @@ def main():
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本点击控件、核对文字并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
+    parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
     parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    if args.locale and not (args.apk or args.inspect):
+        parser.error("--locale 需要 --inspect 或 --apk")
     if args.flow is not None and not (args.apk and args.capture):
         parser.error("--flow 需要 --apk 和 --capture")
     if args.with_bill and not args.suite:
@@ -470,13 +478,13 @@ def main():
         elif args.history:
             launch("history")
         elif args.inspect:
-            launch("inspect", args.inspect)
+            launch("inspect", args.inspect, locale=args.locale)
         elif args.review:
             report(args.review)
         elif args.check or args.suite or args.demo or args.apk:
             name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
-                   flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill)
+                   flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale)
         else:
             menu()
     except ERRORS as error:

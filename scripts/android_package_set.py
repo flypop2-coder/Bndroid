@@ -1,4 +1,5 @@
 """Read one bounded device APK set. Archive names never become filesystem paths."""
+import hashlib
 import io
 import os
 from pathlib import Path, PurePosixPath
@@ -9,8 +10,10 @@ import zipfile
 import zlib
 
 if __package__:
+    from .android_device_apks import MAX_TOC, select
     from .android_splits import MAX_SPLITS, manifest_root
 else:
+    from android_device_apks import MAX_TOC, select
     from android_splits import MAX_SPLITS, manifest_root
 
 EXTENSIONS = (".apks", ".xapk", ".apkm")
@@ -35,11 +38,12 @@ def snapshot(path, limit, message):
     return data
 
 
-def members(outer, limit):
+def members(outer, limit, indexed, locale):
     if not 1 <= len(outer.infolist()) <= MAX_ENTRIES:
         raise ValueError("Invalid APK container")
     names = set()
     apks = []
+    toc = None
     total = metadata = 0
     for item in outer.infolist():
         name = item.filename
@@ -58,6 +62,10 @@ def members(outer, limit):
             if item.file_size:
                 raise ValueError("Invalid APK container")
             continue
+        if indexed and folded == "toc.pb":
+            if name != "toc.pb" or item.file_size > MAX_TOC:
+                raise ValueError("Invalid APK device index")
+            toc = item
         if path.suffix.lower() == ".apk":
             apks.append(item)
             total += item.file_size
@@ -69,10 +77,14 @@ def members(outer, limit):
             raise ValueError("Unsupported APK container payload")
     if metadata > OVERHEAD or not apks:
         raise ValueError("Invalid APK container")
+    selection = None
+    if toc is not None:
+        selection = select(outer.read(toc), {item.filename for item in apks}, locale)
+        apks = [item for item in apks if item.filename in selection.paths]
     if (len(apks) > MAX_SPLITS + 1
             or len({PurePosixPath(i.filename).parent for i in apks}) != 1):
         raise ValueError("Multiple APK variants")
-    return apks
+    return apks, selection
 
 
 def choose_base(entries, tools):
@@ -99,16 +111,17 @@ def choose_base(entries, tools):
     return candidates[0]
 
 
-def verify_container(source, tools, discover, limit, unpacked, verify_folder, check_archive):
+def verify_container(source, tools, limit, unpacked, verify_folder, check_archive, locale):
     """Use the same signer, split graph, native ABI and install limits as a folder."""
     invalid = "Invalid APK container"
     data = snapshot(source, limit + OVERHEAD, invalid)
     with tempfile.TemporaryDirectory(prefix="bndroid-apk-set-") as temp:
         folder = Path(temp)
-        entries = {}
+        entries, digests = {}, {}
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as outer:
-                for index, item in enumerate(members(outer, limit)):
+                apks, selection = members(outer, limit, source.suffix.lower() == ".apks", locale)
+                for index, item in enumerate(apks):
                     with outer.open(item) as stream:
                         payload = stream.read(item.file_size + 1)
                     if len(payload) != item.file_size:
@@ -121,9 +134,14 @@ def verify_container(source, tools, discover, limit, unpacked, verify_folder, ch
                             raise ValueError("Uncompressed APK exceeds the session budget")
                     path = folder / f"member_{index}.apk"
                     path.write_bytes(payload)
-                    entries[PurePosixPath(item.filename).name.lower()] = path
+                    entries[item.filename] = path
+                    if selection:
+                        digests[item.filename] = hashlib.sha256(payload).hexdigest()
         except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error) as error:
             raise ValueError(invalid) from error
-        base = choose_base(entries, tools)
+        if selection:
+            base = next(entries[name] for name, split in selection.paths.items() if not split)
+        else:
+            base = choose_base({PurePosixPath(k).name.lower(): v for k, v in entries.items()}, tools)
         base.rename(folder / "base.apk")
-        return verify_folder(folder, tools, discover)
+        return verify_folder(folder, tools), selection, digests

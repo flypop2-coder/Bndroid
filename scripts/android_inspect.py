@@ -16,6 +16,11 @@ ERRORS = {
     "APK exceeds the temporary rootfs budget": f"APK 合计超出当前的 {MAX_APK_BYTES // MIB} MiB 上限。",
     "APK and extracted libraries exceed the session budget": f"安装包和提取的 arm64 库合计超出 {MAX_INSTALLED // MIB} MiB。",
     "Uncompressed APK exceeds the session budget": f"APK 解压后合计超出 {MAX_UNPACKED // MIB} MiB。",
+    "Missing required split types": "缺少应用清单要求的配置包。请提供含全部必要分包的 APKS 或分包目录。",
+    "Invalid APK device index": "APKS 设备索引损坏、缺少文件或有重复条目。请提供完整的 APKS。",
+    "Unsupported APK device targeting": "该 APKS 包含暂不支持的设备条件。请先导出适用于本机的单组分包。",
+    "No APK variant for this device": "没有适用于 API 36、arm64-v8a、320 dpi 的完整安装包组合。",
+    "APK device index mismatch": "APKS 索引与已签名的包名或分包标识不一致，已停止安装。",
     "Invalid APK container": "分包压缩文件损坏、加密、含非常规路径或超出容量。请使用可信来源的未加密单版本安装包。",
     "Unsupported APK container payload": "压缩文件含有 OBB、嵌套归档或其他不支持的内容。请提供只含完整 APK 和说明文件的安装包。",
     "Multiple APK variants": "请先选好一组适用于 arm64-v8a 的 APK，确保只有一个基础包，所有分包都在同一层目录。",
@@ -95,9 +100,13 @@ def inspect_apk(path, env):
     sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
     tools = sdk / "build-tools/36.1.0"
     try:
-        data, libs, signers, badging, xml, splits = verified_package(path, tools, discover=True)
+        selected = {}
+        data, libs, signers, badging, xml, splits = verified_package(
+            path, tools, locale=env.get("BNDROID_ANDROID_LOCALE", "en-US"), selection_info=selected)
         meta = package_metadata(badging)
         sizes = installation_sizes(data, libs, splits)
+        digest = hashlib.sha256(data).hexdigest()
+        members = split_metadata(digest, xml, splits)
     except ValueError as error:
         raise ValueError(ERRORS.get(str(error), "无法解析 APK 的签名、版本或清单。")) from error
     except FileNotFoundError as error:
@@ -125,11 +134,9 @@ def inspect_apk(path, env):
     for blob in [data] + [s.data for s in splits if s.kind == "code"]:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
             dex += sum(bool(re.fullmatch(DEX, name)) for name in archive.namelist())
-    digest = hashlib.sha256(data).hexdigest()
-    members = split_metadata(digest, xml, splits)
     members.setdefault("configuration_splits", [])
     members.setdefault("install_sha256", digest)
-    return dict(**meta, **sizes, dex=dex, native=len(libs), apk_sha256=digest, **members,
+    return dict(**meta, **sizes, **selected, dex=dex, native=len(libs), apk_sha256=digest, **members,
                 signers=sorted(signers), entries=entries, default=default, manifest_default=fallback,
                 permissions=permissions, issues=issues)
 
@@ -140,6 +147,9 @@ def describe(info):
           f"{info['native']} 个 arm64 原生库")
     print(f"解压后共 {info['unpacked_bytes'] / MIB:.2f} MiB。提取的原生库占 {info['native_bytes'] / MIB:.2f} MiB，"
           f"加上安装包共 {info['installed_bytes'] / MIB:.2f} MiB。")
+    if device := info.get("device_set"):
+        print(f"设备匹配      API 36 · arm64-v8a · 320 dpi · {device['locale']}")
+        print(f"已选择版本 {device['variant']}，安装 {device['selected']} 个 APK，跳过 {device['skipped']} 个。")
     print("APK SHA-256   " + info["apk_sha256"])
     splits = info.get("split_apks") or info.get("configuration_splits")
     if splits:
