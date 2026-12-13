@@ -33,6 +33,31 @@ fn owned(dir: u64, address: u64) -> Result<Path, i64> {
     route(dir, name(address, &mut bytes)?)?.ok_or(30)
 }
 
+pub fn watch(r: &[u64; 31]) -> Result<u64, i64> {
+    use bndroid_kernel::linux_poll;
+    if r[8] == 26 {
+        let flags = r[0] as u32;
+        let descriptor = FileRef::try_inotify(flags)?;
+        return process::with_linux_files(|t| t.insert(descriptor, 0, flags & 0x80000 != 0));
+    }
+    let descriptor = file(r[0])?;
+    if !matches!(descriptor.target(), Target::Inotify) {
+        return Err(EINVAL);
+    }
+    let id = descriptor.poll().ok_or(EBADF)?.id;
+    if r[8] == 28 {
+        linux_poll::with(|hub| hub.remove_watch(id, r[1] as i32))?;
+        return Ok(0);
+    }
+    let path = owned(AT_FDCWD as u64, r[1])?;
+    let stat = stat_path(&path)?;
+    if stat.mode & 0o400 == 0 {
+        return Err(13);
+    }
+    let wd = linux_poll::with(|hub| hub.add_watch(id, stat.inode, stat.directory, r[2] as u32))?;
+    Ok(wd as u64)
+}
+
 pub fn stat_path(path: &Path) -> Result<Stat, i64> {
     process::with_linux_files(|t| t.private.stat(path))
 }

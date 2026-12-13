@@ -15,6 +15,11 @@ struct Segment {
 }
 enum Operation {
     Transfer(local::Transfer),
+    #[cfg(feature = "apk-runtime")]
+    Inotify {
+        address: u64,
+        count: u64,
+    },
     Read([Segment; 8]),
     Write(u64),
     Poll {
@@ -71,6 +76,12 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         59 | 199 => local::pair(r),
         29 if r[1] == 0x541b => {
             let f = file(r[0]).ok()?;
+            #[cfg(feature = "apk-runtime")]
+            if matches!(f.target(), Target::Inotify) {
+                let result = poll::with(|hub| hub.inotify_bytes(f.poll().unwrap().id))
+                    .and_then(|bytes| output(r[2], &(bytes as i32).to_le_bytes()));
+                return Some(runtime::complete(frame, result.map_or_else(errno, |_| 0)));
+            }
             if !matches!(f.target(), Target::Local { .. }) {
                 return None;
             }
@@ -78,6 +89,24 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         }
         63..=66 | 206 | 207 => {
             let f = file(r[0]).ok()?;
+            #[cfg(feature = "apk-runtime")]
+            if matches!(f.target(), Target::Inotify) && r[8] == 63 {
+                let _ = signals::restart_deadline(frame, r);
+                return Some(run(
+                    frame,
+                    Call {
+                        file: Some(f),
+                        operation: Operation::Inotify {
+                            address: r[1],
+                            count: r[2],
+                        },
+                        deadline: None,
+                        args: r[..6].try_into().unwrap(),
+                        owner: owner(current_running_context()),
+                        tid: current_tid() as u32,
+                    },
+                ));
+            }
             if let Target::Local { kind, .. } = f.target() {
                 return Some(local::transfer(frame, r, f, kind));
             }
@@ -463,12 +492,48 @@ fn ready(call: &Call) -> Result<bool, i64> {
         });
     }
     match &call.operation {
+        #[cfg(feature = "apk-runtime")]
+        Operation::Inotify { .. } => poll::with(|h| h.can_read(id)),
         Operation::Read(_) => poll::with(|h| h.can_read(id)),
         Operation::Transfer(op) => op.ready(id),
         Operation::Write(value) => poll::with(|h| h.can_write(id, *value)),
         Operation::Poll { .. } | Operation::PollFds { .. } => unreachable!(),
     }
 }
+#[inline(never)]
+// This code runs with IRQs masked on the reading thread. Never retain a
+// mutable poll reference across a potentially faulting userspace copy.
+#[cfg(feature = "apk-runtime")]
+fn read_inotify(id: u64, address: u64, count: u64) -> Result<Option<u64>, i64> {
+    let mut bytes = [0; poll::inotify::RECORD_SIZE];
+    let mut total = 0;
+    loop {
+        let room = (count - total).min(bytes.len() as u64) as usize;
+        let size = match poll::with(|hub| hub.peek_inotify(id, &mut bytes[..room])) {
+            Ok(Some(size)) => size,
+            Ok(None) if total == 0 => return Ok(None),
+            Err(error) if total == 0 => return Err(error),
+            _ => break,
+        };
+        if let Err(error) = address
+            .checked_add(total)
+            .ok_or(14)
+            .and_then(|dest| output(dest, &bytes[..size]))
+        {
+            if total == 0 {
+                return Err(error);
+            }
+            break;
+        }
+        poll::with(|hub| hub.consume_inotify(id))?;
+        total += size as u64;
+        if total == count {
+            break;
+        }
+    }
+    Ok(Some(total))
+}
+
 #[inline(never)]
 fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     advance_timers();
@@ -487,6 +552,8 @@ fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     }
     let id = call.file.as_ref().unwrap().poll().unwrap().id;
     match &mut call.operation {
+        #[cfg(feature = "apk-runtime")]
+        Operation::Inotify { address, count } => read_inotify(id, *address, *count),
         Operation::Transfer(op) => op.attempt(id, call.deadline),
         Operation::PollFds { .. } => unreachable!(),
         Operation::Read(parts) => {
@@ -620,7 +687,7 @@ pub(super) fn evidence() {
     assert!((0..CONTEXT_COUNT).all(|c| slot(c).is_none()));
     let s = poll::with(|h| h.stats());
     crate::kprintln!(
-        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={}",
+        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={} inotify={} watch_adds={} watch_reads={}",
         s.eventfds,
         s.epolls,
         s.closed,
@@ -639,7 +706,10 @@ pub(super) fn evidence() {
         s.timers,
         s.local,
         s.local_reads,
-        s.local_writes
+        s.local_writes,
+        s.inotify,
+        s.watch_adds,
+        s.watch_reads
     );
     assert_eq!((s.live, s.watches), (0, 0));
 }

@@ -2,6 +2,7 @@
 //! lives in the process descriptor table. Each inode owns one backing and
 //! open descriptions retain it across unlink, atomic replacement and dup.
 use crate::linux_memfd::MemoryFile;
+use crate::linux_poll::{self, inotify};
 use crate::{
     linux_fd::FileRef,
     linux_fs::{PATH_MAX, Path},
@@ -49,6 +50,7 @@ pub struct Volume {
     entries: Vec<Entry>,
     lock_updates: u64,
     shared_maps: u64,
+    move_cookie: u32,
 }
 
 struct Entry {
@@ -118,6 +120,7 @@ impl Volume {
             entries: Vec::new(),
             lock_updates: 0,
             shared_maps: 0,
+            move_cookie: 0,
         }
     }
 
@@ -314,6 +317,7 @@ impl Volume {
         let item = Entry::create(path, true, false, mode, now)?;
         self.entries.push(item);
         self.entries[parent].modified = now;
+        self.event(self.entries.len() - 1, inotify::CREATE, 0);
         Ok(0)
     }
 
@@ -371,8 +375,13 @@ impl Volume {
                 return Err(13);
             }
             let file = item.backing.private_view(item.directory, stored)?;
+            let inode = item.inode();
             if flags & TRUNC != 0 {
-                self.resize(item.inode(), 0, now, resize)?;
+                self.resize(inode, 0, now, resize)?;
+            }
+            if flags & PATH == 0 {
+                // resize can collect unlinked inodes and shift indices.
+                self.event(self.by_inode(inode)?, inotify::OPEN, 0);
             }
             return Ok(file);
         }
@@ -388,6 +397,8 @@ impl Volume {
         let file = entry.backing.private_view(false, stored)?;
         self.entries.push(entry);
         self.entries[parent].modified = now;
+        self.event(self.entries.len() - 1, inotify::CREATE, 0);
+        self.event(self.entries.len() - 1, inotify::OPEN, 0);
         Ok(file)
     }
 
@@ -417,6 +428,7 @@ impl Volume {
             resize(memory, length)?;
         }
         entry.modified = now;
+        self.event(index, inotify::MODIFY, 0);
         Ok(0)
     }
 
@@ -430,7 +442,60 @@ impl Volume {
             return Err(1);
         }
         self.entries[i].mode = mode & 0o700;
+        self.event(i, inotify::ATTRIB, 0);
         Ok(0)
+    }
+
+    // Inodes are allocated by the global memory-file allocator. A watch
+    // remains attached to its inode when this volume renames a directory.
+    fn event(&self, index: usize, mask: u32, cookie: u32) {
+        let entry = &self.entries[index];
+        let Some(path) = entry.path.as_ref() else {
+            return;
+        };
+        linux_poll::with(|hub| {
+            if hub.stats_inotify() == 0 {
+                return;
+            }
+            if !matches!(
+                mask,
+                inotify::CREATE | inotify::DELETE | inotify::MOVED_FROM | inotify::MOVED_TO
+            ) {
+                hub.file_event(entry.inode(), mask, entry.directory, 0, "");
+            }
+            if !matches!(mask, inotify::DELETE_SELF | inotify::MOVE_SELF)
+                && let Some((parent, name)) = path.as_str().rsplit_once('/')
+                && let Some(parent) = self.index(parent)
+            {
+                hub.file_event(
+                    self.entries[parent].inode(),
+                    mask,
+                    entry.directory,
+                    cookie,
+                    name,
+                );
+            }
+        });
+    }
+
+    pub fn accessed(&self, inode: u64) {
+        if let Ok(index) = self.by_inode(inode) {
+            self.event(index, inotify::ACCESS, 0);
+        }
+    }
+
+    pub(crate) fn closed(&self, inode: u64, write: bool) {
+        if let Ok(index) = self.by_inode(inode) {
+            self.event(
+                index,
+                if write {
+                    inotify::CLOSE_WRITE
+                } else {
+                    inotify::CLOSE_NOWRITE
+                },
+                0,
+            );
+        }
     }
 
     fn has_children(&self, path: &str) -> bool {
@@ -452,6 +517,8 @@ impl Volume {
             return Err(39);
         }
         let parent = self.parent(path)?;
+        self.event(index, inotify::DELETE, 0);
+        self.event(index, inotify::DELETE_SELF, 0);
         self.entries[index].path = None;
         self.entries[parent].modified = now;
         self.collect();
@@ -511,10 +578,15 @@ impl Volume {
                 moves.push((i, next));
             }
         }
+        self.move_cookie = self.move_cookie.wrapping_add(1).max(1);
+        self.event(from, inotify::MOVED_FROM, self.move_cookie);
         if let Some(to) = target {
+            self.event(to, inotify::DELETE_SELF, 0);
             self.entries[to].path = None;
         }
         self.entries[from].path = Some(dest.clone());
+        self.event(from, inotify::MOVED_TO, self.move_cookie);
+        self.event(from, inotify::MOVE_SELF, 0);
         self.entries[old_parent].modified = now;
         self.entries[new_parent].modified = now;
         for (i, next) in moves {
@@ -585,6 +657,62 @@ mod tests {
     }
     fn path(value: &str) -> Path {
         Path::normalize("data/user/0/org.example", value).unwrap()
+    }
+
+    #[test]
+    fn private_watches_follow_the_last_descriptor_and_pair_moves() {
+        let mut table = Table::empty();
+        table.private = Volume::new("org.example").unwrap();
+        let dir = table.private.stat(&path("files")).unwrap().inode;
+        let observer = FileRef::try_inotify(0).unwrap();
+        assert!(crate::linux_binder::FileTransfer::new(0, observer.clone()).is_err());
+        let id = observer.poll().unwrap().id;
+        let wd = linux_poll::with(|hub| hub.add_watch(id, dir, true, 0xfff)).unwrap();
+        let mut other = Volume::new("org.example").unwrap();
+        other.mkdir(path("files/other"), 0o700, 1).unwrap();
+        let a = path("files/a");
+        let b = path("files/b");
+        let fd = table
+            .open_private(&a, CREATE | 2, 0o600, 0, no_resize)
+            .unwrap();
+        let copy = table.duplicate(fd, 0, false).unwrap();
+        table.close(fd).unwrap();
+        assert_eq!(linux_poll::with(|hub| hub.inotify_bytes(id)), Ok(64));
+        table.close(copy).unwrap();
+        assert_eq!(table.private.rename(&a, &a, true, 2), Err(17));
+        table.private.rename(&a, &b, false, 3).unwrap();
+        table.private.unlink(&b, false, 4).unwrap();
+        let mut cookie = 0;
+        for (mask, name) in [
+            (inotify::CREATE, b'a'),
+            (inotify::OPEN, b'a'),
+            (inotify::CLOSE_WRITE, b'a'),
+            (inotify::MOVED_FROM, b'a'),
+            (inotify::MOVED_TO, b'b'),
+            (inotify::DELETE, b'b'),
+        ] {
+            let mut bytes = [0; 32];
+            assert_eq!(
+                linux_poll::with(|hub| hub.peek_inotify(id, &mut bytes)),
+                Ok(Some(32))
+            );
+            assert_eq!(bytes[..4], wd.to_le_bytes());
+            assert_eq!(bytes[4..8], mask.to_le_bytes());
+            assert_eq!(bytes[16], name);
+            let value = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+            match mask {
+                inotify::MOVED_FROM => {
+                    assert_ne!(value, 0);
+                    cookie = value;
+                }
+                inotify::MOVED_TO => assert_eq!(value, cookie),
+                _ => assert_eq!(value, 0),
+            }
+            linux_poll::with(|hub| hub.consume_inotify(id)).unwrap();
+        }
+        assert_eq!(linux_poll::with(|hub| hub.inotify_bytes(id)), Ok(0));
+        drop(observer);
+        assert_eq!(linux_poll::with(|hub| hub.inotify_bytes(id)), Err(9));
     }
 
     #[test]

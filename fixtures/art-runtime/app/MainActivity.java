@@ -26,6 +26,7 @@ public final class MainActivity extends Activity {
     private int request = 41;
     private long session;
     private TextView label;
+    private WatchCheck watch; // FileObserver holds only a weak reference.
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -44,6 +45,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.reset).setOnClickListener(this::reset);
         findViewById(R.id.details).setOnClickListener(v -> openDetails());
         show(count);
+        watch = WatchCheck.start(this);
         ProfileCheck.verify(this);
         DeviceCheck.verify(this);
         PipeCheck.start();

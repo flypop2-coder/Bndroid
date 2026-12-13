@@ -103,6 +103,16 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=path):
                     inspect_archive(archive((path, b"invalid")))
 
+    def test_apk_namespace_exposes_only_verified_public_ndk_names(self):
+        private = {"system/lib64/libandroid_runtime.so": b"internal", "data/app/test/lib/arm64/libandroid.so": b"fake"}
+        with self.assertRaisesRegex(ValueError, "libandroid.so"):
+            builder.public_libraries(private, True)
+        inputs = {**private, "system/lib64/libandroid.so": b"verified"}
+        normal = builder.public_libraries(inputs, False)
+        self.assertNotIn(b"libandroid.so", normal)
+        self.assertEqual(builder.public_libraries(inputs, True), normal + b"libandroid.so\n")
+        self.assertNotIn(b"libandroid_runtime.so", builder.public_libraries(inputs, True))
+
     def test_profile_authority_is_split_and_uses_expected_package(self):
         package = dict(manifest(BADGING), sha256="a" * 64)
         profiles = builder.service_profiles("framework-apk", package)

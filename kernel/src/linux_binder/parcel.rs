@@ -14,7 +14,10 @@ impl FileTransfer {
         // Data-volume descriptors are scoped to their owning app. Sending
         // one outside that process would bypass its lifetime and accounting.
         #[cfg(feature = "apk-runtime")]
-        if matches!(file.target(), crate::linux_fd::Target::Private { .. }) {
+        if matches!(
+            file.target(),
+            crate::linux_fd::Target::Private { .. } | crate::linux_fd::Target::Inotify
+        ) {
             return Err(95);
         }
         if file.binder().is_some() {

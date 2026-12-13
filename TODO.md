@@ -184,6 +184,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Dispatch package-local unordered broadcasts to dynamic receivers with scalar extras, deduplicated actions, and unregister cleanup.
 - [x] Report a battery-free guest and verify fixed external power through BatteryManager and sticky broadcasts.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
+- [x] Read signed APK assets through the public NDK AssetManager and verify file changes, renames and cleanup through Android FileObserver on the temporary volume.
 - [x] Compare local APK receipts, capture hashes and observed API gaps with the offline report.
 - [x] Admit a directory of signed base and configuration APKs and verify language and density resources plus an arm64 library loaded from three splits.
 - [ ] Extend split support to verified feature modules, code dependencies and device-specific bundle selection.

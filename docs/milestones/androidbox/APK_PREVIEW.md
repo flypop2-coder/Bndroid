@@ -600,6 +600,26 @@ count file after every change before updating its label. A new run starts
 at zero. The runtime checks the disk base before releasing the generated
 rootfs and storage images. Set BNDROID_KEEP_RUNTIME_IMAGES=1 to keep them.
 
+## Watching application files
+
+The APK runtime resolves inotify paths against the current package's
+temporary roots. Watches track inodes across moves. A directory watch
+receives the immediate child's name and paired move cookies. Duplicated
+descriptors share the close event. The [poll hub](../../../kernel/src/linux_poll/inotify.rs)
+supports blocking and nonblocking read, FIONREAD, poll and epoll, including
+edge notifications. A short buffer or a failed user copy leaves the unread
+record queued. An instance holds up to 64 watches and 64 pending events
+plus an overflow record. No more than 16 instances can be live.
+
+[WatchCheck](../../../fixtures/art-runtime/app/WatchCheck.java) uses
+Android FileObserver on its native observer thread. The example writes,
+closes, renames and removes a file. The capture check requires the six
+named callbacks in order and a drained removal notification. It also
+checks that all poll objects and epoll registrations were released.
+This covers ordinary file operations. Memory-mapped writes, watches of
+system files, recursive watching and vectored inotify reads are outside
+the supported paths.
+
 ## Local pipes and socket pairs
 
 The [poll hub](../../../kernel/src/linux_poll/local.rs) provides one-way
@@ -626,6 +646,14 @@ and the original Android linker. The example checks the library path with
 `dladdr`, JavaVM identity, UID, function result, executable code, writable
 data, read-only relocated data inside PT_GNU_RELRO, and rejection of an RWX
 mapping. The app uses the JNI function when its increment button is tapped.
+
+The APK profile includes the verified system libandroid.so in the app
+class loader's public library list. The launch receipt records a digest
+of that list. [Counter JNI](../../../fixtures/art-runtime/app/native/counter.c)
+converts the Java AssetManager to an AAssetManager and reads
+`assets/counter.txt` from the installed APK. It checks the exact bytes,
+end of file and rejection of a missing asset before reporting JNI success.
+This does not enable every Android service behind the NDK.
 
 ```sh
 BNDROID_ART_ACCEL=hvf python3 scripts/check-android-apk.py

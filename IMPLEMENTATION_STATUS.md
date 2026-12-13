@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## NDK asset access and file observation — December 13, 2026
+
+Counter v22 check.YWzO9H read a packaged asset through the public
+libandroid.so, checked EOF and rejected a missing name. Android
+[FileObserver](docs/milestones/androidbox/APK_PREVIEW.md#watching-application-files)
+received six ordered events on the observer thread. The guest drained
+seven records including watch removal, closed all 26 poll objects and
+reaped 27 workers. It presented 48 frames, received ten touches and ten
+keys, and completed 329,245 Linux calls with no unsupported syscall or
+bad address. The four-demo review verified 34 screenshots and 74 links.
+
+Contacts check.uZ962W loaded its unmodified DataStore JNI library.
+Creation of the shared counter then failed with EINVAL. All 38 workers
+were reaped. Both kernel configurations passed 480 tests each, with
+124 service tests, 134 script tests and clean host and ARM64 Clippy runs.
+
 ## Explicit receivers, worker capacity and reviewed blockers — December 13, 2026
 
 The [APK profile](docs/milestones/androidbox/APK_BINDING.md#thread-capacity)

@@ -45,6 +45,22 @@ class EvidenceTests(unittest.TestCase):
                          ("scoped=0", "scoped=1"), ("actions=2", "actions=3"), ("callbacks=3", "callbacks=4")):
             self.assertFalse(broadcast_proof(log.replace(old, new), "42"))
 
+    def test_asset_and_watch_proofs_require_guest_apis_and_kernel_release(self):
+        from android_catalog import ndk_proof, watch_proof
+        prefix = "ANDROID_LOG pid=8 buffer=0 priority=4 tag=bndroid-counter message="
+        asset = ("APK_BIND_SENT pid=4\n" + prefix +
+                 "COUNTER_NDK_OK library=libandroid.so asset=1 eof=1 missing=1\n" + prefix + "COUNTER_JNI_OK uid=10000\n")
+        self.assertTrue(ndk_proof(asset, "8"))
+        self.assertFalse(ndk_proof(asset, "18"))
+        self.assertFalse(ndk_proof(asset.replace("eof=1", "eof=0"), "8"))
+        record = ("APK_ACTIVITY_SENT pid=4\n" + prefix +
+                  "COUNTER_WATCH_OK create=1 modify=1 close=1 move=2 delete=1\nAPK_SCREEN_CLOSED pid=5\n"
+                  "LINUX_POLL_OK inotify=1 watch_adds=1 watch_reads=7 live=0 watches=0\n")
+        self.assertTrue(watch_proof(record, "8"))
+        for before, after in [("pid=8", "pid=18"), ("inotify=1", "inotify=0"), ("watch_adds=1", "watch_adds=0"),
+                              ("watch_reads=7", "watch_reads=6"), ("live=0", "live=1"), ("move=2", "move=1")]:
+            self.assertFalse(watch_proof(record.replace(before, after), "8"))
+
     def test_configuration_evidence_requires_user_queries_and_display_agreement(self):
         from android_catalog import configuration_proof
         log = ("APK_SYNC_MASTER enabled=0\nAPK_USER_PROFILES count=1\nAPK_RESTRICTIONS_APP managed=0\n"

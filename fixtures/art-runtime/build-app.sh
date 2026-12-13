@@ -71,7 +71,7 @@ if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
 elif [[ -z "${BNDROID_APK:-}" ]]; then
   mkdir -p "$OUT/app/generated" "$OUT/app/classes" "$OUT/app/dex"
   "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/app/res.zip"
-  resources=("$OUT/app/res.zip")
+  resources=(-A "$SOURCE/assets" "$OUT/app/res.zip")
   if [[ "$split" == true ]]; then
     mkdir "$OUT/split-counter"
     "$TOOLS/aapt2" compile --dir "$SOURCE/split/res" -o "$OUT/app/config.zip"
@@ -103,7 +103,7 @@ PY
     "$ndk/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android28-clang" -DBNDROID_CRASH_PROBE="$fault" \
       -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,relro,-z,now,-z,noexecstack \
       -Wl,-z,max-page-size=16384,-z,separate-loadable-segments,-soname,libcounter.so \
-      "$SOURCE/native/counter.c" -ldl -o "$OUT/app/libcounter.so"
+      "$SOURCE/native/counter.c" -landroid -ldl -o "$OUT/app/libcounter.so"
   fi
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/app/classes" \
     "$SOURCE/"*.java "$math" "$OUT/app/generated/BuildConfig.java" "$OUT/app/generated/org/bndroid/counter/R.java"

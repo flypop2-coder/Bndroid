@@ -207,6 +207,11 @@ def inspect(folder):
                 checks.append(label)
         if package.get("native_demo") and "JNI" not in checks:
             raise ValueError("a native Counter pass lacks JNI proof")
+        if policy and int(package["version"]) >= 22:
+            if package.get("native_demo"):
+                checks.append("NDK assets")
+            if mode == "capture":
+                checks.append("FileObserver")
         if mode in ("activity", "window", "capture") and "start" not in checks:
             raise ValueError("a pass lacks launcher proof")
         if mode in ("window", "capture") and "frame" not in checks:

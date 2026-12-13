@@ -46,6 +46,23 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def ndk_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_NDK_OK library=libandroid.so asset=1 eof=1 missing=1")
+    return ([s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_NDK_" in s] == [marker]
+            and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("message=COUNTER_JNI_OK "))
+
+
+def watch_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_WATCH_OK create=1 modify=1 close=1 move=2 delete=1")
+    poll = parse_marker(text, "LINUX_POLL_OK")
+    return (bool(poll) and int(poll.get("inotify", 0)) >= 1 and int(poll.get("watch_adds", 0)) >= 1
+            and int(poll.get("watch_reads", 0)) >= 7 and poll.get("live") == poll.get("watches") == "0"
+            and [s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_WATCH_" in s] == [marker]
+            and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
 def configuration_proof(text, pid):
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
               "message=COUNTER_CONFIG_OK users=1 managed=0 night=0 contrast=0")
@@ -340,6 +357,11 @@ def catalog_proof(text, package):
                     or text.find("APK_BIND_SENT ") < 0
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
+                return False
+        if int(package["version"]) >= 22:
+            if package.get("native_demo") and not ndk_proof(text, entries[1][0]):
+                return False
+            if package.get("screen") == "capture" and not watch_proof(text, entries[1][0]):
                 return False
         if (int(package["version"]) >= 20 and package.get("screen") == "capture"
                 and not configuration_proof(text, entries[1][0])):

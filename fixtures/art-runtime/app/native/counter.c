@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <android/asset_manager_jni.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <jni.h>
@@ -44,6 +45,30 @@ JNIEXPORT jstring JNICALL Java_org_bndroid_counter_CounterMath_location(JNIEnv *
     if (!dladdr((void *)&JNI_OnLoad, &info) || !info.dli_fname)
         return NULL;
     return (*env)->NewStringUTF(env, info.dli_fname);
+}
+
+// Link against the NDK public ABI and read a real entry from the signed APK.
+JNIEXPORT jboolean JNICALL Java_org_bndroid_counter_CounterMath_readAsset(JNIEnv *env, jclass type,
+                                                                         jobject assets) {
+    (void)type;
+    AAssetManager *manager = AAssetManager_fromJava(env, assets);
+    if (!manager)
+        return JNI_FALSE;
+    AAsset *asset = AAssetManager_open(manager, "counter.txt", AASSET_MODE_STREAMING);
+    if (!asset)
+        return JNI_FALSE;
+    static const char expected[] = "Bndroid Counter\n";
+    char buffer[sizeof(expected)];
+    const int size = sizeof(expected) - 1;
+    int ok = AAsset_getLength64(asset) == size && AAsset_read(asset, buffer, sizeof(buffer)) == size &&
+             !memcmp(buffer, expected, size) && AAsset_read(asset, buffer, 1) == 0;
+    AAsset_close(asset);
+    asset = AAssetManager_open(manager, "missing.txt", AASSET_MODE_UNKNOWN);
+    if (asset) {
+        AAsset_close(asset);
+        return JNI_FALSE;
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 // A relocated pointer in this very DSO. Cross-check its ELF program header

@@ -357,7 +357,8 @@ def poll_closed(poll):
     if local < 0 or local % 2:
         return False
     opened = int(poll["eventfds"]) + int(poll["epolls"]) + int(poll.get("external", 0)) + int(poll.get("timers", 0))
-    return int(poll["closed"]) == opened + local
+    watches = int(poll.get("inotify", 0))
+    return watches >= 0 and int(poll["closed"]) == opened + local + watches
 
 
 def apk_thread_pool(text, created, required=False):

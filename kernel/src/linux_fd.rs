@@ -52,6 +52,8 @@ pub enum Target {
     Binder(crate::linux_binder::Domain),
     EventFd,
     TimerFd,
+    #[cfg(feature = "apk-runtime")]
+    Inotify,
     Epoll,
     Control(crate::linux_control::Kind),
     Properties {
@@ -215,6 +217,21 @@ impl FileRef {
             )
         };
         Ok([create(a, 0)?, create(b, 1)?])
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn try_inotify(flags: u32) -> Result<Self, i64> {
+        if flags & !(0x800 | 0x80000) != 0 {
+            return Err(EINVAL);
+        }
+        let id = crate::linux_poll::with(|h| h.inotify())?;
+        Self::create(
+            Target::Inotify,
+            flags & 0x800,
+            None,
+            None,
+            None,
+            Some(PollFile { id }),
+        )
     }
     pub fn try_eventfd(value: u32, flags: u32) -> Result<Self, i64> {
         if flags & !(1 | 0x800 | 0x80000) != 0 {
@@ -626,20 +643,29 @@ impl Table {
     pub fn close(&mut self, descriptor: u64) -> Result<(), i64> {
         self.get(descriptor)?;
         #[cfg(feature = "apk-runtime")]
-        self.release_private_locks(descriptor as usize);
+        self.release_private_descriptor(descriptor as usize);
         self.entries[descriptor as usize] = None;
         Ok(())
     }
     #[cfg(feature = "apk-runtime")]
-    fn release_private_locks(&mut self, index: usize) {
+    fn release_private_descriptor(&mut self, index: usize) {
         if let Some(d) = &self.entries[index]
-            && let Target::Private {
-                inode,
-                directory: false,
-            } = d.file.target()
+            && let Target::Private { inode, directory } = d.file.target()
             && d.file.flags() & 0x200000 == 0
         {
-            self.private.unlock_inode(inode);
+            if !directory {
+                self.private.unlock_inode(inode);
+            }
+            // dup and dup3 share a description. A kernel mapping can retain
+            // it after close, so count descriptor aliases, not backing pages.
+            if !self.entries.iter().enumerate().any(|(i, entry)| {
+                i != index
+                    && entry
+                        .as_ref()
+                        .is_some_and(|e| d.file.same_description(&e.file))
+            }) {
+                self.private.closed(inode, d.file.writable());
+            }
         }
     }
     #[cfg(feature = "apk-runtime")]
@@ -720,7 +746,7 @@ impl Table {
         }
         let file = self.file(old)?;
         #[cfg(feature = "apk-runtime")]
-        self.release_private_locks(new as usize);
+        self.release_private_descriptor(new as usize);
         self.entries[new as usize] = Some(Descriptor {
             file,
             close_on_exec,

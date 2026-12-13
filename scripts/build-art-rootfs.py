@@ -15,6 +15,17 @@ from android_framework_inputs import (activitythread_inputs_complete, apk_inputs
                                      framework_inputs_complete, service_inputs_complete)
 
 
+def public_libraries(inputs, bind_apk):
+    # Keep the APK class loader's public NDK surface separate from the
+    # Framework's private implementation dependencies and the probe profiles.
+    names = ["libc.so", "libdl.so", "libm.so", "liblog.so", "libz.so"]
+    if bind_apk:
+        if "system/lib64/libandroid.so" not in inputs:
+            raise ValueError("Missing verified Android NDK library libandroid.so")
+        names.append("libandroid.so")
+    return ("\n".join(names) + "\n").encode("ascii")
+
+
 def service_profiles(mode, package=None):
     manager = "u:object_r:service_manager_service:s0"
     runtime = "u:object_r:bndroid_runtime_service:s0"
@@ -218,9 +229,12 @@ def main():
         inputs["system/framework/bndroid-probe.dex"] = (args.dex.parent / "managed.dex").read_bytes()
         inputs["system/lib64/libbndroidjni.so"] = (args.dex.parent / "libbndroidjni.so").read_bytes()
         inputs["data/app/bndroid.runtime/base.apk"] = (args.dex.parent / "managed.apk").read_bytes()
-    # Bndroid's initial public native-library policy lists actual supplied
-    # libraries. It does not advertise missing Android graphics/media APIs.
-    inputs["system/etc/public.libraries.txt"] = b"libc.so\nlibdl.so\nlibm.so\nliblog.so\nlibz.so\n"
+    public = "system/etc/public.libraries.txt"
+    if public in inputs:
+        raise SystemExit("Refusing to replace a verified native library policy")
+    inputs[public] = public_libraries(inputs, bind_apk)
+    if bind_apk:
+        owned_inputs["/" + public] = hashlib.sha256(inputs[public]).hexdigest()
     if args.mode == "memory":
         inputs["system/bin/art-memory-probe"] = (args.dex.parent / "memory-probe").read_bytes()
     if args.mode.startswith("signal"):

@@ -1,5 +1,7 @@
 //! Event counters and epoll ownership. No user pointers or FileRefs live here:
 //! watches do not retain their targets and cannot create reference cycles.
+#[cfg(feature = "apk-runtime")]
+pub mod inotify;
 mod local;
 pub use local::{LOCAL_CAPACITY, LocalKind, RDHUP};
 #[cfg(test)]
@@ -27,6 +29,9 @@ pub struct Stats {
     pub eventfds: u64,
     pub epolls: u64,
     pub timers: u64,
+    pub inotify: u64,
+    pub watch_adds: u64,
+    pub watch_reads: u64,
     pub local: u64,
     pub local_reads: u64,
     pub local_writes: u64,
@@ -50,10 +55,20 @@ struct Watch {
     pending: bool,
 }
 enum Object {
-    Counter { value: u64, semaphore: bool },
-    Epoll { watches: Vec<Watch>, cursor: usize },
-    External { key: u64 },
+    Counter {
+        value: u64,
+        semaphore: bool,
+    },
+    Epoll {
+        watches: Vec<Watch>,
+        cursor: usize,
+    },
+    External {
+        key: u64,
+    },
     Timer(crate::linux_timerfd::Timer),
+    #[cfg(feature = "apk-runtime")]
+    Inotify(inotify::Instance),
     Local(local::Endpoint),
 }
 struct Entry {
@@ -99,6 +114,9 @@ impl Hub {
                 eventfds: 0,
                 epolls: 0,
                 timers: 0,
+                inotify: 0,
+                watch_adds: 0,
+                watch_reads: 0,
                 local: 0,
                 local_reads: 0,
                 local_writes: 0,
@@ -227,6 +245,8 @@ impl Hub {
         match self.entries[self.index(id)?].object {
             Object::Counter { value, .. } => Ok(value != 0),
             Object::Timer(ref timer) => Ok(timer.ready()),
+            #[cfg(feature = "apk-runtime")]
+            Object::Inotify(ref instance) => Ok(instance.ready()),
             _ => Err(22),
         }
     }
@@ -415,6 +435,10 @@ impl Hub {
             if let Object::Counter { value, .. } = e.object {
                 ready[i] =
                     if value > 0 { IN } else { 0 } | if value < MAX_COUNTER { OUT } else { 0 };
+            }
+            #[cfg(feature = "apk-runtime")]
+            if let Object::Inotify(ref instance) = e.object {
+                ready[i] = if instance.ready() { IN } else { 0 };
             }
             if let Object::Local(ref endpoint) = e.object {
                 ready[i] = self.local_mask(endpoint);

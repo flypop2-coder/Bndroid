@@ -250,6 +250,8 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             }
         }
         25 => fcntl(r[0], r[1], r[2]),
+        #[cfg(feature = "apk-runtime")]
+        26..=28 => private::watch(r),
         // Android libcutils probes memfd compatibility using ASHMEM_GET_SIZE.
         #[cfg(feature = "art-runtime")]
         29 if r[1] == 0x7704 => file(r[0]).and_then(|f| match f.target() {
@@ -387,6 +389,12 @@ fn read_memory(file: &FileRef, address: u64, count: u64, offset: Option<u64>) ->
     }
     if offset.is_none() {
         file.set_position(position + total);
+    }
+    #[cfg(feature = "apk-runtime")]
+    if total != 0
+        && let Target::Private { inode, .. } = file.target()
+    {
+        process::with_linux_files(|t| t.private.accessed(inode));
     }
     Ok(total)
 }
@@ -907,6 +915,8 @@ fn stat(target: Target, address: u64) -> Result<u64, i64> {
         }
         Target::Properties { inode, length } => (inode, 0o100444, length, 0),
         Target::Binder(domain) => (7 + domain as u64, 0o020666, 0, 0),
+        #[cfg(feature = "apk-runtime")]
+        Target::Inotify => (8, 0o600, 0, 0),
         Target::EventFd | Target::TimerFd | Target::Epoll => (8, 0o600, 0, 0),
     };
     bytes[..8].copy_from_slice(&1_u64.to_le_bytes());
@@ -1007,6 +1017,12 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
                 let link = alloc::format!("{prefix}:[{inode}]");
                 let length = link.len().min(capacity as usize);
                 return out(output, &link.as_bytes()[..length]).map(|_| length as u64);
+            }
+            #[cfg(feature = "apk-runtime")]
+            Target::Inotify => {
+                let name = b"anon_inode:inotify";
+                let length = name.len().min(capacity as usize);
+                return out(output, &name[..length]).map(|_| length as u64);
             }
             Target::EventFd | Target::TimerFd | Target::Epoll => {
                 let name: &[u8] = if matches!(opened.target(), Target::EventFd) {
