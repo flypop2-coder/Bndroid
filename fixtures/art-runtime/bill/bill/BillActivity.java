@@ -139,23 +139,25 @@ public final class BillActivity extends Activity {
     private void render() {
         boolean current = saved != null && model.input().equals(saved.input()) && model.people() == saved.people();
         save.setEnabled(!pending && !current);
-        save.setText(pending ? "暂存中" : current ? "已暂存" : "暂存");
+        save.setText(pending ? getString(R.string.saving) : current ? getString(R.string.saved) : getString(R.string.save));
         save.setTextColor(current ? TEAL : INK);
         restore.setEnabled(!pending && saved != null && !current);
-        restore.setText(restored ? "已取回" : "取回");
+        restore.setText(restored ? getString(R.string.loaded) : getString(R.string.restore));
         restore.setAlpha(restore.isEnabled() || restored ? 1 : 0.42f);
         amount.setText("¥" + model.input());
         amount.setTextSize(model.input().length() > 7 ? 27 : 34);
-        count.setText(model.people() + " 人");
+        count.setText(getString(R.string.people_count, model.people()));
         less.setEnabled(model.people() > 2);
         more.setEnabled(model.people() < 99);
         less.setAlpha(less.isEnabled() ? 1 : 0.42f);
         more.setAlpha(more.isEnabled() ? 1 : 0.42f);
-        heading.setText(model.even() ? "每人应付" : "每人至少付");
+        heading.setText(model.even() ? getString(R.string.each) : getString(R.string.minimum));
         result.setText(model.share());
         result.setTextSize(model.share().length() > 8 ? 38 : 46);
-        shares.setText(model.breakdown());
-        shares.setTextSize(model.breakdown().length() > 24 ? 12 : 14);
+        String summary = model.breakdown(getString(R.string.empty), getString(R.string.equal),
+                getString(R.string.unequal));
+        shares.setText(summary);
+        shares.setTextSize(summary.length() > 24 ? 12 : 14);
     }
 
     private String title() throws IOException {
@@ -202,14 +204,14 @@ public final class BillActivity extends Activity {
         };
         top.addView(mark, dp(32), dp(32));
         gap(top, 9);
-        text(top, title, 21, INK, 0, 44).setTypeface(Typeface.DEFAULT_BOLD);
-        save = key(top, R.id.save, "暂存", 14, 57, this::saveDraft);
-        save.setContentDescription("暂存这次会话的账单");
+        text(top, getString(R.string.app_name), 21, INK, 0, 44).setTypeface(Typeface.DEFAULT_BOLD);
+        save = key(top, R.id.save, getString(R.string.save), 14, 57, this::saveDraft);
+        save.setContentDescription(getString(R.string.save_help));
         gap(top, 6);
-        restore = key(top, R.id.restore, "取回", 14, 57, this::restoreDraft);
-        restore.setContentDescription("取回上次暂存的金额和人数");
+        restore = key(top, R.id.restore, getString(R.string.restore), 14, 57, this::restoreDraft);
+        restore.setContentDescription(getString(R.string.load_help));
         gap(top, 6);
-        key(top, R.id.clear, "清空", 14, 57, () -> model.clear()).setContentDescription("清空金额");
+        key(top, R.id.clear, getString(R.string.clear), 14, 57, () -> model.clear()).setContentDescription(getString(R.string.clear_help));
 
         LinearLayout card = line(root, 168, true);
         card.setBackground(box(INK, 26));
@@ -222,7 +224,7 @@ public final class BillActivity extends Activity {
         shares.setId(R.id.shares);
 
         LinearLayout total = line(root, 78, false);
-        text(total, "总金额", 16, MUTED, 68, 48);
+        text(total, getString(R.string.total), 16, MUTED, 68, 48);
         amount = text(total, "", 34, INK, 0, 52);
         amount.setId(R.id.amount);
         amount.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
@@ -230,14 +232,14 @@ public final class BillActivity extends Activity {
         divider.setBackgroundColor(0xffcfdfd6);
         root.addView(divider, MATCH_PARENT, dp(1));
         LinearLayout people = line(root, 78, false);
-        text(people, "分账人数", 16, MUTED, 0, 44);
+        text(people, getString(R.string.party), 16, MUTED, 0, 44);
         less = key(people, R.id.less, "−", 24, 48, () -> model.change(-1));
-        less.setContentDescription("减少一人");
+        less.setContentDescription(getString(R.string.less));
         count = text(people, "", 19, INK, 74, 44);
         count.setId(R.id.count);
         count.setGravity(Gravity.CENTER);
         more = key(people, R.id.more, "+", 24, 48, () -> model.change(1));
-        more.setContentDescription("增加一人");
+        more.setContentDescription(getString(R.string.more));
 
         LinearLayout pad = line(root, 0, true);
         for (int r = 0; r < 4; r++) {
@@ -245,9 +247,9 @@ public final class BillActivity extends Activity {
             for (int c = 0; c < 3; c++) {
                 if (c != 0) gap(row, 10);
                 if (r == 3 && c == 0) {
-                    key(row, R.id.dot, ".", 30, 0, () -> model.append('.')).setContentDescription("小数点");
+                    key(row, R.id.dot, ".", 30, 0, () -> model.append('.')).setContentDescription(getString(R.string.dot));
                 } else if (r == 3 && c == 2) {
-                    key(row, R.id.delete, "退格", 17, 0, () -> model.erase());
+                    key(row, R.id.delete, getString(R.string.erase), 17, 0, () -> model.erase());
                 } else {
                     int d = r == 3 ? 0 : r * 3 + c + 1;
                     key(row, DIGITS[d], Integer.toString(d), 26, 0, () -> model.append((char) ('0' + d)));

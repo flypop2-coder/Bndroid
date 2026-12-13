@@ -27,17 +27,23 @@ final class TouchKeyboard {
 
     void close() { keys.close(); }
 
-    private static String action(EditorInfo editor) {
+    private final PreviewLanguage language;
+
+    TouchKeyboard(PreviewLanguage language) {
+        this.language = language;
+    }
+
+    private String action(EditorInfo editor) {
         if ((editor.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
-                || (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return "换行";
+                || (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return language.text("Return", "换行", "改行", "줄바꿈");
         switch (editor.imeOptions & EditorInfo.IME_MASK_ACTION) {
-            case EditorInfo.IME_ACTION_GO: return "前往";
-            case EditorInfo.IME_ACTION_NEXT: return "下个";
-            case EditorInfo.IME_ACTION_PREVIOUS: return "上个";
-            case EditorInfo.IME_ACTION_SEND: return "发送";
-            case EditorInfo.IME_ACTION_SEARCH: return "搜索";
-            case EditorInfo.IME_ACTION_DONE: return "完成";
-            default: return "回车";
+            case EditorInfo.IME_ACTION_GO: return language.text("Go", "前往", "移動", "이동");
+            case EditorInfo.IME_ACTION_NEXT: return language.text("Next", "下个", "次へ", "다음");
+            case EditorInfo.IME_ACTION_PREVIOUS: return language.text("Prev", "上个", "前へ", "이전");
+            case EditorInfo.IME_ACTION_SEND: return language.text("Send", "发送", "送信", "보내기");
+            case EditorInfo.IME_ACTION_SEARCH: return language.text("Search", "搜索", "検索", "검색");
+            case EditorInfo.IME_ACTION_DONE: return language.text("Done", "完成", "完了", "완료");
+            default: return language.text("Enter", "回车", "確定", "입력");
         }
     }
 
@@ -151,14 +157,16 @@ final class TouchKeyboard {
             switch (code) {
                 case TouchKeys.SHIFT: label = keys.shifted() ? "123" : "#+="; break;
                 case TouchKeys.LAYER: label = keys.symbols() ? "ABC" : "123"; break;
-                case TouchKeys.LANGUAGE: label = pinyin.active() ? "中" : "英"; break;
-                case TouchKeys.ENTER: label = pinyin.pending() ? "原文" : action(editor); break;
-                case ' ': label = pinyin.pending() ? "选词" : "空格"; break;
+                case TouchKeys.LANGUAGE: label = pinyin.active() ? "中" : language.text("EN", "英", "英", "영문"); break;
+                case TouchKeys.ENTER: label = pinyin.pending() ? language.text("Raw", "原文", "原文", "원문") : action(editor); break;
+                case ' ': label = pinyin.pending() ? language.text("Select", "选词", "選択", "선택") : language.text("Space", "空格", "空白", "공백"); break;
                 case ',': label = pinyin.active() ? "，" : ","; break;
                 case '.': label = pinyin.active() ? "。" : "."; break;
                 default: label = Character.toString((char)code);
             }
             paint.setTextSize(code <= 32 ? 29 : 39);
+            float width = paint.measureText(label);
+            if (width > k.width - 16) paint.setTextSize(paint.getTextSize() * (k.width - 16) / width);
             canvas.drawText(label, x, y - (paint.ascent() + paint.descent()) / 2, paint);
         }
     }

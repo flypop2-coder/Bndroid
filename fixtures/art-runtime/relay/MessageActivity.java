@@ -57,12 +57,12 @@ public final class MessageActivity extends Activity {
 
     private void request(String message) {
         if (message != null && message.isEmpty()) {
-            status.setText("请先输入留言");
+            status.setText(getString(R.string.empty));
             return;
         }
         send.setEnabled(false);
         fetch.setEnabled(false);
-        status.setText(message == null ? "正在读回…" : "正在发送…");
+        status.setText(message == null ? getString(R.string.loading) : getString(R.string.sending));
         new Thread(() -> {
             try {
                 int anchors = systemRoots();
@@ -81,21 +81,20 @@ public final class MessageActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!finishRequest()) return;
                     transport.setText((message == null ? HOST + "  →  " + READER : HOST)
-                            + "\n本次应用流量    发送 " + tx + " B    接收 " + rx + " B"
-                            + "\n本机网络已连接    ·    系统证书 " + anchors + " 张");
-                    receipt.setText("回执  " + reply.substring(0, split));
+                            + "\n" + getString(R.string.traffic, tx, rx, anchors));
+                    receipt.setText(getString(R.string.receipt, reply.substring(0, split)));
                     if (message == null) {
                         latest.setText(reply.substring(split + 1));
-                        status.setText("已从服务器读回");
+                        status.setText(getString(R.string.received));
                     } else {
-                        latest.setText("点击「读回」查看");
-                        status.setText("已发送到本机服务");
+                        latest.setText(getString(R.string.tap));
+                        status.setText(getString(R.string.sent));
                     }
                 });
             } catch (IOException | GeneralSecurityException | RuntimeException e) {
                 Log.e("bndroid-relay", "Request failed", e);
                 runOnUiThread(() -> {
-                    if (finishRequest()) status.setText("连接失败，请检查本机服务后重试");
+                    if (finishRequest()) status.setText(getString(R.string.failed));
                 });
             }
         }, "MessageClient").start();

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Contact</string>
+    <string name="session">One contact · Cleared on exit</string>
+    <string name="details">Details  ›</string>
+    <string name="name">Name</string>
+    <string name="enter_name">Enter a name</string>
+    <string name="phone">Phone</string>
+    <string name="phone_hint">Phone number</string>
+    <string name="email">Email</string>
+    <string name="email_hint">Email address</string>
+    <string name="sample">Example</string>
+    <string name="save">Save</string>
+    <string name="star">Favorite</string>
+    <string name="find">Find</string>
+    <string name="remove">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="kept">Contact kept</string>
+    <string name="help">Find the saved contact by name</string>
+    <string name="change">Edit example</string>
+    <string name="update">Update</string>
+    <string name="unstar">Unstar</string>
+    <string name="confirm">Confirm</string>
+    <string name="unsaved">Unsaved</string>
+    <string name="missing">No match. Check the name.</string>
+    <string name="delete_prompt">Delete this contact?</string>
+    <string name="none">No contact yet</string>
+    <string name="deleted">Deleted</string>
+    <string name="start">Enter details or try the example</string>
+    <string name="loaded">Contact loaded</string>
+    <string name="favorited">Favorited</string>
+    <string name="saved">Saved</string>
+    <string name="failed">Copy failed. Try again.</string>
+    <string name="empty">Empty</string>
+    <string name="copy">Copy</string>
+    <string name="copy_field">Copy %1$s</string>
+    <string name="copied_phone">Phone copied</string>
+    <string name="copied_email">Email copied</string>
+    <string name="back">‹  Back to contact</string>
+    <string name="starred">★  Favorite</string>
+    <string name="recent">Last saved details</string>
+    <string name="clipboard">Clipboard available in this session only</string>
+</resources>

@@ -71,6 +71,13 @@ class TargetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No APK variant"):
                 select(variant(group(MASTER), incompatible), PATHS, "en-US")
 
+    def test_japanese_and_korean_language_splits(self):
+        translations = apk("ja.apk", "config.ja", rule(3, ["ja"])) + apk("ko.apk", "config.ko", rule(3, ["ko"]))
+        index = variant(group(MASTER + EN + ZH + translations))
+        for tag in ("ja-JP", "ko-KR"):
+            choice = select(index, PATHS | {"ja.apk", "ko.apk"}, tag)
+            self.assertEqual(set(choice.paths.values()), {"", "config." + tag[:2]})
+
     def test_matching_densities_and_language_fallback(self):
         self.assertEqual(best_density([120, 160, 320, 640]), 320)
         self.assertEqual(best_density([480, 640]), 480)

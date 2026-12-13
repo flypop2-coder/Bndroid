@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">割り勘</string>
+    <string name="save">保存</string>
+    <string name="saving">保存中</string>
+    <string name="saved">保存済</string>
+    <string name="loaded">復元済</string>
+    <string name="restore">復元</string>
+    <string name="people_count">%1$d 人</string>
+    <string name="each">1 人あたり</string>
+    <string name="minimum">1 人あたり最低額</string>
+    <string name="save_help">今回の請求を保存</string>
+    <string name="load_help">金額と人数を復元</string>
+    <string name="clear">クリア</string>
+    <string name="clear_help">金額をクリア</string>
+    <string name="total">合計</string>
+    <string name="party">人数</string>
+    <string name="less">1 人減らす</string>
+    <string name="more">1 人増やす</string>
+    <string name="dot">小数点</string>
+    <string name="erase">削除</string>
+    <string name="empty">合計を入力すると自動で割り勘</string>
+    <string name="equal">%1$d 人で均等 · 合計 %2$s</string>
+    <string name="unequal">%1$d 人が %2$s、%3$d 人が %4$s</string>
+</resources>

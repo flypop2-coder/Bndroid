@@ -12843,13 +12843,14 @@ fn trace_ui_channel_read(result: &EnvelopeReadResult) {
             appearance,
             revision,
         } => crate::kprintln!(
-            "UI_APPEARANCE_CHANGED_OK sender_image={} sender_pid={} receiver_image={} receiver_pid={} session={} revision={} theme={} accent={} software_dimming={} large_text={} high_contrast={}",
+            "UI_APPEARANCE_CHANGED_OK sender_image={} sender_pid={} receiver_image={} receiver_pid={} session={} revision={} locale={} theme={} accent={} software_dimming={} large_text={} high_contrast={}",
             sender_role.image_name(),
             result.sender_pid,
             receiver_role.image_name(),
             receiver_pid,
             session_id,
             revision,
+            appearance.language().tag(),
             if appearance.dark_theme() {
                 "dark"
             } else {
@@ -13076,6 +13077,10 @@ const fn ui_appearance_action_name(action: bndr_ui::UiAppearanceAction) -> &'sta
         bndr_ui::UiAppearanceAction::SetSoftwareDimmingMaximum => "set-software-dimming-20",
         bndr_ui::UiAppearanceAction::ToggleLargeText => "toggle-large-text",
         bndr_ui::UiAppearanceAction::ToggleHighContrast => "toggle-high-contrast",
+        bndr_ui::UiAppearanceAction::SetEnglish => "set-en-US",
+        bndr_ui::UiAppearanceAction::SetChinese => "set-zh-CN",
+        bndr_ui::UiAppearanceAction::SetJapanese => "set-ja-JP",
+        bndr_ui::UiAppearanceAction::SetKorean => "set-ko-KR",
     }
 }
 

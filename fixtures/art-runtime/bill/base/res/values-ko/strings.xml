@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">정산</string>
+    <string name="save">저장</string>
+    <string name="saving">저장 중</string>
+    <string name="saved">저장됨</string>
+    <string name="loaded">복원됨</string>
+    <string name="restore">복원</string>
+    <string name="people_count">%1$d명</string>
+    <string name="each">1인당 금액</string>
+    <string name="minimum">1인당 최소 금액</string>
+    <string name="save_help">이번 세션의 금액 저장</string>
+    <string name="load_help">이전 금액과 인원 복원</string>
+    <string name="clear">지우기</string>
+    <string name="clear_help">금액 지우기</string>
+    <string name="total">총액</string>
+    <string name="party">인원</string>
+    <string name="less">한 명 빼기</string>
+    <string name="more">한 명 추가</string>
+    <string name="dot">소수점</string>
+    <string name="erase">삭제</string>
+    <string name="empty">총액을 입력하면 자동으로 정산</string>
+    <string name="equal">%1$d명 균등 · 합계 %2$s</string>
+    <string name="unequal">%1$d명 %2$s, %3$d명 %4$s</string>
+</resources>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">一起算</string>
+    <string name="save">暂存</string>
+    <string name="saving">暂存中</string>
+    <string name="saved">已暂存</string>
+    <string name="loaded">已取回</string>
+    <string name="restore">取回</string>
+    <string name="people_count">%1$d 人</string>
+    <string name="each">每人应付</string>
+    <string name="minimum">每人至少付</string>
+    <string name="save_help">暂存这次会话的账单</string>
+    <string name="load_help">取回上次暂存的金额和人数</string>
+    <string name="clear">清空</string>
+    <string name="clear_help">清空金额</string>
+    <string name="total">总金额</string>
+    <string name="party">分账人数</string>
+    <string name="less">减少一人</string>
+    <string name="more">增加一人</string>
+    <string name="dot">小数点</string>
+    <string name="erase">退格</string>
+    <string name="empty">输入账单金额后自动平分</string>
+    <string name="equal">%1$d 人平分，合计 %2$s</string>
+    <string name="unequal">%1$d 人付 %2$s，%3$d 人付 %4$s</string>
+</resources>

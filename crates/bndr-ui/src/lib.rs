@@ -585,12 +585,51 @@ impl UiSoftwareDimming {
     }
 }
 
+/// Session language shared by Launcher and App. The wire value occupies
+/// bits 7 and 8 of the appearance word. Existing senders default to English.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub enum UiLanguage {
+    #[default]
+    English = 0,
+    Chinese = 1,
+    Japanese = 2,
+    Korean = 3,
+}
+
+impl UiLanguage {
+    pub const ALL: [Self; 4] = [Self::English, Self::Chinese, Self::Japanese, Self::Korean];
+
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::English => "en-US",
+            Self::Chinese => "zh-CN",
+            Self::Japanese => "ja-JP",
+            Self::Korean => "ko-KR",
+        }
+    }
+
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|language| language.tag() == tag)
+    }
+
+    pub const fn action(self) -> UiAppearanceAction {
+        match self {
+            Self::English => UiAppearanceAction::SetEnglish,
+            Self::Chinese => UiAppearanceAction::SetChinese,
+            Self::Japanese => UiAppearanceAction::SetJapanese,
+            Self::Korean => UiAppearanceAction::SetKorean,
+        }
+    }
+}
+
 /// The complete appearance state shared by one SurfaceServer UI session.
 ///
 /// This value contains only the bounded settings implemented by the mobile
 /// preview. It is session state, not persistent user or device state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UiAppearance {
+    language: UiLanguage,
     dark_theme: bool,
     alternate_accent: bool,
     software_dimming: UiSoftwareDimming,
@@ -611,14 +650,18 @@ impl UiAppearance {
     const SOFTWARE_DIMMING_MASK: u64 = 0b111 << Self::SOFTWARE_DIMMING_SHIFT;
     const LARGE_TEXT_FLAG: u64 = 1 << 5;
     const HIGH_CONTRAST_FLAG: u64 = 1 << 6;
+    const LANGUAGE_SHIFT: u32 = 7;
+    const LANGUAGE_MASK: u64 = 3 << Self::LANGUAGE_SHIFT;
     const KNOWN_FLAGS: u64 = Self::DARK_THEME_FLAG
         | Self::ALTERNATE_ACCENT_FLAG
         | Self::SOFTWARE_DIMMING_MASK
         | Self::LARGE_TEXT_FLAG
-        | Self::HIGH_CONTRAST_FLAG;
+        | Self::HIGH_CONTRAST_FLAG
+        | Self::LANGUAGE_MASK;
 
     pub const fn new(dark_theme: bool, alternate_accent: bool) -> Self {
         Self {
+            language: UiLanguage::English,
             dark_theme,
             alternate_accent,
             software_dimming: UiSoftwareDimming::Off,
@@ -647,23 +690,26 @@ impl UiAppearance {
         self.high_contrast
     }
 
+    pub const fn language(self) -> UiLanguage {
+        self.language
+    }
+
+    pub const fn with_language(self, language: UiLanguage) -> Self {
+        Self { language, ..self }
+    }
+
     pub const fn with_software_dimming(self, software_dimming: UiSoftwareDimming) -> Self {
         Self {
-            dark_theme: self.dark_theme,
-            alternate_accent: self.alternate_accent,
             software_dimming,
-            large_text: self.large_text,
-            high_contrast: self.high_contrast,
+            ..self
         }
     }
 
     pub const fn with_accessibility(self, large_text: bool, high_contrast: bool) -> Self {
         Self {
-            dark_theme: self.dark_theme,
-            alternate_accent: self.alternate_accent,
-            software_dimming: self.software_dimming,
             large_text,
             high_contrast,
+            ..self
         }
     }
 
@@ -673,6 +719,7 @@ impl UiAppearance {
             | ((self.software_dimming.raw() as u64) << Self::SOFTWARE_DIMMING_SHIFT)
             | ((self.large_text as u64) * Self::LARGE_TEXT_FLAG)
             | ((self.high_contrast as u64) * Self::HIGH_CONTRAST_FLAG)
+            | ((self.language as u64) << Self::LANGUAGE_SHIFT)
     }
 
     pub fn from_flags(flags: u64) -> Result<Self, UiAppearanceError> {
@@ -687,6 +734,9 @@ impl UiAppearance {
             flags & Self::DARK_THEME_FLAG != 0,
             flags & Self::ALTERNATE_ACCENT_FLAG != 0,
         )
+        .with_language(
+            UiLanguage::ALL[((flags & Self::LANGUAGE_MASK) >> Self::LANGUAGE_SHIFT) as usize],
+        )
         .with_software_dimming(software_dimming)
         .with_accessibility(
             flags & Self::LARGE_TEXT_FLAG != 0,
@@ -696,19 +746,17 @@ impl UiAppearance {
 
     const fn applying(self, action: UiAppearanceAction) -> Self {
         match action {
+            UiAppearanceAction::SetEnglish => self.with_language(UiLanguage::English),
+            UiAppearanceAction::SetChinese => self.with_language(UiLanguage::Chinese),
+            UiAppearanceAction::SetJapanese => self.with_language(UiLanguage::Japanese),
+            UiAppearanceAction::SetKorean => self.with_language(UiLanguage::Korean),
             UiAppearanceAction::ToggleTheme => Self {
                 dark_theme: !self.dark_theme,
-                alternate_accent: self.alternate_accent,
-                software_dimming: self.software_dimming,
-                large_text: self.large_text,
-                high_contrast: self.high_contrast,
+                ..self
             },
             UiAppearanceAction::ToggleAccent => Self {
-                dark_theme: self.dark_theme,
                 alternate_accent: !self.alternate_accent,
-                software_dimming: self.software_dimming,
-                large_text: self.large_text,
-                high_contrast: self.high_contrast,
+                ..self
             },
             UiAppearanceAction::SetSoftwareDimmingOff => {
                 self.with_software_dimming(UiSoftwareDimming::Off)
@@ -755,6 +803,10 @@ pub enum UiAppearanceAction {
     SetSoftwareDimmingMaximum = 7,
     ToggleLargeText = 8,
     ToggleHighContrast = 9,
+    SetEnglish = 10,
+    SetChinese = 11,
+    SetJapanese = 12,
+    SetKorean = 13,
 }
 
 impl UiAppearanceAction {
@@ -773,6 +825,10 @@ impl UiAppearanceAction {
             7 => Some(Self::SetSoftwareDimmingMaximum),
             8 => Some(Self::ToggleLargeText),
             9 => Some(Self::ToggleHighContrast),
+            10 => Some(Self::SetEnglish),
+            11 => Some(Self::SetChinese),
+            12 => Some(Self::SetJapanese),
+            13 => Some(Self::SetKorean),
             _ => None,
         }
     }
@@ -792,7 +848,11 @@ impl UiAppearanceAction {
             Self::ToggleTheme
             | Self::ToggleAccent
             | Self::ToggleLargeText
-            | Self::ToggleHighContrast => None,
+            | Self::ToggleHighContrast
+            | Self::SetEnglish
+            | Self::SetChinese
+            | Self::SetJapanese
+            | Self::SetKorean => None,
             Self::SetSoftwareDimmingOff => Some(UiSoftwareDimming::Off),
             Self::SetSoftwareDimmingLight => Some(UiSoftwareDimming::Light),
             Self::SetSoftwareDimmingMedium => Some(UiSoftwareDimming::Medium),
@@ -2723,8 +2783,12 @@ impl Default for UiAppearanceSession {
 
 impl UiAppearanceSession {
     pub const fn new() -> Self {
+        Self::with_language(UiLanguage::English)
+    }
+
+    pub const fn with_language(language: UiLanguage) -> Self {
         Self {
-            appearance: UiAppearance::new(true, false),
+            appearance: UiAppearance::new(true, false).with_language(language),
             revision: 1,
             launcher_request_id: 0,
             app_request_id: 0,
@@ -16414,7 +16478,7 @@ mod tests {
                 Err(UiAppearanceError::InvalidSoftwareDimming)
             );
         }
-        for flags in [1_u64 << 7, 1 << 63, u64::MAX] {
+        for flags in [1_u64 << 9, 1 << 63, u64::MAX] {
             assert_eq!(
                 UiAppearance::from_flags(flags),
                 Err(UiAppearanceError::UnknownFlags)
@@ -18852,7 +18916,7 @@ mod tests {
             None
         );
         assert_eq!(UiAppearanceAction::from_raw(0), None);
-        assert_eq!(UiAppearanceAction::from_raw(10), None);
+        assert_eq!(UiAppearanceAction::from_raw(14), None);
         for (raw, mode) in [
             (1, UiSystemUiMode::Locked),
             (2, UiSystemUiMode::Home),
@@ -19274,7 +19338,7 @@ mod tests {
         )
         .unwrap()
         .encode();
-        for raw in [0_u64, 10, 0x101] {
+        for raw in [0_u64, 14, 0x101] {
             let mut invalid_action = appearance;
             invalid_action[CONTROL_OFFSET_CLIENT..CONTROL_OFFSET_CLIENT + 8]
                 .copy_from_slice(&raw.to_le_bytes());
@@ -20312,7 +20376,7 @@ mod tests {
                 ))
             );
         }
-        for flags in [1_u64 << 7, 1 << 63, u64::MAX] {
+        for flags in [1_u64 << 9, 1 << 63, u64::MAX] {
             let mut invalid_flags = canonical.encode();
             invalid_flags[EVENT_OFFSET_ARGUMENT_0..EVENT_OFFSET_ARGUMENT_0 + 8]
                 .copy_from_slice(&flags.to_le_bytes());

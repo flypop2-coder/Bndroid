@@ -16,22 +16,28 @@ CERT = "e7412e1cc0ffbd21000ece5176d00837ce276e42e6b52bed99cb5e62857b77bf"
 MODULES = [("amount", "code", ""), ("bill", "code", "amount"), ("bill.config.zh", "config", "bill")]
 
 
-def plan(digest, version=2):
+def plan(digest, version=2, *, locale="zh-CN"):
+    unequal, saved, count, equal = {
+        "zh-CN": ("1 人付 ¥33.34，2 人付 ¥33.33", "已暂存", "2 人", "3 人平分，合计 ¥100.02"),
+        "en-US": ("1 × ¥33.34 + 2 × ¥33.33", "Saved", "2", "3 ways · Total ¥100.02"),
+        "ja-JP": ("1 人が ¥33.34、2 人が ¥33.33", "保存済", "2 人", "3 人で均等 · 合計 ¥100.02"),
+        "ko-KR": ("1명 ¥33.34, 2명 ¥33.33", "저장됨", "2명", "3명 균등 · 합계 ¥100.02"),
+    }[locale]
     steps = [
         ("digit1", "amount", "¥1"),
         ("digit0", "amount", "¥10"),
         ("digit0", "result", "¥50.00"),
-        ("more", "shares", "1 人付 ¥33.34，2 人付 ¥33.33"),
+        ("more", "shares", unequal),
         ("dot", "amount", "¥100."),
         ("digit0", "amount", "¥100.0"),
         ("digit2", "result", "¥33.34"),
     ]
     if version == 2:
         steps.extend([
-            ("save", "save", "已暂存"),
+            ("save", "save", saved),
             ("clear", "amount", "¥0"),
-            ("less", "count", "2 人"),
-            ("restore", "shares", "3 人平分，合计 ¥100.02"),
+            ("less", "count", count),
+            ("restore", "shares", equal),
         ])
     elif version != 1:
         raise ValueError("未知的分账演示版本。")
@@ -83,7 +89,8 @@ def verify(row, summary, text):
     marker = " buffer=0 priority=4 tag=bndroid-bill message=BILL_MODULES_OK loaders=3 isolated=1 asset=1"
     lines = [line for line in text.splitlines() if "tag=bndroid-bill message=BILL_MODULES_OK" in line]
     if (not expected_modules(row) or row["component"] != ENTRY or summary["package"]["signer_sha256"] != CERT
-            or row["flow_sha256"] != identity(plan(row["install_sha256"], row["version"])) or len(pids) != 1
+            or row["flow_sha256"] != identity(plan(row["install_sha256"], row["version"],
+                                                       locale=row.get("locale") or "zh-CN")) or len(pids) != 1
             or lines != ["ANDROID_LOG pid=" + pids[0] + marker]
             or not 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(lines[0]) < text.find("APK_FRAME seq=1 ")):
         raise ValueError("分账演示的签名、模块加载、资源或分账结果不匹配。")
@@ -105,12 +112,12 @@ def launch(root, env, capture, run):
             for path in sorted(folder.glob("*.apk")):
                 name = "base-master.apk" if path.name == "base.apk" else path.name
                 archive.write(path, "splits/" + name)
-        env = dict(env, BNDROID_ANDROID_LOCALE="zh-CN")
+        env = dict(env, BNDROID_ANDROID_LOCALE=env.get("BNDROID_ANDROID_LOCALE", "zh-CN"))
         info = inspect_apk(package_set, env)
         if (not expected_modules(info) or info["version"] != 2 or info["issues"] or info["signers"] != [CERT]
                 or info["default"] != ENTRY or info["dex"] != 3):
             raise ValueError("分账演示缺少入口、计算模块或界面资源。")
         env = dict(env, BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"])
         if capture:
-            env["BNDROID_APK_FLOW"] = json.dumps(plan(info["install_sha256"]), separators=(",", ":"))
+            env["BNDROID_APK_FLOW"] = json.dumps(plan(info["install_sha256"], locale=env["BNDROID_ANDROID_LOCALE"]), separators=(",", ":"))
         return run("bill", env, capture, package_set, ENTRY)

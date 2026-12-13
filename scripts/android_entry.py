@@ -119,7 +119,8 @@ def valid_receipt(info):
             and isinstance(info["sha256"], str) and bool(re.fullmatch("[0-9a-f]{64}", info["sha256"])))
 
 
-def notes_plan(info, wire, document_text_sha256=None):
+def notes_plan(info, wire, document_text_sha256=None, *, locale="zh-CN"):
+    saved = {"zh-CN": "已保存", "en-US": "Saved", "ja-JP": "保存済み", "ko-KR": "저장됨"}[locale]
     kind, _, value = decode(wire)
     if document_text_sha256 is None:
         if kind != "send" or len(value.encode("utf-16-le")) > 4000:
@@ -136,7 +137,7 @@ def notes_plan(info, wire, document_text_sha256=None):
         return dict(tap=button, expect=dict(id=field, sha256=expected))
 
     return dict(package=info["package"], component=info["launcher"], install_sha256=info["sha256"],
-                steps=[step("save", "state", hashlib.sha256("已保存".encode()).hexdigest()),
+                steps=[step("save", "state", hashlib.sha256(saved.encode()).hexdigest()),
                        step("clear", "body", hashlib.sha256(b"").hexdigest()), step("restore", "body", digest)])
 
 

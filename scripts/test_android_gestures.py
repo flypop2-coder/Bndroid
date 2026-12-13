@@ -63,6 +63,18 @@ class Gestures(TestCase):
             with self.assertRaises(ValueError):
                 demo.launch(name, profile="default")
 
+    def test_language_selection_reaches_guest(self):
+        with patch.object(demo.subprocess, "run") as run:
+            demo.launch("desktop", locale="ko-KR")
+            self.assertEqual(run.call_args.args[0][-2:], ["--locale", "ko-KR"])
+        with patch.object(demo.fcntl, "flock"), patch.object(demo, "environment", return_value={}), \
+                patch.object(demo, "preflight"), \
+                patch.object(demo, "run_demo") as run:
+            demo.launch("gestures", locale="ja-JP")
+            self.assertEqual(run.call_args.args[1]["BNDROID_ANDROID_LOCALE"], "ja-JP")
+        with self.assertRaises(ValueError):
+            demo.launch("desktop", locale="invalid")
+
     def test_notebook_uses_a_separate_temporary_capture(self):
         env = {}
         with patch.object(demo, "run") as run:

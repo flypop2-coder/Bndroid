@@ -54,13 +54,14 @@ class AmountCheck {
         for (char key : "00100".toCharArray()) bill.append(key);
         assert bill.share().equals("¥50.00");
         bill.change(1);
-        assert bill.breakdown().equals("1 人付 ¥33.34，2 人付 ¥33.33");
+        String equal = "%1$d 人平分，合计 %2$s", unequal = "%1$d 人付 %2$s，%3$d 人付 %4$s";
+        assert bill.breakdown("", equal, unequal).equals("1 人付 ¥33.34，2 人付 ¥33.33");
         for (char key : "..029".toCharArray()) bill.append(key);
         assert bill.input().equals("100.02") && bill.even() && bill.share().equals("¥33.34");
         Amount saved = Amount.fromDraft(bill.input(), bill.people());
         bill.erase();
         assert bill.input().equals("100.0") && !bill.even();
-        assert saved.breakdown().equals("3 人平分，合计 ¥100.02");
+        assert saved.breakdown("", equal, unequal).equals("3 人平分，合计 ¥100.02");
         assert Amount.fromDraft("0.", 99).input().equals("0.");
         assert Amount.fromDraft("999999.99", 2).share().equals("¥499999.99");
         for (String bad : new String[]{"", "-1", "1.000", "10.2a", "04", "1000000", ".1", null}) {
@@ -73,7 +74,7 @@ class AmountCheck {
         }
         bill.clear();
         for (char key : ".01".toCharArray()) bill.append(key);
-        assert bill.breakdown().equals("1 人付 ¥0.01，2 人付 ¥0.00");
+        assert bill.breakdown("", equal, unequal).equals("1 人付 ¥0.01，2 人付 ¥0.00");
         bill.change(100);
         assert bill.people() == 99;
         bill.clear();

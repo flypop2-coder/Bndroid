@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Split</string>
+    <string name="save">Save</string>
+    <string name="saving">Wait</string>
+    <string name="saved">Saved</string>
+    <string name="loaded">Ready</string>
+    <string name="restore">Load</string>
+    <string name="people_count">%1$d</string>
+    <string name="each">Each pays</string>
+    <string name="minimum">Minimum per person</string>
+    <string name="save_help">Save for this session</string>
+    <string name="load_help">Load last amount and group size</string>
+    <string name="clear">Clear</string>
+    <string name="clear_help">Clear amount</string>
+    <string name="total">Total</string>
+    <string name="party">People</string>
+    <string name="less">One fewer</string>
+    <string name="more">One more</string>
+    <string name="dot">Decimal point</string>
+    <string name="erase">Delete</string>
+    <string name="empty">Enter the total to split</string>
+    <string name="equal">%1$d ways · Total %2$s</string>
+    <string name="unequal">%1$d × %2$s + %3$d × %4$s</string>
+</resources>

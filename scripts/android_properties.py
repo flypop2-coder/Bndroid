@@ -41,10 +41,13 @@ def session_timezone(data, override=None, localtime=Path("/etc/localtime")):
     return zone
 
 
+SUPPORTED_LOCALES = ("en-US", "zh-CN", "ja-JP", "ko-KR")
+
+
 def session_locale():
     tag = os.environ.get("BNDROID_ANDROID_LOCALE", "en-US")
-    if tag not in {"en-US", "zh-CN"}:
-        raise ValueError("BNDROID_ANDROID_LOCALE must be en-US or zh-CN")
+    if tag not in SUPPORTED_LOCALES:
+        raise ValueError("BNDROID_ANDROID_LOCALE must be one of " + ", ".join(SUPPORTED_LOCALES))
     return tag
 
 

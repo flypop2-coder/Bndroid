@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">メモ</string>
+    <string name="title">メモ</string>
+    <string name="persisted">最新20件 · 正常終了時に保存</string>
+    <string name="session">最新20件 · 終了時に消去</string>
+    <string name="hint">タップで入力 · F2 ピンイン · F3 キーボード</string>
+    <string name="save">保存</string>
+    <string name="clear">クリア</string>
+    <string name="restore">読込</string>
+    <string name="count">%1$d / 2000</string>
+    <string name="empty">未保存</string>
+    <string name="imported">ファイル読込済み · 保存できます</string>
+    <string name="invalid_file">ファイルを開けません</string>
+    <string name="shared">共有テキスト · 保存できます</string>
+    <string name="saved">保存済み</string>
+    <string name="saved_notice">バージョン %1$d を保存しました</string>
+    <string name="restored">読込済み</string>
+    <string name="edited">編集中</string>
+    <string name="previous">前へ</string>
+    <string name="next">次へ</string>
+    <string name="history">履歴</string>
+    <string name="version">%1$d / %2$d</string>
+    <string name="cleared">入力欄をクリアしました</string>
+    <string name="saving">保存中…</string>
+    <string name="reading">読込中…</string>
+    <string name="error">もう一度お試しください</string>
+    <string name="back_draft">‹  下書きに戻る</string>
+    <string name="search_title">履歴検索</string>
+    <string name="search_help">選ぶと置換、戻ると下書きを保持します</string>
+    <string name="search_hint">空欄ですべて表示</string>
+    <string name="search_go">検索</string>
+    <string name="indexing">履歴を整理中…</string>
+    <string name="no_index">検索できません。下書きに戻ってください</string>
+    <string name="search_error">検索エラー。戻るか再試行してください</string>
+    <string name="indexed">履歴 %1$d 件</string>
+    <string name="letters_digits">文字か数字を入力してください</string>
+    <string name="searching">検索中…</string>
+    <string name="no_matches">一致する履歴がありません</string>
+    <string name="matches">%1$d 件 · 新しい順</string>
+    <string name="result_number">バージョン %1$d</string>
+    <string name="blank">（空白）</string>
+</resources>

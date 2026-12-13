@@ -6712,7 +6712,11 @@ fn surface_server_loop(startup: u64) -> ! {
         focus_controls: UiClientControlTracker::new(),
         wait_rotation: 0,
         #[cfg(feature = "mobile-ui-runtime")]
-        appearance: UiAppearanceSession::new(),
+        appearance: UiAppearanceSession::with_language(
+            option_env!("BNDROID_MOBILE_LOCALE")
+                .and_then(bndr_ui::UiLanguage::from_tag)
+                .unwrap_or_default(),
+        ),
         #[cfg(feature = "mobile-ui-runtime")]
         boot_notification: UiBootNotificationSession::new(),
         #[cfg(feature = "mobile-ui-runtime")]
@@ -9173,11 +9177,13 @@ fn observe_mobile_sample(
 
 #[cfg(feature = "mobile-ui-runtime")]
 fn apply_mobile_appearance(model: &mut MobileModel, appearance: UiAppearance) -> bool {
-    let changed = model.dark_theme != appearance.dark_theme()
+    let changed = model.language != appearance.language()
+        || model.dark_theme != appearance.dark_theme()
         || model.alternate_accent != appearance.alternate_accent()
         || model.software_dimming != appearance.software_dimming()
         || model.large_text != appearance.large_text()
         || model.high_contrast != appearance.high_contrast();
+    model.language = appearance.language();
     model.dark_theme = appearance.dark_theme();
     model.alternate_accent = appearance.alternate_accent();
     model.software_dimming = appearance.software_dimming();
@@ -10905,6 +10911,15 @@ fn mobile_launcher_loop(startup: u64) -> ! {
                         );
                         touch = TouchController::new();
                     }
+                    MobileAction::SetLanguage(language) => {
+                        clear_mobile_press_and_present(
+                            &mut runtime,
+                            UiClientId::Launcher,
+                            &mut model,
+                        );
+                        request_mobile_appearance(&mut runtime, language.action());
+                        touch = TouchController::new();
+                    }
                     MobileAction::ToggleHighContrast => {
                         clear_mobile_press_and_present(
                             &mut runtime,
@@ -11675,6 +11690,11 @@ fn mobile_app_loop(startup: u64) -> ! {
                             &mut runtime,
                             UiAppearanceAction::ToggleLargeText,
                         );
+                        touch = TouchController::new();
+                    }
+                    MobileAction::SetLanguage(language) => {
+                        clear_mobile_press_and_present(&mut runtime, UiClientId::App, &mut model);
+                        request_mobile_appearance(&mut runtime, language.action());
                         touch = TouchController::new();
                     }
                     MobileAction::ToggleHighContrast => {

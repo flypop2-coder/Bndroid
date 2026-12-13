@@ -25,5 +25,20 @@
     <string name="saving">正在保存…</string>
     <string name="reading">正在读回…</string>
     <string name="error">读写失败，请重试</string>
+    <string name="back_draft">‹  返回草稿</string>
+    <string name="search_title">查找版本</string>
+    <string name="search_help">选择一版替换编辑区，返回可保留草稿</string>
+    <string name="search_hint">输入关键词或留空浏览全部</string>
+    <string name="search_go">搜索</string>
+    <string name="indexing">正在整理版本…</string>
+    <string name="no_index">搜索不可用，请返回草稿</string>
+    <string name="search_error">无法检索，请返回草稿或重试</string>
+    <string name="indexed">已收录 %1$d 个版本</string>
+    <string name="letters_digits">请输入文字或数字</string>
+    <string name="searching">正在搜索…</string>
+    <string name="no_matches">没有匹配版本</string>
+    <string name="matches">找到 %1$d 版 · 最新在前</string>
+    <string name="result_number">第 %1$d 版</string>
+    <string name="blank">（空白）</string>
     <item type="id" name="search_versions"/>
 </resources>

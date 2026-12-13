@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">連絡先</string>
+    <string name="session">1 件のみ · 終了時に消去</string>
+    <string name="details">詳細  ›</string>
+    <string name="name">名前</string>
+    <string name="enter_name">名前を入力</string>
+    <string name="phone">電話</string>
+    <string name="phone_hint">電話番号</string>
+    <string name="email">メール</string>
+    <string name="email_hint">メールアドレス</string>
+    <string name="sample">例を入力</string>
+    <string name="save">保存</string>
+    <string name="star">お気に入り</string>
+    <string name="find">検索</string>
+    <string name="remove">削除</string>
+    <string name="cancel">キャンセル</string>
+    <string name="kept">削除を中止しました</string>
+    <string name="help">名前で保存済みの連絡先を検索</string>
+    <string name="change">例を変更</string>
+    <string name="update">変更を保存</string>
+    <string name="unstar">解除</string>
+    <string name="confirm">確定</string>
+    <string name="unsaved">未保存</string>
+    <string name="missing">名前を確認してください</string>
+    <string name="delete_prompt">削除しますか？</string>
+    <string name="none">連絡先なし</string>
+    <string name="deleted">削除しました</string>
+    <string name="start">下に入力するか例をお試しください</string>
+    <string name="loaded">読み込みました</string>
+    <string name="favorited">お気に入りに追加</string>
+    <string name="saved">保存済み</string>
+    <string name="failed">コピーに失敗しました</string>
+    <string name="empty">未入力</string>
+    <string name="copy">コピー</string>
+    <string name="copy_field">%1$sをコピー</string>
+    <string name="copied_phone">電話番号をコピーしました</string>
+    <string name="copied_email">メールをコピーしました</string>
+    <string name="back">‹  連絡先に戻る</string>
+    <string name="starred">★  お気に入り</string>
+    <string name="recent">最後に保存した情報</string>
+    <string name="clipboard">クリップボードは今回のみ使用可能</string>
+</resources>

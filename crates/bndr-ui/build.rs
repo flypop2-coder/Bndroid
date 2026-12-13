@@ -68,6 +68,29 @@ fn main() -> Result<(), Box<dyn Error>> {
             io::Error::new(io::ErrorKind::NotFound, "Cargo did not provide OUT_DIR")
         })?)
         .join("mobile_font_alpha4.bin");
+    println!("cargo:rerun-if-changed=assets/alpine/strings.tsv");
+    let mut rows = Vec::new();
+    for line in include_str!("assets/alpine/strings.tsv").lines() {
+        let row: [&str; 4] = line
+            .split('\t')
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("expected English, Chinese, Japanese and Korean");
+        assert!(
+            row.iter().all(|s| !s.trim().is_empty()),
+            "missing translation: {line}"
+        );
+        rows.push(row);
+    }
+    rows.sort_unstable();
+    assert!(
+        rows.windows(2).all(|pair| pair[0][0] != pair[1][0]),
+        "duplicate translation key"
+    );
+    fs::write(
+        output_path.with_file_name("languages.rs"),
+        format!("static STRINGS: &[[&str; 4]] = &{rows:?};"),
+    )?;
     fs::write(output_path, decoded)?;
     Ok(())
 }

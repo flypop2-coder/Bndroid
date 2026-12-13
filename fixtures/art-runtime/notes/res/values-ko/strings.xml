@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">메모</string>
+    <string name="title">메모</string>
+    <string name="persisted">최근 20개 · 정상 종료 시 저장</string>
+    <string name="session">최근 20개 · 종료 시 삭제</string>
+    <string name="hint">탭하여 입력 · F2 병음 · F3 키보드</string>
+    <string name="save">저장</string>
+    <string name="clear">지우기</string>
+    <string name="restore">불러오기</string>
+    <string name="count">%1$d / 2000</string>
+    <string name="empty">저장된 메모 없음</string>
+    <string name="imported">파일을 읽었어요 · 저장을 누르세요</string>
+    <string name="invalid_file">파일을 열 수 없습니다</string>
+    <string name="shared">공유된 글 · 저장을 누르세요</string>
+    <string name="saved">저장됨</string>
+    <string name="saved_notice">버전 %1$d 저장됨</string>
+    <string name="restored">불러옴</string>
+    <string name="edited">편집 중</string>
+    <string name="previous">이전</string>
+    <string name="next">다음</string>
+    <string name="history">기록</string>
+    <string name="version">%1$d / %2$d</string>
+    <string name="cleared">편집 내용 지움</string>
+    <string name="saving">저장 중…</string>
+    <string name="reading">불러오는 중…</string>
+    <string name="error">다시 시도하세요</string>
+    <string name="back_draft">‹  초안으로 돌아가기</string>
+    <string name="search_title">기록 검색</string>
+    <string name="search_help">버전을 선택하거나 뒤로 가서 초안 유지</string>
+    <string name="search_hint">빈칸으로 전체 보기</string>
+    <string name="search_go">검색</string>
+    <string name="indexing">기록 정리 중…</string>
+    <string name="no_index">검색 불가 · 초안으로 돌아가세요</string>
+    <string name="search_error">검색 실패 · 다시 시도하세요</string>
+    <string name="indexed">버전 %1$d개 등록됨</string>
+    <string name="letters_digits">글자 또는 숫자를 입력하세요</string>
+    <string name="searching">검색 중…</string>
+    <string name="no_matches">일치하는 버전 없음</string>
+    <string name="matches">%1$d개 일치 · 최신순</string>
+    <string name="result_number">버전 %1$d</string>
+    <string name="blank">(비어 있음)</string>
+</resources>

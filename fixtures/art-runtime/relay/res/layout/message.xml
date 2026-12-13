@@ -6,34 +6,34 @@
         android:text="BNDROID    /    HTTPS" android:letterSpacing="0.08" android:textStyle="bold"
         android:textSize="13sp" android:textColor="#267061" android:layout_marginTop="26dp"/>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="本地留言板" android:textSize="32sp" android:textStyle="bold"
+        android:text="@string/app_name" android:textSize="32sp" android:textStyle="bold"
         android:layout_marginTop="8dp" android:textColor="#102F2C"/>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="加密传输，留言只保留到本次演示结束。" android:textSize="15sp"
+        android:text="@string/explain" android:textSize="15sp"
         android:layout_marginTop="8dp" android:textColor="#47615C"/>
     <EditText android:id="@+id/draft" android:layout_width="match_parent" android:layout_height="84dp"
         android:layout_marginTop="26dp" android:background="#FFFFFF" android:padding="14dp"
-        android:text="你好，Bndroid" android:hint="输入一条留言" android:textColor="#132E26"
+        android:text="你好，Bndroid" android:hint="@string/hint" android:textColor="#132E26"
         android:inputType="textMultiLine|textNoSuggestions" android:gravity="top|start"
         android:maxLength="120" android:textSize="17sp"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="60dp"
         android:layout_marginTop="12dp" android:orientation="horizontal">
         <Button android:id="@+id/send" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:backgroundTint="#105D4B" android:textColor="#FFFFFF"
-            android:textSize="17sp" android:text="发送"/>
+            android:textSize="17sp" android:text="@string/send"/>
         <Button android:id="@+id/fetch" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:layout_marginStart="10dp"
-            android:backgroundTint="#D1E8DE" android:textColor="#16463C" android:textSize="17sp" android:text="读回"/>
+            android:backgroundTint="#D1E8DE" android:textColor="#16463C" android:textSize="17sp" android:text="@string/fetch"/>
     </LinearLayout>
     <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="等待发送" android:textSize="15sp" android:layout_marginTop="16dp" android:textColor="#205E54"/>
+        android:text="@string/waiting" android:textSize="15sp" android:layout_marginTop="16dp" android:textColor="#205E54"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:layout_marginTop="26dp" android:padding="20dp" android:background="#173D34">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="服务器上的最新留言" android:textSize="14sp" android:textColor="#B0DBBD"/>
+            android:text="@string/latest" android:textSize="14sp" android:textColor="#B0DBBD"/>
         <TextView android:id="@+id/latest" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="10dp" android:maxLines="7" android:ellipsize="end" android:textSize="20sp"
-            android:text="点击「读回」查看" android:textColor="#FFFFFF"/>
+            android:text="@string/tap" android:textColor="#FFFFFF"/>
         <TextView android:id="@+id/receipt" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="12dp" android:textSize="14sp" android:textColor="#B0DBBD"/>
     </LinearLayout>

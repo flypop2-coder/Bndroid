@@ -62,7 +62,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private final Runnable overview = this::overviewTick;
     private String entryDigest;
     private final PanelHost panels = new PanelHost();
-    private final Keyboard keyboard = new Keyboard();
+    private Keyboard keyboard;
     private final ToastOverlay toasts = new ToastOverlay();
     private final Runnable frame = this::tick;
 
@@ -70,7 +70,9 @@ public final class Preview extends Instrumentation implements Application.Activi
         super.onCreate(options);
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         grant = options.getBinder("surface");
-        if (options.getBoolean("gestures")) shell = new PhoneShell();
+        PreviewLanguage language = new PreviewLanguage(options.getString("locale", "en-US"));
+        keyboard = new Keyboard(language);
+        if (options.getBoolean("gestures")) shell = new PhoneShell(language);
         entryDigest = options.getString("entryDigest");
         LocalSearch.install(getTargetContext().getPackageName());
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));

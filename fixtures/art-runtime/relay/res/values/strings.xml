@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">本地留言板</string>
+    <string name="explain">加密传输，留言只保留到本次演示结束。</string>
+    <string name="hint">输入一条留言</string>
+    <string name="send">发送</string>
+    <string name="fetch">读回</string>
+    <string name="waiting">等待发送</string>
+    <string name="latest">服务器上的最新留言</string>
+    <string name="tap">点击「读回」查看</string>
+    <string name="empty">请先输入留言</string>
+    <string name="loading">正在读回…</string>
+    <string name="sending">正在发送…</string>
+    <string name="traffic">本次应用流量    发送 %1$d B    接收 %2$d B\n本机网络已连接    ·    系统证书 %3$d 张</string>
+    <string name="receipt">"回执  %1$s"</string>
+    <string name="received">已从服务器读回</string>
+    <string name="sent">已发送到本机服务</string>
+    <string name="failed">连接失败，请检查本机服务后重试</string>
+</resources>

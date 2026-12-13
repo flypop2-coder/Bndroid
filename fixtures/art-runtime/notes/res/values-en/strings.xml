@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Notes</string>
+    <string name="title">Notes</string>
+    <string name="persisted">Last 20 versions · Saved on normal exit</string>
+    <string name="session">Last 20 versions · Cleared on exit</string>
+    <string name="hint">Tap to type · F2 Pinyin · F3 Keyboard</string>
+    <string name="save">Save</string>
+    <string name="clear">Clear</string>
+    <string name="restore">Load</string>
+    <string name="count">%1$d / 2000</string>
+    <string name="empty">Not saved yet</string>
+    <string name="imported">File loaded · Tap Save to keep</string>
+    <string name="invalid_file">Cannot open this file</string>
+    <string name="shared">Shared text · Tap Save to keep</string>
+    <string name="saved">Saved</string>
+    <string name="saved_notice">Version %1$d saved</string>
+    <string name="restored">Loaded</string>
+    <string name="edited">Editing</string>
+    <string name="previous">Prev</string>
+    <string name="next">Next</string>
+    <string name="history">History</string>
+    <string name="version">%1$d of %2$d</string>
+    <string name="cleared">Editor cleared</string>
+    <string name="saving">Saving…</string>
+    <string name="reading">Loading…</string>
+    <string name="error">Try again</string>
+    <string name="back_draft">‹  Back to draft</string>
+    <string name="search_title">History</string>
+    <string name="search_help">Pick a version or go back to keep your draft</string>
+    <string name="search_hint">Keyword or blank for all</string>
+    <string name="search_go">Find</string>
+    <string name="indexing">Indexing…</string>
+    <string name="no_index">Search unavailable. Go back to your draft.</string>
+    <string name="search_error">Search failed. Try again or go back.</string>
+    <string name="indexed">Versions indexed · %1$d</string>
+    <string name="letters_digits">Enter letters or numbers</string>
+    <string name="searching">Searching…</string>
+    <string name="no_matches">No matching versions</string>
+    <string name="matches">Matches · %1$d · Newest first</string>
+    <string name="result_number">Version %1$d</string>
+    <string name="blank">(Blank)</string>
+</resources>

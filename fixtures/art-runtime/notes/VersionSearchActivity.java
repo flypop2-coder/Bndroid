@@ -77,16 +77,16 @@ public final class VersionSearchActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(22), dp(17), dp(22), dp(12));
         page.setBackgroundColor(0xfff5f1e8);
-        text(page, "‹  返回草稿", 45, 16, GREEN).setOnClickListener(v -> finish());
-        text(page, "查找版本", 52, 30, INK).setTypeface(Typeface.DEFAULT_BOLD);
-        text(page, "选择一版替换编辑区，返回可保留草稿", 34, 14, MUTED);
+        text(page, getString(R.string.back_draft), 45, 16, GREEN).setOnClickListener(v -> finish());
+        text(page, getString(R.string.search_title), 52, 30, INK).setTypeface(Typeface.DEFAULT_BOLD);
+        text(page, getString(R.string.search_help), 34, 14, MUTED);
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         page.addView(controls, new LinearLayout.LayoutParams(MATCH_PARENT, dp(74)));
         query = new EditText(this);
         query.setSingleLine(true);
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        query.setHint("输入关键词或留空浏览全部");
+        query.setHint(getString(R.string.search_hint));
         query.setTextSize(15);
         query.setTextColor(INK);
         query.setHintTextColor(MUTED);
@@ -95,7 +95,7 @@ public final class VersionSearchActivity extends Activity {
         query.setPadding(dp(14), 0, dp(10), 0);
         query.setShowSoftInputOnFocus(false);
         controls.addView(query, new LinearLayout.LayoutParams(0, dp(50), 1));
-        find = text(controls, "搜索", 50, 16, 0xffffffff);
+        find = text(controls, getString(R.string.search_go), 50, 16, 0xffffffff);
         find.setGravity(Gravity.CENTER);
         find.setId(R.id.search_versions);
         find.setBackground(box(GREEN));
@@ -107,7 +107,7 @@ public final class VersionSearchActivity extends Activity {
             if (event == null || event.getAction() == android.view.KeyEvent.ACTION_UP) search();
             return true;
         });
-        status = text(page, "正在整理版本…", 38, 14, GREEN);
+        status = text(page, getString(R.string.indexing), 38, 14, GREEN);
         scroll = new ScrollView(this);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -133,7 +133,7 @@ public final class VersionSearchActivity extends Activity {
             pages = null;
         }
         if (BuildConfig.CAPTURE) Log.e(TAG, "NOTE_SEARCH_FAILED stage=" + stage);
-        status.setText(stage.equals("index") ? "搜索不可用，请返回草稿" : "无法检索，请返回草稿或重试");
+        status.setText(stage.equals("index") ? getString(R.string.no_index) : getString(R.string.search_error));
         enable(session != null && !stage.equals("index"));
     }
 
@@ -189,7 +189,7 @@ public final class VersionSearchActivity extends Activity {
                             fail("index");
                             return;
                         }
-                        status.setText("已收录 " + versions.size() + " 个版本");
+                        status.setText(getString(R.string.indexed, versions.size()));
                         enable(true);
                         if (BuildConfig.CAPTURE) Log.i(TAG, "NOTE_INDEXED versions=" + versions.size());
                     }
@@ -209,14 +209,14 @@ public final class VersionSearchActivity extends Activity {
             return;
         }
         if (terms.isEmpty() && !query.getText().toString().trim().isEmpty()) {
-            status.setText("请输入文字或数字");
+            status.setText(getString(R.string.letters_digits));
             return;
         }
         enable(false);
         list.removeAllViews();
         matches.clear();
         pageCount = 0;
-        status.setText("正在搜索…");
+        status.setText(getString(R.string.searching));
         SearchSpec spec = new SearchSpec.Builder().addFilterNamespaces(SPACE).addFilterSchemas(TYPE)
                 .setTermMatch(SearchSpec.TERM_MATCH_PREFIX)
                 .setRankingStrategy(SearchSpec.RANKING_STRATEGY_DOCUMENT_SCORE)
@@ -243,7 +243,7 @@ public final class VersionSearchActivity extends Activity {
             pages = null;
             for (GenericDocument hit : matches) render(hit);
             scroll.scrollTo(0, 0);
-            status.setText(matches.isEmpty() ? "没有匹配版本" : "找到 " + matches.size() + " 版 · 最新在前");
+            status.setText(matches.isEmpty() ? getString(R.string.no_matches) : getString(R.string.matches, matches.size()));
             enable(true);
             if (BuildConfig.CAPTURE)
                 Log.i(TAG, "NOTE_RESULTS matches=" + matches.size() + " pages=" + pageCount);
@@ -259,9 +259,9 @@ public final class VersionSearchActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, dp(111));
         params.bottomMargin = dp(10);
         list.addView(row, params);
-        text(row, "第 " + number + " 版", 29, 14, GREEN).setTypeface(Typeface.DEFAULT_BOLD);
+        text(row, getString(R.string.result_number, number), 29, 14, GREEN).setTypeface(Typeface.DEFAULT_BOLD);
         String body = hit.getPropertyString(BODY);
-        TextView preview = text(row, TextUtils.isEmpty(body) ? "（空白）" : body, 56, 17, INK);
+        TextView preview = text(row, TextUtils.isEmpty(body) ? getString(R.string.blank) : body, 56, 17, INK);
         preview.setMaxLines(2);
         preview.setEllipsize(TextUtils.TruncateAt.END);
         row.setOnClickListener(v -> choose(hit));

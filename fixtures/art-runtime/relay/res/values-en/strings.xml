@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Local board</string>
+    <string name="explain">Encrypted · Cleared on exit</string>
+    <string name="hint">Enter a message</string>
+    <string name="send">Send</string>
+    <string name="fetch">Fetch</string>
+    <string name="waiting">Ready to send</string>
+    <string name="latest">Latest message on the server</string>
+    <string name="tap">Tap Fetch to view</string>
+    <string name="empty">Write a message first</string>
+    <string name="loading">Fetching…</string>
+    <string name="sending">Sending…</string>
+    <string name="traffic">Sent %1$d B · Received %2$d B\nConnected · %3$d system certificates</string>
+    <string name="receipt">"Receipt  %1$s"</string>
+    <string name="received">Received from server</string>
+    <string name="sent">Sent to local server</string>
+    <string name="failed">Connection failed. Check the local server.</string>
+</resources>

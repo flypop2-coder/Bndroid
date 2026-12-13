@@ -9,9 +9,10 @@ export CARGO_NET_OFFLINE=true
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/run-mobile-ui.sh [--tour] [--headless] [--skip-build]
+Usage: ./scripts/run-mobile-ui.sh [--locale TAG] [--tour] [--headless] [--skip-build]
 
 Launch the interactive 720x1600 phone demo using a temporary disk overlay.
+  --locale TAG  Use en-US (default), zh-CN, ja-JP or ko-KR.
   --tour        Walk through Home, Calculator, Settings and AndroidBox;
                 retain screenshots and leave the window open at Home.
   --headless    Run the tour without a window, then exit (for smoke checks).
@@ -29,6 +30,10 @@ DEMO_ARGS=()
 HEADLESS=0
 while (($#)); do
   case "$1" in
+    --locale)
+      [[ $# -ge 2 ]] || { usage >&2; exit 2; }
+      export BNDROID_MOBILE_LOCALE="$2"
+      shift ;;
     --tour) DEMO_ARGS+=(--tour) ;;
     --headless) HEADLESS=1; DEMO_ARGS+=(--headless --tour) ;;
     --skip-build) export BNDROID_SKIP_BUILD=1 ;;
@@ -37,6 +42,12 @@ while (($#)); do
   esac
   shift
 done
+
+export BNDROID_MOBILE_LOCALE="${BNDROID_MOBILE_LOCALE-en-US}"
+case "$BNDROID_MOBILE_LOCALE" in
+  en-US|zh-CN|ja-JP|ko-KR) ;;
+  *) echo "Unsupported locale: $BNDROID_MOBILE_LOCALE" >&2; exit 2 ;;
+esac
 
 for tool in qemu-system-aarch64 python3 mktemp mkdir; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -62,6 +73,9 @@ esac
 # Keep the timer-specific images separate, including on --skip-build.
 
 TARGET_ROOT="${BNDROID_MOBILE_TARGET_DIR:-$WORKSPACE_ROOT/target/mobile-ui-demo-build-$ACCEL}"
+if [[ "$BNDROID_MOBILE_LOCALE" != en-US ]]; then
+  TARGET_ROOT="$TARGET_ROOT-$BNDROID_MOBILE_LOCALE"
+fi
 KERNEL_IMAGE="$TARGET_ROOT/aarch64-unknown-none/release/bndroid-kernel.img"
 STORAGE_IMAGE="$TARGET_ROOT/bndroid-storage-m25.raw"
 if [[ "$HEADLESS" == 1 ]]; then

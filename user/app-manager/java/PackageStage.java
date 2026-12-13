@@ -412,6 +412,7 @@ public final class PackageStage {
             }
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
             if (preview != null) {
+                preview.putString("locale", sessionLocale.toLanguageTag());
                 preview.putBoolean("gestures", "window".equals(spec.getProperty("screen"))
                         || "1".equals(spec.getProperty("gestures")));
             }
@@ -529,7 +530,8 @@ public final class PackageStage {
             }
             String flags = verifyFlags(spec);
             sessionLocale = Locale.forLanguageTag(spec.getProperty("locale"));
-            require(sessionLocale.equals(Locale.US) || sessionLocale.equals(Locale.SIMPLIFIED_CHINESE),
+            require(sessionLocale.equals(Locale.US) || sessionLocale.equals(Locale.SIMPLIFIED_CHINESE)
+                    || sessionLocale.equals(Locale.JAPAN) || sessionLocale.equals(Locale.KOREA),
                     "Unsupported session locale");
             String zone = java.util.TimeZone.getDefault().getID();
             require(zone.equals(spec.getProperty("timezone")), "Android time zone mismatch " + zone);

@@ -19,7 +19,11 @@ import android.widget.TextView;
 /** The touch and physical keyboards share one focused Android editor. */
 final class Keyboard {
     private final PinyinBar pinyin = new PinyinBar();
-    private final TouchKeyboard keys = new TouchKeyboard();
+    private final TouchKeyboard keys;
+
+    Keyboard(PreviewLanguage language) {
+        keys = new TouchKeyboard(language);
+    }
     private final Rect field = new Rect();
     private int downX, downY;
     private boolean tap;

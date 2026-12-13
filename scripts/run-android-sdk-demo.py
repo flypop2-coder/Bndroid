@@ -86,7 +86,7 @@ def main():
         if args.capture and args.app == "paint":
             env["BNDROID_APK_SDK_PAINT"] = "1"
         if args.app == "contacts":
-            env["BNDROID_ANDROID_LOCALE"] = "zh-CN"
+            env.setdefault("BNDROID_ANDROID_LOCALE", "zh-CN")
             env["BNDROID_APK_TEMPORARY_CONTACTS"] = "1"
             if args.contact_card:
                 from android_vcard import SAMPLE, load

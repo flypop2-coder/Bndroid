@@ -100,11 +100,13 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(False)
 
 
-def plan(digest, token):
+def plan(digest, token, *, locale="zh-CN"):
+    prefix = {"zh-CN": "回执", "en-US": "Receipt", "ja-JP": "受領番号", "ko-KR": "수신 확인"}[locale]
+
     def step(button, field, text):
         return dict(tap=button, expect=dict(id=field, sha256=hashlib.sha256(text.encode()).hexdigest()))
     return dict(package=PACKAGE, component=ENTRY, install_sha256=digest, steps=[
-        step("send", "receipt", "回执  " + token), step("fetch", "latest", EXAMPLE)])
+        step("send", "receipt", prefix + "  " + token), step("fetch", "latest", EXAMPLE)])
 
 
 def capture(row, summary):
@@ -120,7 +122,7 @@ def verify(row, summary, evidence, log):
     token = evidence["receipt"]
     tcp = row["tcp"]
     policy = routes(tcp["policy"])[0]
-    expected = plan(row["install_sha256"], token)
+    expected = plan(row["install_sha256"], token, locale=row.get("locale") or "zh-CN")
     pid, = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
                       r"message=Calling main entry android\.app\.ActivityThread *$", log, re.M)
     records = re.findall(rf"^ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-relay message=(.*)$", log, re.M)
@@ -220,13 +222,13 @@ def launch(root, env, capture, run):
             raise ValueError("留言板安装包未通过核对。")
         messages = Messages()
         with Board(Path(work), NAME, messages) as server, Board(Path(work), READER, messages) as reader:
-            env = dict(env, BNDROID_ANDROID_LOCALE="zh-CN", BNDROID_APK_SHA256=info["apk_sha256"],
+            env = dict(env, BNDROID_ANDROID_LOCALE=env.get("BNDROID_ANDROID_LOCALE", "zh-CN"), BNDROID_APK_SHA256=info["apk_sha256"],
                        BNDROID_APK_SET_SHA256=info["install_sha256"],
                        BNDROID_APK_TCP=f"{NAME}:443=127.0.0.1:{server.server_port},"
                                         f"{READER}:443=127.0.0.1:{reader.server_port}")
             env.pop("BNDROID_APK_STATIC_LAUNCH", None)
             if capture:
-                flow = plan(info["install_sha256"], messages.next_token)
+                flow = plan(info["install_sha256"], messages.next_token, locale=env["BNDROID_ANDROID_LOCALE"])
                 env["BNDROID_APK_FLOW"] = json.dumps(flow, separators=(",", ":"))
             threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in (server, reader)]
             for thread in threads:

@@ -8,3 +8,7 @@ license text.
 
 The Bndroid preview contains Mandarin reading data generated using ICU 78.3
 (Han-Latin). Copyright © 2016-2025 Unicode, Inc. See LICENSES/Unicode-3.0.txt.
+
+Bndroid CJK raster data is derived from Noto Sans CJK. Copyright (c) 2014-2021
+Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. Licensed
+under the SIL Open Font License, Version 1.1. See LICENSES/OFL-1.1-Bndroid-CJK.txt.

@@ -144,8 +144,8 @@ public final class CardActivity extends Activity {
         page.setBackgroundColor(0xfff1f5fa);
         page.setFocusableInTouchMode(true);
         page.requestFocus();
-        text(page, "临时名片", INK, 32, 55, true);
-        text(page, "仅保留一张名片，退出后清除", GRAY, 14, 30, false);
+        text(page, getString(R.string.app_name), INK, 32, 55, true);
+        text(page, getString(R.string.session), GRAY, 14, 30, false);
         LinearLayout card = row(page, 110);
         card.setPadding(dp(16), 0, dp(16), 0);
         card.setBackground(box(INK, 20));
@@ -165,36 +165,36 @@ public final class CardActivity extends Activity {
         status.setId(R.id.status);
         details = new TextView(this);
         details.setId(R.id.details);
-        details.setText("详情  ›");
+        details.setText(getString(R.string.details));
         details.setTextColor(0xffd4eaff);
         details.setGravity(Gravity.CENTER);
         details.setTextSize(16);
         details.setOnClickListener(v -> openDetails());
         card.addView(details, new LinearLayout.LayoutParams(dp(62), dp(52)));
-        text(page, "姓名", GRAY, 14, 37, true);
-        fields[0] = input(page, R.id.editor, "请填写姓名", InputType.TYPE_CLASS_TEXT);
-        text(page, "电话", GRAY, 14, 37, true);
-        fields[1] = input(page, R.id.phone, "电话号码", InputType.TYPE_CLASS_PHONE);
-        text(page, "邮箱", GRAY, 14, 37, true);
-        fields[2] = input(page, R.id.email, "电子邮箱", InputType.TYPE_CLASS_TEXT
+        text(page, getString(R.string.name), GRAY, 14, 37, true);
+        fields[0] = input(page, R.id.editor, getString(R.string.enter_name), InputType.TYPE_CLASS_TEXT);
+        text(page, getString(R.string.phone), GRAY, 14, 37, true);
+        fields[1] = input(page, R.id.phone, getString(R.string.phone_hint), InputType.TYPE_CLASS_PHONE);
+        text(page, getString(R.string.email), GRAY, 14, 37, true);
+        fields[2] = input(page, R.id.email, getString(R.string.email_hint), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         LinearLayout actions = row(page, 72);
-        sample = button(actions, R.id.rename, "填入示例", BLUE, PALE, this::sample);
+        sample = button(actions, R.id.rename, getString(R.string.sample), BLUE, PALE, this::sample);
         gap(actions);
-        save = button(actions, R.id.add, "保存名片", WHITE, BLUE, this::save);
+        save = button(actions, R.id.add, getString(R.string.save), WHITE, BLUE, this::save);
         LinearLayout tools = row(page, 55);
-        mark = button(tools, R.id.star, "收藏", BLUE, WHITE, this::star);
+        mark = button(tools, R.id.star, getString(R.string.star), BLUE, WHITE, this::star);
         gap(tools);
-        find = button(tools, R.id.find, "查询", BLUE, WHITE, this::lookup);
+        find = button(tools, R.id.find, getString(R.string.find), BLUE, WHITE, this::lookup);
         gap(tools);
-        remove = button(tools, R.id.remove, "删除", RED, 0xffffe9eb, this::remove);
+        remove = button(tools, R.id.remove, getString(R.string.remove), RED, 0xffffe9eb, this::remove);
         LinearLayout guard = row(page, 57);
-        cancel = button(guard, R.id.cancel, "取消删除", GRAY, WHITE, () -> {
+        cancel = button(guard, R.id.cancel, getString(R.string.cancel), GRAY, WHITE, () -> {
             confirming = false;
-            status.setText("已保留名片");
+            status.setText(getString(R.string.kept));
             controls();
         });
-        text(page, "查询会按上方姓名读回已保存的信息", GRAY, 13, 32, false);
+        text(page, getString(R.string.help), GRAY, 13, 32, false);
         setContentView(page);
     }
 
@@ -207,10 +207,10 @@ public final class CardActivity extends Activity {
             action.setEnabled(allowed);
             action.setAlpha(allowed ? 1 : 0.4f);
         }
-        sample.setText(contact == 0 ? "填入示例" : "修改示例");
-        save.setText(contact == 0 ? "保存名片" : "保存修改");
-        mark.setText(favorite ? "取消收藏" : "收藏");
-        remove.setText(confirming ? "确认" : "删除");
+        sample.setText(contact == 0 ? getString(R.string.sample) : getString(R.string.change));
+        save.setText(contact == 0 ? getString(R.string.save) : getString(R.string.update));
+        mark.setText(favorite ? getString(R.string.unstar) : getString(R.string.star));
+        remove.setText(confirming ? getString(R.string.confirm) : getString(R.string.remove));
         cancel.setVisibility(confirming ? View.VISIBLE : View.INVISIBLE);
         details.setVisibility(contact == 0 ? View.GONE : View.VISIBLE);
         details.setEnabled(active && !confirming);
@@ -234,7 +234,7 @@ public final class CardActivity extends Activity {
             if ("+1 202 555 0142".contentEquals(fields[1].getText()))
                 fields[1].setText("+1 (202) 555-0117");
         }
-        status.setText("尚未保存");
+        status.setText(getString(R.string.unsaved));
     }
 
     private void verifyProfile() throws Exception {
@@ -314,7 +314,7 @@ public final class CardActivity extends Activity {
     private void save() {
         String name = fields[0].getText().toString().trim();
         if (name.isEmpty()) {
-            status.setText("请填写姓名");
+            status.setText(getString(R.string.enter_name));
             return;
         }
         ArrayList<ContentProviderOperation> rows = new ArrayList<>();
@@ -347,7 +347,7 @@ public final class CardActivity extends Activity {
         Uri uri = Uri.withAppendedPath(Contacts.CONTENT_FILTER_URI, Uri.encode(needle));
         try (Cursor match = getContentResolver().query(uri, new String[]{Contacts._ID}, null, null, null)) {
             if (match == null || !match.moveToFirst() || match.getLong(0) != contact) {
-                status.setText("未找到，请核对姓名");
+                status.setText(getString(R.string.missing));
                 return;
             }
         }
@@ -367,7 +367,7 @@ public final class CardActivity extends Activity {
     private void remove() {
         if (!confirming) {
             confirming = true;
-            status.setText("要删除这张名片吗？");
+            status.setText(getString(R.string.delete_prompt));
             controls();
             return;
         }
@@ -411,8 +411,8 @@ public final class CardActivity extends Activity {
                 contact = 0;
                 favorite = false;
                 avatar.setText("＋");
-                person.setText("还没有名片");
-                status.setText(event.equals("delete") ? "已删除" : "填写下方信息或试用示例");
+                person.setText(getString(R.string.none));
+                status.setText(event.equals("delete") ? getString(R.string.deleted) : getString(R.string.start));
                 for (EditText field : fields) field.setText("");
                 return;
             }
@@ -444,7 +444,7 @@ public final class CardActivity extends Activity {
             savedNumber = number;
             avatar.setText(name.substring(0, name.offsetByCodePoints(0, 1)));
             person.setText(name);
-            status.setText(event.equals("find") ? "已读回名片" : favorite ? "已收藏" : "已保存");
+            status.setText(event.equals("find") ? getString(R.string.loaded) : favorite ? getString(R.string.favorited) : getString(R.string.saved));
         }
     }
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bndroid Counter</string>
+    <string name="label">카운터</string>
+    <string name="increment">1 더하기</string>
+    <string name="reset">초기화</string>
+    <string name="value">%1$d</string>
+    <string name="details">상세 보기</string>
+    <string name="heading">현재 값</string>
+    <string name="tip">돌아가서 계속 세기</string>
+    <string name="apply">1 더하고 돌아가기</string>
+    <string name="apply_step">%1$d 더하고 돌아가기</string>
+    <string name="steps">증가량</string>
+    <string name="choose">얼마나 더할까요?</string>
+    <string name="preview">%1$d 더하면 %2$d</string>
+    <string name="large_steps">20, 50, 100으로 전환</string>
+    <string name="small_steps">1, 5, 10으로 전환</string>
+    <string name="cancel_step">취소</string>
+    <string name="back">카운터로 돌아가기</string>
+    <string name="reset_prompt">%1$d을(를) 초기화할까요?</string>
+    <string name="reset_tip">되돌릴 수 없습니다</string>
+    <string name="keep_count">유지</string>
+    <string name="confirm_reset">초기화</string>
+</resources>

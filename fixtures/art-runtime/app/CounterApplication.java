@@ -312,10 +312,11 @@ public final class CounterApplication extends Application {
                     | PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNATURES
                     | PackageManager.GET_SIGNING_CERTIFICATES);
             ApplicationInfo info = pkg.applicationInfo;
-            boolean englishSplit = BuildConfig.SPLIT && "en".equals(
-                    getResources().getConfiguration().getLocales().get(0).getLanguage());
+            String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+            String expectedLabel = "en".equals(language) ? "Counter" : "ja".equals(language)
+                    ? "カウンター" : "ko".equals(language) ? "카운터" : "计数器";
             if (!getString(R.string.app_name).equals("Bndroid Counter")
-                    || !getString(R.string.label).equals(englishSplit ? "Counter" : "计数器")
+                    || !getString(R.string.label).equals(expectedLabel)
                     || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != BuildConfig.VERSION_CODE
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
@@ -338,7 +339,7 @@ public final class CounterApplication extends Application {
                 if (!Arrays.equals(pkg.splitNames, names) || !Arrays.equals(info.splitNames, names)
                         || info.splitSourceDirs.length != names.length
                         || !Arrays.equals(info.splitSourceDirs, info.splitPublicSourceDirs)
-                        || !getString(R.string.increment).equals("Add one"))
+                        || !getString(R.string.density_probe).equals("xhdpi"))
                     throw new IllegalStateException("Missing installed configurations");
                 android.content.res.Configuration en = new android.content.res.Configuration();
                 en.setLocale(Locale.US);

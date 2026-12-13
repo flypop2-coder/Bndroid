@@ -27,12 +27,27 @@ DETAILS = (
 )
 
 
-def plan(digest, version=1):
+def plan(digest, version=1, *, locale="zh-CN"):
+
+    def expected(value):
+        if locale == "zh-CN" or value in ("林夏", "林小夏"):
+            return value
+        labels = {
+            "已收藏": ("Favorited", "お気に入りに追加", "즐겨찾기에 추가됨"),
+            "已读回名片": ("Contact loaded", "読み込みました", "연락처 불러옴"),
+            "要删除这张名片吗？": ("Delete this contact?", "削除しますか？", "삭제할까요?"),
+            "已保留名片": ("Contact kept", "削除を中止しました", "연락처 유지됨"),
+            "已删除": ("Deleted", "削除しました", "삭제됨"),
+            "已复制电话": ("Phone copied", "電話番号をコピーしました", "전화번호 복사됨"),
+            "已复制邮箱": ("Email copied", "メールをコピーしました", "이메일 복사됨"),
+        }
+        return labels[value][("en-US", "ja-JP", "ko-KR").index(locale)]
+
     if version not in (1, 2, 3):
         raise ValueError("不支持的临时名片版本。")
     steps = STEPS if version == 1 else STEPS[:6] + DETAILS + STEPS[6:]
     data = dict(package=PACKAGE, component=ENTRY, install_sha256=digest,
-                steps=[dict(tap=tap, expect=dict(id=field, sha256=hashlib.sha256(value.encode()).hexdigest()))
+                steps=[dict(tap=tap, expect=dict(id=field, sha256=hashlib.sha256(expected(value).encode()).hexdigest()))
                        for tap, field, value in steps])
     validate(data)
     return data
@@ -104,7 +119,8 @@ def proof(text, pid, version=1):
 def demo_capture(row, summary):
     return (row["package"] == PACKAGE and row["component"] == ENTRY and row["version"] in (1, 2, 3)
             and summary["package"].get("signer_sha256") == CERT and "flow" in row["checks"]
-            and row.get("flow_sha256") == identity(plan(row["install_sha256"], row["version"])))
+            and row.get("flow_sha256") == identity(plan(row["install_sha256"], row["version"],
+                                                       locale=row.get("locale") or "zh-CN")))
 
 
 def verify(row, summary, text):
@@ -129,12 +145,13 @@ def launch(root, env, capture, run):
         subprocess.run(["bash", build, "--address"], check=True, timeout=120,
                        env=dict(env, BNDROID_ART_PROBE_DIR=work))
         source = Path(work) / "address.apk"
-        env = dict(env, BNDROID_ANDROID_LOCALE="zh-CN", BNDROID_APK_TEMPORARY_CONTACTS="1")
+        env = dict(env, BNDROID_ANDROID_LOCALE=env.get("BNDROID_ANDROID_LOCALE", "zh-CN"), BNDROID_APK_TEMPORARY_CONTACTS="1")
         info = inspect_apk(source, env)
         if (info["package"] != PACKAGE or info["version"] != 3 or info["issues"]
                 or info["default"] != ENTRY or info["signers"] != [CERT]):
             raise ValueError("临时名片安装包不符合要求。")
         env.update(BNDROID_APK_SHA256=info["apk_sha256"], BNDROID_APK_SET_SHA256=info["install_sha256"])
         if capture:
-            env["BNDROID_APK_FLOW"] = json.dumps(plan(info["install_sha256"], info["version"]), separators=(",", ":"))
+            env["BNDROID_APK_FLOW"] = json.dumps(plan(info["install_sha256"], info["version"],
+                                                      locale=env["BNDROID_ANDROID_LOCALE"]), separators=(",", ":"))
         return run("address", env, capture, source, ENTRY)

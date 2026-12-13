@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">伝言板</string>
+    <string name="explain">暗号化して送信 · 終了時に消去</string>
+    <string name="hint">メッセージを入力</string>
+    <string name="send">送信</string>
+    <string name="fetch">受信</string>
+    <string name="waiting">送信待ち</string>
+    <string name="latest">サーバー上の最新メッセージ</string>
+    <string name="tap">受信をタップ</string>
+    <string name="empty">メッセージが必要です</string>
+    <string name="loading">受信中…</string>
+    <string name="sending">送信中…</string>
+    <string name="traffic">送信 %1$d B · 受信 %2$d B\n接続済み · システム証明書 %3$d 件</string>
+    <string name="receipt">"受領番号  %1$s"</string>
+    <string name="received">受信しました</string>
+    <string name="sent">ローカルに送信済み</string>
+    <string name="failed">接続エラー。サーバーを確認してください</string>
+</resources>

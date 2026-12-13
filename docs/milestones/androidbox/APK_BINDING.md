@@ -36,7 +36,7 @@ network endpoint is added.
 
 With no supplied APK, the script compiles the small [Counter app](../../../fixtures/art-runtime/app)
 and signs it with the repository's test-only key. The app uses public SDK
-APIs. Its Application callback checks a Chinese resource, installed package
+APIs. Its Application callback checks a localized resource, installed package
 and launcher information, UID, APK code path, class loader and main Looper.
 The optional preview also runs the launcher Activity and its controls.
 
@@ -184,7 +184,7 @@ BNDROID_ART_PROBE_DIR="$work" bash fixtures/art-runtime/build-app.sh --split-cou
 ```
 
 The base contains DEX and fallback strings. Two AAPT2 resource packages
-supply the English title and the xhdpi button label. A fourth package
+supply the English title and an xhdpi density marker. A fourth package
 supplies `libcounter.so`. The fixture checks these resources, package
 metadata and its JNI function during startup. A successful run writes
 `COUNTER_SPLIT_OK` to the session log. As with other local APKs, capture
@@ -204,7 +204,7 @@ Use the same locale for inspection, execution and any package-bound flow.
 ```
 
 The default is `en-US` unless `BNDROID_ANDROID_LOCALE` is set.
-An explicit `--locale` wins. Inspection shows the variant number,
+An explicit `--locale` wins. Supported tags are `en-US`, `zh-CN`, `ja-JP` and `ko-KR`. Inspection shows the variant number,
 selected and skipped counts and the selected installation digest.
 The selector decodes a bounded subset of bundletool 1.18.1's
 `BuildApksResult`. It compares SDK minima and alternatives, matches
@@ -815,7 +815,7 @@ duplicates and waits for the complete list before finishing the bind.
 Provider handles stay in the app. Its own ContentResolver handles queries
 locally. There is no cross-app endpoint discovery or permission delegation.
 The Counter's provider reads a resource ID from manifest metadata. Its
-Application queries a MatrixCursor for the Chinese label and owner PID.
+Application queries a MatrixCursor for the localized label and owner PID.
 
 ### Observing content changes
 

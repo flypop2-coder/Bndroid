@@ -100,6 +100,7 @@ pub fn clip_damage_plan(
 fn region_canvas(
     pixels: &mut [u32],
     region: DamageRect,
+    language: UiLanguage,
     alternate_accent: bool,
     large_text: bool,
     high_contrast: bool,
@@ -109,6 +110,7 @@ fn region_canvas(
         return Err(RenderError::WrongPixelCount);
     }
     Ok(Canvas {
+        language,
         pixels,
         first_row: usize::from(region.y),
         first_column: usize::from(region.x),
@@ -135,6 +137,7 @@ pub fn render_region(
     let mut canvas = region_canvas(
         pixels,
         region,
+        model.language,
         model.alternate_accent,
         model.large_text,
         model.high_contrast,
@@ -162,6 +165,7 @@ pub fn render_content_region(
     let mut canvas = region_canvas(
         pixels,
         region,
+        model.language,
         model.alternate_accent,
         model.large_text,
         model.high_contrast,
@@ -187,6 +191,7 @@ pub fn render_system_chrome_region(
     let mut canvas = region_canvas(
         pixels,
         region,
+        UiLanguage::English,
         state.alternate_accent,
         state.large_text,
         state.high_contrast,

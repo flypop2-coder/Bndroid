@@ -150,7 +150,7 @@ pub(super) fn shortcuts(model: MobileModel) -> [MobilePressedTarget; 4] {
 
 pub(super) fn home(canvas: &mut Canvas<'_>, model: MobileModel) {
     landscape(canvas, model);
-    let date = model.time.long_date_text();
+    let date = languages::date(model.time, model.language, false);
     draw_time_center(
         canvas,
         180,
@@ -178,7 +178,7 @@ pub(super) fn home(canvas: &mut Canvas<'_>, model: MobileModel) {
         } else {
             tile(canvas, x, 244, 112, icon, pressed);
         }
-        let mut caption = label;
+        let mut caption = languages::translate(model.language, label);
         if i == 1 && model.android_installed_app.installed {
             caption = model.android_installed_app.title.as_str();
         }
@@ -232,6 +232,13 @@ pub(super) fn home(canvas: &mut Canvas<'_>, model: MobileModel) {
         ),
     ] {
         tile(canvas, x, 708, 112, icon, model.is_pressed(target));
-        canvas.text_center_fitted(x, 740, label, MobileTextRole::Label, 158, COLOR_WHITE);
+        canvas.text_center_fitted(
+            x,
+            740,
+            languages::translate(model.language, label),
+            MobileTextRole::Label,
+            158,
+            COLOR_WHITE,
+        );
     }
 }

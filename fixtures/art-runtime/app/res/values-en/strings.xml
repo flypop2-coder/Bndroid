@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bndroid Counter</string>
+    <string name="label">Counter</string>
+    <string name="increment">Add one</string>
+    <string name="reset">Reset</string>
+    <string name="value">%1$d</string>
+    <string name="details">Details</string>
+    <string name="heading">Current count</string>
+    <string name="tip">Go back to keep counting</string>
+    <string name="apply">Add one and return</string>
+    <string name="apply_step">Add %1$d and return</string>
+    <string name="steps">Step size</string>
+    <string name="choose">How much to add?</string>
+    <string name="preview">Add %1$d for %2$d</string>
+    <string name="large_steps">Use 20, 50, 100</string>
+    <string name="small_steps">Use 1, 5, 10</string>
+    <string name="cancel_step">Cancel</string>
+    <string name="back">Back to counter</string>
+    <string name="reset_prompt">Reset %1$d to zero?</string>
+    <string name="reset_tip">This cannot be undone</string>
+    <string name="keep_count">Keep</string>
+    <string name="confirm_reset">Reset</string>
+</resources>

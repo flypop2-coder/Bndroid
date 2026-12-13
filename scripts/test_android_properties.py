@@ -21,8 +21,9 @@ class PropertyEncodingTests(unittest.TestCase):
                 session_timezone(data, zone)
         with self.assertRaises(ValueError):
             session_timezone(data[:-1])
-        with patch.dict(os.environ, BNDROID_ANDROID_LOCALE="zh-CN"):
-            self.assertEqual(session_locale(), "zh-CN")
+        for tag in ("en-US", "zh-CN", "ja-JP", "ko-KR"):
+            with patch.dict(os.environ, BNDROID_ANDROID_LOCALE=tag):
+                self.assertEqual(session_locale(), tag)
         with patch.dict(os.environ, BNDROID_ANDROID_LOCALE="xx-X"):
             with self.assertRaises(ValueError):
                 session_locale()

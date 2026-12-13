@@ -21,4 +21,5 @@
     <string name="reset_tip">清零后无法恢复</string>
     <string name="keep_count">保留</string>
     <string name="confirm_reset">确认清零</string>
+    <string name="density_probe" translatable="false">default</string>
 </resources>

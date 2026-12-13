@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+from android_properties import SUPPORTED_LOCALES
 from mobile_ui_qmp import Qmp, drag, move, screenshot, tap
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -239,8 +240,22 @@ class Demo:
         self.touch(360, 1570)
         if self.capture("22-home")[dock] != home[dock]:
             raise RuntimeError("Home did not return after restoring Settings")
+        print("Tour: switching all four languages from the shade", flush=True)
+        initial = os.environ.get("BNDROID_MOBILE_LOCALE", "en-US")
+        order = [tag for tag in SUPPORTED_LOCALES if tag != initial] + [initial]
+        localized = set()
+        for number, tag in enumerate(order):
+            self.swipe(360, 42, 360, 1090)
+            self.appearance(110 + 166 * SUPPORTED_LOCALES.index(tag), 1380, rf"locale={tag} ")
+            self.capture(f"{23 + 2 * number}-shade-{tag}")
+            self.swipe(360, 1060, 360, 360)
+            frame = self.capture(f"{24 + 2 * number}-home-{tag}")
+            localized.add(frame[dock])
+        if len(localized) != len(order) or frame[dock] != home[dock]:
+            raise RuntimeError("Localized Home labels did not change and restore correctly")
         self.log()
         summary = {
+            "locales": order,
             "navigation": ["shade", "edge-back", "overview", "resume"],
             "status": "passed", "disk": "temporary-overlay", "screen": "720x1600",
             "calculator": "12 + 7 = 19 (pixel comparison with literal 19)",

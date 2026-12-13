@@ -12,7 +12,6 @@ import android.view.MotionEvent;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.Locale;
 import java.util.zip.ZipFile;
 
 /** System edges for the 720 by 1600 software display. One live task owns the card. */
@@ -27,8 +26,15 @@ final class PhoneShell {
     private Bitmap wallpaper, icons, thumbnail;
     private boolean secure;
     private final RectF card = new RectF(126, 301, 594, 1341);
-    private final SimpleDateFormat time = new SimpleDateFormat("HH:mm", Locale.getDefault());
-    private final SimpleDateFormat date = new SimpleDateFormat("M月d日  EEEE", Locale.SIMPLIFIED_CHINESE);
+    private final PreviewLanguage language;
+    private final SimpleDateFormat time, date;
+
+    PhoneShell(PreviewLanguage language) {
+        this.language = language;
+        time = new SimpleDateFormat("HH:mm", language.locale);
+        date = new SimpleDateFormat(language.text("EEE, MMM d", "M月d日  EEEE",
+                "M月d日  EEEE", "M월 d일 EEEE"), language.locale);
+    }
 
     boolean command(IBinder grant, int code) throws RemoteException {
         Parcel request = Parcel.obtain(grant), reply = Parcel.obtain();
@@ -153,7 +159,7 @@ final class PhoneShell {
         c.drawBitmap(wallpaper, null, new Rect(0, 0, 720, 1600), paint);
         c.drawColor(0x45060d30);
         text(c, time.format(new Date()), 81, 52, 32, Color.WHITE, true);
-        text(c, "最近使用", 358, 169, 46, Color.WHITE, true);
+        text(c, language.text("Recents", "最近使用", "履歴", "최근 앱"), 358, 169, 46, Color.WHITE, true);
         paint.setTextSize(31);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         String label = TextUtils.ellipsize(title, new android.text.TextPaint(paint), 620,
@@ -169,10 +175,10 @@ final class PhoneShell {
         paint.setColor(Color.WHITE);
         if (secure || thumbnail == null) {
             c.drawColor(0xff172447);
-            text(c, "内容已隐藏", 360, 810, 36, Color.WHITE, true);
+            text(c, language.text("Content hidden", "内容已隐藏", "内容を非表示", "내용 숨김"), 360, 810, 36, Color.WHITE, true);
         } else c.drawBitmap(thumbnail, null, card, paint);
         c.restore();
-        text(c, "轻点返回应用  ·  上滑卡片关闭", 360, 1457, 28, 0xe6ffffff, false);
+        text(c, language.text("Tap to resume  ·  Swipe up to close", "轻点返回应用  ·  上滑卡片关闭", "タップで再開  ·  上にスワイプで閉じる", "탭하여 복귀  ·  위로 밀어 닫기"), 360, 1457, 28, 0xe6ffffff, false);
         handle(c, Color.WHITE);
         if (dim > 0) c.drawColor(dim << 24);
     }
@@ -201,16 +207,16 @@ final class PhoneShell {
             Date now = new Date();
             text(c, time.format(now), 187, 161, 87, ink, true);
             text(c, date.format(now), 184, 222, 32, ink, false);
-            text(c, "控制中心", 546, 156, 37, ink, true);
+            text(c, language.text("Controls", "控制中心", "コントロール", "제어 센터"), 546, 156, 37, ink, true);
             box(c, 48, 291, 346, 470, 44, tile);
             box(c, 374, 291, 672, 470, 44, tile);
             paint.setColor(Color.WHITE);
             c.drawBitmap(icons, new Rect(768, 0, 896, 128), new Rect(77, 343, 153, 419), paint);
             c.drawBitmap(icons, new Rect(512, 0, 640, 128), new Rect(398, 343, 474, 419), paint);
-            text(c, light ? "深色" : "浅色", 241, 409, 38, ink, true);
-            text(c, "外观", 241, 358, 27, ink, false);
-            text(c, "最近使用", 568, 407, 32, ink, true);
-            text(c, "多任务", 568, 356, 27, ink, false);
+            text(c, light ? language.text("Dark", "深色", "ダーク", "다크") : language.text("Light", "浅色", "ライト", "라이트"), 241, 409, 38, ink, true);
+            text(c, language.text("Theme", "外观", "外観", "화면 모드"), 241, 358, 27, ink, false);
+            text(c, language.text("Recents", "最近使用", "履歴", "최근 앱"), 568, 407, 32, ink, true);
+            text(c, language.text("Tasks", "多任务", "タスク", "작업"), 568, 356, 27, ink, false);
             box(c, 48, 508, 672, 650, 48, tile);
             text(c, "☀", 112, 594, 51, ink, false);
             box(c, 173, 562, 616, 596, 17, 0x44668899);

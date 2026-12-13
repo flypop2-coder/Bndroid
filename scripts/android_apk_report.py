@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 
+from android_properties import SUPPORTED_LOCALES
 from android_catalog import catalog_proof
 from android_vcard import valid_facts
 
@@ -224,7 +225,7 @@ def inspect(folder, *, pending_summary=None):
         from android_splits import MAX_SPLITS
         device = package["device_set"]
         if (not isinstance(device, dict) or device.keys() != {"variant", "locale", "selected", "skipped"}
-                or device["locale"] not in ("en-US", "zh-CN") or device["locale"] != package.get("locale")
+                or device["locale"] not in SUPPORTED_LOCALES or device["locale"] != package.get("locale")
                 or any(type(device[k]) is not int for k in ("variant", "selected", "skipped"))
                 or not 0 <= device["variant"] <= 0xffffffff or not 1 <= device["selected"] <= MAX_SPLITS + 1
                 or not 0 <= device["skipped"] < MAX_ITEMS - device["selected"]
@@ -477,7 +478,7 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 12)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in range(2, 13)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):

@@ -23,9 +23,12 @@ pub use super::{
     MOBILE_CONTENT_VIEWPORT_X, MOBILE_CONTENT_VIEWPORT_Y, MOBILE_CONTENT_WIDTH, MOBILE_CONTENT_X,
 };
 use super::{
-    ShellAppId, ShellRect, UiCompatibleActivityIdentity, UiRecentIdentity, UiSoftwareDimming,
-    UiSystemUiMode,
+    ShellAppId, ShellRect, UiCompatibleActivityIdentity, UiLanguage, UiRecentIdentity,
+    UiSoftwareDimming, UiSystemUiMode,
 };
+
+#[path = "languages.rs"]
+mod languages;
 
 #[path = "alpine.rs"]
 mod alpine;
@@ -695,8 +698,8 @@ impl MobileTimeSnapshot {
         self.available
     }
 
-    fn time_text(self) -> MobileAsciiText<5> {
-        let mut text = MobileAsciiText::new();
+    fn time_text(self) -> MobileTextBuffer<5> {
+        let mut text = MobileTextBuffer::new();
         if !self.available {
             text.push_bytes(b"--:--");
             return text;
@@ -707,11 +710,11 @@ impl MobileTimeSnapshot {
         text
     }
 
-    fn short_date_text(self) -> MobileAsciiText<24> {
+    fn short_date_text(self) -> MobileTextBuffer<24> {
         self.date_text(&WEEKDAY_SHORT_NAMES, &MONTH_SHORT_NAMES)
     }
 
-    fn long_date_text(self) -> MobileAsciiText<24> {
+    fn long_date_text(self) -> MobileTextBuffer<24> {
         self.date_text(&WEEKDAY_LONG_NAMES, &MONTH_LONG_NAMES)
     }
 
@@ -719,8 +722,8 @@ impl MobileTimeSnapshot {
         self,
         weekday_names: &[&[u8]; 7],
         month_names: &[&[u8]; 12],
-    ) -> MobileAsciiText<N> {
-        let mut text = MobileAsciiText::new();
+    ) -> MobileTextBuffer<N> {
+        let mut text = MobileTextBuffer::new();
         if !self.available {
             text.push_bytes(b"Time unavailable");
             return text;
@@ -735,12 +738,12 @@ impl MobileTimeSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct MobileAsciiText<const N: usize> {
+struct MobileTextBuffer<const N: usize> {
     bytes: [u8; N],
     len: u8,
 }
 
-impl<const N: usize> MobileAsciiText<N> {
+impl<const N: usize> MobileTextBuffer<N> {
     const fn new() -> Self {
         Self {
             bytes: [0; N],
@@ -840,7 +843,7 @@ impl<const N: usize> MobileAsciiText<N> {
 
     fn as_str(&self) -> &str {
         core::str::from_utf8(&self.bytes[..usize::from(self.len)])
-            .expect("mobile time text is always ASCII")
+            .expect("mobile text must be UTF-8")
     }
 }
 
@@ -1731,6 +1734,7 @@ pub enum MobilePressedTarget {
     Accessibility,
     Theme,
     Accent,
+    Language(UiLanguage),
     SoftwareDimming,
     LargeText,
     HighContrast,
@@ -1789,6 +1793,7 @@ pub enum MobileDamagePlan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MobileModel {
     pub page: MobilePage,
+    pub language: UiLanguage,
     /// Session-wide civil-time snapshot. Unavailable is rendered honestly;
     /// the model never falls back to a build-time or demonstration date.
     pub time: MobileTimeSnapshot,
@@ -1972,6 +1977,7 @@ impl Default for MobileModel {
             software_dimming: UiSoftwareDimming::Off,
             large_text: false,
             high_contrast: false,
+            language: UiLanguage::English,
             boot_notification_visible: true,
             boot_notification_expanded: false,
             boot_notification_offset_px: 0,
@@ -2049,6 +2055,7 @@ impl MobileModel {
             software_dimming: UiSoftwareDimming::Off,
             large_text: false,
             high_contrast: false,
+            language: UiLanguage::English,
             boot_notification_visible: true,
             boot_notification_expanded: false,
             boot_notification_offset_px: 0,
@@ -3589,6 +3596,12 @@ impl MobileModel {
                 self.pressed_target = None;
                 changed
             }
+            MobileAction::SetLanguage(language) => {
+                let changed = self.language != language || self.pressed_target.is_some();
+                self.language = language;
+                self.pressed_target = None;
+                changed
+            }
             MobileAction::ToggleLargeText => {
                 self.large_text = !self.large_text;
                 self.pressed_target = None;
@@ -3925,6 +3938,7 @@ pub enum MobileAction {
     CloseOverview,
     ToggleTheme,
     ToggleAccent,
+    SetLanguage(UiLanguage),
     /// Set one of five bounded final-surface software dimming levels.
     SetSoftwareDimming(UiSoftwareDimming),
     /// Toggle the bounded two-stop semantic font scale.
@@ -4381,6 +4395,9 @@ impl TouchController {
                     }
                     Some(MobilePressedTarget::Theme) => Some(MobileAction::ToggleTheme),
                     Some(MobilePressedTarget::Accent) => Some(MobileAction::ToggleAccent),
+                    Some(MobilePressedTarget::Language(language)) => {
+                        Some(MobileAction::SetLanguage(language))
+                    }
                     Some(MobilePressedTarget::SoftwareDimming) => None,
                     Some(MobilePressedTarget::Accessibility) => {
                         Some(MobileAction::Open(MobilePage::Accessibility))
@@ -6092,6 +6109,12 @@ fn pressed_target_damage(model: MobileModel, target: MobilePressedTarget) -> Opt
                 None
             }
         }
+        MobilePressedTarget::Language(language) if stable_shade_is_open(model) => {
+            fixed(languages::target(language, true))
+        }
+        MobilePressedTarget::Language(language) if stable_page_is(model, MobilePage::Display) => {
+            fixed(languages::target(language, false))
+        }
         MobilePressedTarget::ShadeClose if stable_shade_is_open(model) => fixed(QUICK_CLOSE_TARGET),
         MobilePressedTarget::PhoneKey(index) if stable_page_is(model, MobilePage::Phone) => {
             PHONE_KEY_TARGETS
@@ -6485,6 +6508,9 @@ fn hit_test(model: MobileModel, x: u16, y: u16) -> Option<MobilePressedTarget> {
         if !model.shade_open {
             return None;
         }
+        if let Some(target) = languages::hit(x, y, true) {
+            return Some(target);
+        }
         if QUICK_CLOSE_TARGET.contains(x, y) {
             return Some(MobilePressedTarget::ShadeClose);
         }
@@ -6714,6 +6740,7 @@ fn hit_test(model: MobileModel, x: u16, y: u16) -> Option<MobilePressedTarget> {
         MobilePage::Display if DISPLAY_ACCESSIBILITY_TARGET.contains(x, y) => {
             Some(MobilePressedTarget::Accessibility)
         }
+        MobilePage::Display => languages::hit(x, y, false),
         MobilePage::Accessibility if APP_BACK_TARGET.contains(x, y) => {
             Some(MobilePressedTarget::Back)
         }
@@ -6877,9 +6904,8 @@ impl MobileSystemChromeState {
 
 /// Semantic type roles for the phone UI's offline raster font.
 ///
-/// Sizes are expressed in physical output pixels. The atlas contains only a
-/// bounded printable-ASCII subset; each unsupported scalar maps to one
-/// question-mark glyph and does not imply Unicode shaping support.
+/// Sizes are physical output pixels. Shell copy uses the Latin raster and
+/// a finite CJK atlas. APK admission still checks the original ASCII set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MobileTextRole {
     Label,
@@ -6940,6 +6966,7 @@ pub fn render_damage(
     let first_row = usize::from(damage.y);
     let last_row = usize::from(bottom);
     let mut canvas = Canvas {
+        language: model.language,
         pixels: &mut pixels[first_row * WIDTH..last_row * WIDTH],
         first_row,
         first_column: 0,
@@ -6988,6 +7015,7 @@ pub fn render_rows(
 ) -> Result<(), RenderError> {
     let row_count = validated_row_count(pixels, first_row)?;
     let mut canvas = Canvas {
+        language: model.language,
         pixels,
         first_row,
         first_column: 0,
@@ -7028,6 +7056,7 @@ pub fn render_content_rows(
         return Err(RenderError::InvalidRowRange);
     }
     let mut canvas = Canvas {
+        language: model.language,
         pixels,
         first_row,
         first_column: 0,
@@ -7066,6 +7095,7 @@ pub fn render_system_chrome_rows(
         return Err(RenderError::InvalidRowRange);
     }
     let mut canvas = Canvas {
+        language: UiLanguage::English,
         pixels,
         first_row,
         first_column: 0,
@@ -7304,7 +7334,13 @@ fn raster_glyph(role: MobileTextRole, character: char) -> mobile_font_data::Rast
 
 pub fn measure_mobile_text_px(role: MobileTextRole, text: &str) -> u16 {
     text.chars().fold(0_u16, |width, character| {
-        width.saturating_add(u16::from(raster_glyph(role, character).advance))
+        let advance = if character.is_ascii() {
+            raster_glyph(role, character).advance
+        } else {
+            languages::advance(role, character)
+                .unwrap_or_else(|| raster_glyph(role, character).advance)
+        };
+        width.saturating_add(u16::from(advance))
     })
 }
 
@@ -7324,6 +7360,7 @@ const fn accessible_text_role(role: MobileTextRole, large_text: bool) -> MobileT
 }
 
 struct Canvas<'a> {
+    language: UiLanguage,
     pixels: &'a mut [u32],
     first_row: usize,
     first_column: usize,
@@ -7900,6 +7937,10 @@ impl Canvas<'_> {
     }
 
     fn text_role(&mut self, x: i32, y: i32, text: &str, role: MobileTextRole, color: u32) {
+        self.raw_text_role(x, y, languages::translate(self.language, text), role, color);
+    }
+
+    fn raw_text_role(&mut self, x: i32, y: i32, text: &str, role: MobileTextRole, color: u32) {
         let role = accessible_text_role(role, self.large_text);
         self.text_physical(
             x * SCALE,
@@ -7911,6 +7952,23 @@ impl Canvas<'_> {
     }
 
     fn text_center(&mut self, center_x: i32, y: i32, text: &str, role: MobileTextRole, color: u32) {
+        self.raw_text_center(
+            center_x,
+            y,
+            languages::translate(self.language, text),
+            role,
+            color,
+        );
+    }
+
+    fn raw_text_center(
+        &mut self,
+        center_x: i32,
+        y: i32,
+        text: &str,
+        role: MobileTextRole,
+        color: u32,
+    ) {
         let role = accessible_text_role(role, self.large_text);
         let width = i32::from(measure_mobile_text_px(role, text));
         self.text_physical(
@@ -7956,6 +8014,16 @@ impl Canvas<'_> {
     }
 
     fn text_end(&mut self, end_x: i32, y: i32, text: &str, role: MobileTextRole, color: u32) {
+        self.raw_text_end(
+            end_x,
+            y,
+            languages::translate(self.language, text),
+            role,
+            color,
+        );
+    }
+
+    fn raw_text_end(&mut self, end_x: i32, y: i32, text: &str, role: MobileTextRole, color: u32) {
         let role = accessible_text_role(role, self.large_text);
         let width = i32::from(measure_mobile_text_px(role, text));
         self.text_physical(
@@ -7976,6 +8044,14 @@ impl Canvas<'_> {
         color: u32,
     ) {
         for character in text.chars() {
+            if !character.is_ascii() {
+                if let Some(width) =
+                    languages::draw(self, cursor_x, origin_y, role, character, color)
+                {
+                    cursor_x = cursor_x.saturating_add(i32::from(width));
+                    continue;
+                }
+            }
             let glyph = raster_glyph(role, character);
             self.raster_glyph(cursor_x, origin_y, glyph, color);
             cursor_x = cursor_x.saturating_add(i32::from(glyph.advance));
@@ -8254,7 +8330,7 @@ fn render_lock_screen(canvas: &mut Canvas<'_>, model: MobileModel) {
     let text = model.text_primary();
     let muted = model.text_secondary();
     let weak = model.text_tertiary();
-    let date = model.time.long_date_text();
+    let date = languages::date(model.time, model.language, false);
     let reveal_px = model.effective_unlock_reveal_px();
     let previous_offset_y_px = canvas.design_offset_y_px;
     let previous_clip_bottom_y_px = canvas.clip_bottom_y_px;
@@ -8515,7 +8591,12 @@ fn render_overview(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16) 
                 );
             }
         }
-        canvas.text_center(180, 366, app_name, MobileTextRole::Title, text);
+        let app_name = if use_installed_icon {
+            app_name
+        } else {
+            languages::translate(model.language, app_name)
+        };
+        canvas.raw_text_center(180, 366, app_name, MobileTextRole::Title, text);
         canvas.text_center(180, 400, recent_label, MobileTextRole::Caption, muted);
         if !matches!(
             recent,
@@ -8639,9 +8720,9 @@ fn render_app_drawer(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16
         draw_installed_app_icon(canvas, 52, 335, installed);
         let (title_first, title_second) =
             split_installed_app_label(installed.title.as_str(), model.large_text);
-        canvas.text_center(52, 369, title_first, MobileTextRole::Label, text);
+        canvas.raw_text_center(52, 369, title_first, MobileTextRole::Label, text);
         if !title_second.is_empty() {
-            canvas.text_center(52, 390, title_second, MobileTextRole::Label, muted);
+            canvas.raw_text_center(52, 390, title_second, MobileTextRole::Label, muted);
         }
     } else {
         draw_app_icon(canvas, 52, 335, COLOR_ANDROIDBOX, Icon::DroidCode);
@@ -8665,9 +8746,9 @@ fn render_app_drawer(canvas: &mut Canvas<'_>, model: MobileModel, reveal_px: u16
         draw_installed_app_icon(canvas, 138, 335, installed);
         let (title_first, title_second) =
             split_installed_app_label(installed.title.as_str(), model.large_text);
-        canvas.text_center(138, 369, title_first, MobileTextRole::Label, text);
+        canvas.raw_text_center(138, 369, title_first, MobileTextRole::Label, text);
         if !title_second.is_empty() {
-            canvas.text_center(138, 390, title_second, MobileTextRole::Label, muted);
+            canvas.raw_text_center(138, 390, title_second, MobileTextRole::Label, muted);
         }
     }
 
@@ -8767,7 +8848,11 @@ fn render_app_header(canvas: &mut Canvas<'_>, model: &MobileModel, title: &str) 
         );
     }
     draw_icon(canvas, 28, 60, IconSize::List, text, Icon::ChevronLeft);
-    canvas.text_role(52, 48, title, MobileTextRole::Title, text);
+    if model.page == MobilePage::AndroidDemo && model.android_installed_app.installed {
+        canvas.raw_text_role(52, 48, title, MobileTextRole::Title, text);
+    } else {
+        canvas.text_role(52, 48, title, MobileTextRole::Title, text);
+    }
 }
 
 #[inline(never)]
@@ -9633,7 +9718,7 @@ fn render_android_demo(canvas: &mut Canvas<'_>, model: &MobileModel) {
         MobileTextRole::Label,
         muted,
     );
-    let mut activity_instructions = MobileAsciiText::<10>::new();
+    let mut activity_instructions = MobileTextBuffer::<10>::new();
     activity_instructions.push_u32(model.androidbox_activity_instruction_count);
     canvas.text_end(
         316,
@@ -9679,10 +9764,10 @@ fn render_android_demo(canvas: &mut Canvas<'_>, model: &MobileModel) {
         COLOR_SETTINGS
     };
     let resource_fact_color = |verified: bool| if verified { resource_color } else { muted };
-    let mut layout_label = MobileAsciiText::<17>::new();
+    let mut layout_label = MobileTextBuffer::<17>::new();
     layout_label.push_bytes(b"layout ");
     layout_label.push_hex_u32(resources.layout_resource_id);
-    let mut string_label = MobileAsciiText::<18>::new();
+    let mut string_label = MobileTextBuffer::<18>::new();
     string_label.push_bytes(b"@string ");
     string_label.push_hex_u32(resources.string_resource_id);
 
@@ -9746,11 +9831,11 @@ fn render_android_demo(canvas: &mut Canvas<'_>, model: &MobileModel) {
         );
     }
 
-    let mut result_value = MobileAsciiText::<12>::new();
+    let mut result_value = MobileTextBuffer::<12>::new();
     result_value.push_i32(model.androidbox_boot_value);
-    let mut step_count = MobileAsciiText::<10>::new();
+    let mut step_count = MobileTextBuffer::<10>::new();
     step_count.push_u32(model.androidbox_step_count);
-    let mut tap_count = MobileAsciiText::<10>::new();
+    let mut tap_count = MobileTextBuffer::<10>::new();
     tap_count.push_u32(model.androidbox_tap_count);
     canvas.text_role(24, 556, "Restricted DEX-0", MobileTextRole::Label, muted);
     // Leave room below the second text row, including the rounded border.
@@ -10301,16 +10386,17 @@ fn render_display_screen_facts(
 ) {
     canvas.text_role(24, 451, "Screen", MobileTextRole::Label, muted);
     canvas.card(
-        DRect::screen_inset(MobileSpacingTokens::LG, 474, 132),
+        DRect::screen_inset(MobileSpacingTokens::LG, 474, 94),
         MobileShapeTokens::RADIUS_CONTROL,
         model.dark_theme,
         false,
     );
-    canvas.text_role(36, 493, "Resolution", MobileTextRole::Body, text);
-    canvas.text_end(324, 502, "720 x 1600", MobileTextRole::Label, muted);
-    canvas.fill_rect(DRect::new(36, 540, 288, 1), model.outline_color());
-    canvas.text_role(36, 559, "Interface scale", MobileTextRole::Body, text);
-    canvas.text_end(324, 568, "360 x 800 dp", MobileTextRole::Label, muted);
+    canvas.text_role(36, 482, "Resolution", MobileTextRole::Body, text);
+    canvas.text_end(324, 486, "720 x 1600", MobileTextRole::Label, muted);
+    canvas.fill_rect(DRect::new(36, 518, 288, 1), model.outline_color());
+    canvas.text_role(36, 530, "Interface scale", MobileTextRole::Body, text);
+    canvas.text_end(324, 534, "360 x 800 dp", MobileTextRole::Label, muted);
+    languages::picker(canvas, model, false);
 }
 
 #[inline(never)]
@@ -10318,10 +10404,8 @@ fn render_display_accessibility_entry(
     canvas: &mut Canvas<'_>,
     model: &MobileModel,
     text: u32,
-    muted: u32,
     weak: u32,
 ) {
-    canvas.text_role(24, 629, "Accessibility", MobileTextRole::Label, muted);
     canvas.card(DRect::new(16, 652, 328, 96), 20, model.dark_theme, false);
     if model.is_pressed(MobilePressedTarget::Accessibility) {
         canvas.rounded_rect(
@@ -10360,7 +10444,7 @@ fn render_display(canvas: &mut Canvas<'_>, model: &MobileModel) {
     render_display_accent_row(canvas, model, text, muted);
     render_display_dimming_row(canvas, model, text, muted);
     render_display_screen_facts(canvas, model, text, muted);
-    render_display_accessibility_entry(canvas, model, text, muted, weak);
+    render_display_accessibility_entry(canvas, model, text, weak);
 }
 
 #[inline(never)]
@@ -10538,7 +10622,7 @@ fn render_single_installed_apps_summary(
 ) {
     canvas.card(DRect::new(18, 116, 324, 104), 24, model.dark_theme, true);
     draw_installed_app_icon(canvas, 55, 162, installed);
-    canvas.text_role(
+    canvas.raw_text_role(
         94,
         126,
         fitted_mobile_text_for_scale(
@@ -10550,7 +10634,7 @@ fn render_single_installed_apps_summary(
         MobileTextRole::Body,
         text,
     );
-    canvas.text_role(
+    canvas.raw_text_role(
         94,
         158,
         fitted_mobile_text_for_scale(
@@ -10628,7 +10712,7 @@ fn render_multi_installed_apps_summary(
         draw_installed_app_icon(canvas, left + 36, 154, app);
         let (title_first, title_second) =
             split_installed_app_label(app.title.as_str(), model.large_text);
-        canvas.text_role(
+        canvas.raw_text_role(
             left + 70,
             126,
             fitted_mobile_text_for_scale(title_first, MobileTextRole::Label, 166, model.large_text),
@@ -10636,7 +10720,7 @@ fn render_multi_installed_apps_summary(
             text,
         );
         if !title_second.is_empty() {
-            canvas.text_role(
+            canvas.raw_text_role(
                 left + 70,
                 149,
                 fitted_mobile_text_for_scale(
@@ -10748,7 +10832,7 @@ fn render_apps(canvas: &mut Canvas<'_>, model: MobileModel) {
             MobileTextRole::Title,
             text,
         );
-        canvas.text_center(
+        canvas.raw_text_center(
             180,
             258,
             if candidate_present {
@@ -10763,10 +10847,10 @@ fn render_apps(canvas: &mut Canvas<'_>, model: MobileModel) {
                 }
                 #[cfg(not(feature = "androidbox-runtime-install2"))]
                 {
-                    "Local APK"
+                    languages::translate(model.language, "Local APK")
                 }
             } else {
-                "Local sideload only"
+                languages::translate(model.language, "Local sideload only")
             },
             MobileTextRole::Caption,
             muted,
@@ -10825,16 +10909,17 @@ fn render_apps(canvas: &mut Canvas<'_>, model: MobileModel) {
         #[cfg(not(feature = "androidbox-multipackage4"))]
         render_single_installed_apps_summary(canvas, model, installed, text, muted);
 
-        let mut version = MobileAsciiText::<10>::new();
+        let mut version = MobileTextBuffer::<10>::new();
         version.push_u32(installed.version_code);
-        let mut apk_size = MobileAsciiText::<20>::new();
+        let mut apk_size = MobileTextBuffer::<20>::new();
         apk_size.push_u32(installed.apk_length);
-        apk_size.push_bytes(b" bytes");
-        let mut generation = MobileAsciiText::<20>::new();
+        apk_size.push_byte(b' ');
+        apk_size.push_bytes(languages::translate(model.language, "bytes").as_bytes());
+        let mut generation = MobileTextBuffer::<20>::new();
         generation.push_u64(installed.generation);
-        let mut apk_digest = MobileAsciiText::<8>::new();
+        let mut apk_digest = MobileTextBuffer::<8>::new();
         apk_digest.push_hex_prefix(&installed.apk_digest_sha256, 4);
-        let mut signer_digest = MobileAsciiText::<8>::new();
+        let mut signer_digest = MobileTextBuffer::<8>::new();
         signer_digest.push_hex_prefix(&installed.signer_digest_sha256, 4);
 
         canvas.text_role(24, 244, "Package details", MobileTextRole::Label, muted);
@@ -10863,7 +10948,7 @@ fn render_apps(canvas: &mut Canvas<'_>, model: MobileModel) {
         canvas.card(DRect::new(18, 546, 324, 122), 22, model.dark_theme, false);
         canvas.text_role(36, 562, "Available in All apps", MobileTextRole::Body, text);
         canvas.fill_rect(DRect::new(36, 593, 288, 1), model.outline_color());
-        canvas.text_role(
+        canvas.raw_text_role(
             36,
             608,
             fitted_mobile_text_for_scale(
@@ -11006,7 +11091,7 @@ fn render_apps_install_dialog(canvas: &mut Canvas<'_>, model: MobileModel) {
                 AndroidInstallCandidateAction::Reinstall => ("Reinstall this app?", "Reinstall"),
             };
             canvas.text_center(180, 342, heading, MobileTextRole::Title, text);
-            canvas.text_center(
+            canvas.raw_text_center(
                 180,
                 386,
                 fitted_mobile_text_for_scale(
@@ -11018,7 +11103,7 @@ fn render_apps_install_dialog(canvas: &mut Canvas<'_>, model: MobileModel) {
                 MobileTextRole::Body,
                 text,
             );
-            canvas.text_center(
+            canvas.raw_text_center(
                 180,
                 422,
                 fitted_mobile_text_for_scale(
@@ -11127,7 +11212,7 @@ fn render_apps_uninstall_dialog(canvas: &mut Canvas<'_>, model: MobileModel) {
     match state {
         AndroidInstalledUninstallStatus::Confirming { .. } => {
             canvas.text_center(180, 342, "Uninstall this app?", MobileTextRole::Title, text);
-            canvas.text_center(
+            canvas.raw_text_center(
                 180,
                 388,
                 fitted_mobile_text_for_scale(
@@ -11357,7 +11442,7 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     let text = model.text_primary();
     let muted = model.text_secondary();
     let weak = model.text_tertiary();
-    let date = model.time.short_date_text();
+    let date = languages::date(model.time, model.language, true);
     let theme = model.theme_tokens();
     let panel = theme.panel;
 
@@ -11589,6 +11674,7 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
             weak,
         );
     }
+    languages::picker(canvas, &model, true);
     canvas.clip_bottom_y_px = previous_clip_bottom_y_px;
 }
 
@@ -12744,6 +12830,7 @@ mod tests {
         let row_count = usize::from(role.line_height_px()) + 16;
         let mut pixels = vec![COLOR_BLACK; WIDTH * row_count];
         let mut canvas = Canvas {
+            language: UiLanguage::English,
             pixels: &mut pixels,
             first_row: 0,
             first_column: 0,
@@ -12766,6 +12853,7 @@ mod tests {
         let row_count = 96;
         let mut pixels = vec![COLOR_BLACK; WIDTH * row_count];
         let mut canvas = Canvas {
+            language: UiLanguage::English,
             pixels: &mut pixels,
             first_row: 0,
             first_column: 0,
@@ -12936,6 +13024,7 @@ mod tests {
         let render_surface = |pressed| {
             let mut pixels = vec![SENTINEL; WIDTH * ROWS];
             let mut canvas = Canvas {
+                language: UiLanguage::English,
                 pixels: &mut pixels,
                 first_row: 0,
                 first_column: 0,
@@ -19063,10 +19152,10 @@ mod tests {
 
     #[test]
     fn androidbox_resource_copy_fits_the_phone_grid_without_row_overlap() {
-        let mut layout = MobileAsciiText::<17>::new();
+        let mut layout = MobileTextBuffer::<17>::new();
         layout.push_bytes(b"layout ");
         layout.push_hex_u32(ANDROIDBOX_RESOURCE_LAYOUT_ID);
-        let mut string = MobileAsciiText::<18>::new();
+        let mut string = MobileTextBuffer::<18>::new();
         string.push_bytes(b"@string ");
         string.push_hex_u32(ANDROIDBOX_RESOURCE_STRING_ID);
         assert_eq!(layout.as_str(), "layout 0x7f020000");
@@ -19710,8 +19799,20 @@ mod tests {
         assert!(model.apply(MobileAction::OpenShade));
         let mut touch = TouchController::new();
 
-        assert_eq!(touch.observe(model, 160, 1_412, true), None);
-        assert_eq!(touch.observe(model, 160, 1_412, false), None);
+        // The language row covers the dock. Its gaps still swallow touches.
+        assert_eq!(touch.observe(model, 194, 1_412, true), None);
+        assert_eq!(touch.observe(model, 194, 1_412, false), None);
+        let pressed = touch.observe(model, 276, 1_380, true).unwrap();
+        assert_eq!(
+            pressed,
+            MobileAction::SetPressed(Some(MobilePressedTarget::Language(UiLanguage::Chinese)))
+        );
+        assert!(model.apply(pressed));
+        let switch = touch.observe(model, 276, 1_380, false).unwrap();
+        assert_eq!(switch, MobileAction::SetLanguage(UiLanguage::Chinese));
+        assert!(model.apply(switch));
+        assert_eq!(model.language, UiLanguage::Chinese);
+        assert!(model.shade_open);
 
         let pressed = touch.observe(model, 180, 380, true).unwrap();
         assert_eq!(

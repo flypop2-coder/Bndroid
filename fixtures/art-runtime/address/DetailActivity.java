@@ -85,7 +85,7 @@ public final class DetailActivity extends Activity {
         clipboard.setPrimaryClip(ClipData.newPlainText("contact", value));
         ClipData saved = clipboard.getPrimaryClip();
         if (saved == null || saved.getItemCount() != 1 || !value.equals(saved.getItemAt(0).getText())) {
-            feedback.setText("未能复制，请重试");
+            feedback.setText(getString(R.string.failed));
             return;
         }
         Log.i(TAG, "ADDRESS_COPY field=" + field + " readback=1");
@@ -100,19 +100,19 @@ public final class DetailActivity extends Activity {
         row.setBackground(box(WHITE, 16));
         page.addView(row, new LinearLayout.LayoutParams(MATCH_PARENT, dp(78)));
         boolean empty = value.isEmpty();
-        TextView display = label(row, empty ? "未填写" : value, 60, 16, empty ? GRAY : INK);
+        TextView display = label(row, empty ? getString(R.string.empty) : value, 60, 16, empty ? GRAY : INK);
         display.setId(labelId);
         display.setSingleLine(false);
         display.setMaxLines(2);
         display.setLayoutParams(new LinearLayout.LayoutParams(0, dp(60), 1));
         if (!empty) {
-            TextView button = label(row, "复制", 48, 15, BLUE);
+            TextView button = label(row, getString(R.string.copy), 48, 15, BLUE);
             button.setId(copyId);
             button.setGravity(Gravity.CENTER);
             button.setBackground(box(0xffe3ecff, 12));
             button.setLayoutParams(new LinearLayout.LayoutParams(dp(60), dp(48)));
-            button.setContentDescription("复制" + title);
-            button.setOnClickListener(v -> copy(value, "已复制" + title, number ? "phone" : "email"));
+            button.setContentDescription(getString(R.string.copy_field, title));
+            button.setOnClickListener(v -> copy(value, getString(number ? R.string.copied_phone : R.string.copied_email), number ? "phone" : "email"));
         }
     }
 
@@ -123,7 +123,7 @@ public final class DetailActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(22), dp(18), dp(22), dp(20));
         page.setBackgroundColor(0xfff1f5fa);
-        TextView back = label(page, "‹  返回名片", 58, 17, BLUE);
+        TextView back = label(page, getString(R.string.back), 58, 17, BLUE);
         back.setId(R.id.back_to_card);
         back.setOnClickListener(v -> finish());
         LinearLayout header = new LinearLayout(this);
@@ -140,14 +140,14 @@ public final class DetailActivity extends Activity {
         person.setId(R.id.saved_name);
         person.setTypeface(Typeface.DEFAULT_BOLD);
         person.setGravity(Gravity.CENTER);
-        label(header, starred ? "★  已收藏" : "已保存", 25, 14, starred ? 0xffffd68e : 0xffbcdeff)
+        label(header, starred ? getString(R.string.starred) : getString(R.string.saved), 25, 14, starred ? 0xffffd68e : 0xffbcdeff)
                 .setGravity(Gravity.CENTER);
-        field(page, "电话", phone, R.id.saved_number, R.id.copy_number, true);
-        field(page, "邮箱", email, R.id.saved_email, R.id.copy_email, false);
-        feedback = label(page, "显示最近保存的信息", 55, 15, BLUE);
+        field(page, getString(R.string.phone), phone, R.id.saved_number, R.id.copy_number, true);
+        field(page, getString(R.string.email), email, R.id.saved_email, R.id.copy_email, false);
+        feedback = label(page, getString(R.string.recent), 55, 15, BLUE);
         feedback.setId(R.id.feedback);
         feedback.setGravity(Gravity.CENTER);
-        label(page, "剪贴板仅在本次演示中可用", 32, 13, GRAY).setGravity(Gravity.CENTER);
+        label(page, getString(R.string.clipboard), 32, 13, GRAY).setGravity(Gravity.CENTER);
         setContentView(page);
     }
 }

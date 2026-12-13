@@ -40,6 +40,7 @@ Use the mouse as a single touch: hold the left button and drag for a swipe, and 
 | Unlock | Swipe upward through the lower half of Lock |
 | Open an app | Click a Home dock or All apps icon |
 | Open All apps | Tap Library or Apps, or swipe upward through the middle of Home |
+| Change language | Pull down the shade, or open Settings → Display. Tap English, 简体中文, 日本語 or 한국어. |
 | Change appearance | Tap Theme or Colors on Home |
 | Back | Drag right from the left edge of an app, below the status bar |
 | Return Home | Click the bottom navigation bar |
@@ -71,9 +72,25 @@ and their two packed atlases are checked in. To regenerate the atlases,
 make `@resvg/resvg-js` 2.6.2 available to Node and run
 `node scripts/pack-mobile-icons.cjs`. Normal builds do not need Node.
 
+## Language and fonts
+
+Start with `./Bndroid.command --demo desktop --locale ja-JP` or choose
+`en-US` (default), `zh-CN` or `ko-KR`. Every choice uses a separate build
+directory, including for `--skip-build`. Tapping a language applies it to both
+desktop clients for this session. The choice resets when QEMU exits. APK names,
+identifiers, and user content retain their original text.
+
+The shell catalog is `crates/bndr-ui/assets/alpine/strings.tsv`. Keep the
+English keys unique and add translations in Chinese, Japanese and Korean order.
+Run `python3 scripts/pack-mobile-cjk.py /path/to/NotoSansCJK-Regular.ttc`
+with freetype-py 2.5.1 to regenerate the 2-bit raster subset when the catalog
+changes. The script checks the Android font digest and preserves regional glyph
+variants. The bundled subset covers shell strings, not arbitrary CJK input.
+Normal offline builds use the checked-in raster and require no font tools.
+
 ## Repeatable evidence
 
-Every run gets a separate `target/mobile-ui/demo.*/` directory containing `serial.log` and `qemu.log`, plus build logs when building. A successful tour adds 22 PPM screenshots and `summary.json` with screenshot hashes. The final `MOBILE_UI_DEMO_OK` marker is emitted only after all checks pass.
+Every run gets a separate `target/mobile-ui/demo.*/` directory containing `serial.log` and `qemu.log`, plus build logs when building. A successful tour adds 30 PPM screenshots and `summary.json` with screenshot hashes. The final `MOBILE_UI_DEMO_OK` marker is emitted only after all checks pass.
 
 The tour checks real QMP touch input, committed guest frames, and guest trace evidence:
 
@@ -82,7 +99,7 @@ The tour checks real QMP touch input, committed guest frames, and guest trace ev
 - Dark/light and Ocean/Violet changes, large text, and high contrast reaching both Launcher and App; original appearance restored before the end.
 - The bundled APK's manifest-selected Activity `onCreate`, compiled resource resolution, and DEX `onTap` result.
 - Pulling down the shade, returning from Phone by swiping the edge, opening Overview from Settings and checking the restored controls against the first Settings frame.
-- A final return to Home with no guest failure marker.
+- All four language choices reaching both clients, distinct Home labels and a return to the initial language.
 
 These are smoke checks. The existing mobile and AndroidBox gates retain their deeper geometry, damage, identity, and lifecycle assertions:
 

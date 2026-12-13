@@ -1,0 +1,260 @@
+English	简体中文	日本語	한국어
+Language	语言	言語	언어
+Time unavailable	时间不可用	時刻を取得できません	시간 정보 없음
+Dismiss	清除	消去	지우기
+System UI	系统界面	システム	시스템
+Local preview	本地预览	ローカルプレビュー	로컬 미리보기
+Unlock to review limits	解锁后查看使用限制	制限の確認はロック解除後に	잠금 해제 후 제한 사항 확인
+No notifications	暂无通知	通知はありません	알림 없음
+You're all caught up	已查看全部通知	すべて確認済みです	모든 알림을 확인했습니다
+Swipe up to unlock	上滑解锁	上にスワイプしてロック解除	위로 쓸어올려 잠금 해제
+Recent apps	最近使用	最近使ったアプリ	최근 앱
+Phone	电话	電話	전화
+Messages	信息	メッセージ	메시지
+Settings	设置	設定	설정
+Recent app	最近使用的应用	最近使ったアプリ	최근 사용한 앱
+Opened this session	本次启动后打开过	今回開いたアプリ	이번 세션에서 사용함
+No preview is stored	未保存预览	プレビューの保存なし	미리보기를 저장하지 않음
+Recent compatible app	最近使用的兼容应用	最近使った互換アプリ	최근 호환 앱
+Open re-verifies the APK	打开时会重新验证 APK	起動時に APK を再検証	열 때 APK 다시 확인
+No Activity pixels are stored	未保存应用画面	画面の保存なし	앱 화면을 저장하지 않음
+Recent app unavailable	最近的应用不可用	アプリを開けません	최근 앱을 열 수 없음
+Package identity changed	安装包已变更	パッケージが変更されました	패키지가 변경됨
+Open again from All apps	请从全部应用重新打开	アプリ一覧から再度開いてください	모든 앱에서 다시 열기
+No cached content is shown	未显示缓存内容	キャッシュの表示なし	저장된 내용 표시 안 함
+Open	打开	開く	열기
+No recent app	暂无最近使用的应用	最近使ったアプリはありません	최근 앱 없음
+Open Phone, Messages, or Settings	打开电话、信息或设置	電話、メッセージ、設定を開く	전화, 메시지 또는 설정 열기
+This session only	仅本次会话有效	今回のみ	이번 세션만
+Swipe card up to remove	上滑卡片移除	カードを上にスワイプして削除	카드를 위로 밀어 삭제
+No background tasks	暂无后台任务	バックグラウンドタスクなし	백그라운드 작업 없음
+Swipe up for Home	上滑回到桌面	上にスワイプしてホームへ	위로 밀어 홈으로
+All apps	全部应用	すべてのアプリ	모든 앱
+Calculator	计算器	計算機	계산기
+Demo	演示	デモ	데모
+Library	应用库	ライブラリ	보관함
+Theme	主题	テーマ	테마
+Colors	配色	カラー	색상
+Apps	应用	アプリ	앱
+Enter a number	输入号码	番号を入力	번호 입력
+Calling unavailable in preview	预览模式暂不支持通话	プレビューでは通話できません	미리보기에서는 통화할 수 없음
+Error	错误	エラー	오류
+Clear to continue	清空后继续	クリアして続行	지우고 계속하기
+Using Messages	信息使用说明	メッセージの使い方	메시지 사용법
+Connection status	连接状态	接続状態	연결 상태
+No conversations	暂无对话	会話はありません	대화 없음
+Messaging is unavailable in this preview	预览模式暂不支持收发信息	プレビューでは送受信できません	미리보기에서는 메시지를 주고받을 수 없음
+Preview information	预览说明	プレビュー情報	미리보기 정보
+Local navigation guide	导航指南	操作ガイド	탐색 가이드
+Calls and messages unavailable	暂不支持通话和信息	通話とメッセージは利用不可	통화 및 메시지 사용 불가
+Local, read-only preview	本地只读预览	読み取り専用	읽기 전용 미리보기
+Swipe from the left edge	从左侧边缘向右滑动	左端から右にスワイプ	왼쪽 가장자리에서 오른쪽으로 밀거나
+or use Home to navigate.	或使用底部横条返回桌面	または下のバーでホームへ	하단 바를 눌러 홈으로 이동하세요
+No messages are sent	当前无法发送	メッセージの送受信は	메시지를 보내거나
+or received.	或接收信息	できません	받을 수 없습니다
+Network is disabled	网络已停用	ネットワークは無効です	네트워크 사용 안 함
+No network service is connected.	尚未连接网络服务	ネットワーク未接続	네트워크에 연결되지 않음
+Calls and messages cannot be sent.	无法拨号或发送信息	発信や送信はできません	전화 및 메시지 발신 불가
+Personalization	个性化	カスタマイズ	개인 설정
+Display & appearance	显示与外观	画面と外観	화면 및 모양
+Theme, color and software dimming	主题、配色、亮度和语言	テーマ、色、明るさ、言語	테마, 색상, 밝기 및 언어
+Connections	连接	接続	연결
+Network & internet	网络与互联网	ネットワークとインターネット	네트워크 및 인터넷
+Unavailable in QEMU	QEMU 中不可用	QEMU では利用不可	QEMU에서 사용 불가
+Off	关闭	オフ	끔
+Connected devices	已连接的设备	接続済みのデバイス	연결된 기기
+No device transport	暂无设备连接	デバイス未接続	연결된 기기 없음
+This phone	本机	この端末	내 휴대전화
+Sound & vibration	声音与振动	音と振動	소리 및 진동
+Not implemented	暂未支持	未対応	지원 예정
+Hardware status	硬件状态	ハードウェアの状態	하드웨어 상태
+System	系统	システム	시스템
+No installed apps	未安装应用	アプリなし	설치된 앱 없음
+1 installed	已安装 1 个	インストール済み 1 件	1개 설치됨
+2 installed	已安装 2 个	インストール済み 2 件	2개 설치됨
+About phone	关于手机	端末情報	휴대전화 정보
+System status	系统状态	システムの状態	시스템 상태
+Local preview only	仅限本地预览	プレビューのみ	로컬 미리보기 전용
+Network services remain unavailable	网络服务仍不可用	ネットワークサービスは利用不可	네트워크 서비스를 사용할 수 없음
+Screen & appearance	屏幕与外观	画面と外観	화면 및 모양
+720 x 1600 / 2x UI scale	720 x 1600 / 2 倍缩放	720 x 1600 / 2 倍表示	720 x 1600 / 2배 크기
+Appearance	外观	外観	모양
+Dark mode	深色模式	ダークモード	다크 모드
+On	开启	オン	켬
+Accent color	强调色	アクセントカラー	강조 색상
+Violet	紫罗兰	バイオレット	바이올렛
+Ocean blue	海洋蓝	オーシャンブルー	오션 블루
+Software dimming	屏幕亮度	画面の明るさ	화면 밝기
+Session only	仅本次有效	今回のみ	이번 세션만
+Screen	屏幕	画面	화면
+Resolution	分辨率	解像度	해상도
+Interface scale	界面缩放	表示倍率	화면 배율
+Accessibility	辅助功能	アクセシビリティ	접근성
+Text & contrast	字体与对比度	文字とコントラスト	글자 및 대비
+Standard	标准	標準	기본
+Larger text	大号字体	大きな文字	큰 글자
+High contrast	高对比度	高コントラスト	고대비
+Larger text / High contrast	大号字体 / 高对比度	大きな文字 / 高コントラスト	큰 글자 / 고대비
+Display	显示	画面	디스플레이
+Visual accessibility	视觉辅助	視覚サポート	시각 지원
+Session-wide and reversible	本次会话全局生效，可随时更改	今回の設定はいつでも変更可能	세션 중 언제든지 변경 가능
+Reading	阅读	読みやすさ	읽기
+Preview	预览	プレビュー	미리보기
+Readable by design	清晰易读	読みやすい表示	편안한 읽기
+Larger semantic type	更大字号	大きな文字サイズ	큰 글꼴 크기
+Standard semantic type	标准字号	標準の文字サイズ	기본 글꼴 크기
+The same preference reaches Shell and apps.	桌面和应用使用相同的设置	ホームとアプリに共通で適用	홈과 앱에 함께 적용
+Scope	适用范围	適用範囲	적용 범위
+Software UI preference	软件界面偏好	画面表示の設定	화면 표시 설정
+No device or service authority	不改变设备或服务权限	端末やサービスの権限は変更なし	기기 및 서비스 권한 변경 없음
+Screen reader semantics are still pending	暂不支持屏幕朗读	画面読み上げは未対応	화면 읽기 미지원
+Preview build	预览版本	プレビュー版	미리보기 버전
+Preview environment	预览环境	プレビュー環境	미리보기 환경
+360 grid @ 2x	360 网格 / 2 倍	360 グリッド / 2 倍	360 그리드 / 2배
+Runtime	运行环境	実行環境	실행 환경
+UI session	界面会话	表示セッション	화면 세션
+Network	网络	通信	네트워크
+Disabled	已停用	無効	사용 안 함
+Preview boundary	预览限制	プレビューの制限	미리보기 제한
+Local QEMU only	仅本地 QEMU	ローカル QEMU のみ	로컬 QEMU 전용
+No hardware or network	无硬件或网络支持	実機と通信は未対応	하드웨어 및 네트워크 미지원
+Not a physical-device claim	尚未在实体手机验证	実機未検証	실제 기기에서 미확인
+Control Center	控制中心	コントロールセンター	제어 센터
+Dark	深色	ダーク	다크
+Light	浅色	ライト	라이트
+Accent	强调色	配色	강조색
+Ocean	海洋蓝	ブルー	블루
+Unavailable	不可用	利用不可	사용 불가
+Notifications	通知	通知	알림
+Tap to review system limits	点按查看系统限制	タップして制限を確認	눌러서 제한 사항 확인
+Nothing is waiting	当前没有新通知	新着通知はありません	새 알림이 없습니다
+No runtime error	运行正常	エラーなし	실행 오류 없음
+Invalid DEX	DEX 无效	無効な DEX	잘못된 DEX
+Verification failed	验证失败	検証失敗	검증 실패
+Unsupported opcode	不支持的指令	未対応の命令	지원하지 않는 명령
+Step limit reached	已达步数上限	ステップ上限	단계 한도 도달
+Runtime trap	运行异常	実行時エラー	실행 오류
+No Activity error	页面正常	画面エラーなし	화면 오류 없음
+Manifest rejected	清单无效	マニフェスト無効	잘못된 매니페스트
+Launcher activity missing	缺少启动页面	起動画面なし	시작 화면 없음
+Activity verification failed	页面验证失败	画面の検証失敗	화면 검증 실패
+Unsupported framework call	不支持此框架调用	未対応の呼び出し	지원하지 않는 호출
+Activity step limit	页面步数超限	画面のステップ上限	화면 단계 한도 초과
+Activity runtime trap	页面运行异常	画面の実行エラー	화면 실행 오류
+Pending	等待中	待機中	대기 중
+Resolved	已解析	解決済み	확인됨
+Mismatch	不匹配	不一致	불일치
+Launch not requested	尚未请求启动	起動要求なし	시작 요청 없음
+Choose this app again in All apps	请从全部应用重新选择	一覧から再選択してください	모든 앱에서 다시 선택하세요
+APK verification pending	正在验证 APK	APK を検証中	APK 확인 중
+No Activity content is shown yet	尚无页面内容	画面の準備中	화면 준비 중
+Launch proof is stale	启动凭据已过期	起動情報の期限切れ	시작 정보 만료
+Launch request is stale	启动请求已过期	起動要求の期限切れ	시작 요청 만료
+APK verification failed	APK 验证失败	APK 検証失敗	APK 검증 실패
+No Activity content is shown	未显示页面内容	画面表示なし	표시할 화면 없음
+App profile unsupported	不支持此应用配置	未対応のアプリ構成	지원하지 않는 앱 구성
+Installed APK unavailable	已安装的 APK 不可用	インストール済み APK は利用不可	설치된 APK 사용 불가
+AndroidBox Demo	AndroidBox 演示	AndroidBox デモ	AndroidBox 데모
+Resource-backed Activity	资源驱动的页面	リソースによる画面	리소스 기반 화면
+Not Android ART	不含 Android ART	Android ART なし	Android ART 미포함
+Compatibility boundary	兼容范围	互換性の範囲	호환 범위
+No install / Binder / JNI	不含安装、Binder 或 JNI	インストール、Binder、JNI なし	설치, Binder, JNI 미포함
+No general Android compatibility	仅支持内置示例	内蔵デモのみ対応	내장 데모만 지원
+Activity lifecycle	页面生命周期	画面のライフサイクル	화면 수명 주기
+Activity launch failed	页面启动失败	起動失敗	화면 시작 실패
+Launcher activity verified	启动页面已验证	起動画面を検証済み	시작 화면 확인됨
+Waiting for Activity runtime	等待页面运行环境	実行環境を待機中	실행 환경 대기 중
+Launcher identity not reported	尚无启动身份信息	起動情報なし	시작 정보 없음
+Manifest verified	清单已验证	マニフェスト検証済み	매니페스트 확인됨
+Manifest pending	等待清单	マニフェスト待ち	매니페스트 대기 중
+onCreate complete	onCreate 已完成	onCreate 完了	onCreate 완료
+onCreate pending	onCreate 等待中	onCreate 待ち	onCreate 대기
+Activity instructions	页面指令	画面の命令	화면 명령
+No content installed	未安装内容	コンテンツなし	설치된 내용 없음
+Waiting for resource view	等待资源视图	リソースの表示待ち	리소스 화면 대기 중
+Compiled resources	已编译资源	コンパイル済みリソース	컴파일된 리소스
+Parsed	已解析	解析済み	분석됨
+Binary XML	二进制 XML	バイナリ XML	바이너리 XML
+Verified	已验证	検証済み	검증됨
+Restricted DEX-0	受限 DEX-0	制限付き DEX-0	제한된 DEX-0
+Verified DEX execution	DEX 执行已验证	DEX 実行を検証済み	DEX 실행 확인됨
+DEX execution pending	等待 DEX 执行	DEX 実行待ち	DEX 실행 대기 중
+Result	结果	結果	결과
+Steps	步数	手順	단계
+Taps	点击	タップ	누름
+Run onTap	运行 onTap	onTap を実行	onTap 실행
+Execute DEX-0	执行 DEX-0	DEX-0 を実行	DEX-0 실행
+The runtime owns every result	结果由运行环境生成	実行環境で結果を生成	실행 환경에서 결과 생성
+Restricted shim / no general compatibility	仅限本地兼容演示	ローカル互換デモのみ	로컬 호환 데모 전용
+Installed	已安装	導入済み	설치됨
+Install	安装	インストール	설치
+Update	更新	更新	업데이트
+Reinstall	重新安装	再インストール	재설치
+Selected	已选	選択中	선택됨
+Installed apps	已安装应用	インストール済みアプリ	설치된 앱
+Ready to install	可以安装	インストール可能	설치 준비 완료
+Update available	有可用更新	更新あり	업데이트 가능
+Ready to reinstall	可以重新安装	再インストール可能	재설치 가능
+Ready	就绪	準備完了	준비 완료
+App uninstalled	应用已卸载	削除しました	앱 삭제됨
+No installed Android apps	未安装 Android 应用	Android アプリなし	설치된 Android 앱 없음
+Local APK	本地 APK	ローカル APK	로컬 APK
+Local sideload only	仅支持本地安装	ローカル導入のみ	로컬 설치만 가능
+Verified packages will appear here	通过验证的应用将显示在这里	検証したアプリをここに表示	검증된 앱이 여기에 표시됩니다
+Admission profile	安装条件	導入条件	설치 조건
+APK v2 required	需要 APK v2	APK v2 が必要	APK v2 필요
+Resources-1 profile	Resources-1 配置	Resources-1 構成	Resources-1 구성
+No app is installed	尚未安装应用	アプリはありません	설치된 앱 없음
+Package details	安装包详情	パッケージ情報	패키지 정보
+Version	版本	バージョン	버전
+APK size	安装包大小	APK サイズ	APK 크기
+Generation	代次	世代	세대
+Signature	签名	署名	서명
+APK v2 verified	APK v2 已验证	APK v2 検証済み	APK v2 확인됨
+Profile	配置	構成	구성
+APK digest	安装包摘要	APK ダイジェスト	APK 해시
+Signer digest	签名摘要	署名ダイジェスト	서명 해시
+Launch	启动	起動	실행
+Available in All apps	从全部应用打开	アプリ一覧から開く	모든 앱에서 열기
+Storage	存储	ストレージ	저장 공간
+Uninstall app	卸载应用	アプリを削除	앱 삭제
+Remove launcher entry and package	移除桌面入口及安装包	アイコンとパッケージを削除	아이콘과 패키지 삭제
+Resolve the pending update first	请先处理待更新的应用	先に更新を完了してください	먼저 업데이트를 완료하세요
+Resources-1 packages only	仅支持 Resources-1	Resources-1 のみ	Resources-1만 지원
+General Android APIs are unavailable	不支持通用 Android 接口	汎用 Android API は利用不可	일반 Android API 사용 불가
+Install this app?	安装此应用？	インストールしますか？	앱을 설치할까요?
+Update this app?	更新此应用？	更新しますか？	앱을 업데이트할까요?
+Reinstall this app?	重新安装此应用？	再インストールしますか？	앱을 다시 설치할까요?
+Signature and package identity verified	已验证签名和安装包身份	署名とパッケージを検証済み	서명과 패키지 확인됨
+Cancel	取消	キャンセル	취소
+Installing...	正在安装	インストール中	설치 중
+Updating...	正在更新	更新中	업데이트 중
+Reinstalling...	正在重新安装	再インストール中	재설치 중
+Verifying and committing package	正在验证并写入安装包	パッケージを検証して保存中	패키지 확인 및 저장 중
+Please keep the system running	请勿关闭系统	電源を切らないでください	시스템을 종료하지 마세요
+Could not install	安装失败	インストール失敗	설치 실패
+The package candidate changed	待安装的包已变更	対象パッケージが変更されました	설치 패키지가 변경됨
+Package runtime is busy	安装服务正忙	処理中です	설치 서비스 사용 중
+Storage needs a reboot	请重启以恢复存储	再起動が必要です	저장소 복구를 위해 재시작 필요
+Package verification failed	安装包验证失败	パッケージ検証失敗	패키지 검증 실패
+This APK profile is unsupported	不支持此安装包配置	未対応の APK 構成	지원하지 않는 APK 구성
+Done	完成	完了	완료
+Uninstall this app?	卸载此应用？	アプリを削除しますか？	앱을 삭제할까요?
+The launcher entry will be removed.	桌面入口也将移除	アイコンも削除されます	홈 아이콘도 삭제됩니다
+No managed app data exists yet.	暂无托管应用数据	保存されたデータはありません	저장된 앱 데이터 없음
+Uninstall	卸载	削除	삭제
+Uninstalling...	正在卸载	削除中	삭제 중
+Writing a durable package tombstone	正在保存卸载记录	削除情報を保存中	삭제 기록 저장 중
+Could not uninstall	卸载失败	削除失敗	삭제 실패
+The installed package changed	已安装的应用发生变化	アプリが変更されました	설치된 앱이 변경됨
+Package state is inconsistent	安装包状态不一致	パッケージ状態が不整合	패키지 상태 불일치
+Sunday	星期日	日曜日	일요일
+Monday	星期一	月曜日	월요일
+Tuesday	星期二	火曜日	화요일
+Wednesday	星期三	水曜日	수요일
+Thursday	星期四	木曜日	목요일
+Friday	星期五	金曜日	금요일
+Saturday	星期六	土曜日	토요일
+Month unit	月	月	월
+Day unit	日	日	일
+bytes	字节	バイト	바이트

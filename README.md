@@ -11,7 +11,7 @@ The current system is a QEMU research prototype. General-purpose APK compatibili
 <p>
   <img width="23%" src="docs/assets/bndroid-alpine-lock.png" alt="Lock screen with mountain wallpaper">
   <img width="23%" src="docs/assets/bndroid-alpine-home.png" alt="Home with launcher shortcuts and dock">
-  <img width="23%" src="docs/assets/bndroid-alpine-control-center.png" alt="Control Center with display and notification controls">
+  <img width="23%" src="docs/assets/bndroid-alpine-library.png" alt="Home screen app library">
   <img width="23%" src="docs/assets/bndroid-android-overview.png" alt="Android task card with an unsaved note">
 </p>
 
@@ -33,10 +33,42 @@ separately with the local Android SDK. Their task card pauses and
 resumes one live Activity. Add `--capture` to either command to run a
 guided check without a window.
 
+## Choose a language
+
+Choose **23** in the launcher, or pass a language tag to a single session.
+
+| Language | Tag |
+| --- | --- |
+| English | `en-US` |
+| 简体中文 | `zh-CN` |
+| 日本語 | `ja-JP` |
+| 한국어 | `ko-KR` |
+
+```sh
+./Bndroid.command --demo desktop --locale zh-CN
+./Bndroid.command --demo gestures --locale ja-JP
+./Bndroid.command --demo notes --locale ko-KR
+./Bndroid.command --apk /path/to/app.apks --locale en-US
+```
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-alpine-control-center.png" alt="English Control Center">
+  <img width="23%" src="docs/assets/bndroid-language-display.png" alt="Chinese Display settings">
+  <img width="23%" src="docs/assets/bndroid-language-ja.png" alt="Japanese Android task switcher">
+  <img width="23%" src="docs/assets/bndroid-language-ko.png" alt="Korean Notes with a Chinese document">
+</p>
+
+Pull down the desktop shade or open Settings → Display to change languages
+without restarting. Android sessions use the language selected at launch.
+The selection also drives language split matching for indexed APKS archives.
+Apps use their own translations and Android fallback resources. Input methods
+remain Latin and Mandarin Pinyin. The detailed terminal guide and diagnostic
+messages are primarily in Chinese.
+
 ## Run Android apps
 
 On a Mac with the [required local SDK and build tools](docs/milestones/androidbox/APK_BINDING.md#running-the-profile),
-double-click [Bndroid.command](Bndroid.command) for the Chinese launcher.
+double-click [Bndroid.command](Bndroid.command) for the launcher.
 Choose 18 to open Ada Chen directly in the original SDK Google Contacts app,
 14 to browse three fictional contacts,
 2 to write notes and [search saved versions](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version),

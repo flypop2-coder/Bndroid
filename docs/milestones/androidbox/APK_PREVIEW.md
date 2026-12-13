@@ -16,9 +16,16 @@ path or a [folder of base, feature and configuration APKs](APK_BINDING.md#config
 into the terminal after choosing option 4. It also accepts a
 [single-device APKS, XAPK or APKM](APK_BINDING.md#single-device-archives).
 An [indexed APKS](APK_BINDING.md#indexed-apks) can contain multiple
-device variants. Use `--locale en-US` or `--locale zh-CN` with
-`--inspect` and `--apk` to choose the language for both package
-selection and the Android guest. The launcher detects
+device variants. Choose option 23 or use `--locale` with `en-US`, `zh-CN`,
+`ja-JP` or `ko-KR` on `--demo`, `--inspect` and `--apk`. Use the same
+tag for inspection and launch to keep the selected language splits consistent.
+The guest publishes the locale to Android and the gesture overlay. Notes,
+Counter, the contact card editor, bill splitter and local message board
+include four sets of resources. Other APKs supply their own resources.
+The SDK Contacts automated capture still uses its reviewed Chinese screen
+positions. For other languages open Contacts interactively.
+The Chinese button names used in this guide correspond to `--locale zh-CN`.
+The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
 `BNDROID_ART_ACCEL` to override this choice. The menu disables the crash
 probe and always releases generated disk images after a normal exit.
@@ -598,7 +605,10 @@ These actions replace the editor contents. Save a draft before navigating
 away. Each operation closes the database and a fresh connection reads the
 selected revision. Option 2 releases the private files on exit. Option 15
 [keeps saved versions](#keep-files-between-launches) locally and opens
-the latest one on startup. Save the editor before pressing F12. Wait
+the latest one on startup. Notes version 12 includes all four languages.
+The new APK has a different installation digest, so its saved profile is
+separate from earlier builds. Changing the locale alone keeps the same
+Notes APK and profile. Save the editor before pressing F12. Wait
 for 已保存应用文件 in the terminal before starting another session.
 Avoid sensitive or irreplaceable data.
 
@@ -887,8 +897,9 @@ alarm storage. Google Play services and the store are unavailable.
     ./Bndroid.command --demo clock --capture
     BNDROID_ANDROID_LOCALE=en-US BNDROID_ANDROID_TIMEZONE=UTC ./Bndroid.command --demo clock
 
-The Clock launcher selects zh-CN. Other sessions default to en-US. Both
-locales work with the override above. A zone name from the host's
+Clock, Contacts, OpenCalc, the contact card editor, bill splitter and
+message board default to `zh-CN`. Local APK sessions default to `en-US`.
+The override accepts all four supported language tags. A zone name from the host's
 `/etc/localtime` symlink is used only if it exists in the verified Android
 tzdata index. Otherwise the default is UTC. An explicitly requested
 unknown zone fails before boot. No host zone file is copied. The parser

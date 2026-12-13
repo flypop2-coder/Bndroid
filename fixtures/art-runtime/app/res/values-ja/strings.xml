@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bndroid Counter</string>
+    <string name="label">カウンター</string>
+    <string name="increment">1 加算</string>
+    <string name="reset">リセット</string>
+    <string name="value">%1$d</string>
+    <string name="details">詳細</string>
+    <string name="heading">現在の値</string>
+    <string name="tip">戻って続けられます</string>
+    <string name="apply">1 加算して戻る</string>
+    <string name="apply_step">%1$d 加算して戻る</string>
+    <string name="steps">加算値</string>
+    <string name="choose">いくつ加算しますか？</string>
+    <string name="preview">%1$d 加算後は %2$d</string>
+    <string name="large_steps">20・50・100 に切替</string>
+    <string name="small_steps">1・5・10 に切替</string>
+    <string name="cancel_step">キャンセル</string>
+    <string name="back">カウンターに戻る</string>
+    <string name="reset_prompt">%1$d をゼロに戻しますか？</string>
+    <string name="reset_tip">元に戻せません</string>
+    <string name="keep_count">保持</string>
+    <string name="confirm_reset">リセット</string>
+</resources>

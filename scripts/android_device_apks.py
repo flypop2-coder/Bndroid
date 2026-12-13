@@ -7,6 +7,11 @@ Package identity, actual split names and signatures come from the APKs.
 from dataclasses import dataclass
 import re
 
+if __package__:
+    from .android_properties import SUPPORTED_LOCALES
+else:
+    from android_properties import SUPPORTED_LOCALES
+
 INVALID = "Invalid APK device index"
 UNSUPPORTED = "Unsupported APK device targeting"
 INCOMPATIBLE = "No APK variant for this device"
@@ -198,7 +203,7 @@ def module_apks(raw, available, seen, locale):
 
 
 def select(data, available, locale):
-    if not data or len(data) > MAX_TOC or locale not in ("en-US", "zh-CN"):
+    if not data or len(data) > MAX_TOC or locale not in SUPPORTED_LOCALES:
         raise ValueError(INVALID)
     root = message(data, blobs=(1, 2, 4, 5, 8), repeated=(1, 8))
     package = word(root[4], rb"[A-Za-z][A-Za-z0-9_.]+") if root.get(4) else ""

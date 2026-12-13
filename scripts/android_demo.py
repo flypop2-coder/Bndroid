@@ -1,4 +1,4 @@
-"""Chinese launcher and serial capture suite for Bndroid's temporary APK guests."""
+"""Interactive launcher and serial capture suite for Bndroid's temporary APK guests."""
 import argparse
 import fcntl
 import json
@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 
+from android_properties import SUPPORTED_LOCALES
 from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
 from android_package_set import EXTENSIONS
@@ -267,7 +268,8 @@ def run(name, env, capture=False, apk=None, component=None):
             from android_entry import notes_plan
             from android_flow import identity
             plan = notes_plan(dict(package=row["package"], launcher=row["component"], sha256=row["sha256"]),
-                              env["BNDROID_APK_ENTRY"], env.get("BNDROID_APK_NOTE_TEXT_SHA256"))
+                              env["BNDROID_APK_ENTRY"], env.get("BNDROID_APK_NOTE_TEXT_SHA256"),
+                              locale=row["locale"])
             if row.get("flow_sha256") != identity(plan) or "flow" not in row["checks"]:
                 raise ValueError("未核实笔记的保存、清空和读回。")
             print(f"已核对保存、清空和读回的原文  {(folder / 'step_03.png').as_uri()}")
@@ -385,6 +387,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             raise ValueError("--tcp 只供本地 APK 使用，不能同时启用临时通讯录。")
     if vcard is not None and name not in ("contacts", "apk"):
         raise ValueError("--vcard 仅适用于原版通讯录或本地 APK。")
+    if locale is not None and locale not in SUPPORTED_LOCALES:
+        raise ValueError("Unsupported language: " + str(locale))
+    if capture and name in ("contacts", "directory", "contact-card") and locale not in (None, "zh-CN"):
+        raise ValueError("Contacts automation requires zh-CN. Omit --capture to use other languages.")
     if name == "directory":
         from android_vcard import SAMPLE
         name, vcard = "contacts", None if capture and search is None else SAMPLE
@@ -396,11 +402,16 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         raise ValueError("桌面和手势演示只使用临时磁盘。")
     if name == "desktop":
         print("向上滑动解锁。顶部下拉控制中心，左侧滑动返回，底部短上滑查看最近使用，长上滑回桌面。", flush=True)
-        return subprocess.run([str(ROOT / "scripts/run-mobile-ui.sh")] + (["--headless"] if capture else []), check=True)
+        args = [str(ROOT / "scripts/run-mobile-ui.sh")]
+        if locale:
+            args.extend(["--locale", locale])
+        return subprocess.run(args + (["--headless"] if capture else []), check=True)
     if name == "history":
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if locale is not None:
+        env["BNDROID_ANDROID_LOCALE"] = locale
     requests = [(kind, value) for kind, value in (("view", view), ("send", share_text), ("search", search))
                 if value is not None]
     if open_file is not None:
@@ -435,10 +446,6 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         env["BNDROID_APK_VCARD_SHA256"] = facts["sha256"]
         temporary_contacts = name == "apk"
         print(f"使用 {facts['count']} 张临时名片。仅传入姓名、电话和邮箱。应用可以读取这些信息，日志或截图可能留存。")
-    if locale is not None:
-        if name not in ("inspect", "apk") or locale not in ("en-US", "zh-CN"):
-            raise ValueError("--locale 只适用于检查和运行本地应用。")
-        env["BNDROID_ANDROID_LOCALE"] = locale
     if settle is not None:
         from android_preview import settle_seconds
         if name != "apk" or not capture:
@@ -608,7 +615,7 @@ Bndroid  ·  Android 应用快速上手
   只使用可信签名应用。选 7 查看签名、大小、权限和入口，选 4 运行。
   将单个 APK 或含 base.apk 和配套分包的文件夹拖到终端，再按回车。
   带 toc.pb 的 APKS 可自动匹配 API 36、arm64-v8a、320 dpi 和当前语言。
-  默认语言为 en-US，检查和运行本地应用时可加 --locale zh-CN 选中文。
+  --demo、--inspect、--apk 支持 --locale en-US、zh-CN、ja-JP、ko-KR。
   无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
   --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
   该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
@@ -637,57 +644,95 @@ Bndroid  ·  Android 应用快速上手
     print("  脚本示例      " + str(CALC_FLOW))
 
 
+MENU_LABELS = {
+    "en-US": (
+        "Paint", "Notes", "Counter", "Open APK", "Run capture suite", "Check environment",
+        "Inspect APK", "Clock", "Compatibility history", "OpenCalc", "Split a bill", "Contact card",
+        "Contacts", "Search contacts", "Saved notes · F12 to save", "Saved APK · Local unencrypted data",
+        "Local message board", "Contact details", "Open text in Notes", "Open file in APK",
+        "Phone desktop", "Android gestures",
+    ),
+    "ja-JP": (
+        "ペイント", "メモ", "カウンター", "APK を開く", "一括検証", "環境の確認", "APK を調べる",
+        "時計", "互換性の履歴", "OpenCalc", "割り勘", "連絡先カード", "連絡先", "連絡先の検索",
+        "保存メモ · F12 で保存", "APK の保存データ · 暗号化なし", "ローカル伝言板", "連絡先の詳細",
+        "メモでテキストを開く", "APK でファイルを開く", "ホーム画面", "Android ジェスチャー",
+    ),
+    "ko-KR": (
+        "그림판", "메모", "카운터", "APK 열기", "일괄 검증", "환경 확인", "APK 검사", "시계",
+        "호환성 기록", "OpenCalc", "정산", "연락처 카드", "연락처", "연락처 검색", "저장된 메모 · F12로 저장",
+        "APK 저장 데이터 · 암호화 안 됨", "로컬 게시판", "연락처 상세", "메모에서 텍스트 열기",
+        "APK로 파일 열기", "홈 화면", "Android 제스처",
+    ),
+}
+
+
 def menu():
+    locale = None
     options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address",
                "contacts", "directory", "saved-notes", "saved-apk", "relay", "contact-card", "file-notes", "file-apk", "desktop", "gestures"]
     while True:
-        print("\nBndroid  ·  Android 16 应用\n")
-        print("  1  原版画板        鼠标绘画")
-        print("  2  随手记          拼音输入、查找和读回历史版本")
-        print("  3  计数器          原生库、页面跳转和结果回传")
-        print("  4  本地 APK        打开 APK、分包文件夹或 APKS / XAPK / APKM")
-        print("  5  统一验收        顺序运行前三项，保存截图和报告")
-        print("  6  检查运行环境    不启动虚拟机")
-        print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
-        print("  8  原版时钟        本机 SDK 的时钟应用，限前台演示")
-        print("  9  兼容性记录      离线复核运行结果和接口诊断")
-        print(" 10  OpenCalc        第三方离线计算器" + ("" if CALC_APK.is_file() else "（需要本地 APK）"))
-        print(" 11  一起算          输入账单金额和人数，按分平摊")
-        print(" 12  临时名片        编辑联系人、查看详情、复制电话和邮箱")
-        print(" 13  原版通讯录      本机 SDK 的通讯录，使用独立临时数据")
-        print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
-        print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
-        print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
-        print(" 17  本地留言板      向临时 HTTPS 服务发送留言并读回")
-        print(" 18  联系人详情      用链接直接打开原版通讯录中的 Ada Chen")
-        print(" 19  读入文本        用随手记打开 UTF-8 文件，原文件只读")
-        print(" 20  用 APK 打开文件  选择本机应用与文件，使用只读副本")
-        print(" 21  手机桌面        雪山壁纸、控制中心、应用列表与最近使用")
-        print(" 22  Android 手势    随手记中下拉、侧滑返回和上滑后台")
-        print("  ?  使用说明        首次启动、快捷键和常见问题")
-        print("  0  退出\n")
-        choice = input("输入编号并按回车  ").strip()
+        language = locale or "zh-CN"
+        if language == "zh-CN":
+            print("\nBndroid  ·  Android 16 应用\n")
+            print("  1  原版画板        鼠标绘画")
+            print("  2  随手记          拼音输入、查找和读回历史版本")
+            print("  3  计数器          原生库、页面跳转和结果回传")
+            print("  4  本地 APK        打开 APK、分包文件夹或 APKS / XAPK / APKM")
+            print("  5  统一验收        顺序运行前三项，保存截图和报告")
+            print("  6  检查运行环境    不启动虚拟机")
+            print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
+            print("  8  原版时钟        本机 SDK 的时钟应用，限前台演示")
+            print("  9  兼容性记录      离线复核运行结果和接口诊断")
+            print(" 10  OpenCalc        第三方离线计算器" + ("" if CALC_APK.is_file() else "（需要本地 APK）"))
+            print(" 11  一起算          输入账单金额和人数，按分平摊")
+            print(" 12  临时名片        编辑联系人、查看详情、复制电话和邮箱")
+            print(" 13  原版通讯录      本机 SDK 的通讯录，使用独立临时数据")
+            print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
+            print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
+            print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
+            print(" 17  本地留言板      向临时 HTTPS 服务发送留言并读回")
+            print(" 18  联系人详情      用链接直接打开原版通讯录中的 Ada Chen")
+            print(" 19  读入文本        用随手记打开 UTF-8 文件，原文件只读")
+            print(" 20  用 APK 打开文件  选择本机应用与文件，使用只读副本")
+            print(" 21  手机桌面        雪山壁纸、控制中心、应用列表与最近使用")
+            print(" 22  Android 手势    随手记中下拉、侧滑返回和上滑后台")
+        else:
+            print("\nBndroid  ·  Android 16  ·  " + language + "\n")
+            for i, title in enumerate(MENU_LABELS[language], 1):
+                print(f" {i:2}  {title}")
+        print(" 23  Language  ·  简体中文  ·  日本語  ·  한국어")
+        print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
+        choice = input("› ").strip()
+        if choice == "23":
+            print("  1  English    2  简体中文    3  日本語    4  한국어")
+            selected = input("› ").strip()
+            if selected in ("1", "2", "3", "4"):
+                locale = SUPPORTED_LOCALES[int(selected) - 1]
+            continue
         if choice in ("?", "？"):
             guide()
             continue
         if choice in ("0", "q", "Q"):
             return
         if choice not in {str(i) for i in range(1, len(options) + 1)}:
-            print(f"请输入 0 到 {len(options)}。")
+            print(f"0 – {len(options) + 1}")
             continue
         try:
             name = options[int(choice) - 1]
             profile = "default" if name.startswith("saved-") else None
             with_file = name.startswith("file-")
             name = name.removeprefix("saved-").removeprefix("file-")
-            apk = local_path(input("将 APK、分包目录或安装包压缩文件拖到这里并按回车  ")) if name in ("apk", "inspect") else None
+            apk = local_path(input("APK / APKS / XAPK / APKM › ")) if name in ("apk", "inspect") else None
             document = None
             if with_file:
-                path = input("拖入一个要交给应用的文件，直接回车" + ("使用示例  " if name == "notes" else "取消  ")).strip()
+                path = input({"zh-CN": "拖入文件，直接回车使用示例或取消", "en-US": "File, Enter for sample or cancel",
+                              "ja-JP": "ファイル、空欄で例を開くか中止", "ko-KR": "파일, 빈칸으로 예시 열기 또는 취소"}[language] + " › ").strip()
                 if not path and name == "apk":
                     continue
                 document = dropped_path(path) if path else ROOT / "fixtures/art-runtime/notes/example.txt"
-            launch(name, apk, interactive=True, profile=profile, open_file=document)
+            launch(name, apk, interactive=True, profile=profile, open_file=document,
+                   locale=None if name in ("suite", "history", "check") else locale)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
 
@@ -714,7 +759,7 @@ def main():
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
-    parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
+    parser.add_argument("--locale", choices=SUPPORTED_LOCALES, help="选择桌面、Android 应用和分包语言")
     parser.add_argument("--component", help="指定 APK 中匹配启动请求的公开 Activity 全名")
     entry = parser.add_mutually_exclusive_group()
     entry.add_argument("--open-file", type=Path, metavar="PATH", help="以 Android 只读内容地址打开一个本地文件，最多 8 MiB")
@@ -748,8 +793,8 @@ def main():
         parser.error("--profile 需要 --apk 或 --demo")
     if args.temporary_contacts and not args.apk:
         parser.error("--temporary-contacts 需要 --apk")
-    if args.locale and not (args.apk or args.inspect):
-        parser.error("--locale 需要 --inspect 或 --apk")
+    if args.locale and not (args.apk or args.inspect or args.demo):
+        parser.error("--locale 需要 --demo、--inspect 或 --apk")
     if args.flow is not None and not (args.apk and args.capture):
         parser.error("--flow 需要 --apk 和 --capture")
     if args.with_contacts and not args.suite:

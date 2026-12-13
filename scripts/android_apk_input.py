@@ -445,7 +445,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if notes and intent and info["screen"] == "capture" and not os.environ.get("BNDROID_APK_PROFILE"):
         from android_entry import notes_plan
         from android_flow import encoded
-        plan = notes_plan(info, wire, note_digest)
+        plan = notes_plan(info, wire, note_digest, locale=locale)
         props += "flow=" + encoded(plan, info) + "\n"
         info["flow"] = plan
     elif "BNDROID_APK_FLOW" in os.environ:

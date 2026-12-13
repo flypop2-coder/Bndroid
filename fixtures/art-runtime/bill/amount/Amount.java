@@ -54,12 +54,12 @@ public final class Amount {
     public String share() { return money(cents() / people); }
     public boolean even() { return cents() % people == 0; }
 
-    public String breakdown() {
+    public String breakdown(String empty, String equal, String unequal) {
         int bill = cents();
         int extra = bill % people;
-        if (bill == 0) return "输入账单金额后自动平分";
-        if (extra == 0) return people + " 人平分，合计 " + money(bill);
-        return extra + " 人付 " + money(bill / people + 1)
-                + "，" + (people - extra) + " 人付 " + share();
+        if (bill == 0) return empty;
+        if (extra == 0) return String.format(java.util.Locale.ROOT, equal, people, money(bill));
+        return String.format(java.util.Locale.ROOT, unequal, extra, money(bill / people + 1),
+                people - extra, share());
     }
 }
