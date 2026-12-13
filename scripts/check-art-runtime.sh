@@ -67,6 +67,9 @@ elif [[ "$BNDROID_ART_MODE" == framework-bridge || "$BNDROID_ART_MODE" == framew
   USER_FEATURES+=,service-bridge-runtime
 elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   FEATURES+=,apk-runtime
+  if [[ -n "${BNDROID_APK_PROFILE:-}" ]]; then
+    FEATURES+=,apk-checkpoint
+  fi
   USER_FEATURES+=,apk-runtime
   # Select from the actual USTAR extent, including runtime, libraries, splits
   # and record padding. Keep the normal kernel layout for smaller sessions.

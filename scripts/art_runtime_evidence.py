@@ -714,6 +714,19 @@ def main():
     default_timeout = "720" if mode == "framework-apk" else "360" if mode.startswith("framework") else "120"
     timeout = float(os.environ.get("BNDROID_QEMU_TIMEOUT_SECONDS", default_timeout))
     package = json.loads((artifacts / "rootfs.json").read_text())["package"] if mode == "framework-apk" else None
+    from android_checkpoint import session
+    name = os.environ.get("BNDROID_APK_PROFILE") if package else None
+    try:
+        with session(package, name) as files:
+            return execute(artifacts, mode, timeout, package, files)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        if name is None:
+            raise
+        print(f"存档会话出现错误，请检查终端中的保存结果。{error}", file=sys.stderr)
+        return 1
+
+
+def execute(artifacts, mode, timeout, package, files):
     if not math.isfinite(timeout) or timeout <= 0:
         raise SystemExit("Timeout must be finite and positive")
     disk = artifacts / "storage.raw"
@@ -744,7 +757,12 @@ def main():
             identity = Path(temporary) / "identity"
             identity.write_bytes(record(package))
             command += ["-fw_cfg", f"name=opt/bndroid/apk-identity,file={identity}"]
-        if capture:
+        checkpoint = None
+        if files:
+            if not kernel_sha256 or not (capture or window):
+                raise ValueError("存档需要已验证的 APK 窗口或截图会话。")
+            files.prepare(command, Path(temporary))
+        if capture or files:
             socket = Path(temporary) / "qmp.sock"
             command += ["-qmp", f"unix:{socket},server=on,wait=off"]
         entropy.write(os.urandom(65536))
@@ -804,6 +822,12 @@ def main():
                 completed = completion_status(text, mode, package) if not mode.startswith("signal-") else None
                 if completed is not None:
                     status = completed
+                    if files and status == "framework-apk-passed" and not capture_error:
+                        try:
+                            checkpoint = files.collect(socket, text)
+                        except (OSError, ValueError, RuntimeError) as error:
+                            print(f"应用存档读取失败，保留旧版本。{error}", file=sys.stderr)
+                            status = "checkpoint-failed"
                     break
                 if process.poll() is not None:
                     status = "qemu-exited"
@@ -920,7 +944,26 @@ def main():
                "signals": diagnostic_record(text, "LINUX_SIGNALS_OK"),
                "paging": diagnostic_record(text, "LINUX_PAGING_OK"),
                "runtime": diagnostic_record(text, "BIONIC_DYNAMIC_RUNTIME_OK")}
-    (artifacts / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    receipt = artifacts / "summary.json"
+    if files and status == "framework-apk-passed":
+        # Require the same evidence as a reviewed launch before committing.
+        # A pending receipt must never be visible as a successful save.
+        try:
+            if not checkpoint or capture_error or not unchanged:
+                raise ValueError("本次会话没有完整存档。")
+            from android_apk_report import inspect
+            summary["app_files"] = checkpoint
+            row = inspect(artifacts, pending_summary=summary)
+            if not row or row.get("blocker") or row.get("app_files") != checkpoint:
+                raise ValueError("应用未通过启动和存档复核。")
+            files.commit()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+            print(f"无法提交应用存档，保留旧版本。{error}", file=sys.stderr)
+            summary.pop("app_files", None)
+            summary["status"] = status = "checkpoint-failed"
+        else:
+            print(f"已保存应用文件，第 {checkpoint['output']['generation']} 次保存。{files.path}", flush=True)
+    receipt.write_text(json.dumps(summary, indent=2) + "\n")
     print(f"ART_RUNTIME_RESULT status={status} evidence={artifacts}")
     for image in screenshots:
         print(f"Guest screen saved to {artifacts / image}")

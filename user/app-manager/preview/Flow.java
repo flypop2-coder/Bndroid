@@ -12,12 +12,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
-/** Read-only observations of a presented decor. Only host tablet packets drive the app. */
+/** Read-only observations of a presented decor. Input comes from the guest's tablet and keyboard. */
 final class Flow {
     private static final String TAG = "bndroid-preview";
     private static final String ID = "[A-Za-z_][A-Za-z0-9_]{0,79}";
     private static final int WAIT = -2, COMPLETE = -1;
+    private static final int TYPE = -3;
     private final String[][] steps;
+    private final int[] lengths;
+    private int keys;
     private int completed, lastStep = -1, lastX, lastY;
     private boolean pressed;
     private View button, display;
@@ -29,8 +32,19 @@ final class Flow {
         String[] items = wire.split(",", -1);
         if (items.length > 16) throw new IllegalArgumentException("Flow length");
         steps = new String[items.length][];
+        lengths = new int[items.length];
+        int total = 0;
         for (int i = 0; i < items.length; ++i) {
             String[] fields = items[i].split(":", -1);
+            if (fields[0].startsWith("@")) {
+                String[] parts = fields[0].substring(1).split("\\.", -1);
+                if (fields.length != 3 || parts.length != 3 || !parts[1].matches("[1-9][0-9]?")
+                        || !parts[2].matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Typing step");
+                lengths[i] = Integer.parseInt(parts[1]);
+                total += lengths[i];
+                if (lengths[i] > 48 || total > 96) throw new IllegalArgumentException("Typing limit");
+                fields[0] = parts[0];
+            }
             if (!fields[0].matches(ID) || !(fields.length == 1 && i + 1 < items.length
                     || fields.length == 3 && fields[1].matches(ID) && fields[2].matches("[0-9a-f]{64}")))
                 throw new IllegalArgumentException("Flow format");
@@ -53,7 +67,30 @@ final class Flow {
         }
     }
 
+    private boolean typing() {
+        return completed < lengths.length && lengths[completed] > 0;
+    }
+
+    private static boolean editable(View view) {
+        if (!(view instanceof TextView) || !view.isFocused() || !view.isEnabled()
+                || !view.isShown() || !view.hasWindowFocus() || !view.onCheckIsTextEditor()) return false;
+        TextView text = (TextView)view;
+        return Keyboard.safe(text.getInputType())
+                && !(text.getTransformationMethod() instanceof PasswordTransformationMethod);
+    }
+
+    void key(View focus) {
+        if (!typing() || pressed || lastStep != completed || lastX != TYPE || !editable(focus)
+                || !steps[completed][0].equals(focus.getResources().getResourceEntryName(focus.getId())))
+            throw new IllegalStateException("Unexpected editor or input");
+        if (++keys == lengths[completed]) {
+            keys = 0;
+            completed++;
+        }
+    }
+
     void pointer(boolean down) {
+        if (typing()) throw new IllegalStateException("Unexpected pointer while typing");
         if (!down && pressed) completed++;
         pressed = down;
     }
@@ -64,7 +101,7 @@ final class Flow {
         if (view.getId() != View.NO_ID) {
             try {
                 String name = view.getResources().getResourceEntryName(view.getId());
-                if (name.equals(nextId) && view.isEnabled() && view.isClickable()
+                if (name.equals(nextId) && view.isEnabled() && (typing() ? editable(view) : view.isClickable())
                         && view.getGlobalVisibleRect(rect)) {
                     ambiguous |= button != null;
                     button = view;
@@ -91,7 +128,7 @@ final class Flow {
     }
 
     void presented(View root, int sequence, boolean obscured) {
-        if (pressed || completed > steps.length) return;
+        if (pressed || keys != 0 || completed > steps.length) return;
         nextId = completed < steps.length ? steps[completed][0] : null;
         expectedId = completed > 0 && steps[completed - 1].length == 3 ? steps[completed - 1][1] : null;
         button = display = null;
@@ -103,8 +140,8 @@ final class Flow {
                 x = y = COMPLETE;
             } else if (button != null && button.getGlobalVisibleRect(rect)
                     && rect.intersect(0, 0, root.getWidth(), root.getHeight())) {
-                x = rect.centerX();
-                y = rect.centerY();
+                x = typing() ? TYPE : rect.centerX();
+                y = typing() ? TYPE : rect.centerY();
             }
         }
         button = display = null;

@@ -66,6 +66,8 @@ def main():
         env = {key: value for key, value in os.environ.items() if not key.startswith("BNDROID_APK")}
         if os.environ.get("BNDROID_APK_STATIC_LAUNCH") == "1":
             env["BNDROID_APK_STATIC_LAUNCH"] = "1"
+        if "BNDROID_APK_PROFILE" in os.environ:
+            env["BNDROID_APK_PROFILE"] = os.environ["BNDROID_APK_PROFILE"]
         env["BNDROID_APK_SHA256"] = app.EXPECTED
         if args.capture and args.app == "paint":
             env["BNDROID_APK_SDK_PAINT"] = "1"

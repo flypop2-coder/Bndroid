@@ -111,6 +111,10 @@ public final class NoteActivity extends Activity {
         buttons();
         body.requestFocus();
         if (BuildConfig.CAPTURE) clips = new ClipCheck(body);
+        if (BuildConfig.PERSISTENT) {
+            ((TextView)findViewById(R.id.session)).setText(R.string.persisted);
+            if (getDatabasePath("notebook.db").isFile()) transact(null, 0);
+        }
     }
 
     private void buttons() {
@@ -152,6 +156,15 @@ public final class NoteActivity extends Activity {
                 try (NoteStore store = new NoteStore(getApplicationContext())) {
                     result = store.read(id, direction);
                 }
+                if (result == null && BuildConfig.PERSISTENT && write == null && direction == 0) {
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        busy = false;
+                        state.setText(edits == before ? R.string.empty : R.string.edited);
+                        buttons();
+                    });
+                    return;
+                }
                 if (result == null || (write != null && !write.equals(result.text)))
                     throw new IllegalStateException("Missing revision after reopen");
                 runOnUiThread(() -> complete(result, write != null, direction, before));
@@ -173,7 +186,7 @@ public final class NoteActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         busy = false;
         // Text typed while a query is running must survive its completion.
-        if (wrote || before == edits) {
+        if (wrote || before == edits || total == 0) {
             selected = row.id;
             number = row.number;
             total = row.total;

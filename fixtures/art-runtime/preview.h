@@ -135,7 +135,7 @@ static binder_status_t surface_request(AIBinder *binder, transaction_code_t code
             return platform_status(out, EX_ILLEGAL_ARGUMENT);
         CHECK(ioctl(s->fd, SCANOUT, 0) == 0);
         s->sequence = sequence;
-        if (sequence <= 3 || s->touches)
+        if (sequence <= 3 || s->touches || s->key_events != s->drawn_keys)
             printf("APK_FRAME seq=%d touches=%u\n", sequence, s->touches);
         if (s->key_events != s->drawn_keys) {
             s->drawn_keys = s->key_events;

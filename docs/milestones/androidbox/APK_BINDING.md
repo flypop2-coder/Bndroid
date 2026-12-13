@@ -45,7 +45,8 @@ Each run gets a new directory under `.bndroid/art-runtime/check.*`, including
 The default [reusable kernel](#reusable-apk-kernel) also records `rootfs.identity`.
 The storage device uses a temporary overlay.
 [App-private files](APK_PREVIEW.md#temporary-application-files) live in
-guest memory and expire with the app. Android [FileObserver](APK_PREVIEW.md#watching-application-files)
+guest memory and expire with the app by default. A [named profile](APK_PREVIEW.md#keep-files-between-launches)
+can restore saved files in a new app process. Android [FileObserver](APK_PREVIEW.md#watching-application-files)
 can watch these paths. The APK class loader can use the verified
 [NDK asset API](APK_PREVIEW.md#native-library-checks) in libandroid.so.
 The runner compares the base

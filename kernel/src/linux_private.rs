@@ -10,6 +10,7 @@ use crate::{
 use alloc::vec::Vec;
 
 mod locks;
+pub mod state;
 
 pub const MAX_ENTRIES: usize = 256;
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;

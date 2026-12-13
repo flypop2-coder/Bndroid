@@ -13,7 +13,7 @@
     </LinearLayout>
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginTop="6dp" android:textSize="14sp" android:textColor="#6D695E"
-        android:text="@string/session"/>
+        android:id="@+id/session" android:text="@string/session"/>
     <EditText android:id="@+id/body" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="24dp"
         android:gravity="top|start" android:textSize="20sp" android:lineSpacingExtra="4dp"

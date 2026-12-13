@@ -14,7 +14,10 @@ Choose 14 to open Ada Chen's sample details in the SDK's original Google Contact
 2 to write notes and [search saved versions](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version),
 12 to edit a card and copy fields from its [details](docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses),
 11 to split a bill or 4 to run a trusted local APK. Each guest uses a fresh
-temporary disk. F12 ends a session.
+temporary disk. F12 ends a session. Choose 15 for a [saved notebook](docs/milestones/androidbox/APK_PREVIEW.md#keep-files-between-launches)
+or 16 to keep a trusted APK's files on this Mac. These options store
+unencrypted files locally after a verified exit. Options 2 and 4 stay
+temporary.
 The [APK guide](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher)
 covers keyboard input, original SDK apps, capture and troubleshooting.
 See the [APK compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md)
@@ -24,6 +27,7 @@ for tested versions, eight interactive workflows and known limitations.
 ./Bndroid.command --check
 ./Bndroid.command --demo directory
 ./Bndroid.command --demo bill
+./Bndroid.command --demo notes --profile default
 ./Bndroid.command --inspect /path/to/application.apk
 ./Bndroid.command --apk /path/to/application.apk
 ```
@@ -37,8 +41,9 @@ can select its APKs for Android 16, arm64-v8a, 320 dpi and the requested
 language. Try `./Bndroid.command --inspect /path/to/app.apks --locale zh-CN`.
 For a [folder or archive without an index](docs/milestones/androidbox/APK_BINDING.md#single-device-archives),
 supply one matching set of APKs. These guest
-sessions have no external network, Google Play services or persistent
-app data. The mobile shell below is a separate demonstration.
+sessions have no external network or Google Play services. Only an
+explicit profile keeps app files across boots. The mobile shell below
+is a separate demonstration.
 
 ## Demo
 

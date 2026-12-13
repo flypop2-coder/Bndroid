@@ -179,6 +179,8 @@ mod kernel_heap;
 mod limits;
 #[cfg(feature = "art-runtime")]
 mod linux_binder_driver;
+#[cfg(feature = "apk-checkpoint")]
+mod linux_checkpoint;
 #[cfg(feature = "apk-display")]
 mod linux_display;
 #[cfg(feature = "linux-abi-runtime")]

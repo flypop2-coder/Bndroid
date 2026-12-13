@@ -1040,7 +1040,11 @@ fn commit_prepared_spawn(
             if let Some(package) = crate::userboot::linux_launch(prepared.info.linux_profile)
                 .and_then(|profile| profile.data_package)
             {
-                files.private = bndroid_kernel::linux_private::Volume::new(package)?;
+                #[cfg(not(feature = "apk-checkpoint"))]
+                let volume = bndroid_kernel::linux_private::Volume::new(package)?;
+                #[cfg(feature = "apk-checkpoint")]
+                let volume = crate::linux_checkpoint::open(package)?;
+                files.private = volume;
             }
             Ok::<_, i64>(files)
         });
@@ -1381,6 +1385,8 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
     let image_id = process.image_id;
     #[cfg(feature = "apk-runtime")]
     if image_id == UserImageId::LinuxApp && process.linux_profile == 2 {
+        #[cfg(feature = "apk-checkpoint")]
+        crate::linux_checkpoint::close(&process.linux_files.private, id.raw());
         let (locks, maps, private) = process.linux_files.private.io_counts();
         crate::kprintln!(
             "APK_PRIVATE_IO pid={} locks={} shared_maps={} private_maps={}",

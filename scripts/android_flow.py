@@ -5,7 +5,7 @@ import re
 import time
 from pathlib import Path
 
-from mobile_ui_qmp import tap
+from mobile_ui_qmp import key_press, tap
 
 LIMIT = 16
 ID = r"[A-Za-z_][A-Za-z0-9_]{0,79}"
@@ -20,7 +20,7 @@ def unique(pairs):
     return obj
 
 
-def load_flow(path):
+def load_flow(path, *, keyboard=None):
     path = Path(path)
     if not path.is_file():
         raise ValueError("请选择可读的 JSON 操作脚本。")
@@ -34,7 +34,15 @@ def load_flow(path):
         raise ValueError("操作脚本必须是 UTF-8 JSON 文件。") from exc
     if not isinstance(plan, dict) or not isinstance(plan.get("steps"), list):
         raise ValueError("操作脚本缺少步骤。")
+    typed = []
     for step in plan["steps"]:
+        if isinstance(step, dict) and "type" in step:
+            value = step.pop("text", None)
+            if (keyboard is None or set(step) != {"type", "expect"} or not isinstance(value, str)
+                    or not re.fullmatch(r"[a-zA-Z0-9 ]{1,48}", value)):
+                raise ValueError("键盘输入需要编辑框 ID、1 到 48 个英文字母、数字或空格及预期文字。")
+            typed.append(value)
+            step.update(length=len(value), digest=hashlib.sha256(value.encode("ascii")).hexdigest())
         if not isinstance(step, dict) or "expect" not in step:
             continue
         assertion = step["expect"]
@@ -43,6 +51,8 @@ def load_flow(path):
             raise ValueError("请填写要核对的控件 ID 和不超过 256 字的预期文字。")
         assertion["sha256"] = hashlib.sha256(assertion.pop("text").encode("utf-8")).hexdigest()
     validate(plan)
+    if typed:
+        keyboard.extend(typed)
     return plan
 
 
@@ -56,14 +66,22 @@ def validate(plan):
             or not isinstance(plan["steps"], list) or not 1 <= len(plan["steps"]) <= LIMIT):
         raise ValueError("脚本需要包名、MAIN 入口、安装摘要和 1 到 16 步操作。")
     for step in plan["steps"]:
-        if (not isinstance(step, dict) or step.keys() not in ({"tap"}, {"tap", "expect"})
-                or not matches(step["tap"], ID)):
+        if not isinstance(step, dict):
+            raise ValueError("操作步骤无效。")
+        if "type" in step:
+            if (step.keys() != {"type", "length", "digest", "expect"} or not matches(step["type"], ID)
+                    or type(step["length"]) is not int or not 1 <= step["length"] <= 48
+                    or not matches(step["digest"], HASH)):
+                raise ValueError("键盘输入步骤无效。")
+        elif step.keys() not in ({"tap"}, {"tap", "expect"}) or not matches(step["tap"], ID):
             raise ValueError("每一步需要一个可点击的 Android 控件 ID。")
         if "expect" in step:
             check = step["expect"]
             if (not isinstance(check, dict) or check.keys() != {"id", "sha256"}
                     or not matches(check["id"], ID) or not matches(check["sha256"], HASH)):
                 raise ValueError("控件文字比对配置无效。")
+    if sum(s.get("length", 0) for s in plan["steps"]) > 96:
+        raise ValueError("单个脚本最多输入 96 个字符。")
     if "expect" not in plan["steps"][-1]:
         raise ValueError("最后一步必须核对显示文字。")
 
@@ -79,8 +97,14 @@ def encoded(plan, package):
                    package.get("install_sha256", package["sha256"]))
     if package.get("screen") != "capture" or any(package.get(k + "_demo") for k in ("paint", "clock", "counter", "notes")):
         raise ValueError("操作脚本只能用于本地 APK 截图模式。")
-    return ",".join(step["tap"] + (":" + step["expect"]["id"] + ":" + step["expect"]["sha256"]
-                                   if "expect" in step else "") for step in plan["steps"])
+
+    def action(step):
+        if "type" in step:
+            return f"@{step['type']}.{step['length']}.{step['digest']}"
+        return step["tap"]
+
+    return ",".join(action(step) + (":" + step["expect"]["id"] + ":" + step["expect"]["sha256"]
+                                    if "expect" in step else "") for step in plan["steps"])
 
 
 def identity(plan):
@@ -116,7 +140,20 @@ def plan_record(pid, wire):
     return f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_PLAN sha256={digest}"
 
 
+def keyboard_inputs(plan, raw):
+    values = json.loads(raw)
+    steps = [step for step in plan["steps"] if "type" in step]
+    if (not isinstance(values, list) or len(steps) != len(values)
+            or any(not isinstance(value, str) or not re.fullmatch("[a-zA-Z0-9 ]{1,48}", value)
+                   or len(value) != step["length"]
+                   or hashlib.sha256(value.encode("ascii")).hexdigest() != step["digest"]
+                   for value, step in zip(values, steps))):
+        raise ValueError("键盘输入与操作脚本不匹配。")
+    return iter(values)
+
+
 def play(qmp, read, grab, deadline, package):
+    import os
     plan = package["flow"]
     wire = encoded(plan, package)
     owners = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
@@ -124,6 +161,8 @@ def play(qmp, read, grab, deadline, package):
     if len(owners) != 1:
         raise RuntimeError("无法确认操作脚本的应用进程。")
     pid, shots = owners[0], names(plan)
+    values = keyboard_inputs(plan, os.environ.get("BNDROID_APK_KEYS", "[]"))
+    sent = 0
     if read().splitlines().count(plan_record(pid, wire)) != 1:
         raise RuntimeError("本次运行没有确认脚本摘要。")
     for step in range(len(shots) + 1):
@@ -143,7 +182,20 @@ def play(qmp, read, grab, deadline, package):
                     if step == len(shots) and (x, y) == (-1, -1):
                         grab(shots[-1])
                         return
-                    if step < len(shots) and 0 <= x < 720 and 0 <= y < 1600:
+                    if step < len(shots) and (x, y) == (-3, -3) and "type" in plan["steps"][step]:
+                        if step:
+                            grab(shots[step - 1])
+                        print(f"操作 {step + 1}/{len(shots)}  输入文字", flush=True)
+                        for char in next(values):
+                            sent += 1
+                            key_press(qmp, "spc" if char == " " else char)
+                            limit = min(deadline, time.monotonic() + 8)
+                            while not re.search(rf"^APK_KEY_FRAME seq=\d+ events={sent}$", read(), re.M):
+                                if time.monotonic() >= limit:
+                                    raise TimeoutError("没有收到输入后的画面。")
+                                time.sleep(0.06)
+                        break
+                    if step < len(shots) and 0 <= x < 720 and 0 <= y < 1600 and "tap" in plan["steps"][step]:
                         if step:
                             grab(shots[step - 1])
                         print(f"操作 {step + 1}/{len(shots)}  {plan['steps'][step]['tap']}", flush=True)
@@ -157,7 +209,7 @@ def play(qmp, read, grab, deadline, package):
 
 
 def proof(package, text, pid, closed):
-    """Correlate each matched View, broker down/up pair and post-input frame."""
+    """Correlate visible controls, keyboard and pointer input, and post-input frames."""
     plan = package["flow"]
     try:
         wire = encoded(plan, package)
@@ -166,23 +218,34 @@ def proof(package, text, pid, closed):
                 or text.index(receipt) > text.index("APK_FRAME seq=1 touches=0")):
             return False
         count = len(plan["steps"])
-        if closed.get("touches") != str(count):
+        taps = sum("tap" in action for action in plan["steps"])
+        if closed.get("touches") != str(taps):
             return False
         observations = iter(signals(text, pid))
         step = phase = last = match_frame = 0
-        presented = False
+        touches = sent = remaining = 0
+        presented = key_frame = False
         point = None
         done = False
         for line in text.splitlines():
             if line.startswith("APK_FRAME "):
-                frame = re.fullmatch(rf"APK_FRAME seq=(\d{{1,10}}) touches={step}", line)
+                frame = re.fullmatch(rf"APK_FRAME seq=(\d{{1,10}}) touches={touches}", line)
                 if not frame or int(frame[1]) <= last:
                     return False
                 last = int(frame[1])
-                presented = True
+                presented = key_frame = True
+            elif line.startswith("APK_KEY_FRAME "):
+                sent += 1
+                if not remaining or not key_frame or line != f"APK_KEY_FRAME seq={last} events={sent}":
+                    return False
+                remaining -= 1
+                if not remaining:
+                    step += 1
+                key_frame = False
             elif line.startswith(prefix(pid)):
                 at, seq, x, y = next(observations)
-                if (not presented or phase or at != step or (seq != last and not (step == 0 and seq > last >= 3))
+                if (not presented or remaining or phase or at != step
+                        or (seq != last and not (touches == 0 and seq > last >= 3))
                         or seq <= match_frame):
                     return False
                 match_frame = seq
@@ -193,7 +256,11 @@ def proof(package, text, pid, closed):
                     if (x, y) != (-1, -1):
                         return False
                     done = True
-                elif 0 <= x < 720 and 0 <= y < 1600:
+                elif (x, y) == (-3, -3) and "type" in plan["steps"][step]:
+                    remaining = plan["steps"][step]["length"]
+                    point = None
+                    presented = key_frame = False
+                elif "tap" in plan["steps"][step] and 0 <= x < 720 and 0 <= y < 1600:
                     point = (x, y)
                 else:
                     return False
@@ -203,8 +270,11 @@ def proof(package, text, pid, closed):
                 if phase:
                     point = None
                     presented = False
+                    touches += 1
                     step += 1
                 phase ^= 1
-        return done and phase == 0 and step == count and match_frame <= last == int(closed["frames"])
-    except (AttributeError, KeyError, ValueError, TypeError, StopIteration):
+        return (done and phase == remaining == 0 and touches == taps and step == count
+                and max(match_frame, last) <= int(closed["frames"])
+                and (not taps or last == int(closed["frames"])))
+    except (AttributeError, IndexError, KeyError, ValueError, TypeError, StopIteration):
         return False

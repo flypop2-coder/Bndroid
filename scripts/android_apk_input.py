@@ -429,7 +429,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         raise ValueError("Unexpected notebook entry point")
     info.update(installation_sizes(data, libraries, splits))
     info.update(selection)
-    info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes,
+    info.update(certificates=certificates, offline_services=True, loopback_policy=1, counter_demo=not local and not notes, notes_demo=notes and not os.environ.get("BNDROID_APK_PROFILE"),
                 native_demo=not local and not notes and bool(libraries),
                 inputs={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
     return info

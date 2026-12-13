@@ -15,6 +15,7 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Android APK compatibility matrix and reproducible workflows](milestones/androidbox/APK_MATRIX.md)
 - [Original SDK Google Contacts](milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts)
 - [Import a local vCard file for one run](milestones/androidbox/APK_PREVIEW.md#import-selected-vcards)
+- [Keep Android app files between launches](milestones/androidbox/APK_PREVIEW.md#keep-files-between-launches)
 - [Temporary contacts and the contact card](milestones/androidbox/APK_PREVIEW.md#temporary-address-book)
 - [Feature APKs and the four-APK bill splitter](milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
 - [Automatic APKS selection for API 36, arm64, density and locale](milestones/androidbox/APK_BINDING.md#indexed-apks)

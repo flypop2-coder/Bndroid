@@ -100,6 +100,14 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.read()
 
+    def test_pending_review_does_not_publish_a_save_receipt(self):
+        (self.folder / "rootfs.json").write_text(json.dumps(self.root))
+        self.assertEqual(inspect(self.folder, pending_summary=self.summary)["package"], "example.test")
+        self.assertFalse((self.folder / "summary.json").exists())
+        with self.assertRaises(ValueError):
+            inspect(self.folder, pending_summary=dict(self.summary, app_files={}))
+        self.assertFalse((self.folder / "summary.json").exists())
+
     def test_signer_evidence_must_come_from_parser(self):
         self.summary["apk_signers_verified"] = True
         with self.assertRaises(ValueError):

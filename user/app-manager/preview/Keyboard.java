@@ -130,7 +130,7 @@ final class Keyboard {
         return connection != null && PinyinBar.accepts(owner, editor.inputType);
     }
 
-    private static boolean safe(int type) {
+    static boolean safe(int type) {
         int variation = type & InputType.TYPE_MASK_VARIATION;
         switch (type & InputType.TYPE_MASK_CLASS) {
             case InputType.TYPE_CLASS_TEXT:

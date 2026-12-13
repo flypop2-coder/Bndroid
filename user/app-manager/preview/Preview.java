@@ -247,6 +247,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                     // still reaches app overrides and the fragment back stack.
                     if (value == 1 && !keyboard.back() && !panels.back()) current.onBackPressed();
                 } else {
+                    if (flow != null) flow.key(current.getCurrentFocus());
                     keyboard.send(current, panels.keyboardWindow(), scan, meta, value == 2);
                 }
                 return true;

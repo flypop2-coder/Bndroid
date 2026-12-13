@@ -62,6 +62,30 @@ writes, filtered counts and notifications. The SDK app loads a small
 [example file](../../../fixtures/art-runtime/contacts.vcf) before startup
 and opens a record in its original UI. Neither reads the Mac address book.
 
+## Saving across boots
+
+These five additional ARM64 HVF captures cover two applications on
+five fresh disks. The four [profile launches](APK_PREVIEW.md#reproduce-a-cold-restart)
+used kernel `b23d99ca27bc8974aa709947a7c2e0ea82b6718ebb58c7cd157b066f5302fe77`.
+The temporary launch used `b438ec5334ab4b17fa4023b41d9552c0fcc734ad10351ada330e432951d82264`.
+All used the launch policy recorded in the role and spelling checks below.
+
+| Application | Run | Install SHA-256 prefix | Action | Screens | Guest seconds |
+| --- | --- | --- | --- | ---: | ---: |
+| Notebook v9 | check.5BLr9W | 2391a80790f7 | Type 15 characters and save two revisions | 5 | 51.2 |
+| Notebook v9 | check.YTas3X | 2391a80790f7 | Open the saved database and navigate both revisions | 3 | 49.3 |
+| Notebook v9 | check.gP4Iy2 | d1b05a8f1d54 | Run the temporary input, clipboard, SQLite and search workflow | 20 | 91.0 |
+| OpenCalc 3.2.1 | check.7BFXLc | 43b6befd1fec | Calculate 6 × 7 and exit | 5 | 64.7 |
+| OpenCalc 3.2.1 | check.MdCe5g | 43b6befd1fec | Open history and verify 42 with one tap | 2 | 77.8 |
+
+The first Notebook save was 17,349 bytes. The first OpenCalc save was
+1,788 bytes. In each pair, the second guest imported the exact SHA-256
+and generation exported by the first. Neither second launch typed
+text. The temporary capture used its own instrumented Notebook build
+and opened no profile. All 116 worker threads were reaped. The five
+runs recorded 228 frames and 1,554,133 Linux calls, with zero unsupported
+calls or bad addresses. The phone image still lacks the XR factory flags.
+
 ## Role and spelling checks
 
 Two additional boots checked the [role and spelling services](../../../user/app-manager/README.md#roles-and-spelling).

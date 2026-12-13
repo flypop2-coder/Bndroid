@@ -2,6 +2,25 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Saved Android app files across fresh boots — December 13, 2026
+
+The launcher now offers [named profiles](docs/milestones/androidbox/APK_PREVIEW.md#keep-files-between-launches)
+from the command line or menu options 15 and 16. Each guest starts on
+a disposable disk. With a profile, the kernel restores linked files
+inside the app's five storage roots. The host replaces the previous
+save after verifying the installation, supervised shutdown, file
+contents and run evidence. Storage is limited to 8 MiB of data pages.
+The local files are unencrypted and require the same APK set.
+
+[Five additional captures](docs/milestones/androidbox/APK_MATRIX.md#saving-across-boots)
+verified two SQLite revisions in Notebook, the original OpenCalc
+history after a restart and the default temporary notebook workflow.
+Interaction scripts can now enter letters, digits and spaces into a
+focused editor through the virtual keyboard and check the visible
+result. The two restart checks used separate test profiles. All five
+disks were released. Host checks passed for 499 Rust tests with the
+checkpoint feature enabled and 221 Python tests.
+
 ## Android role and spelling lookups — December 13, 2026
 
 The [offline services](user/app-manager/README.md#roles-and-spelling)

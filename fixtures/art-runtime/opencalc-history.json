@@ -1,0 +1,14 @@
+{
+  "package": "com.darkempire78.opencalculator",
+  "component": "com.darkempire78.opencalculator.activities.MainActivity",
+  "install_sha256": "43b6befd1fecc686ba1611bbda18896cc26d966047e788be995def569a4510f3",
+  "steps": [
+    {
+      "tap": "history_sliding_layout_button",
+      "expect": {
+        "id": "history_item_result",
+        "text": "42"
+      }
+    }
+  ]
+}

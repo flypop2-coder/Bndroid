@@ -384,8 +384,11 @@ to the current session, 清空 clears the editor, and 读回 restores the last
 saved text. 上一版 and 下一版 move through the most recent 20 saves.
 These actions replace the editor contents. Save a draft before navigating
 away. Each operation closes the database and a fresh connection reads the
-selected revision. F12 ends the session and releases the private files. Do not use
-the demo for sensitive information or notes that need to survive a reboot.
+selected revision. Option 2 releases the private files on exit. Option 15
+[keeps saved versions](#keep-files-between-launches) locally and opens
+the latest one on startup. Save the editor before pressing F12. Wait
+for 已保存应用文件 in the terminal before starting another session.
+Avoid sensitive or irreplaceable data.
 
 The editor portion of the capture sends 37 keys and shortcuts. The first line is
 copied, deleted and pasted. After a line break and a Backspace correction,
@@ -733,13 +736,29 @@ show-when-locked and turn-screen-on preferences without affecting the host.
 
 To check another trusted APK, start with `--inspect`. Set the script's
 `package`, `component` and `install_sha256` from the inspection.
-Use the aggregate digest for feature or configuration APKs. Each step names one
-clickable resource entry in `tap`. Optionally specify `expect` with
+Use the aggregate digest for feature or configuration APKs. A tap names
+one clickable resource entry in `tap`. Optionally specify `expect` with
 a TextView resource `id` and exact `text`. The last step requires an
 expectation. In a previous ordinary capture, the application's startup
 log may list clickable names in `PREVIEW_CONTROL` records. For text
 fields use the resource names from the application's layout. A different
 public MAIN entry also needs `--component` on the command line.
+
+A `type` step names a visible, focused editor. The host sends the
+characters through the virtual keyboard. Each step requires a text
+assertion and accepts 1–48 Latin letters, digits or spaces. A script
+can type at most 96 characters. The editor receives normal keystrokes
+at its current selection. Here is an example for an empty notebook.
+
+```json
+[
+  {"type":"body","text":"Bndroid 42","expect":{"id":"body","text":"Bndroid 42"}},
+  {"tap":"save","expect":{"id":"version","text":"第 1 / 1 版"}}
+]
+```
+
+Put the array in the `steps` field. Use only sample text. The original
+JSON contains the input and the screenshots can display it.
 
 Use a UTF-8 JSON file up to 16 KiB with 1–16 steps and up to 256 Unicode
 characters per expected value. The capture accepts a single visible,
@@ -747,11 +766,12 @@ enabled, clickable View for each tap. A visible application panel, missing
 button, duplicate ID, hidden result or unmet expectation prevents the next
 tap. Password-transformed fields are excluded. Compose semantics, WebView
 content, custom canvas regions and scrolling off-screen are outside this
-adapter. Each step waits at most 12 seconds within the overall capture
-deadline. A timeout attempts to save a local diagnostic image.
+adapter. Each control waits at most 12 seconds and each typed character
+waits up to eight seconds for a new frame within the capture deadline. A timeout attempts to save a local diagnostic image.
 
 The host binds the script to the inspected install and sends the guest
-only control names and expected text digests. The guest computes the text
+control names, lengths and digests in the plan. Actual input is sent as
+keyboard events. The guest computes the text
 digest locally after frame presentation. The report rechecks the script
 digest, app process, input sequence, display updates and file hashes.
 History separates each script from a plain capture of the same app.
@@ -898,6 +918,75 @@ and builds, so review it before sharing.
   Apps requiring remote providers, on-demand features or other missing services
   may fail. `full_android_apps` stays false.
 
+## Keep files between launches
+
+Each boot uses a fresh temporary disk. By default all app files
+disappear on exit. To carry files into the next guest, choose option
+15 (notebook), option 16 (local APK), or the same profile name twice.
+
+```sh
+./Bndroid.command --demo notes --profile default
+./Bndroid.command --apk /path/to/trusted.apk --profile work
+```
+
+The menu uses `default`. Profile names have 1 to 32 lowercase ASCII
+letters, digits, hyphens or underscores and begin with a letter or digit.
+Use another name to start fresh. A profile contains separate files for
+each package. File restore requires the exact signing certificates
+and installed APK set. Changing an app version, selecting a different
+set of splits or rebuilding the APK may require another profile. The
+runner refuses to replace an incompatible or broken save. The feature
+supports trusted local APKs, Notebook, OpenCalc, SDK Clock and Paint.
+It cannot be used with temporary contacts or vCard import.
+
+Save inside the app first, then use F12 to finish. Wait for the
+terminal to confirm that the files were saved. Closing QEMU directly,
+losing power or a failed launch can lose the current session's changes.
+The checkpoint is taken after supervised process shutdown. There is
+no guarantee an app has finished all asynchronous writes. Android
+services, permissions, jobs, clipboard contents, open descriptors and
+unsaved UI state do not persist.
+
+The [host runner](../../../scripts/android_checkpoint.py) stores an
+unencrypted binary file at `.bndroid/app-files/<profile>/<package>.bnfiles`.
+Use only sample data. The kernel restores it before the application
+starts, using the original file mode, modification time and data for
+each linked file and directory. Shared mappings are included and private
+mapping edits are excluded. Storage stays within the same 8 MiB page
+budget and 256 entries. File names remain inside the binary container.
+
+The runner locks each slot, validates a SHA-256 checksum and supplies
+the data through a private boot input. After shutdown it reads one fixed
+transfer buffer using QMP. Its address and size come from the matching
+kernel ELF on the host. It verifies file structure, byte and entry
+limits, package ownership, generation, application lifecycle and
+unchanged disk before atomically replacing the previous file. The
+checksum is for accidental damage. Anyone with write access to this
+host account can modify a save. This prototype provides no encryption,
+anti-rollback protection or migration between versions.
+
+### Reproduce a cold restart
+
+Run `python3 scripts/check-android-checkpoint.py` from the repository
+root. The script builds the signed interactive Notebook once and uses
+two new guests. It enters `Bndroid 42`, saves it, appends ` demo` and
+saves again. The second launch checks both revisions with Previous
+and Next. The script removes its own random profile and retains the
+run reports. The final marker is `APK_FILES_ROUND_TRIP_OK`.
+
+For [OpenCalc 3.2.1](#opencalc-and-local-interaction-scripts), use a
+new profile so the history contains a single calculation. Use the
+same name for both commands.
+
+```sh
+./Bndroid.command --demo opencalc --profile calc-example --capture
+./Bndroid.command --apk .bndroid/demos/OpenCalc.v3.2.1.apk --profile calc-example --locale zh-CN --capture --flow fixtures/art-runtime/opencalc-history.json
+```
+
+The first guest calculates 6 × 7. The second guest only opens the
+history panel and checks that the result is 42. The profile remains
+available for an interactive launch with `--demo opencalc --profile calc-example`.
+
 ## Temporary application files
 
 The target Application runs as UID 10000. Its immutable launch profile names
@@ -929,7 +1018,8 @@ closes the descriptor, increments through both mappings, unmaps them and
 verifies the value through a fresh Java reader. A truncate removes
 stale translations before freeing pages. A read-only descriptor cannot
 obtain shared write permission via mprotect. Shared external storage
-and persistence across guest launches remain unavailable. There is no
+is unavailable. Use a [named profile](#keep-files-between-launches) for
+files that should survive a clean exit. There is no
 Android lock screen or data encryption here.
 
 ### Private file mappings

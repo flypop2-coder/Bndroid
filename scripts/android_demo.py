@@ -43,7 +43,7 @@ HINTS = {
     "paint": "在画布上按住鼠标拖动绘画。",
     "address": "填写姓名、电话和邮箱，或点「填入示例」。保存后点「详情」可复制电话和邮箱。剪贴板与名片退出后清空。",
     "bill": "输入金额后用加减号调人数。点「暂存」可保存一份账单，修改后点「取回」恢复。退出后账单清除。",
-    "opencalc": "点击数字和运算符进行计算，例如 6 × 7 =。计算历史仅在这次会话有效。",
+    "opencalc": "点击数字和运算符进行计算，例如 6 × 7 =。点历史按钮可查看计算记录。",
     "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
     "notes": "保存后点「查找版本」，搜索关键词或留空查看全部，选择结果会替换当前草稿。轻点编辑框或按 F3 打开触摸键盘，点「英」切换中文。F2 切换拼音，数字或点击选词，左右键翻页，Esc 取消拼写。Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
     "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
@@ -148,12 +148,16 @@ def command(name, capture, apk=None, component=None):
 def run(name, env, capture=False, apk=None, component=None):
     label = REVIEW_CASES[name][0] if name in REVIEW_CASES else "本地 APK"
     print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
+    profile = env.get("BNDROID_APK_PROFILE")
+    if profile:
+        print(f"应用存档 · {profile}。仅正常退出并通过校验后保存，未加密。")
     if not capture:
         if name == "contacts" and "BNDROID_APK_VCARD" in env:
             print("可按姓名搜索，点联系人查看电话和邮箱，按 Esc 返回。退出后清空，无网络和账户同步。")
         else:
             print(HINTS[name])
-        print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。关闭后应用数据会清除。")
+        print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。")
+        print("请等待终端显示已保存。强行关闭窗口会丢失本次修改。" if profile else "关闭后应用数据会清除。")
     print("首次构建可能需要几分钟。", flush=True)
     cmd = command(name, capture, apk, component)
     results = []
@@ -177,6 +181,8 @@ def run(name, env, capture=False, apk=None, component=None):
             if match:
                 results.append((match[1], Path(match[2])))
     if len(results) != 1:
+        if profile:
+            raise ValueError("未取得存档运行结果。请先查看上方的签名、版本或存档错误。")
         raise ValueError("未取得运行结果。请检查构建输出和本机 SDK。")
     folder = results[0][1].resolve()
     if folder.parent != RUNS.resolve() or not re.fullmatch(r"check\.[a-zA-Z0-9]+", folder.name):
@@ -198,7 +204,8 @@ def run(name, env, capture=False, apk=None, component=None):
             "qemu-exited": "虚拟机提前关闭，本次未完成正常退出流程。",
             "timeout": "运行超过了时限。",
             "capture-failed": "未取得完整的画面。",
-            "missing-flow-proof": "未能核对所有点击和预期文字。请检查控件 ID 和当前画面。",
+            "checkpoint-failed": "应用存档未通过校验或写入失败。先前的存档已保留。",
+            "missing-flow-proof": "未能核对所有点击、输入和预期文字。请检查控件 ID 和当前画面。",
         }.get(failure, "会话未通过完整性检查。")
         try:
             log = (folder / "serial.log").read_text(errors="replace")
@@ -210,6 +217,13 @@ def run(name, env, capture=False, apk=None, component=None):
         if progress:
             explanation += f"\n{progress}"
         raise ValueError(f"{explanation}  {failure}\n运行日志  {folder / 'serial.log'}")
+    if profile:
+        from android_checkpoint import identity as profile_identity
+        row = inspect(folder)
+        state = row.get("app_files") if row else None
+        spec = json.loads((folder / "summary.json").read_text())["package"]
+        if not state or state["slot"] != profile_identity(spec, profile).hex():
+            raise ValueError("无法核对本次存档。")
     if capture:
         print(f"查看本次截图  {(folder / 'activity.png').as_uri()}")
         if name == "contacts":
@@ -229,7 +243,7 @@ def run(name, env, capture=False, apk=None, component=None):
                 if not row or row.get("flow_sha256") != identity(plan) or "flow" not in row["checks"]:
                     raise ValueError("未能核实全部指定的操作。")
                 result = folder / f"step_{len(plan['steps']):02d}.png"
-                print(f"逐步点击和文字核对已通过，查看最终画面  {result.as_uri()}")
+                print(f"逐步操作和文字核对已通过，查看最终画面  {result.as_uri()}")
             else:
                 print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
@@ -310,7 +324,7 @@ def calculator(env, capture):
 
 def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None,
            with_clock=False, flow=None, with_opencalc=False, with_bill=False, locale=None,
-           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None):
+           temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None):
     if vcard is not None and name not in ("contacts", "apk"):
         raise ValueError("--vcard 仅适用于原版通讯录或本地 APK。")
     if name == "directory":
@@ -324,6 +338,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if profile is not None:
+        from android_checkpoint import validate_name
+        if name not in ("apk", "notes", "opencalc", "paint", "clock") or temporary_contacts or vcard is not None:
+            raise ValueError("存档适用于本地 APK、随手记、OpenCalc、画板和时钟，不能同时使用临时通讯录。")
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_PROFILE"] = validate_name(profile)
     if vcard is not None:
         from android_vcard import load
         path = Path(vcard).expanduser().absolute()
@@ -360,10 +380,13 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
         if flow is not None:
             from android_flow import check_identity, load_flow
-            plan = load_flow(flow)
+            keyboard = []
+            plan = load_flow(flow, keyboard=keyboard)
+            if keyboard:
+                env["BNDROID_APK_KEYS"] = json.dumps(keyboard)
             check_identity(plan, info["package"], component or info["default"], info["install_sha256"])
             env["BNDROID_APK_FLOW"] = json.dumps(plan, separators=(",", ":"))
-            print(f"已核对安装包与操作脚本，共 {len(plan['steps'])} 次点击。")
+            print(f"已核对安装包与操作脚本，共 {len(plan['steps'])} 步操作。")
     preflight(env, name in ("paint", "clock", "contacts", "suite", "check"), name in ("counter", "suite", "check"))
     if name == "check":
         return
@@ -466,7 +489,10 @@ Bndroid  ·  Android 应用快速上手
   看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
 
 临时数据和复核
-  应用文件和数据库仅在本次会话可用。每个应用有 8 MiB 临时存储。
+  默认退出后清空。每个应用有 8 MiB 文件空间。选 15 继续上次保存的笔记，选 16 保存本地 APK 数据。
+  命令行加 --profile work 可重复使用同名存档。存档位于 .bndroid/app-files/，不加密。
+  仅相同签名和安装包可以读回，版本变化请使用新存档。通过 F12 正常退出后等待终端确认。
+  选 2 和 4 仍然使用临时数据。临时通讯录无法与存档同时启用。
   按 F12 退出会清理临时磁盘。截图和日志保留在 .bndroid/art-runtime/，请避免输入敏感内容。
   选 9 查看本机历史和未通过的原因。选 5 统一验收前三项，会依次启动三次虚拟机。
   要连同时钟、计算器、分账应用、临时名片和原版通讯录一起验收，在项目目录运行以下命令。
@@ -480,9 +506,9 @@ Bndroid  ·  Android 应用快速上手
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address", "contacts", "directory", "saved-notes", "saved-apk"]
     while True:
-        print("\nBndroid  ·  Android 16 临时演示\n")
+        print("\nBndroid  ·  Android 16 应用\n")
         print("  1  原版画板        鼠标绘画")
         print("  2  随手记          拼音输入、查找和读回历史版本")
         print("  3  计数器          原生库、页面跳转和结果回传")
@@ -497,6 +523,8 @@ def menu():
         print(" 12  临时名片        编辑联系人、查看详情、复制电话和邮箱")
         print(" 13  原版通讯录      本机 SDK 的通讯录，使用独立临时数据")
         print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
+        print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
+        print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
         print("  ?  使用说明        首次启动、快捷键和常见问题")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
@@ -510,8 +538,10 @@ def menu():
             continue
         try:
             name = options[int(choice) - 1]
+            profile = "default" if name.startswith("saved-") else None
+            name = name.removeprefix("saved-")
             apk = local_path(input("将 APK、分包目录或安装包压缩文件拖到这里并按回车  ")) if name in ("apk", "inspect") else None
-            launch(name, apk, interactive=True)
+            launch(name, apk, interactive=True, profile=profile)
         except ERRORS as error:
             print(f"\n{error}", file=sys.stderr)
 
@@ -532,8 +562,9 @@ def main():
     parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
     parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
     parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
+    parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
-    parser.add_argument("--flow", type=Path, help="用 JSON 脚本点击控件、核对文字并逐步截图")
+    parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--locale", choices=("en-US", "zh-CN"), help="选择本地应用的分包和运行语言")
     parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
@@ -544,6 +575,8 @@ def main():
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
     if args.vcard is not None and not (args.apk or args.demo == "contacts"):
         parser.error("--vcard 需要 --apk 或 --demo contacts")
+    if args.profile is not None and not (args.apk or args.demo):
+        parser.error("--profile 需要 --apk 或 --demo")
     if args.temporary_contacts and not args.apk:
         parser.error("--temporary-contacts 需要 --apk")
     if args.locale and not (args.apk or args.inspect):
@@ -576,7 +609,7 @@ def main():
             launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
                    flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
                    temporary_contacts=args.temporary_contacts, with_address=args.with_address,
-                   with_contacts=args.with_contacts, vcard=args.vcard)
+                   with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile)
         else:
             menu()
     except ERRORS as error:

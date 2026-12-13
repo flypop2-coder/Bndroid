@@ -183,6 +183,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Implement immutable, session-local PendingIntent broadcasts with identity, updates, cancellation, one-shot delivery and inexact AlarmManager deadlines.
 - [x] Dispatch package-local unordered broadcasts to dynamic receivers with scalar extras, deduplicated actions, and unregister cleanup.
 - [x] Report a battery-free guest and verify fixed external power through BatteryManager and sticky broadcasts.
+- [x] Support [opt-in saves across fresh boots](docs/milestones/androidbox/APK_PREVIEW.md#keep-files-between-launches) for the same signed installation. Verify SQLite revisions and the original OpenCalc history in a second guest.
+- [x] Send virtual keyboard events to focused Android editors from an interaction script tied to the installed APKs. Verify the display updates and resulting text.
 - [x] Provide a temporary package-private volume in the supervised app process and verify Android files, atomic replacement and SharedPreferences reload.
 - [x] Read signed APK assets through the public NDK AssetManager and verify file changes, renames and cleanup through Android FileObserver on the temporary volume.
 - [x] Apply [target SDK permission splits](docs/milestones/androidbox/APK_BINDING.md#target-sdk-permission-splits) from verified factory flags. Expose implicit declarations without granting access and compare signed APKs targeting API 32 and 36.

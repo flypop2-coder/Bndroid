@@ -135,8 +135,9 @@ def inspected_blocker(digest, entry, screenshot):
     return REVIEWED_BLOCKERS.get((digest, entry, screenshot))
 
 
-def inspect(folder):
-    summary = json.loads((folder / "summary.json").read_text())
+def inspect(folder, *, pending_summary=None):
+    """The runner may validate an in-memory receipt before publishing it."""
+    summary = pending_summary if pending_summary is not None else json.loads((folder / "summary.json").read_text())
     if summary.get("mode") != "framework-apk":
         return None
     root = json.loads((folder / "rootfs.json").read_text())
@@ -547,7 +548,11 @@ def inspect(folder):
                 if not closed or not end or not proof(package, text, end["pid"], closed):
                     raise ValueError("missing interaction and visible text evidence")
                 required.update(step + ".png" for step in names(package["flow"]))
-                checks.extend(["flow", "taps", "text"])
+                checks.extend(["flow", "text"])
+                if any("tap" in step for step in package["flow"]["steps"]):
+                    checks.append("taps")
+                if any("type" in step for step in package["flow"]["steps"]):
+                    checks.append("typed-input")
             if package.get("contacts_demo"):
                 from android_contacts import TABS, proof as contacts_navigation
                 from linux_runtime_evidence import parse_marker
@@ -621,8 +626,16 @@ def inspect(folder):
             if (not re.fullmatch("[0-9a-f]{64}", sources.get(source, ""))
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
+    app_files = None
+    if status == "framework-apk-passed":
+        from android_checkpoint import proof as checkpoint_proof
+        app_files = checkpoint_proof(text, package, summary)
+        if app_files:
+            checks.append("app-files")
+    elif "app_files" in summary:
+        raise ValueError("failed session cannot commit files")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
+    return dict(run=folder.name, app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),
                 vcard=package.get("vcard"), contact_search=package.get("contact_search"),

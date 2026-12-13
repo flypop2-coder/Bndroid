@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">随手记</string>
     <string name="title">随手记</string>
+    <string name="persisted">保留最近 20 版 · 正常退出后存档</string>
     <string name="session">保留最近 20 版 · 退出后清除</string>
     <string name="hint">轻点输入 · F2 拼音 · F3 键盘</string>
     <string name="save">保存</string>
