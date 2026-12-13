@@ -276,6 +276,10 @@ def inspect(folder, *, pending_summary=None):
                 checks.append("notifications-ready")
             if "picker" in package:
                 checks.append("picker-ready")
+            if "album" in package:
+                checks += ["temporary-media", "album-ready"]
+                if "tag=bndroid-preview message=PREVIEW_ALBUM_QUERY " in text:
+                    checks.append("album-query")
             if "document" in package:
                 checks.append("document-ready")
                 if package.get("media_grants"):
@@ -613,6 +617,12 @@ def inspect(folder, *, pending_summary=None):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if package.get("album_tour"):
+                from android_album import review as review_album
+                required.update(review_album(folder, text, package))
+                checks.append("album-navigation")
+                if package["album_tour"] >= 2:
+                    checks.append("album-viewer")
             if package.get("textpad_demo"):
                 from android_documents import review as review_editor
                 required.update(review_editor(folder, text, package))
@@ -792,9 +802,10 @@ def inspect(folder, *, pending_summary=None):
     return dict(run=folder.name, tcp=tcp, tcp_policy=package.get("tcp"), cacerts=package.get("cacerts"),
                 share_out=package.get("share_out"), share=share, share_action=package.get("share_action"),
                 app_files=app_files, flow_sha256=flow_digest, kernel_sha256=kernel_digest,
-                gestures=package.get("gestures"), home_check=package.get("home_check"), picker=package.get("picker"),
+                notifications=package.get("notifications"), create_document=package.get("create_document"),
+                save_to=package.get("save_to"), gestures=package.get("gestures"), home_check=package.get("home_check"), picker=package.get("picker"),
                 entry_intent=package.get("entry_intent"), document=package.get("document"),
-                media_grants=package.get("media_grants"),
+                media_grants=package.get("media_grants"), album=package.get("album"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),

@@ -35,7 +35,6 @@ final class PhoneShell {
         if (notices != null && panelMode == 0) notices.refresh(true);
         Log.i(TAG, "PREVIEW_SHADE opened");
     }
-    private String title = "";
     private Bitmap wallpaper, alpine, beach, icons, thumbnail;
     private boolean secure;
     private final RectF card = new RectF(126, 301, 594, 1341);
@@ -134,15 +133,19 @@ final class PhoneShell {
         }
     }
 
-    void snapshot(Activity activity, Bitmap frame, boolean securePanel, boolean goHome) {
-        ensureArt();
-        peerPage = false;
-        title = activity.getPackageName();
+    void bind(Activity activity) {
+        String title = activity.getPackageName();
         try {
             CharSequence name = activity.getApplicationInfo().loadLabel(activity.getPackageManager());
             if (!TextUtils.isEmpty(name)) title = name.toString();
         } catch (RuntimeException ignored) { /* use the installed package name */ }
         home.bind(activity, title);
+    }
+
+    void snapshot(Activity activity, Bitmap frame, boolean securePanel, boolean goHome) {
+        ensureArt();
+        peerPage = false;
+        bind(activity);
         home.show(goHome ? TaskHome.HOME : TaskHome.RECENTS);
         secure = securePanel || (activity.getWindow().getAttributes().flags
                 & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0;
@@ -477,7 +480,8 @@ final class PhoneShell {
             home.clockShown();
             if (panelMode == WALL || panelMode == LANGUAGE) chooser(c, ink, tile);
             else controls(c, ink, tile);
-            if (extended) notices.draw(c, ink, tile, light);
+            if (extended) notices.draw(c, ink, tile, light, home, track == PANEL ? startY : -1,
+                    Math.abs(x - startX) > Math.abs(y - startY) ? x - startX : 0);
             box(c, 305, height - 48, 415, height - 40, 4, ink);
             c.restore();
         }

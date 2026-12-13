@@ -124,6 +124,13 @@ class ImportTests(unittest.TestCase):
         rows.append("APK_KEYBOARD events=6 display=0")
         text = "\n".join(rows)
         self.assertTrue(contacts.search_proof(text, prefix))
+        delayed = rows.copy()
+        directory = delayed.pop(2)
+        delayed.insert(delayed.index("APK_FRAME seq=2 touches=3"), directory)
+        self.assertTrue(contacts.search_proof("\n".join(delayed), prefix))
+        delayed.remove(directory)
+        delayed.append(directory)
+        self.assertFalse(contacts.search_proof("\n".join(delayed), prefix))
         for old, new in (("rows=1", "rows=10"), ("events=3", "events=4"), ("seq=4 touches=3", "seq=5 touches=3"),
                          ("personal=1", "personal=0"), ("x=275", "x=270"), ("filtered=1 rows=3", "filtered=1 rows=2"),
                          ("table=contacts filtered=1", "table=raw_contacts filtered=1"), ("display=0", "display=1")):

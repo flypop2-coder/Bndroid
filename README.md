@@ -84,6 +84,25 @@ output folder with [`--save-to`](docs/milestones/androidbox/APK_PREVIEW.md#edita
   <img width="23%" src="docs/assets/bndroid-textpad-saved.png" alt="Updated file in TextPad">
 </p>
 
+## Browse a temporary album
+
+Choose **29** with [Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)
+in `.bndroid/demos/gallery-52-foss-arm64-v8a-release.apk`. Tap above the
+optional file-management dialog, select **Show all** and open a thumbnail.
+Swipe inward from the edge to return. The demo uses the two wallpapers.
+To try a trusted APK with your own files, select each [photo](docs/milestones/androidbox/APK_PREVIEW.md#temporary-photo-album)
+individually. This shares the entire photo, including embedded metadata.
+
+```sh
+./Bndroid.command --demo album --locale zh-CN --capture
+./Bndroid.command --apk /path/to/gallery.apk --photo /path/to/a.jpg --photo /path/to/b.png
+```
+
+<p>
+  <img width="28%" src="docs/assets/bndroid-album-grid.png" alt="Fossify Gallery displaying the two wallpapers from MediaStore">
+  <img width="28%" src="docs/assets/bndroid-album-viewer.png" alt="Coastal wallpaper opened in the Gallery viewer">
+</p>
+
 ## Switch between two Android apps
 
 Choose **25** or run one of these commands on a machine with the local Android SDK.

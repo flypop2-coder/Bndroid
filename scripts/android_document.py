@@ -115,6 +115,9 @@ def proof(package, stage, text, pid):
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_DOCUMENT_"
     rows = [line for line in text.splitlines() if "tag=bndroid-preview message=PREVIEW_DOCUMENT_" in line]
     media = package.get("media_grants")
+    if "album" in package:
+        return (not rows and facts is None and "document" not in stage and GUEST not in inputs
+                and type(media) is int and media in (1, 3, 5, 7) and stage.get("media_grants") == str(media))
     if "media_grants" in package:
         if (not valid(facts) or type(media) is not int or media not in (1, 2, 3)
                 or stage.get("media_grants") != str(media) or int(package["target"]) < 33

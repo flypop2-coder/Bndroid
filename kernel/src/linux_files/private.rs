@@ -25,6 +25,10 @@ pub fn route(dir: u64, name: &str) -> Result<Option<Path>, i64> {
         return Ok(None);
     }
     let path = path(dir, name)?;
+    if bndroid_kernel::linux_private::album_path(&path)?.is_some() {
+        // The read-only archive checks the calling profile after resolution.
+        return Ok(None);
+    }
     process::with_linux_files(|t| t.private.route(&path))
 }
 

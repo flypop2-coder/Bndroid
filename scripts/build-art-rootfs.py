@@ -293,7 +293,9 @@ def main():
         for name, data in sorted(inputs.items()):
             entry = tarfile.TarInfo(name)
             entry.size = len(data)
-            entry.mode = 0o444 if name.startswith(("metadata/aconfig/", trust.PREFIX[1:])) else 0o555
+            entry.mode = 0o444 if name.startswith(("metadata/aconfig/", trust.PREFIX[1:],
+                                                  "storage/emulated/0/Pictures/Bndroid/", "system/etc/bndroid-pick-",
+                                                  "system/etc/bndroid-document.bin")) else 0o555
             archive.addfile(entry, io.BytesIO(data))
         for name, destination in sorted(aliases.items()):
             entry = tarfile.TarInfo(name)

@@ -158,6 +158,17 @@ These results cover one app, one temporary volume and explicit input
 files. The Android document permissions in this session expire on exit.
 The notification run covers a local broadcast action and text only.
 
+## Photo album
+
+On December 14 the unmodified [Gallery 1.14.3 APK](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)
+(version 52, target API 36, arm64-v8a) ran on the custom kernel.
+In `check.B56fCG` it queried the two read-only photos through MediaStore.
+The driver tapped outside the optional file-management prompt. **Show all**
+replaced the folder Activity and displayed [both thumbnails](../../assets/bndroid-album-grid.png).
+A tap opened the [second image](../../assets/bndroid-album-viewer.png).
+An edge swipe closed the viewer and restored the grid. Editing, deleting
+and broad filesystem access are outside the [album check](APK_PREVIEW.md#temporary-photo-album).
+
 ## Two resident tasks
 
 These December 14 runs used the [paired configuration](APK_PREVIEW.md#paired-sessions)

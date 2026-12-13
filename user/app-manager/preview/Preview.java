@@ -61,7 +61,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private boolean pendingInput, hiddenFrame;
     private Flow flow;
     private PhoneShell shell;
-    private boolean paired;
+    private boolean paired, retiring;
     private int statusHeight, handleHeight;
     private boolean parking, parkedTask, resumePending, finishOnResume, switchWhenStopped;
     private final Runnable overview = this::overviewTick;
@@ -90,6 +90,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         picker = new DocumentPicker(language, PickedFiles.install(getTargetContext(), options));
         ShareIntents.install(getTargetContext(), options, () -> current, handler, share, picker);
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
+        if (options.containsKey("album")) LocalAlbum.install(getTargetContext(), options);
         if (options.containsKey("document")) LocalDocument.install(getTargetContext(), options);
         if (options.containsKey("inbox")) ShareInbox.install(getTargetContext(), options);
         if (options.containsKey("contacts"))
@@ -155,7 +156,10 @@ public final class Preview extends Instrumentation implements Application.Activi
         // The exclusive software display has no SurfaceFlinger window.
         activity.setVisible(false);
         if (activity.isFinishing()) return;
-        if (rootActivity == null) rootActivity = activity;
+        if (rootActivity == null) {
+            rootActivity = activity;
+            if (shell != null) shell.bind(activity);
+        }
         if (resumePending) {
             resumePending = parking = parkedTask = false;
             handler.removeCallbacks(overview);
@@ -232,10 +236,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, "PREVIEW_METRICS width=" + width + " height=" + height
                     + " density=320 insets=" + (statusHeight == 0 ? "0" : statusHeight + "," + handleHeight)
                     + " child=" + (current == rootActivity ? 0 : 1));
-            Log.i(TAG, current == rootActivity ? "PREVIEW_ATTACHED display=0 focus=1" :
-                    "PREVIEW_CHILD_ATTACHED");
+            Log.i(TAG, current != rootActivity ? "PREVIEW_CHILD_ATTACHED" :
+                    sequence == 0 ? "PREVIEW_ATTACHED display=0 focus=1" : "PREVIEW_ROOT_REPLACED");
         }
-        if (current == rootActivity && !restoring && !reusing) {
+        if (current == rootActivity && !restoring && !reusing && sequence == 0) {
             Log.i(TAG, "PREVIEW_REGION timezone=" + java.util.TimeZone.getDefault().getID()
                     + " locale=" + current.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
         }
@@ -610,15 +614,17 @@ public final class Preview extends Instrumentation implements Application.Activi
     @Override public void onActivityPostDestroyed(Activity activity) {
         panels.destroy(activity);
         if (current != activity) return;
-        if (activity != rootActivity) {
+        if (retiring || activity != rootActivity) {
             try {
                 if (window != null) window.close();
             } catch (ReflectiveOperationException error) {
                 throw new IllegalStateException("Child detach failed", error);
             }
+            if (activity == rootActivity) rootActivity = null;
             current = null;
             window = null;
-            Log.i(TAG, "PREVIEW_CHILD_DESTROYED");
+            Log.i(TAG, retiring ? "PREVIEW_RETIRED" : "PREVIEW_CHILD_DESTROYED");
+            retiring = false;
             return;
         }
         if (!parked.isEmpty()) throw new IllegalStateException("Root destroyed with stopped ancestors");
@@ -630,6 +636,21 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
     @Override public void onActivityPrePaused(Activity activity) {
+        if (current == activity && activity.isFinishing() && grant != null && surface != null) {
+            Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(ToastOverlay.GRANT);
+                if (!grant.transact(15, data, reply, 0)) throw new RemoteException("Activity handoff");
+                reply.readException();
+                retiring = reply.readBoolean();
+                if (reply.dataAvail() != 0) throw new RemoteException("Invalid Activity state");
+            } catch (RemoteException failure) {
+                throw new IllegalStateException("Unable to identify retiring Activity", failure);
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
+        }
         if (shell == null || parking || parkedTask || activity != current || activity.isFinishing()
                 || surface == null || window == null) return;
         try {
@@ -659,7 +680,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     @Override public void onActivityPostPaused(Activity activity) {
         if (current != activity) return;
         if (activity.isFinishing()) {
-            Log.i(TAG, activity == rootActivity ? "PREVIEW_PAUSED" : "PREVIEW_CHILD_PAUSED");
+            Log.i(TAG, retiring ? "PREVIEW_RETIRING_PAUSED" : activity == rootActivity ? "PREVIEW_PAUSED" : "PREVIEW_CHILD_PAUSED");
         } else {
             try {
                 if (window != null) window.focus(false);
@@ -672,7 +693,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     @Override public void onActivityPostStopped(Activity activity) {
         if (current != activity) return;
         if (activity.isFinishing()) {
-            Log.i(TAG, activity == rootActivity ? "PREVIEW_STOPPED" : "PREVIEW_CHILD_STOPPED");
+            Log.i(TAG, retiring ? "PREVIEW_RETIRING_STOPPED" : activity == rootActivity ? "PREVIEW_STOPPED" : "PREVIEW_CHILD_STOPPED");
         } else {
             // A startup visit may cover the caller before its first draw.
             parked.push(new Stopped(activity, window));

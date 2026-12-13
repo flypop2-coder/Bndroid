@@ -122,7 +122,9 @@ def search_proof(text, prefix, detail=False):
     start = text.find(f"APK_POINTER action=1 x={SEARCH[0]} y={SEARCH[1]}\n")
     if not 0 <= start < text.find(prefix + "PREVIEW_EDITOR_CONNECTED display=0\n") < keys[0].start():
         return False
-    if prefix + "PREVIEW_BOOK_DIRECTORIES personal=1 managed=0" not in text[start:keys[0].start()].splitlines():
+    # Directory enumeration runs on a worker and can finish after the
+    # first key frame. Require it during this search, before narrowing.
+    if prefix + "PREVIEW_BOOK_DIRECTORIES personal=1 managed=0" not in text[start:keys[1].start()].splitlines():
         return False
     last = start
     for event in keys:
@@ -310,12 +312,16 @@ def search(qmp, read, grab, first, deadline):
     offset = len(read())
     tap(qmp, *SEARCH)
     wait(offset, r"^APK_FRAME seq=\d+ touches=3$")
+    wait(offset, r"message=PREVIEW_EDITOR_CONNECTED display=0$")
+    search_start = offset
     time.sleep(3)
     opened = grab("search")
     for n, key in enumerate(KEYS, 1):
         offset = len(read())
         key_press(qmp, key)
         wait(offset, rf"^APK_KEY_FRAME seq=\d+ events={n}$")
+        if n == 1:
+            wait(search_start, r"message=PREVIEW_BOOK_DIRECTORIES personal=1 managed=0$")
         if n in (3, len(KEYS)):
             time.sleep(4)
             if n == 3:

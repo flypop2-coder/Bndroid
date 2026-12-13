@@ -83,6 +83,8 @@ def index(rows, skipped):
             (row.get("app_files") or {}).get("slot"),
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
             json.dumps(row.get("entry_intent"), sort_keys=True), json.dumps(row.get("document"), sort_keys=True),
+            json.dumps(row.get("album"), sort_keys=True), json.dumps(row.get("picker"), sort_keys=True),
+            row.get("notifications"), row.get("create_document"), row.get("save_to"),
             row.get("media_grants"), row.get("gestures"), row.get("home_check"), row.get("share_out"), row.get("share_action"),
             (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
@@ -149,6 +151,10 @@ def label(row):
         return "点击与文字核对"
     if {"contact-detail", "contact-search", "vcard-import"} <= checks:
         return "原版通讯录搜索与详情"
+    if "album-viewer" in checks:
+        return "相册、大图与侧滑返回"
+    if "album-navigation" in checks:
+        return "图片列表"
     if {"contact-search", "vcard-import", "temporary-contacts"} <= checks:
         return "名片导入与搜索"
     if {"tabs", "organize", "temporary-contacts"} <= checks:
@@ -179,6 +185,8 @@ def element(row, latest):
     details = " · ".join([row["locale"] or "默认语言", row["timezone"] or "默认时区"])
     if row.get("gestures"):
         details += " · 手势与后台恢复"
+    if row.get("album"):
+        details += f" · {len(row['album'])} 张图片"
     if row.get("media_grants"):
         details += " · 临时媒体库"
     if document := row.get("document"):

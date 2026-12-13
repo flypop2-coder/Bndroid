@@ -497,11 +497,13 @@ def catalog_proof(text, package, *, before_frame=False):
             or not loopback_proof(text, stage, entries[1][0], package)):
         return False
     from android_document import proof as document_proof
+    from android_album import proof as album_proof
     from android_picker import catalog as picker_catalog
     from android_notifications import catalog as notification_catalog
     from android_entry import profile as entry_proof
     if (not network_catalog_proof(text, stage, package)
             or not document_proof(package, stage, text, entries[1][0])
+            or not album_proof(package, stage, text, entries[1][0])
             or not picker_catalog(package, stage, text, entries[1][0])
             or not notification_catalog(package, stage, text, entries[1][0])
             or not entry_proof(package, stage, text, entries[1][0], before_frame)):

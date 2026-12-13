@@ -1045,6 +1045,11 @@ fn commit_prepared_spawn(
                 #[cfg(feature = "apk-checkpoint")]
                 let volume = crate::linux_checkpoint::open(package)?;
                 files.private = volume;
+                if prepared.info.linux_profile == 2
+                    && let Some(inode) = crate::linux_rootfs::pictures_inode()
+                {
+                    files.private.mount_pictures(inode);
+                }
             }
             Ok::<_, i64>(files)
         });

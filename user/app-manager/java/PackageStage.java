@@ -383,6 +383,52 @@ public final class PackageStage {
         }
     }
 
+    private static void album(Properties spec, PackageInfo pkg, List<ProviderInfo> providers,
+                              Bundle preview, int grants) throws Exception {
+        int count = Integer.parseInt(spec.getProperty("album_count"));
+        require(count >= 1 && count <= 8 && preview != null && (grants & 1) != 0
+                && !spec.containsKey("entry_wire") && !spec.containsKey("document_sha256")
+                && !spec.containsKey("picker_count") && !spec.containsKey("peer")
+                && !spec.containsKey("tcp_addresses"), "album mode");
+        ProviderInfo info = new ProviderInfo();
+        info.packageName = pkg.packageName;
+        info.processName = pkg.applicationInfo.processName;
+        info.applicationInfo = pkg.applicationInfo;
+        info.authority = "media";
+        info.name = "org.bndroid.preview.LocalAlbum";
+        info.exported = false;
+        for (ProviderInfo provider : providers)
+            require(!info.name.equals(provider.name) && !Arrays.asList(provider.authority.split(";"))
+                    .contains(info.authority), "media provider conflict");
+        String[] paths = new String[count], types = new String[count];
+        long[] sizes = new long[count];
+        long total = 0;
+        for (int i = 0; i < count; i++) {
+            String key = "photo_" + i + "_";
+            types[i] = spec.getProperty(key + "mime");
+            String extension;
+            switch (types[i]) {
+                case "image/png": extension = "png"; break;
+                case "image/jpeg": extension = "jpg"; break;
+                case "image/webp": extension = "webp"; break;
+                case "image/gif": extension = "gif"; break;
+                default: throw new IllegalStateException("Unknown photo type");
+            }
+            paths[i] = "/storage/emulated/0/Pictures/Bndroid/Photo_0" + (i + 1) + "." + extension;
+            File file = new File(paths[i]);
+            sizes[i] = file.length();
+            total += sizes[i];
+            require(sizes[i] > 0 && sizes[i] <= 8388608 && total <= 16777216
+                    && sizes[i] == Long.parseLong(spec.getProperty(key + "size"))
+                    && sha256(file).equals(spec.getProperty(key + "sha256")), "photo snapshot mismatch");
+        }
+        preview.putParcelable("album", info);
+        preview.putInt("mediaGrants", grants);
+        preview.putStringArray("photoPaths", paths);
+        preview.putStringArray("photoTypes", types);
+        preview.putLongArray("photoSizes", sizes);
+    }
+
     private static void picker(Properties spec, PackageInfo pkg, List<ProviderInfo> providers,
                                Bundle preview) throws Exception {
         int count = Integer.parseInt(spec.getProperty("picker_count"));
@@ -513,6 +559,7 @@ public final class PackageStage {
                     preview.putInt("handleHeight", ActivityStage.HANDLE_HEIGHT);
                 }
             }
+            if (spec.containsKey("album_count")) album(spec, pkg, providers, preview, catalog.mediaGrants);
             if (spec.containsKey("picker_count")) picker(spec, pkg, providers, preview);
             if (entry != null) preview.putString("entryDigest", spec.getProperty("entry_sha256"));
             if (spec.containsKey("document_sha256")) {
@@ -650,12 +697,16 @@ public final class PackageStage {
                     "1".equals(spec.getProperty("temporary_contacts")), spec.getProperty("tcp_addresses"));
             if ("1".equals(spec.getProperty("notifications"))) catalog.enableNotifications(pkg);
             if (spec.containsKey("media_grants")) {
-                require(spec.containsKey("document_sha256") && entry != null && entry.getType() != null,
-                        "missing media snapshot");
-                catalog.enableMedia(pkg, Integer.parseInt(spec.getProperty("media_grants")));
-                require((entry.getType().startsWith("image/") && (catalog.mediaGrants & 1) != 0)
-                        || (entry.getType().startsWith("video/") && (catalog.mediaGrants & 2) != 0),
-                        "missing matching media permission");
+                catalog.enableMedia(pkg, Integer.parseInt(spec.getProperty("media_grants")), spec.containsKey("album_count"));
+                if (spec.containsKey("album_count")) {
+                    require(entry == null && (catalog.mediaGrants & 1) != 0, "missing album permission");
+                } else {
+                    require(spec.containsKey("document_sha256") && entry != null && entry.getType() != null,
+                            "missing media snapshot");
+                    require((entry.getType().startsWith("image/") && (catalog.mediaGrants & 1) != 0)
+                            || (entry.getType().startsWith("video/") && (catalog.mediaGrants & 2) != 0),
+                            "missing matching media permission");
+                }
             }
             Object cache = features.getConstructor(Collection.class).newInstance(catalog.features);
             int[] versions = (int[]) features.getMethod("getSdkFeatureVersions").invoke(cache);
@@ -682,6 +733,7 @@ public final class PackageStage {
                     + (catalog.mediaGrants == 0 ? "" : " media_grants=" + catalog.mediaGrants)
                     + (spec.containsKey("vcard_sha256") ? " vcard=" + spec.getProperty("vcard_sha256") : "")
                     + (spec.containsKey("document_sha256") ? " document=" + spec.getProperty("document_sha256") : "")
+                    + (spec.containsKey("album_count") ? " album=" + spec.getProperty("album_count") : "")
                     + (spec.containsKey("picker_count") ? " picker=" + spec.getProperty("picker_count") : "")
                     + (spec.containsKey("create_document") ? " create_document=1" : "")
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)

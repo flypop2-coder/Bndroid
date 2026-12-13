@@ -16,6 +16,37 @@ pub const MAX_ENTRIES: usize = 256;
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const PAGE: u64 = 4096;
 const PRIMARY: &str = "storage/emulated/0";
+pub const PICTURES: &str = "storage/emulated/0/Pictures";
+
+/// Resolve the three Android volume spellings to one immutable mount.
+/// A request may name the ancestor, the album or one flat file. Never
+/// forward parent traversal or a sibling path to the archive resolver.
+pub fn album_path(path: &Path) -> Result<Option<Path>, i64> {
+    let name = path.as_str();
+    for base in [PRIMARY, "sdcard", "storage/self/primary"] {
+        let Some(tail) = child(base, name) else {
+            continue;
+        };
+        let Some(suffix) = child("Pictures", tail) else {
+            return if tail == "Pictures" {
+                Path::normalize("", PICTURES).map(Some)
+            } else {
+                Ok(None)
+            };
+        };
+        if suffix != "Bndroid"
+            && !child("Bndroid", suffix).is_some_and(|s| s != ".." && !s.contains('/'))
+        {
+            return Err(13);
+        }
+        let mut resolved = Path::normalize(PICTURES, suffix)?;
+        if path.requires_directory() {
+            resolved = Path::normalize(resolved.as_str(), ".")?;
+        }
+        return Ok(Some(resolved));
+    }
+    Ok(None)
+}
 const MOUNTS: [&str; 5] = [
     "data/user/0",
     "data/user_de/0",
@@ -49,6 +80,7 @@ const CLOEXEC: u32 = 0x80000;
 pub struct Volume {
     package: Option<&'static str>,
     entries: Vec<Entry>,
+    pictures_inode: Option<u64>,
     lock_updates: u64,
     shared_maps: u64,
     private_maps: u64,
@@ -120,11 +152,18 @@ impl Volume {
         Self {
             package: None,
             entries: Vec::new(),
+            pictures_inode: None,
             lock_updates: 0,
             shared_maps: 0,
             private_maps: 0,
             move_cookie: 0,
         }
+    }
+
+    pub fn mount_pictures(&mut self, inode: u64) {
+        // Only the public directory entry is part of the volume listing.
+        // Files live in the boot archive and never enter app checkpoints.
+        self.pictures_inode = Some(inode);
     }
 
     pub fn new(package: &'static str) -> Result<Self, i64> {
@@ -614,13 +653,18 @@ impl Volume {
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(capacity).map_err(|_| 12)?;
         let mut offset = start;
-        for (name, item) in self
+        let album = self
+            .pictures_inode
+            .filter(|_| path == PRIMARY)
+            .map(|inode| ("Pictures", inode, true));
+        for (name, child_inode, directory) in self
             .entries
             .iter()
             .filter_map(|e| {
                 let suffix = child(path, e.path.as_ref()?.as_str())?;
-                (!suffix.contains('/')).then_some((suffix, e))
+                (!suffix.contains('/')).then(|| (suffix, e.inode(), e.directory))
             })
+            .chain(album)
             .skip(start)
         {
             let size = (19 + name.len() + 1).next_multiple_of(8);
@@ -633,10 +677,10 @@ impl Volume {
             offset += 1;
             let at = bytes.len();
             bytes.resize(at + size, 0);
-            bytes[at..at + 8].copy_from_slice(&item.inode().to_le_bytes());
+            bytes[at..at + 8].copy_from_slice(&child_inode.to_le_bytes());
             bytes[at + 8..at + 16].copy_from_slice(&(offset as u64).to_le_bytes());
             bytes[at + 16..at + 18].copy_from_slice(&(size as u16).to_le_bytes());
-            bytes[at + 18] = if item.directory { 4 } else { 8 };
+            bytes[at + 18] = if directory { 4 } else { 8 };
             bytes[at + 19..at + 19 + name.len()].copy_from_slice(name.as_bytes());
         }
         Ok((bytes, offset))
@@ -748,6 +792,44 @@ mod tests {
         let ino = volume.stat(&path("files")).unwrap().inode;
         volume.chmod(ino, 0o600).unwrap();
         assert_eq!(volume.route(&owned), Err(13));
+    }
+
+    #[test]
+    fn picture_mount_is_optional_flat_and_read_only() {
+        let mut volume = Volume::new("org.example").unwrap();
+        let root = volume.stat(&path("/storage/emulated/0")).unwrap().inode;
+        let (initial, next) = volume.list(root, 0, 4096).unwrap();
+        assert_eq!(next, 1);
+        volume.mount_pictures(867);
+        let (first, offset) = volume.list(root, 0, initial.len()).unwrap();
+        assert_eq!((first, offset), (initial, next));
+        let (added, end) = volume.list(root, next, 4096).unwrap();
+        assert_eq!(&added[..8], &867u64.to_le_bytes());
+        assert_eq!(&added[19..27], b"Pictures");
+        assert_eq!(end, next + 1);
+        assert!(volume.list(root, end, 4096).unwrap().0.is_empty());
+        for alias in ["/sdcard", "/storage/self/primary", "/storage/emulated/0"] {
+            let file = path(&alloc::format!("{alias}/Pictures/Bndroid/Photo_01.jpg"));
+            assert_eq!(
+                album_path(&file).unwrap(),
+                Some(path("/storage/emulated/0/Pictures/Bndroid/Photo_01.jpg"))
+            );
+            assert_eq!(volume.route(&file), Err(13));
+            for bad in [
+                "../Android",
+                "Bndroid/..",
+                "Bndroid/../file",
+                "Bndroid/sub/name",
+                "another",
+            ] {
+                assert_eq!(
+                    album_path(&path(&alloc::format!("{alias}/Pictures/{bad}"))),
+                    Err(13)
+                );
+            }
+        }
+        assert_eq!(album_path(&path("/sdcard/PicturesElsewhere")), Ok(None));
+        assert_eq!(album_path(&path("/data/user/0/app")), Ok(None));
     }
 
     #[test]

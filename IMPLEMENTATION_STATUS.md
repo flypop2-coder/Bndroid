@@ -11,6 +11,11 @@ Swipe a card in Recents or swipe along the handle to switch between
 two resident apps. The display broker composites the other task on
 scanout. Secure windows publish an icon without a preview.
 
+The [photo album](docs/milestones/androidbox/APK_MATRIX.md#photo-album)
+exposes explicitly selected images through MediaStore and read-only
+guest paths. Fossify Gallery can replace its folder screen, display the
+two photos, open the viewer and handle an edge swipe back to the list.
+
 The [file and notification runs](docs/milestones/androidbox/APK_MATRIX.md#files-and-notifications)
 cover ordered multi-select, cancellation and notification replacement
 in Notes. The original TextPad editor created, reopened, replaced and

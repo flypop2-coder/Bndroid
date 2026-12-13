@@ -353,7 +353,7 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     # Every phone session uses the same status and navigation band geometry.
     if info.get("screen") and (info["screen"] == "window" or uid == 10001 or any(
             "BNDROID_APK_" + field in env for field in ("GESTURES", "PAIR", "HOME_CHECK",
-                    "DOCUMENTS", "PICKER", "NOTIFICATIONS"))):
+                    "DOCUMENTS", "PICKER", "NOTIFICATIONS", "ALBUM"))):
         info["system_bars"] = 1
     if env.get("BNDROID_APK_TEMPORARY_CONTACTS") == "1":
         if not local or not info.get("screen"):
@@ -419,10 +419,15 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         props += properties
     if "BNDROID_APK_TEMPORARY_MEDIA" in env:
         from android_document import media_grants
-        if document is None or not local:
+        album = "BNDROID_APK_ALBUM" in env
+        if not local or (document is None) != album:
             raise ValueError("临时媒体库需要本地 APK 和文件。")
         permissions = re.findall(r"^uses-permission: name='([A-Za-z0-9_.]{1,255})'", badging, re.M)
-        grants = media_grants(permissions, info["target"], details["mime"])
+        if album:
+            from android_album import permissions_for_album
+            grants = permissions_for_album(permissions, info["target"])
+        else:
+            grants = media_grants(permissions, info["target"], details["mime"])
         if str(grants) != env["BNDROID_APK_TEMPORARY_MEDIA"]:
             raise ValueError("应用的媒体权限发生变化。")
         props += f"media_grants={grants}\n"
@@ -527,6 +532,19 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         "system/etc/bndroid-package.properties": props.encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"], defaults),
     }
+    if "BNDROID_APK_ALBUM" in env:
+        from android_album import photos, verify
+        if (not info.get("screen") or not local or intent or not (info.get("media_grants", 0) & 1)
+                or any("BNDROID_APK_" + k in env for k in ("PAIR", "PICKER", "DOCUMENTS", "DOCUMENT", "SHARE_OUT",
+                    "TCP", "PROFILE", "TEMPORARY_CONTACTS", "VCARD"))):
+            raise ValueError("Invalid temporary album")
+        info["album"], extra = photos(env["BNDROID_APK_ALBUM"], files)
+        files["system/etc/bndroid-package.properties"] += extra.encode("ascii")
+        if "BNDROID_APK_ALBUM_DEMO" in env:
+            verify(info["package"], checksum, certificates)
+            info["album_demo"] = True
+            if info["screen"] == "capture":
+                info["album_tour"] = 2
     if "BNDROID_APK_PICKER" in env:
         from android_picker import stage
         if (not (local or notes) or not info.get("screen") or intent or info.get("share_out") or

@@ -23,9 +23,31 @@ def window_proof(text, pid, bars=0):
     metrics = METRICS if not bars else METRICS.replace("insets=0", "insets=56,48")
     expected = [log + metrics + "0", log + "PREVIEW_ATTACHED display=0 focus=1"]
     child = [log + metrics + "1", log + "PREVIEW_CHILD_ATTACHED"]
-    rows = [row for row in text.splitlines() if re.match(
-        r"^ANDROID_LOG pid=\d+ .*? tag=bndroid-preview message=PREVIEW_(?:METRICS|ATTACHED|CHILD_ATTACHED)", row)]
-    return (rows == expected + child * text.count("\nAPK_TASK_OPEN ")
+    # A root can be retired after startActivity and before the new
+    # window attaches. Its successor uses the existing display session.
+    pending = {}
+    for seq, visit, depth in re.findall(r"^APK_TASK_REPLACE seq=(\d+) visit=(\d+) depth=([1-7])$", text, re.M):
+        if (seq, visit) in pending:
+            return False
+        pending[seq, visit] = int(depth)
+    for seq, visit in re.findall(r"^APK_TASK_OPEN seq=(\d+) visit=(\d+)$", text, re.M):
+        token = f"seq={seq} visit={visit}"
+        expected.append(f"APK_TASK_OPEN {token}")
+        depth = pending.pop((seq, visit), None)
+        if depth:
+            expected.append(f"APK_TASK_REPLACE {token} depth={depth}")
+            for event, tag in enumerate(("RETIRING_PAUSED", "RETIRING_STOPPED", "RETIRED"), 14):
+                expected += [log + "PREVIEW_" + tag, f"APK_TASK_STEP {token} step={event}"]
+            expected.append(f"APK_TASK_REPLACED seq={seq} depth={depth-1}")
+        expected += [log + metrics + "0", log + "PREVIEW_ROOT_REPLACED"] if depth == 1 else child
+    if pending:
+        return False
+    relevant = re.compile(
+        r"^APK_TASK_(?:OPEN |REPLACE|STEP .* step=1[456](?: |$))|"
+        r"^ANDROID_LOG pid=\d+ .*? tag=bndroid-preview message=PREVIEW_"
+        r"(?:METRICS|ATTACHED|CHILD_ATTACHED|ROOT_REPLACED|RETIRING|RETIRED)")
+    rows = [row for row in text.splitlines() if relevant.match(row)]
+    return (rows == expected
             and 0 <= text.find(expected[1]) < text.find("\nAPK_FRAME seq=1 touches=0\n"))
 
 

@@ -299,6 +299,18 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
     Ok(())
 }
 
+#[cfg(feature = "apk-runtime")]
+pub fn pictures_inode() -> Option<u64> {
+    if !READY.load(Ordering::Acquire) {
+        return None;
+    }
+    // SAFETY: the catalog is frozen before READY is published.
+    let catalog = unsafe { &*CATALOG.0.get() };
+    let path = Path::normalize("", bndroid_kernel::linux_private::PICTURES).ok()?;
+    let node = catalog.resolve(&path, false).ok()?;
+    (node.kind == Kind::Directory).then_some(node.inode)
+}
+
 pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
     assert!(READY.load(Ordering::Acquire));
     let node = unsafe { &*CATALOG.0.get() }.resolve(path, follow)?;
@@ -316,6 +328,9 @@ pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
 // by looking up the staging path directly or enumerating its directory.
 #[cfg(feature = "apk-runtime")]
 fn candidate_visible(path: &str) -> bool {
+    if path.starts_with(bndroid_kernel::linux_private::PICTURES) {
+        return matches!(crate::process::linux_security_profile(None), Some(2 | 4));
+    }
     !path.starts_with("system/etc/bndroid-pick-")
         || matches!(crate::process::linux_security_profile(None), Some(1 | 4))
 }

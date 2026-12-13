@@ -92,6 +92,16 @@ class EditorProofTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 verify_text(dict(stages, **{key: full if key in ("pinyin", "digits") else composing}))
 
+    def test_second_line_cjk_caret_never_changes_first_revision(self):
+        screen = bytearray(720 * 1600 * 3)
+        screen[350*2160 + 216*3] = 141
+        lines = text_lines(screen, True)
+        for y in range(374, 432):
+            screen[y*2160 + 203*3:y*2160 + 207*3] = bytes([77]) * 12
+        self.assertEqual(text_lines(screen, True), lines)
+        screen[350*2160 + 216*3] = 0
+        self.assertNotEqual(text_lines(screen, True)[0], lines[0])
+
     def test_both_lines_must_change_and_restore_without_the_caret(self):
         screen = bytearray(720 * 1600 * 3)
         blank = text_lines(screen)

@@ -297,6 +297,16 @@ def run(name, env, capture=False, apk=None, component=None):
             if "notification-action" not in row["checks"]:
                 raise ValueError("未核对通知点按和清除。")
             print(f"已核实通知更新、点按和横滑清除。查看下拉通知  {(folder / 'updated.png').as_uri()}")
+    if "BNDROID_APK_ALBUM" in env:
+        row = inspect(folder)
+        if not row or "album-ready" not in row["checks"]:
+            raise ValueError("未核对临时相册的运行记录。")
+        if capture and env.get("BNDROID_APK_ALBUM_DEMO"):
+            if "album-viewer" not in row["checks"]:
+                raise ValueError("未核实照片内容和返回后的列表。")
+            print(f"已核对两张缩略图、海湾大图和侧滑返回。查看大图  {(folder / 'beach.png').as_uri()}")
+        elif "album-query" in row["checks"]:
+            print("已确认应用从 Android 媒体库查询照片。")
     if "BNDROID_APK_PICKER" in env:
         row = inspect(folder)
         if not row or "picker-ready" not in row["checks"]:
@@ -362,7 +372,8 @@ def run(name, env, capture=False, apk=None, component=None):
                     raise ValueError("未能核实全部指定的操作。")
                 result = folder / f"step_{len(plan['steps']):02d}.png"
                 print(f"逐步操作和文字核对已通过，查看最终画面  {result.as_uri()}")
-            elif not any(env.get(k) for k in ("BNDROID_APK_SHARE_OUT", "BNDROID_APK_HOME_CHECK", "BNDROID_APK_TEXTPAD")):
+            elif not any(env.get(k) for k in ("BNDROID_APK_SHARE_OUT", "BNDROID_APK_HOME_CHECK", "BNDROID_APK_TEXTPAD",
+                                                "BNDROID_APK_ALBUM_DEMO")):
                 print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
@@ -445,7 +456,22 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            temporary_contacts=False, with_address=False, with_contacts=False, vcard=None, profile=None, tcp=None,
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
            share_out=None, share_action=None, check_home=False, pair_with=None, pair_notes=False,
-           send_to_notes=None, picker_files=None, notifications=False, documents=False, save_to=None):
+           send_to_notes=None, picker_files=None, notifications=False, documents=False, save_to=None,
+           photos=None):
+    album_demo = name == "album"
+    if album_demo:
+        from android_album import APK, SAMPLES
+        if photos is not None or component is not None:
+            raise ValueError("请使用 --apk 与 --photo 打开自己的图片。")
+        if not APK.is_file():
+            raise ValueError("请将官方 Fossify Gallery 1.14.3 arm64-v8a 安装包保存为 " + str(APK))
+        name, apk, photos = "apk", APK, SAMPLES
+        if capture and settle is None:
+            settle = 24
+    if photos is not None and (name != "apk" or pair_notes or documents or temporary_contacts or temporary_media
+            or any(a is not None for a in (view, share_text, search, mime_type, open_file, share_out, save_to,
+                    share_action, tcp, vcard, profile, pair_with, picker_files))):
+        raise ValueError("--photo 需要独立的本地 APK，会话仅使用临时相册。")
     textpad = name == "textpad"
     if textpad:
         from android_documents import APK
@@ -621,11 +647,20 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if settle is not None:
         from android_preview import settle_seconds
         if name != "apk" or not capture:
-            raise ValueError("--settle 需要 --apk 和 --capture")
+            raise ValueError("--settle 需要 --apk 或 --demo album 并指定 --capture")
         env["BNDROID_APK_SETTLE_SECONDS"] = str(settle_seconds(settle))
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
+        if photos is not None:
+            from android_album import request, verify
+            if album_demo:
+                verify(info["package"], info["apk_sha256"], info["signers"])
+                env["BNDROID_APK_ALBUM_DEMO"] = "1"
+            env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+            env["BNDROID_APK_ALBUM"], env["BNDROID_APK_TEMPORARY_MEDIA"] = request(
+                photos, info["permissions"], info["target"])
+            print(f"本次只读相册有 {len(photos)} 张图片。仅使用选中的照片，应用可读取图片及其元数据，截图和日志可能保留内容。")
         if textpad:
             from android_documents import verify
             verify(info["package"], info["apk_sha256"], info["signers"])
@@ -763,6 +798,8 @@ def guide():
 Bndroid  ·  Android 应用快速上手
 
 首次运行
+  选 29，使用原版 Fossify Gallery 1.14.3 查看示例相册。请先将 gallery-52-foss-arm64-v8a-release.apk 放到 .bndroid/demos/。
+  也可用 --apk 图库.apk --photo 照片1.jpg --photo 照片2.png，仅读取明确选择的图片，保留图片元数据。
   选 28，使用原版 TextPad 1.31.4 编辑并按 Ctrl+S 保存。请先将 TextPad-v1.31.4.apk 放到 .bndroid/demos/。
   也可用 --apk 编辑器.apk --documents。默认临时保存，指定 --save-to 现有目录后，按 F12 退出可导出一个新文件。
   选 27，随手记保存版本后，从顶部下拉查看通知，点按返回应用或横滑清除。
@@ -926,11 +963,15 @@ def menu():
                         "en-US": "TextPad · Edit a temporary document",
                         "ja-JP": "TextPad · 一時ファイルの編集",
                         "ko-KR": "TextPad · 임시 문서 편집"}[language])
+        print(" 29  " + {"zh-CN": "相册            用原版 Gallery 浏览雪山与海湾",
+                        "en-US": "Gallery · Browse two local photos",
+                        "ja-JP": "ギャラリー · 2 枚の写真を表示",
+                        "ko-KR": "갤러리 · 로컬 사진 두 장 보기"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
-        if choice in ("25", "26", "27", "28"):
+        if choice in ("25", "26", "27", "28", "29"):
             try:
-                launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad"}[choice],
+                launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad", "29": "album"}[choice],
                        interactive=True, locale=locale)
             except ERRORS as error:
                 print(error, file=sys.stderr)
@@ -983,7 +1024,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -1018,6 +1059,8 @@ def main():
     parser.add_argument("--documents", action="store_true", help="允许 APK 在临时磁盘中新建并编辑文档")
     parser.add_argument("--save-to", type=Path, metavar="DIR", help="退出时将新建的一个文档导出到已有目录")
     parser.add_argument("--notifications", action="store_true", help="允许在客机通知中心显示当前应用的通知")
+    parser.add_argument("--photo", action="append", type=Path, metavar="PATH",
+                        help="将照片加入独立的 Android 只读相册，最多 8 张，合计 16 MiB")
     parser.add_argument("--picker-file", action="append", type=Path, metavar="PATH",
                         help="为应用内文件选择器添加一个只读文件，最多 8 个，合计 16 MiB")
     parser.add_argument("--mime-type", metavar="TYPE", help="为 --view 或 --open-file 指定 MIME 类型")
@@ -1029,6 +1072,8 @@ def main():
         parser.error("--documents 和 --save-to 需要 --apk 或 --demo textpad")
     if args.notifications and not (args.apk or args.demo in ("notes", "notifications")):
         parser.error("--notifications 需要 --apk 或 --demo notes")
+    if args.photo and not args.apk:
+        parser.error("--photo 需要 --apk")
     if args.picker_file and not (args.apk or args.demo == "notes"):
         parser.error("--picker-file 需要 --apk 或 --demo notes")
     if args.pair_notes and not args.apk:
@@ -1077,8 +1122,8 @@ def main():
         parser.error("--with-opencalc 需要 --suite")
     if args.with_clock and not args.suite:
         parser.error("--with-clock 需要 --suite")
-    if args.settle is not None and not (args.apk and args.capture):
-        parser.error("--settle 需要 --apk 和 --capture")
+    if args.settle is not None and not ((args.apk or args.demo == "album") and args.capture):
+        parser.error("--settle 需要 --apk 或 --demo album 并指定 --capture")
     try:
         if args.guide:
             guide()
@@ -1099,7 +1144,7 @@ def main():
                    share_out=args.share_out, share_action=args.share_action, check_home=args.check_home,
                    pair_with=args.pair_with, pair_notes=args.pair_notes, send_to_notes=args.send_to_notes,
                    picker_files=args.picker_file, notifications=args.notifications, documents=args.documents,
-                   save_to=args.save_to)
+                   save_to=args.save_to, photos=args.photo)
         else:
             menu()
     except ERRORS as error:

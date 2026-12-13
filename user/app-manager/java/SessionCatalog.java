@@ -104,15 +104,16 @@ final class SessionCatalog {
         notifications = true;
     }
 
-    // Only the one-file temporary MediaStore can be visible. No general
-    // storage, write, location, legacy storage or host access is granted.
-    void enableMedia(PackageInfo pkg, int expected) {
+    // Only explicitly imported media snapshots can be visible. The immutable
+    // album includes original EXIF. It never grants device location or writes.
+    void enableMedia(PackageInfo pkg, int expected, boolean album) {
         if (!screen || tcpAddresses != null || pkg.requestedPermissions == null
-                || pkg.applicationInfo.targetSdkVersion < 33 || expected < 1 || expected > 3)
+                || pkg.applicationInfo.targetSdkVersion < 33 || expected < 1 || expected > (album ? 7 : 3))
             throw new IllegalStateException("Invalid temporary media request");
         String[] names = {android.Manifest.permission.READ_MEDIA_IMAGES,
-                          android.Manifest.permission.READ_MEDIA_VIDEO};
-        for (int i = 0; i < names.length; i++) {
+                          android.Manifest.permission.READ_MEDIA_VIDEO,
+                          android.Manifest.permission.ACCESS_MEDIA_LOCATION};
+        for (int i = 0; i < (album ? names.length : names.length - 1); i++) {
             int at = Arrays.asList(pkg.requestedPermissions).indexOf(names[i]);
             PermissionInfo info = permissions.get(names[i]);
             if (at < 0 || info == null || !"android".equals(info.packageName)

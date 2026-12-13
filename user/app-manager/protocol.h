@@ -45,7 +45,12 @@ enum {
     TASK_PARENT_RESUMED,
     TASK_NEW_INTENT,
     TASK_INTENT_PAUSED,
-    TASK_INTENT_RESUMED
+    TASK_INTENT_RESUMED,
+    TASK_REPLACE_PARENT,
+    TASK_REPLACING_PAUSED,
+    TASK_REPLACING_STOPPED,
+    TASK_REPLACING_DESTROYED,
+    TASK_REPLACEMENT_RESUMED
 };
 int32_t bndroid_app_task_event(uint32_t pid, uint32_t uid, uint32_t profile, uint64_t sequence,
                                uint64_t caller, uint64_t child, uint32_t event);

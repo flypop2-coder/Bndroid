@@ -148,7 +148,9 @@ def text_lines(pixels, pinyin=False):
         raise ValueError("Unexpected notebook framebuffer extent")
     # The empty editor also blinks at x=80..83. Exclude that stripe
     # and the caret after the one-line first revision.
-    first = b"".join(pixels[y*2160 + 84*3:y*2160 + 217*3] for y in range(323, 380))
+    # On the first CJK commit the next line's cursor starts at y=374
+    # (x=203..206), above the glyphs. It must not leak into line one.
+    first = b"".join(pixels[y*2160 + 84*3:y*2160 + 217*3] for y in range(323, 374))
     second = b"".join(pixels[y*2160 + 80*3:y*2160 + 123*3] for y in range(386, 435))
     if pinyin:
         hanzi = b"".join(pixels[y*2160 + 132*3:y*2160 + 199*3] for y in range(386, 435))

@@ -55,6 +55,11 @@ pub enum TaskEvent {
     NewIntent,
     IntentPaused,
     IntentResumed,
+    ReplaceParent,
+    ReplacingPaused,
+    ReplacingStopped,
+    ReplacingDestroyed,
+    ReplacementResumed,
 }
 
 // The C adapter retains a matching number of live Binder tokens. The root
@@ -330,6 +335,9 @@ impl Application {
                 | ChildDestroyed
                 | ParentResumed
                 | IntentResumed
+                | ReplacingStopped
+                | ReplacingDestroyed
+                | ReplacementResumed
         );
         if peer.uid != binding.peer.uid
             || peer.profile != binding.peer.profile
@@ -358,6 +366,16 @@ impl Application {
             };
             return Ok(());
         }
+        if event == ReplacementResumed {
+            if self.expected != event {
+                return Err(Error::InvalidState);
+            }
+            if caller != live.last().copied().unwrap_or(root) || child != caller {
+                return Err(Error::Stale);
+            }
+            self.expected = if live.is_empty() { Open } else { Close };
+            return Ok(());
+        }
         if child == 0 || child == root {
             return Err(Error::InvalidArgument);
         }
@@ -374,7 +392,16 @@ impl Application {
             return Ok(());
         }
         let (&current, parents) = live.split_last().ok_or(Error::InvalidState)?;
-        let owner = if matches!(event, ParentPaused | ParentStopped | ParentResumed) {
+        let owner = if matches!(
+            event,
+            ParentPaused
+                | ParentStopped
+                | ParentResumed
+                | ReplaceParent
+                | ReplacingPaused
+                | ReplacingStopped
+                | ReplacingDestroyed
+        ) {
             parents.last().copied().unwrap_or(root)
         } else {
             current
@@ -382,11 +409,31 @@ impl Application {
         if current != child || owner != caller {
             return Err(Error::Stale);
         }
+        // A caller can finish immediately after startActivity. Its cover
+        // transaction is already queued. Consume that pause and stop before
+        // destroying the old token and moving the queued child into its slot.
+        if self.expected == ParentPaused && event == ReplaceParent {
+            self.expected = ReplacingPaused;
+            return Ok(());
+        }
         if self.expected != event {
             return Err(Error::InvalidState);
         }
         self.expected = match event {
-            Open | NewIntent | IntentPaused | IntentResumed => unreachable!(),
+            Open | NewIntent | IntentPaused | IntentResumed | ReplaceParent
+            | ReplacementResumed => unreachable!(),
+            ReplacingPaused => ReplacingStopped,
+            ReplacingStopped => ReplacingDestroyed,
+            ReplacingDestroyed => {
+                self.depth -= 1;
+                self.visits[self.depth] = 0;
+                if self.depth == 0 {
+                    self.activity.as_mut().unwrap().0 = child;
+                } else {
+                    self.visits[self.depth - 1] = child;
+                }
+                ReplacementResumed
+            }
             ParentPaused => ParentStopped,
             ParentStopped => ChildResumed,
             ChildResumed => Close,
@@ -647,6 +694,77 @@ mod tests {
         app.launch(7, 101, 301, 401).unwrap();
         app.started(APP, 7, 301, 401).unwrap();
         app
+    }
+
+    #[test]
+    fn finish_after_launch_retires_only_the_immediate_caller() {
+        use TaskEvent::*;
+        let mut app = started_application();
+        let one_way = Peer { pid: 0, ..APP };
+        for (old, new) in [(301, 501), (501, 502)] {
+            app.task_event(APP, 7, old, new, Open).unwrap();
+            assert_eq!(
+                app.task_event(one_way, 7, old, new, ReplaceParent),
+                Err(Error::PermissionDenied)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, old, new + 1, ReplaceParent),
+                Err(Error::Stale)
+            );
+            app.task_event(APP, 7, old, new, ReplaceParent).unwrap();
+            assert_eq!(
+                app.task_event(APP, 7, old, new, ParentPaused),
+                Err(Error::InvalidState)
+            );
+            app.task_event(APP, 7, old, new, ReplacingPaused).unwrap();
+            assert!(
+                app.task_event(one_way, 7, old, new, ReplacingDestroyed)
+                    .is_err()
+            );
+            app.task_event(one_way, 7, old, new, ReplacingStopped)
+                .unwrap();
+            app.task_event(one_way, 7, old, new, ReplacingDestroyed)
+                .unwrap();
+            assert_eq!(
+                app.finish_activity(APP, 7, old, FinishEvent::Request),
+                Err(Error::Stale)
+            );
+            assert!(
+                app.task_event(APP, 7, old, new, ReplacementResumed)
+                    .is_err()
+            );
+            app.task_event(one_way, 7, new, new, ReplacementResumed)
+                .unwrap();
+            assert_eq!(app.depth, 0);
+            assert_eq!(app.activity.unwrap().0, new);
+        }
+        for (who, what) in [
+            (502, Open),
+            (502, ParentPaused),
+            (502, ParentStopped),
+            (600, ChildResumed),
+        ] {
+            app.task_event(APP, 7, who, 600, what).unwrap();
+        }
+        for what in [
+            Open,
+            ReplaceParent,
+            ReplacingPaused,
+            ReplacingStopped,
+            ReplacingDestroyed,
+        ] {
+            app.task_event(APP, 7, 600, 601, what).unwrap();
+        }
+        assert_eq!(app.depth, 1);
+        app.task_event(one_way, 7, 601, 601, ReplacementResumed)
+            .unwrap();
+        assert!(app.task_event(APP, 7, 600, 601, Close).is_err());
+        for what in [Close, ChildPaused, ChildStopped, ChildDestroyed] {
+            app.task_event(APP, 7, 601, 601, what).unwrap();
+        }
+        app.task_event(one_way, 7, 502, 601, ParentResumed).unwrap();
+        app.finish_activity(APP, 7, 502, FinishEvent::Request)
+            .unwrap();
     }
 
     #[test]

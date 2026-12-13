@@ -83,7 +83,7 @@ final class NotificationShade {
         }
         entries.clear();
         entries.addAll(fresh);
-        page = Math.min(page, Math.max(0, entries.size()-1));
+        page = Math.min(page, Math.max(0, entries.size()-2));
         boolean changed = !last.contentEquals(fingerprint);
         if (changed || force) Log.i(TAG, "PREVIEW_NOTIFICATIONS_ACTIVE count=" + entries.size());
         last = fingerprint.toString();
@@ -116,6 +116,7 @@ final class NotificationShade {
             if (x > 503 && Math.abs(dx) < 30 && Math.abs(dy) < 30)
                 for (StatusBarNotification item : entries) dismiss(item, true);
         } else {
+            if ((y - 1022) % 204 >= 186) return false;
             int index = page + (y - 1022) / 204;
             if (index >= entries.size() || index >= page + 2) return false;
             StatusBarNotification item = entries.get(index);
@@ -139,7 +140,7 @@ final class NotificationShade {
         c.drawText(TextUtils.ellipsize(value, paint, width, TextUtils.TruncateAt.END).toString(), left, y, paint);
     }
 
-    void draw(Canvas c, int ink, int tile, boolean light) {
+    void draw(Canvas c, int ink, int tile, boolean light, TaskHome home, int dragY, int dx) {
         int secondary = light ? 0xff485f7d : 0xffd9e5ff;
         text(c, language.text("Notifications", "通知", "通知", "알림") + "  " + entries.size(),
                 65, 983, 38, 447, ink, true);
@@ -148,20 +149,40 @@ final class NotificationShade {
                     65, 1096, 32, 570, secondary, false);
             return;
         }
-        text(c, language.text("Clear", "清除", "消去", "지우기"), 541, 981, 29, 125, secondary, true);
+        boolean clearable = false;
+        for (StatusBarNotification item : entries) clearable |= item.isClearable();
+        if (clearable) text(c, language.text("Clear", "清除", "消去", "지우기"), 541, 981, 29, 125, secondary, true);
         for (int i = 0; i < 2 && page+i < entries.size(); i++) {
             int top = 1022 + i * 204;
             StatusBarNotification item = entries.get(page+i);
+            c.save();
+            if (dragY >= top && dragY < top + 186 && Math.abs(dx) > 12 && item.isClearable()) {
+                paint.setColor(light ? 0xffd53346 : 0xffbc263c);
+                c.drawRoundRect(48, top, 672, top+186, 40, 40, paint);
+                // The close glyph stays visible as the card follows the pointer.
+                int cross = dx < 0 ? 614 : 106;
+                paint.setColor(Color.WHITE);
+                paint.setStrokeWidth(6);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(cross-13, top+80, cross+13, top+106, paint);
+                c.drawLine(cross-13, top+106, cross+13, top+80, paint);
+                c.translate(Math.max(-656, Math.min(656, dx)), 0);
+            }
             paint.setColor(tile);
             c.drawRoundRect(48, top, 672, top+186, 40, 40, paint);
             String title = field(item, Notification.EXTRA_TITLE);
             String body = field(item, Notification.EXTRA_TEXT);
             if (body.isEmpty()) body = field(item, Notification.EXTRA_BIG_TEXT);
-            text(c, owner, 82, top+48, 24, 397, secondary, true);
+            home.appIcon(c, false, 77, top + 46, 92);
+            String app = home.taskLabel(false);
+            String heading = title.isEmpty() || title.equals(app) ? app : title;
+            String subheading = heading.equals(app) ? "" : app;
+            text(c, heading, 193, top + (subheading.isEmpty() ? 80 : 95), 34, 336, ink, true);
+            if (!subheading.isEmpty()) text(c, subheading, 193, top+47, 24, 328, secondary, true);
             text(c, new SimpleDateFormat("HH:mm", language.locale).format(new Date(item.getPostTime())),
-                    545, top+48, 24, 100, secondary, false);
-            text(c, title, 82, top+103, 35, 559, ink, true);
-            text(c, body, 82, top+153, 29, 559, ink, false);
+                    545, top+51, 24, 100, secondary, false);
+            text(c, body, 193, top + (subheading.isEmpty() ? 137 : 144), 29, 445, ink, false);
+            c.restore();
         }
         if (entries.size() > 2) {
             paint.setColor(Color.WHITE);

@@ -178,6 +178,27 @@ replacing a task clears its retained preview. This protects the other
 task's memory from the foreground APK. A compromised app could still
 forge its own preview because the adapter runs in its process.
 
+## Replacing the caller
+
+If an Activity launches another page and immediately calls finish, the
+manager can retire the caller during the pending transition. The Rust
+lifecycle policy binds this request to the caller and child tokens. It
+requires pause, stop and destruction callbacks in order before promoting
+the child. The original display stays attached. A parent below the retiring
+Activity retains its token. Replacement is disallowed for unresolved
+result requests. The window check accounts for each promotion separately
+from normal child attachment.
+
+## Session photo album
+
+[LocalAlbum](preview/LocalAlbum.java) serves the verified numbered images
+from the temporary read-only volume to the app's MediaStore client.
+[AlbumFilter](preview/AlbumFilter.java) implements a limited predicate
+grammar. Unsupported selections return no rows. The same guest paths work
+with directory-based decoders. They expose only staged bytes and are
+independent of host filenames. This gives the app access to any EXIF data
+in the selected photos. See [album usage](../../docs/milestones/androidbox/APK_PREVIEW.md#temporary-photo-album).
+
 ## Session document picker
 
 The [document panel](preview/DocumentPicker.java) routes implicit

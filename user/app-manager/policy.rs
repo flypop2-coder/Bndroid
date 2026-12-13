@@ -228,6 +228,11 @@ pub extern "C" fn bndroid_app_task_event(
         10 => TaskEvent::NewIntent,
         11 => TaskEvent::IntentPaused,
         12 => TaskEvent::IntentResumed,
+        13 => TaskEvent::ReplaceParent,
+        14 => TaskEvent::ReplacingPaused,
+        15 => TaskEvent::ReplacingStopped,
+        16 => TaskEvent::ReplacingDestroyed,
+        17 => TaskEvent::ReplacementResumed,
         _ => return status(Err(Error::InvalidArgument)),
     };
     status(with(|app| {

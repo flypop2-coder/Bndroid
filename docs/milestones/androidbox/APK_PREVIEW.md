@@ -557,6 +557,41 @@ optional UTF-8 BOM. It opens the text as a draft. Save creates a
 notebook revision without overwriting the original file. A temporary
 `--capture` verifies the saved text after Clear and Restore.
 
+## Temporary photo album
+
+For option **29** download the arm64-v8a APK for
+[Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)
+to `.bndroid/demos/gallery-52-foss-arm64-v8a-release.apk`. The launcher
+checks the signing certificate and APK digest. This demo launches the
+original gallery with a new album containing both desktop wallpapers.
+Tap outside the optional file-management prompt. Select **Show all** and
+open a thumbnail. Swipe from the left edge to return to the grid.
+Use `--capture` for a [guided run](APK_MATRIX.md#photo-album).
+
+```sh
+./Bndroid.command --demo album --locale zh-CN
+./Bndroid.command --demo album --capture
+./Bndroid.command --apk /path/to/gallery.apk --photo /path/to/a.jpg --photo /path/to/b.png
+```
+
+For your own session, specify one to eight separate files. Each must be a
+regular JPEG, WebP, PNG or GIF up to 8 MiB, with a combined limit of 16 MiB.
+File signatures are checked, but malformed content may still fail to decode.
+The target app must target API 33 or later and declare READ_MEDIA_IMAGES.
+The app gets this permission, plus READ_MEDIA_VIDEO and ACCESS_MEDIA_LOCATION
+if declared. There is no video in the album. The app can read every original
+byte including any embedded coordinates. It gets neither device location
+nor management of external storage. Use trusted APKs and non-sensitive
+pictures. Logs and screenshots can remain on this machine.
+
+The MediaStore provider exposes only the numbered files under
+`/storage/emulated/0/Pictures/Bndroid`. This guest path is read-only.
+Folder listings, collection and item queries, media type detection and
+read-only file opens are supported. Some Android filters and gallery
+actions, including permanent edits and deletion, are unavailable.
+Use this option independently from the single-file `--open-file` mode,
+profiles, paired apps, network forwarding and export.
+
 ## Quick start
 
 On Apple Silicon with HVF support, try the following from the repository root.

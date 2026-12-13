@@ -22,6 +22,23 @@ class WindowTests(unittest.TestCase):
                      root.replace("pid=42", "pid=43"), root.replace("height=1600", "height=0")]:
             self.assertFalse(window_proof(text, "42"))
 
+    def test_replaced_root_must_retire_before_reuse(self):
+        log = prefix("42", "preview")
+        rows = [log + METRICS + "0", log + "PREVIEW_ATTACHED display=0 focus=1",
+                "APK_FRAME seq=1 touches=0", "APK_TASK_OPEN seq=1 visit=1",
+                "APK_TASK_REPLACE seq=1 visit=1 depth=1", log + "PREVIEW_RETIRING_PAUSED",
+                "APK_TASK_STEP seq=1 visit=1 step=14", log + "PREVIEW_RETIRING_STOPPED",
+                "APK_TASK_STEP seq=1 visit=1 step=15", log + "PREVIEW_RETIRED",
+                "APK_TASK_STEP seq=1 visit=1 step=16", "APK_TASK_REPLACED seq=1 depth=0",
+                log + METRICS + "0", log + "PREVIEW_ROOT_REPLACED"]
+        record = "\n".join(rows) + "\n"
+        self.assertTrue(window_proof(record, "42"))
+        for i in range(3, len(rows)):
+            self.assertFalse(window_proof("\n".join(rows[:i] + rows[i+1:]), "42"))
+        for token in ("pid=42", "visit=1", "depth=0", "step=14", "seq=1 visit=1"):
+            self.assertFalse(window_proof(record.replace(token, token+"3", 1), "42"))
+        self.assertFalse(window_proof(record.replace("PAUSED", "STOPPED"), "42"))
+
     def test_range_switch_requires_all_three_labels_and_ignores_clock_changes(self):
         from android_task import range_pixels
         original = bytearray(2160*1600)
