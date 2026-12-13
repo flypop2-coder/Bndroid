@@ -393,11 +393,14 @@ def inspect(folder):
             raise ValueError("invalid Activity result receipt")
         if "back" in checks and (mode != "capture" or not package["counter_demo"] or "finish" not in checks):
             raise ValueError("invalid back navigation proof")
-        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7)):
+        if "SQLite" in checks and (mode != "capture" or not package.get("notes_demo") or int(package["version"]) not in (2, 3, 4, 5, 6, 7, 8)):
             raise ValueError("invalid notebook database proof")
         clipboard = mode == "capture" and package.get("notes_demo", False) and int(package["version"]) >= 3
         if clipboard != (summary.get("notes_clipboard_verified") is True):
             raise ValueError("inconsistent clipboard receipt")
+        touch_keys = clipboard and int(package["version"]) >= 8
+        if touch_keys != (summary.get("notes_touch_keys_verified") is True):
+            raise ValueError("inconsistent touch keyboard receipt")
         pinyin = clipboard and int(package["version"]) >= 6
         if pinyin != (summary.get("notes_pinyin_verified") is True):
             raise ValueError("inconsistent pinyin receipt")
@@ -458,7 +461,7 @@ def inspect(folder):
                         from android_notes import editor_proof
                         closed = parse_marker(text, "APK_SCREEN_CLOSED")
                         if (not closed or shots.get("cut.png") == shots.get("pasted.png")
-                                or not editor_proof(text, end["pid"], int(closed["frames"]), True, pinyin)):
+                                or not editor_proof(text, end["pid"], int(closed["frames"]), True, pinyin, touch_keys)):
                             raise ValueError("missing notebook clipboard and edit proof")
                         checks.extend(["clipboard", "undo", "redo"])
                         required.update(("cut.png", "pasted.png", "undone.png"))
@@ -467,6 +470,12 @@ def inspect(folder):
                                 raise ValueError("missing distinct pinyin capture")
                             checks.append("pinyin")
                             required.add("pinyin.png")
+                        if touch_keys:
+                            from android_touch_keys import IMAGES
+                            if len({shots.get(image + ".png") for image in IMAGES}) != len(IMAGES):
+                                raise ValueError("missing distinct touch keyboard captures")
+                            checks.append("touch-keyboard")
+                            required.update(image + ".png" for image in IMAGES)
                         if toast:
                             from android_notes import toast_proof
                             if (shots.get("toast.png") == shots.get("saved.png")

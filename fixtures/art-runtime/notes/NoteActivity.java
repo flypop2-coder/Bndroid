@@ -23,7 +23,7 @@ public final class NoteActivity extends Activity {
     private View previous, next, save, restore, clear;
     private long selected;
     private int number, total;
-    private boolean busy;
+    private boolean busy, checkTouchInput;
     private int edits;
     private ClipCheck clips;
 
@@ -88,6 +88,10 @@ public final class NoteActivity extends Activity {
                 edits++;
                 count.setText(getString(R.string.count, text.length()));
                 state.setText(R.string.edited);
+                if (BuildConfig.CAPTURE && checkTouchInput && "Bndroid\n42你好 B1你好".contentEquals(text)) {
+                    checkTouchInput = false;
+                    Log.i(TAG, "NOTE_TOUCH_MATCH latin=1 number=1 pinyin=1");
+                }
             }
         });
         save.setOnClickListener(v -> transact(body.getText().toString(), 0));
@@ -179,8 +183,10 @@ public final class NoteActivity extends Activity {
                 Log.i(TAG, "NOTE_SAMPLE_MATCH");
                 clips.clear();
             }
-            if (direction > 0 && number == 2 && total == 2)
+            if (direction > 0 && number == 2 && total == 2) {
                 Log.i(TAG, "NOTE_SQLITE_OK wal=1 reopen=1 rollback=1 integrity=1 versions=2");
+                checkTouchInput = true;
+            }
         }
         if (wrote) savedNotice(number);
     }

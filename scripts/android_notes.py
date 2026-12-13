@@ -35,7 +35,14 @@ def entry_keys(clipboard, pinyin):
     return PINYIN_KEYS if pinyin else CLIP_KEYS if clipboard else KEYS
 
 
-def editor_proof(text, pid, frames, clipboard=False, pinyin=False):
+def editor_proof(text, pid, frames, clipboard=False, pinyin=False, touch=False):
+    if touch:
+        from android_touch_keys import touch_proof
+        if not pinyin or not touch_proof(text, pid, frames):
+            return False
+        # A second composition uses only the tablet, after the verified
+        # keyboard and SQLite steps. Keep historical keyboard counts stable.
+        text = text[:text.index("APK_POINTER action=0 ", text.index(DATABASE))]
     keys = list(re.finditer(r"^APK_KEY_FRAME seq=(\d+) events=(\d+)$", text, re.MULTILINE))
     count = len(entry_keys(clipboard, pinyin))
     if len(keys) != count or [int(k[2]) for k in keys] != list(range(1, count + 1)):
@@ -182,7 +189,7 @@ def verify_pinyin(pixels):
         raise RuntimeError("Missing pinyin candidate bar or first candidate")
 
 
-def edit(qmp, read, grab, deadline, pinyin=False):
+def edit(qmp, read, grab, deadline, pinyin=False, touch=False):
     def wait(pattern, offset):
         limit = min(deadline, time.monotonic() + 12)
         while time.monotonic() < limit:
@@ -250,3 +257,6 @@ def edit(qmp, read, grab, deadline, pinyin=False):
     for touch in range(2, len(ACTIONS) + 1):
         click(touch)
     verify_text(regions)
+    if touch:
+        from android_touch_keys import type_on_screen
+        type_on_screen(qmp, read, grab, wait, owners[0])

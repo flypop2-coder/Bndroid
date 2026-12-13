@@ -10,7 +10,7 @@ usage() {
   echo "Omit the path for the signed Counter. All modes use temporary storage."
   echo "By default, run the Application callback headlessly."
   echo "--native builds Counter with its arm64-v8a JNI library."
-  echo "--notes opens a temporary notebook with physical keyboard input. Defaults to --window."
+  echo "--notes opens a temporary notebook with physical and touch keyboard input. Defaults to --window."
   echo "--activity launches the declared MAIN/LAUNCHER through onStart."
   echo "--component CLASS selects a fully qualified, public MAIN activity in a supplied APK."
   echo "--window opens a software preview. Click inside QEMU. Esc goes back. F12 finishes the session."

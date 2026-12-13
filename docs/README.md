@@ -7,6 +7,7 @@ Public Markdown documentation is maintained in English. Paths already establishe
 - [Project overview](../README.md)
 - [Interactive demo and smoke checks](DEMO.md)
 - [Signed Android APKs, temporary disks and local app demos](milestones/androidbox/APK_PREVIEW.md)
+- [Touch keyboard, Chinese candidates and editor shortcuts](milestones/androidbox/APK_PREVIEW.md#touch-keyboard)
 - [Android APK compatibility matrix and reproducible workflows](milestones/androidbox/APK_MATRIX.md)
 - [Feature APKs and the four-APK bill splitter](milestones/androidbox/APK_BINDING.md#install-time-feature-modules)
 - [Automatic APKS selection for API 36, arm64, density and locale](milestones/androidbox/APK_BINDING.md#indexed-apks)

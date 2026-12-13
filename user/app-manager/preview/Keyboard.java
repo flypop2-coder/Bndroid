@@ -2,6 +2,7 @@ package org.bndroid.preview;
 
 import android.app.Activity;
 import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Log;
@@ -12,17 +13,29 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.text.method.PasswordTransformationMethod;
+import android.widget.TextView;
 
-/** Physical keyboard on the software display. No host clipboard or key logging. */
+/** The touch and physical keyboards share one focused Android editor. */
 final class Keyboard {
     private final PinyinBar pinyin = new PinyinBar();
+    private final TouchKeyboard keys = new TouchKeyboard();
+    private final Rect field = new Rect();
+    private int downX, downY;
+    private boolean tap;
     private View owner;
     private InputConnection connection;
     private EditorInfo editor;
     private boolean reported;
 
-    void close() {
+    void hide() {
+        if (keys.visible()) Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=0");
+        keys.close();
         pinyin.close();
+    }
+
+    void close() {
+        hide();
         if (connection != null) connection.closeConnection();
         owner = null;
         connection = null;
@@ -74,6 +87,7 @@ final class Keyboard {
             case 53: return KeyEvent.KEYCODE_SLASH;
             case 57: return KeyEvent.KEYCODE_SPACE;
             case 60: return KeyEvent.KEYCODE_F2;
+            case 61: return KeyEvent.KEYCODE_F3;
             case 102: return KeyEvent.KEYCODE_MOVE_HOME;
             case 103: return KeyEvent.KEYCODE_DPAD_UP;
             case 105: return KeyEvent.KEYCODE_DPAD_LEFT;
@@ -105,21 +119,127 @@ final class Keyboard {
 
     boolean refresh(Activity activity, SoftwareWindow window) {
         if (owner == null) return false;
-        boolean active = pinyin.active();
+        boolean active = pinyin.active(), visible = keys.visible();
         if (window == null || owner != window.focused(activity) || !usable(owner)) close();
-        else if (active && !PinyinBar.accepts(owner, editor.inputType)) pinyin.close();
-        return active && !pinyin.active();
+        else if (visible && !allowed()) hide();
+        else if (active && !canCompose()) pinyin.close();
+        return (active && !pinyin.active()) || (visible && !keys.visible());
     }
 
-    boolean back() { return pinyin.cancel(); }
+    boolean canCompose() {
+        return connection != null && PinyinBar.accepts(owner, editor.inputType);
+    }
+
+    private static boolean safe(int type) {
+        int variation = type & InputType.TYPE_MASK_VARIATION;
+        switch (type & InputType.TYPE_MASK_CLASS) {
+            case InputType.TYPE_CLASS_TEXT:
+                return variation != InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        && variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        && variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+            case InputType.TYPE_CLASS_NUMBER: return variation != InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+            case InputType.TYPE_CLASS_PHONE:
+            case InputType.TYPE_CLASS_DATETIME: return true;
+            default: return false;
+        }
+    }
+
+    private boolean allowed() {
+        if (connection == null || !safe(editor.inputType)) return false;
+        if (!(owner instanceof TextView)) return true;
+        TextView view = (TextView)owner;
+        return safe(view.getInputType()) && !(view.getTransformationMethod() instanceof PasswordTransformationMethod);
+    }
+
+    boolean back() {
+        if (pinyin.cancel()) return true;
+        if (!keys.visible()) return false;
+        hide();
+        return true;
+    }
+
+    private void connect(Activity activity, View focus) {
+        if (owner != focus) close();
+        if (connection != null || !usable(focus) || !focus.onCheckIsTextEditor()) return;
+        editor = new EditorInfo();
+        editor.packageName = activity.getPackageName();
+        editor.fieldId = focus.getId();
+        connection = focus.onCreateInputConnection(editor);
+        owner = focus;
+        if (connection != null && !reported) {
+            Log.i("bndroid-preview", "PREVIEW_EDITOR_CONNECTED display=0");
+            reported = true;
+        }
+    }
+
+    private void show(SoftwareWindow window) {
+        if (keys.visible() || !allowed()) return;
+        keys.open(pinyin.caret(owner, window), editor.inputType);
+        Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=1");
+    }
 
     boolean touch(int action, int x, int y) {
-        return pinyin.touch(connection, action, x, y);
+        if (action == MotionEvent.ACTION_DOWN) {
+            tap = false;
+            downX = x;
+            downY = y;
+        }
+        if (keys.touch(this, pinyin, connection, action, x, y)
+                || pinyin.touch(connection, action, x, y)) return true;
+        if (action == MotionEvent.ACTION_DOWN) tap = true;
+        if (Math.abs(x - downX) > 22 || Math.abs(y - downY) > 22) tap = false;
+        return false;
+    }
+
+    void afterTouch(Activity activity, SoftwareWindow window, int x, int y) {
+        if (!tap || window == null || activity == null || activity.isFinishing()) return;
+        tap = false;
+        View focus = window.focused(activity);
+        if (!usable(focus) || !focus.onCheckIsTextEditor() || !focus.getGlobalVisibleRect(field)
+                || !field.contains(x - window.bounds.left, y - window.bounds.top)
+                || !field.contains(downX - window.bounds.left, downY - window.bounds.top)) {
+            if (keys.visible()) hide();
+            return;
+        }
+        connect(activity, focus);
+        show(window);
     }
 
     void draw(Canvas canvas, Activity activity, SoftwareWindow window) {
         refresh(activity, window);
-        pinyin.draw(canvas, owner, window);
+        if (owner == null || (!keys.visible() && !pinyin.active())) return;
+        int caret = pinyin.caret(owner, window);
+        keys.draw(canvas, caret, editor, pinyin, canCompose());
+        pinyin.draw(canvas, caret, keys);
+    }
+
+    void erase(boolean before) {
+        CharSequence selection = connection.getSelectedText(0);
+        if (selection != null && selection.length() != 0) connection.commitText("", 1);
+        else connection.deleteSurroundingTextInCodePoints(before ? 1 : 0, before ? 0 : 1);
+    }
+
+    void touchEnter() {
+        if (enter()) return;
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            if (connection == null) break;
+            connection.sendKeyEvent(new KeyEvent(now, now, action, KeyEvent.KEYCODE_ENTER, 0, 0,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_SOFT_KEYBOARD, InputDevice.SOURCE_KEYBOARD));
+        }
+    }
+
+    private boolean enter() {
+        int action = editor.imeOptions & EditorInfo.IME_MASK_ACTION;
+        if ((editor.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+                && (editor.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0)
+            return connection.commitText("\n", 1);
+        if (action > EditorInfo.IME_ACTION_NONE && (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0
+                && connection.performEditorAction(action)) {
+            if (action == EditorInfo.IME_ACTION_DONE) hide();
+            return true;
+        }
+        return false;
     }
 
     void send(Activity activity, SoftwareWindow window, int scan, int modifiers, boolean repeat)
@@ -142,16 +262,13 @@ final class Keyboard {
             close();
             return;
         }
-        if (connection == null && focus.onCheckIsTextEditor()) {
-            editor = new EditorInfo();
-            editor.packageName = activity.getPackageName();
-            editor.fieldId = focus.getId();
-            connection = focus.onCreateInputConnection(editor);
-            owner = focus;
-            if (connection != null && !reported) {
-                Log.i("bndroid-preview", "PREVIEW_EDITOR_CONNECTED display=0");
-                reported = true;
+        connect(activity, focus);
+        if (code == KeyEvent.KEYCODE_F3 && connection != null) {
+            if (!repeat) {
+                if (keys.visible()) hide();
+                else show(window);
             }
+            return;
         }
         int meta = (shift ? KeyEvent.META_SHIFT_ON : 0) | (ctrl ? KeyEvent.META_CTRL_ON : 0)
                 | (caps ? KeyEvent.META_CAPS_LOCK_ON : 0);
@@ -165,24 +282,14 @@ final class Keyboard {
             }
             if (!ctrl && !shift && (scan == 14 || scan == 111)) {
                 // Android deletes a selection before deleting adjacent text.
-                CharSequence selected = connection.getSelectedText(0);
-                if (selected != null && selected.length() != 0) connection.commitText("", 1);
-                else connection.deleteSurroundingTextInCodePoints(scan == 14 ? 1 : 0, scan == 111 ? 1 : 0);
+                erase(scan == 14);
                 return;
             }
             if (!ctrl && value >= 32 && Character.isValidCodePoint(value)) {
                 connection.commitText(new String(Character.toChars(value)), 1);
                 return;
             }
-            if (!ctrl && (scan == 28 || scan == 96)) {
-                int action = editor.imeOptions & EditorInfo.IME_MASK_ACTION;
-                if ((editor.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) {
-                    connection.commitText("\n", 1);
-                    return;
-                }
-                if (action > EditorInfo.IME_ACTION_NONE
-                        && connection.performEditorAction(action)) return;
-            }
+            if (!ctrl && (scan == 28 || scan == 96) && enter()) return;
         }
         long now = SystemClock.uptimeMillis();
         boolean handled = false;

@@ -74,7 +74,7 @@ def capture(socket, artifacts, package, deadline):
             return records
         if package.get("notes_demo"):
             from android_notes import edit
-            edit(qmp, read, grab, deadline, int(package["version"]) >= 6)
+            edit(qmp, read, grab, deadline, int(package["version"]) >= 6, int(package["version"]) >= 8)
             return records
         if not package["counter_demo"]:
             return records

@@ -213,13 +213,16 @@ def apk_status(text, package, attached, client, exits):
         ordered.extend([connected, "APK_FRAME seq=1 "])
         if package.get("notes_demo") and package["screen"] == "capture":
             from android_notes import ACTIONS, database_proof, editor_proof, entry_keys, toast_proof
+            from android_touch_keys import TOUCH_STEPS
             clipboard = int(package["version"]) >= 3
             pinyin = int(package["version"]) >= 6
+            touch = int(package["version"]) >= 8
+            touches = len(ACTIONS) + (len(TOUCH_STEPS) if touch else 0)
             events = len(entry_keys(clipboard, pinyin))
             keyboard = parse_marker(text, "APK_KEYBOARD")
             if (not keyboard or keyboard.get("display") != "0" or keyboard.get("events") != str(events)
-                    or closed.get("touches") != str(len(ACTIONS)) or count != 0
-                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard, pinyin)):
+                    or closed.get("touches") != str(touches) or count != 0
+                    or not editor_proof(text, entries[1][0], int(closed["frames"]), clipboard, pinyin, touch)):
                 return "missing-keyboard-proof"
             if not database_proof(text, entries[1][0]):
                 return "missing-sqlite-io"
@@ -853,6 +856,8 @@ def main():
                "notes_keyboard_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
                "notes_clipboard_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 3
                                                 and status == "framework-apk-passed"),
+               "notes_touch_keys_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 8
+                                                  and status == "framework-apk-passed"),
                "notes_pinyin_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 6
                                               and status == "framework-apk-passed"),
                "notes_toast_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 4

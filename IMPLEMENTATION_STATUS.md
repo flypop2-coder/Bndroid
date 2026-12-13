@@ -2,6 +2,36 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android editor touch input — December 13, 2026
+
+The [touch keyboard](docs/milestones/androidbox/APK_PREVIEW.md#touch-keyboard)
+shares the focused Android InputConnection with the physical keyboard.
+A tap or F3 opens the keys opposite the insertion point. The user can
+switch between letters, symbols and Pinyin, choose candidates, delete
+text and invoke editor actions. The keyboard skips password fields
+and does not implement a system IME or adjust window insets.
+
+Notebook v8 (check.DRlRey) ran with HVF for 86.3 guest seconds. The test
+sent 37 hardware key presses and 23 tablet gestures. After checking two
+SQLite revisions, it used the tablet alone to enter a space, uppercase B,
+correct a digit and commit 你好. The editor confirmed the final content.
+The run recorded 104 frames, saved 17 screenshots, reaped 21 workers
+and released its temporary disk. All 176 host script tests passed.
+
+The first capture lacked coordinate evidence because the shared kernel
+launches both interactive and recording clients with `--screen`. The
+per-session broker now compiles pointer logging only into the capture
+client. Inspection of both builds confirmed that the interactive binary
+omitted the coordinate format string. Application logs and screenshots
+may still contain sensitive text.
+
+Offline review combined the new Notebook and bill splitter runs with
+four earlier captures from the [six-app matrix](docs/milestones/androidbox/APK_MATRIX.md).
+Across those six records, 156 workers exited, 55 gestures reached the
+display and all 55 PNG hashes matched. The gallery had 118 working links
+and supported switching all screenshots at 430, 1050 and 1440 px widths.
+The kernel and Android Framework digests matched across all records.
+
 ## Indexed APKS device selection — December 13, 2026
 
 The launcher now [selects split APKs](docs/milestones/androidbox/APK_BINDING.md#indexed-apks)

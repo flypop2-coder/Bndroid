@@ -261,6 +261,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             try {
                 if (!panels.touch(e)) current.dispatchTouchEvent(e);
+                if (action == MotionEvent.ACTION_UP && flow == null)
+                    keyboard.afterTouch(current, panels.keyboardWindow(), x, y);
             } finally {
                 e.recycle();
             }

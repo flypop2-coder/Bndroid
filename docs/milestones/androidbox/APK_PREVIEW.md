@@ -72,7 +72,7 @@ A successful capture alone cannot establish that an app's features work.
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 26
+Framework build for all three. It prints a local `index.html` with 30
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
@@ -82,8 +82,9 @@ Use `--review` with the three existing capture directories and any
 combination of the extra demos, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 The gallery reports whether the kernel hashes match, differ or are
-unavailable on older runs. All six current demos give 51 images. Earlier
-captures of the version 1 bill splitter have seven taps and four fewer images.
+unavailable on older runs. All six current demos give 55 images. Older
+captures of Notebook v7 or the version 1 bill splitter have four fewer
+images per app.
 Replace the example directory names with the ones from your runs.
 
 ```sh
@@ -195,7 +196,7 @@ global window management remain out of scope.
 
 The [notebook](../../../fixtures/art-runtime/notes) targets Android 15
 (API 35). It starts with a focused multiline Android EditText on the
-Android 16 runtime. Type with the physical keyboard. 保存 commits the note
+Android 16 runtime. Type with the physical keyboard or [tap the editor](#touch-keyboard). 保存 commits the note
 to the current session, 清空 clears the editor, and 读回 restores the last
 saved text. 上一版 and 下一版 move through the most recent 20 saves.
 These actions replace the editor contents. Save a draft before navigating
@@ -230,8 +231,45 @@ password transformation and editability before copying or cutting. Its own
 undo history handles Ctrl+Z and Ctrl+Y. Navigation uses Android KeyEvents. The adapter checks focus before each keystroke and
 closes its connection on a change of editor, pause or teardown. App output and screenshot files can contain text.
 The broker reports counts and frame sequence numbers without raw key codes.
-The preview provides local Pinyin composition. A system IME, on-screen
-keyboard, host input methods and automatic layout switching remain open.
+The broker omits touch coordinates from interactive window sessions.
+Automated captures retain coordinates, logs and images for replay.
+Keep all such records private.
+
+### Touch keyboard
+
+In a foreground session, tap a focused editable area or press **F3**
+(Fn + F3 on some Macs). The keyboard uses the application's Android
+InputConnection. A touch outside the keyboard reaches the application.
+A gesture starting inside stays with the keyboard through release.
+Dragging off a key cancels it. Focus changes and Activity pauses discard
+composition. A tap on the downward chevron hides the keyboard. Esc
+cancels a pending spelling first, hides the keyboard on the next press
+and then resumes normal Back behavior.
+
+| Control | Action |
+| --- | --- |
+| 英 or 中 | Switch between Latin text and Mandarin Pinyin |
+| Shift | Uppercase the next letter |
+| 123 / ABC | Switch between numbers and letters |
+| #+= | Switch symbol pages |
+| Space | Commit the first candidate or insert a space |
+| Backspace | Erase spelling, selected text or one preceding Unicode code point |
+| Enter | Commit raw spelling, add a line or request the editor's action |
+
+The [keyboard](../../../user/app-manager/preview/TouchKeyboard.java)
+occupies the edge opposite the insertion point on the 720 × 1600
+display. An open keyboard can cover app controls. Close it to reach
+them. Password fields are excluded. Numeric and phone fields start on
+the number page. Pinyin is disabled for email, URL and numeric fields.
+This is a local overlay. It does not change window insets, register
+a system IME, integrate with a host input method or expose the host
+clipboard. Scripted local APK flows keep automatic opening disabled.
+
+After both SQLite revisions have been checked, Notebook v8 sends
+17 tablet gestures without any additional hardware keys. These open the
+keyboard, add a space and uppercase B, correct 2 to 1, type nihao, select
+你好 and hide the keyboard. Four screenshots show the alphabet, the number
+page, the candidates and the final mixed text. This last edit stays unsaved.
 
 ### Typing Chinese
 
@@ -250,7 +288,7 @@ Focus a plain text field and press **F2** (Fn + F2 on some keyboards) or
 
 Use `v` for ü and an apostrophe for explicit syllable boundaries, as in
 `lv` and `xi'an`. Shift and Ctrl shortcuts interrupt composition. Tapping
-outside the strip cancels the spelling. Moving focus to another editor
+outside the keyboard and candidate strip cancels the spelling. Moving focus to another editor
 discards the input state. Password, URI, email and numeric fields are
 excluded. A candidate is sent through the editor's real Android
 InputConnection only on selection. Pending spelling stays in the preview
@@ -437,7 +475,7 @@ clock view, opens the stopwatch, starts it, samples the digits twice,
 pauses and compares two visible nonzero readings at least a second
 apart, allowing for the blinking display. It then checks reset,
 visits the timer keypad and returns to the clock. This produces eight
-images. The three default demos plus Clock have 34 images. The regular `--apk` path
+images. The three default demos plus Clock have 38 images. The regular `--apk` path
 does not run this sequence.
 
 The foreground session does not execute background jobs. JobScheduler

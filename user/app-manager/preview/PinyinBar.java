@@ -24,6 +24,8 @@ final class PinyinBar {
     private boolean enabled, capturing;
 
     boolean active() { return enabled; }
+    boolean pending() { return input.pending(); }
+    private boolean withKeys;
 
     private static boolean text(int type) {
         if ((type & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false;
@@ -117,6 +119,7 @@ final class PinyinBar {
 
     private int target(int x, int y) {
         if (!enabled) return OUTSIDE;
+        if (withKeys && !input.pending()) return OUTSIDE;
         int dy = y - top;
         if (!input.pending())
             return x >= 580 && x < 700 && dy >= 0 && dy < 68 ? EXIT : OUTSIDE;
@@ -148,7 +151,7 @@ final class PinyinBar {
         return true;
     }
 
-    private int caret(View owner, SoftwareWindow window) {
+    int caret(View owner, SoftwareWindow window) {
         owner.getLocationInWindow(location);
         int y = location[1] + window.bounds.top + owner.getHeight() / 2;
         if (owner instanceof TextView) {
@@ -175,11 +178,13 @@ final class PinyinBar {
         canvas.drawText(text, x, top + baseline, paint);
     }
 
-    void draw(Canvas canvas, View owner, SoftwareWindow window) {
-        if (!enabled) return;
+    void draw(Canvas canvas, int caret, TouchKeyboard keys) {
+        withKeys = keys.visible();
+        if (!enabled || (withKeys && !input.pending())) return;
         int height = input.pending() ? HEIGHT : 68;
         int bottom = canvas.getHeight() - TOP - height;
-        top = caret(owner, window) > bottom - 16 ? TOP : bottom;
+        top = withKeys ? (keys.edge() == 0 ? TouchKeys.HEIGHT + 8 : keys.edge() - HEIGHT - 8)
+                : caret > bottom - 16 ? TOP : bottom;
         if (!input.pending()) {
             box(canvas, 580, 0, 700, height, 34, PAPER);
             label(canvas, "中  F2", 603, 44, 28, MINT, 86);

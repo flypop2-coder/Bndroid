@@ -46,8 +46,11 @@ static int next_pointer(struct surface *s) {
             s->reported = s->pressed;
             if (action == 1)
                 s->touches++;
+#if BNDROID_CAPTURE_POINTERS
+            // Interactive touches can identify typed characters by their layout.
             if (action != 2)
                 printf("APK_POINTER action=%d x=%d y=%d\n", action, s->x, s->y);
+#endif
             return action;
         }
     }

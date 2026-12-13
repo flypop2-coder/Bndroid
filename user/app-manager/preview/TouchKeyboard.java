@@ -1,0 +1,165 @@
+package org.bndroid.preview;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.text.InputType;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+
+/** Software-display keyboard. Composition and edits use the active Android connection. */
+final class TouchKeyboard {
+    private static final int INK = 0xff173e38, PAPER = 0xffe0e9e4, TEAL = 0xff185c50;
+    private final TouchKeys keys = new TouchKeys();
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path icon = new Path();
+
+    boolean visible() { return keys.visible(); }
+    int edge() { return keys.top(); }
+
+    void open(int caret, int type) {
+        int kind = type & InputType.TYPE_MASK_CLASS;
+        keys.open(caret, kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE
+                || kind == InputType.TYPE_CLASS_DATETIME);
+    }
+
+    void close() { keys.close(); }
+
+    private static String action(EditorInfo editor) {
+        if ((editor.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+                || (editor.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return "换行";
+        switch (editor.imeOptions & EditorInfo.IME_MASK_ACTION) {
+            case EditorInfo.IME_ACTION_GO: return "前往";
+            case EditorInfo.IME_ACTION_NEXT: return "下个";
+            case EditorInfo.IME_ACTION_PREVIOUS: return "上个";
+            case EditorInfo.IME_ACTION_SEND: return "发送";
+            case EditorInfo.IME_ACTION_SEARCH: return "搜索";
+            case EditorInfo.IME_ACTION_DONE: return "完成";
+            default: return "回车";
+        }
+    }
+
+    boolean touch(Keyboard keyboard, PinyinBar pinyin, InputConnection input, int action, int x, int y) {
+        if (action == MotionEvent.ACTION_DOWN) return keys.down(x, y);
+        if (!keys.captured()) return false;
+        int value = keys.track(x, y, action == MotionEvent.ACTION_UP);
+        if (value < 0 || !visible() || input == null) return true;
+        switch (value) {
+            case TouchKeys.HIDE:
+                keyboard.hide();
+                break;
+            case TouchKeys.LANGUAGE:
+                if (keyboard.canCompose()) {
+                    pinyin.key(input, KeyEvent.KEYCODE_F2, 0, false);
+                    if (keys.symbols()) keys.toggleLayer();
+                    keys.resetShift();
+                }
+                break;
+            case TouchKeys.LAYER:
+                keys.toggleLayer();
+                break;
+            case TouchKeys.SHIFT:
+                if (keys.symbols() || !pinyin.active()) keys.toggleShift();
+                break;
+            case TouchKeys.BACKSPACE:
+                if (!pinyin.key(input, KeyEvent.KEYCODE_DEL, 0, false)) keyboard.erase(true);
+                break;
+            case TouchKeys.ENTER:
+                if (!pinyin.key(input, KeyEvent.KEYCODE_ENTER, 0, false)) keyboard.touchEnter();
+                break;
+            case ' ':
+                if (!pinyin.key(input, KeyEvent.KEYCODE_SPACE, 0, false)) input.commitText(" ", 1);
+                break;
+            default:
+                if (pinyin.active() && value >= 'a' && value <= 'z') {
+                    pinyin.key(input, KeyEvent.KEYCODE_A + value - 'a', 0, false);
+                } else if (pinyin.active() && value == '\'' && pinyin.pending()) {
+                    pinyin.key(input, KeyEvent.KEYCODE_APOSTROPHE, 0, false);
+                } else {
+                    // Punctuation follows the selected phrase. Never drop pending text.
+                    if (pinyin.pending()) pinyin.key(input, KeyEvent.KEYCODE_SPACE, 0, false);
+                    if (!pinyin.pending()) {
+                        if (pinyin.active() && value == ',') value = '，';
+                        if (pinyin.active() && value == '.') value = '。';
+                        input.commitText(Character.toString((char)value), 1);
+                    }
+                    keys.resetShift();
+                }
+        }
+        return true;
+    }
+
+    private void symbol(Canvas canvas, int x, int y, int key) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setStrokeWidth(4);
+        icon.reset();
+        if (key == TouchKeys.BACKSPACE) {
+            icon.moveTo(x - 22, y);
+            icon.lineTo(x - 9, y - 15);
+            icon.lineTo(x + 21, y - 15);
+            icon.lineTo(x + 21, y + 15);
+            icon.lineTo(x - 9, y + 15);
+            icon.close();
+            canvas.drawLine(x - 4, y - 6, x + 8, y + 6, paint);
+            canvas.drawLine(x - 4, y + 6, x + 8, y - 6, paint);
+        } else if (key == TouchKeys.SHIFT) {
+            icon.moveTo(x - 18, y);
+            icon.lineTo(x, y - 19);
+            icon.lineTo(x + 18, y);
+            icon.lineTo(x + 8, y);
+            icon.lineTo(x + 8, y + 15);
+            icon.lineTo(x - 8, y + 15);
+            icon.lineTo(x - 8, y);
+            icon.close();
+        } else {
+            icon.moveTo(x - 15, y - 6);
+            icon.lineTo(x, y + 8);
+            icon.lineTo(x + 15, y - 6);
+        }
+        canvas.drawPath(icon, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    void draw(Canvas canvas, int caret, EditorInfo editor, PinyinBar pinyin, boolean canCompose) {
+        if (!visible()) return;
+        if (pinyin.active()) keys.resetShift();
+        keys.place(caret);
+        int top = keys.top();
+        paint.setColor(PAPER);
+        canvas.drawRect(0, top, 720, top + TouchKeys.HEIGHT, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        for (TouchKeys.Key k : keys.cells()) {
+            int x = k.left + k.width / 2, y = k.top + top + 54, code = k.value;
+            boolean active = code == TouchKeys.ENTER || (code == TouchKeys.SHIFT && keys.shifted())
+                    || (code == TouchKeys.LANGUAGE && pinyin.active());
+            boolean disabled = (code == TouchKeys.LANGUAGE && !canCompose)
+                    || (code == TouchKeys.SHIFT && pinyin.active() && !keys.symbols());
+            paint.setColor(active ? TEAL : code < 32 ? 0xffc8d9d2 : 0xfffcfefd);
+            if (keys.pressed() == code && !disabled) paint.setColor(active ? INK : 0xff92debd);
+            canvas.drawRoundRect(k.left + 4, y - 46, k.left + k.width - 4, y + 46, 14, 14, paint);
+            paint.setColor(disabled ? 0xff8ca6a0 : active ? 0xffffffff : INK);
+            if (code == TouchKeys.BACKSPACE || code == TouchKeys.HIDE
+                    || (code == TouchKeys.SHIFT && !keys.symbols())) {
+                symbol(canvas, x, y, code);
+                continue;
+            }
+            String label;
+            switch (code) {
+                case TouchKeys.SHIFT: label = keys.shifted() ? "123" : "#+="; break;
+                case TouchKeys.LAYER: label = keys.symbols() ? "ABC" : "123"; break;
+                case TouchKeys.LANGUAGE: label = pinyin.active() ? "中" : "英"; break;
+                case TouchKeys.ENTER: label = pinyin.pending() ? "原文" : action(editor); break;
+                case ' ': label = pinyin.pending() ? "选词" : "空格"; break;
+                case ',': label = pinyin.active() ? "，" : ","; break;
+                case '.': label = pinyin.active() ? "。" : "."; break;
+                default: label = Character.toString((char)code);
+            }
+            paint.setTextSize(code <= 32 ? 29 : 39);
+            canvas.drawText(label, x, y - (paint.ascent() + paint.descent()) / 2, paint);
+        }
+    }
+}

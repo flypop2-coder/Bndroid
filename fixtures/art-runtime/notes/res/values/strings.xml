@@ -3,7 +3,7 @@
     <string name="app_name">随手记</string>
     <string name="title">随手记</string>
     <string name="session">保留最近 20 版 · 退出后清除</string>
-    <string name="hint">输入文字 · F2 切换拼音</string>
+    <string name="hint">轻点输入 · F2 拼音 · F3 键盘</string>
     <string name="save">保存</string>
     <string name="clear">清空</string>
     <string name="restore">读回</string>

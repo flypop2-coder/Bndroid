@@ -32,8 +32,15 @@ if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
     "$ROOT/user/app-manager/content.c" "$ROOT/user/app-manager/receivers.c" "$ROOT/user/app-manager/services.c" \
     "$ROOT/user/app-manager/alarms.c" "$ROOT/user/app-manager/senders.c" "$ROOT/user/runtime-service/platform.c" \
     "$OUT/libbndroid_application.a" -ldl -lbinder_ndk -llog -o "$OUT/bndroid-app-manager"
+  # The reusable kernel launches both screen modes with --screen. Only
+  # the per-session automated capture client needs a pointer trace.
+  capture_pointers=0
+  if [[ "$MODE" == framework-apk && "${BNDROID_APK_SCREEN:-}" == --capture ]]; then
+    capture_pointers=1
+  fi
   "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
     -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie -I"$OUT" \
+    -DBNDROID_CAPTURE_POINTERS="$capture_pointers" \
     -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
     "$ROOT/fixtures/art-runtime/activitythread.c" "$ROOT/user/runtime-service/platform.c" \
     -ldl -lbinder_ndk -llog -o "$OUT/activitythread-client"

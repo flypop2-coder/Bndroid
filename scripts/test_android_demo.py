@@ -189,6 +189,12 @@ class DemoTests(unittest.TestCase):
             chinese = gallery({key: (row, shots) for key, row, shots in records})
             self.assertEqual(chinese.count("<img "), 26)
             self.assertLess(chinese.index("拼音选词"), chinese.index("输入「你好」"))
+            records[1][1]["checks"].append("touch-keyboard")
+            for step in ("keyboard", "symbols", "candidates", "mixed"):
+                records[1][2][step + ".png"] = "5" * 64
+            tablet = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(tablet.count("<img "), 30)
+            self.assertIn("打开触摸键盘", tablet)
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

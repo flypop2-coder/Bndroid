@@ -57,6 +57,10 @@ def gallery(captures):
             if "pinyin" in row["checks"]:
                 subtitle = "输入拼音并选词，剪切和粘贴中英文，再读回两版笔记"
                 scenes = scenes[:2] + (("pinyin", "拼音选词"), ("typed", "输入「你好」")) + scenes[3:]
+            if "touch-keyboard" in row["checks"]:
+                subtitle = "用实体键盘编辑两版笔记，再用触摸键盘输入字母、数字和中文"
+                scenes += (("keyboard", "打开触摸键盘"), ("symbols", "输入数字"),
+                           ("candidates", "触摸选词"), ("mixed", "收起键盘"))
         if name == "counter" and "stack" in row["checks"]:
             subtitle = "从详情页选择增量，取消第二次选择，再把计数传回主页"
             scenes = scenes[:4] + (("steps", "选择增量"), ("chosen", "选中加 5"), ("kept", "取消后保留"),
