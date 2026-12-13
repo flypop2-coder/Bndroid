@@ -13,6 +13,8 @@ import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
+import android.view.Gravity;
+import android.view.KeyEvent;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -25,7 +27,11 @@ import java.lang.reflect.Method;
  * and never receives a SurfaceControl or an input-channel grant.
  */
 final class SoftwareWindow {
-    private final View decor;
+    final View decor;
+    private final Method setFrame;
+    private final WindowManager.LayoutParams params;
+    final Rect bounds = new Rect();
+    private final boolean panel;
     private final Object root;
     private final Object info;
     private final Rect dirty;
@@ -50,7 +56,13 @@ final class SoftwareWindow {
     }
 
     SoftwareWindow(Activity activity, int width, int height) throws ReflectiveOperationException {
-        decor = activity.getWindow().getDecorView();
+        this(activity, activity.getWindow().getDecorView(), null, width, height);
+    }
+
+    SoftwareWindow(Activity activity, View view, WindowManager.LayoutParams attributes, int width, int height)
+            throws ReflectiveOperationException {
+        decor = view;
+        panel = attributes != null;
         Display display = activity.getDisplay();
         if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY
                 || decor.isAttachedToWindow() || decor.getParent() != null)
@@ -97,11 +109,12 @@ final class SoftwareWindow {
         IBinder token = (IBinder)Activity.class.getMethod("getActivityToken").invoke(activity);
         wm.getMethod("getWindowInsets", int.class, IBinder.class, state.getClass())
                 .invoke(manager, display.getDisplayId(), token, state);
-        Method setFrame = type.getDeclaredMethod("setFrame", Rect.class, boolean.class);
+        setFrame = type.getDeclaredMethod("setFrame", Rect.class, boolean.class);
         setFrame.setAccessible(true);
-        setFrame.invoke(root, frame, true);
-        WindowManager.LayoutParams params = (WindowManager.LayoutParams)field(root, "mWindowAttributes").get(root);
-        params.copyFrom(activity.getWindow().getAttributes());
+        bounds.set(frame);
+        setFrame.invoke(root, bounds, true);
+        params = (WindowManager.LayoutParams)field(root, "mWindowAttributes").get(root);
+        params.copyFrom(panel ? attributes : activity.getWindow().getAttributes());
         params.flags &= ~WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
         field(info, "mRootView").set(info, decor);
         field(info, "mDisplayState").setInt(info, display.getState());
@@ -117,8 +130,9 @@ final class SoftwareWindow {
         if (!decor.isAttachedToWindow() || !decor.isShown() || decor.getDisplay() != display
                 || decor.getWindowToken() == null)
             throw new IllegalStateException("Incomplete decor attachment");
-        focus(true);
+        if (!panel) focus(true);
         dispatchInsets.invoke(root, decor);
+        if (panel) return;
         WindowManager windows = activity.getWindowManager();
         verifyMetrics(windows.getCurrentWindowMetrics(), frame, decor.getRootWindowInsets());
         verifyMetrics(windows.getMaximumWindowMetrics(), frame, decor.getRootWindowInsets());
@@ -161,21 +175,72 @@ final class SoftwareWindow {
     }
 
     void focus(boolean active) throws ReflectiveOperationException {
-        field(info, "mHasWindowFocus").setBoolean(info, active);
+        visibility(active);
+        keyFocus(active);
+    }
+
+    void visibility(boolean active) throws ReflectiveOperationException {
         Field visibility = field(info, "mWindowVisibility");
         int state = active ? View.VISIBLE : View.INVISIBLE;
         boolean changed = visibility.getInt(info) != state;
         visibility.setInt(info, state);
-        if (active) {
-            decor.setVisibility(View.VISIBLE);
-            touchMode(inTouchMode());
-            if (!decor.isInTouchMode() && !decor.hasFocus()) decor.restoreDefaultFocus();
-        }
-        decor.dispatchWindowFocusChanged(active);
+        if (active && !panel) decor.setVisibility(View.VISIBLE);
         if (changed) {
             decor.dispatchWindowVisibilityChanged(state);
             dispatch(decor, "dispatchVisibilityAggregated", new Class<?>[]{boolean.class}, active);
         }
+    }
+
+    void keyFocus(boolean active) throws ReflectiveOperationException {
+        Field focus = field(info, "mHasWindowFocus");
+        if (focus.getBoolean(info) == active) return;
+        focus.setBoolean(info, active);
+        if (active) {
+            touchMode(inTouchMode());
+            if (!decor.isInTouchMode() && !decor.hasFocus()) decor.restoreDefaultFocus();
+        }
+        decor.dispatchWindowFocusChanged(active);
+    }
+
+    View focused(Activity activity) {
+        return panel ? decor.findFocus() : activity.getCurrentFocus();
+    }
+
+    boolean dispatchKey(Activity activity, KeyEvent event) {
+        return panel ? decor.dispatchKeyEvent(event) : activity.dispatchKeyEvent(event);
+    }
+
+    void update(WindowManager.LayoutParams next) throws IllegalAccessException {
+        params.copyFrom(next);
+        params.flags &= ~WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
+        needsLayout.setBoolean(root, true);
+    }
+
+    private static int spec(int extent, int requested) {
+        if (requested == WindowManager.LayoutParams.WRAP_CONTENT)
+            return View.MeasureSpec.makeMeasureSpec(extent, View.MeasureSpec.AT_MOST);
+        return View.MeasureSpec.makeMeasureSpec(requested < 0 ? extent : Math.min(extent, requested),
+                View.MeasureSpec.EXACTLY);
+    }
+
+    private void measurePanel(int width, int height) throws ReflectiveOperationException {
+        decor.measure(spec(width, params.width), spec(height, params.height));
+        int gravity = params.gravity;
+        if (gravity == Gravity.NO_GRAVITY)
+            gravity = params.type >= WindowManager.LayoutParams.FIRST_SUB_WINDOW
+                    ? Gravity.TOP | Gravity.START : Gravity.CENTER;
+        Rect screen = new Rect(0, 0, width, height);
+        int direction = decor.getLayoutDirection();
+        Gravity.apply(gravity, decor.getMeasuredWidth(), decor.getMeasuredHeight(), screen,
+                params.x + Math.round(params.horizontalMargin * width),
+                params.y + Math.round(params.verticalMargin * height), bounds, direction);
+        if ((params.flags & WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS) == 0)
+            Gravity.applyDisplay(gravity, screen, bounds, direction);
+        field(root, "mWidth").setInt(root, bounds.width());
+        field(root, "mHeight").setInt(root, bounds.height());
+        field(info, "mWindowLeft").setInt(info, bounds.left);
+        field(info, "mWindowTop").setInt(info, bounds.top);
+        setFrame.invoke(root, bounds, true);
     }
 
     boolean invalidated() throws IllegalAccessException {
@@ -190,9 +255,13 @@ final class SoftwareWindow {
         needsLayout.setBoolean(root, false);
         dirty.setEmpty();
         if (layout) {
-            decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
-            decor.layout(0, 0, width, height);
+            if (panel) {
+                measurePanel(width, height);
+            } else {
+                decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            }
+            decor.layout(0, 0, bounds.width(), bounds.height());
             decor.getViewTreeObserver().dispatchOnGlobalLayout();
         }
         ViewTreeObserver observer = decor.getViewTreeObserver();

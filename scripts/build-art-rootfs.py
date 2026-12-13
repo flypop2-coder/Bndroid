@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 import zipfile
 
-from android_properties import encode_properties, runtime_properties
+from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
 from android_apk_input import include_apk
 from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS,
                                      framework_inputs_complete, service_inputs_complete)
@@ -40,7 +40,7 @@ def service_profiles(mode, package=None):
             profiles[1]["service_grants"] += [(3, pm), (3, permission), (3, user)]
             profiles[2]["service_grants"] += [(2, pm), (2, permission), (2, user)]
             for service in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
-                            "notification", "content", "alarm", "power", "thermal"):
+                            "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut"):
                 context = f"u:object_r:{service}_service:s0"
                 profiles[1]["service_grants"].append((3, context))
                 profiles[2]["service_grants"].append((2, context))
@@ -181,6 +181,10 @@ def main():
             properties["sys.use_memfd"] = "true"
             mutable.append("sys.use_memfd")  # no process has a write grant
             properties["ro.sf.lcd_density"] = "320"
+            properties["persist.sys.timezone"] = session_timezone(
+                inputs["apex/com.android.tzdata/etc/tz/tzdata"], os.environ.get("BNDROID_ANDROID_TIMEZONE"))
+            properties["persist.sys.locale"] = session_locale()
+            mutable.extend(["persist.sys.timezone", "persist.sys.locale"])  # no write grants
             if os.environ.get("BNDROID_APK_ACTIVITY") == "1":
                 # This software display uses Choreographer's timed fallback
                 # before SurfaceFlinger and a VSync source are available.
@@ -233,7 +237,8 @@ def main():
         del inputs["system/framework/bndroid-probe.dex"]
     directories = ["data", "data/dalvik-cache", "system/etc", "apex/com.android.tzdata"]
     if bind_apk:
-        package = include_apk(inputs, args.dex.parent, contract)
+        package = include_apk(inputs, args.dex.parent, contract, properties["persist.sys.timezone"],
+                              properties["persist.sys.locale"])
         # The application gets a process-owned temporary volume. No writable
         # paths or private package directories are published in the archive.
         directories += ["data/user/0", "data/user_de/0", "data/data"]

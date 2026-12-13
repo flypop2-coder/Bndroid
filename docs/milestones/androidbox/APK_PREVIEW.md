@@ -10,7 +10,7 @@ The runner saves its receipts, screenshots and logs in a local
 
 Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
 it from a terminal. Its Chinese menu opens the SDK Paint Activity,
-SQLite notebook, JNI Counter or a trusted local APK. You can drag an APK
+SDK Clock, SQLite notebook, JNI Counter or a trusted local APK. You can drag an APK
 path or a [folder with base.apk and its configuration APKs](APK_BINDING.md#configuration-apks)
 into the terminal after choosing option 4. The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
@@ -22,9 +22,11 @@ probe and always releases generated disk images after a normal exit.
 ./Bndroid.command --demo paint
 ./Bndroid.command --demo notes
 ./Bndroid.command --demo counter
+./Bndroid.command --demo clock
 ./Bndroid.command --inspect /path/to/trusted.apk
 ./Bndroid.command --apk /path/to/trusted.apk --capture
 ./Bndroid.command --suite
+./Bndroid.command --suite --with-clock
 ```
 
 Option 7 or `--inspect` uses the local SDK build tools to inspect an APK
@@ -52,11 +54,12 @@ A successful capture alone cannot establish that an app's features work.
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 23
+Framework build for all three. It prints a local `index.html` with 25
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
-Use `--review` with three existing capture directories in any order to
+Add `--with-clock` to include the original SDK Clock. Use `--review` with
+the three existing capture directories and optionally Clock, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 Replace the example directory names with the ones from your runs.
 
@@ -84,7 +87,8 @@ Wait for the Android screen. QEMU on macOS scales the portrait display
 to fit the desktop. Set BNDROID_QEMU_DISPLAY to select another QEMU
 display backend. The first build prepares the runtime, then two
 separate VMs start in the guest. In the Counter, **加一** increments the number
-and **清零** resets it. Tap **查看详情** to open the private DetailsActivity,
+and **清零** resets it. Above 1, confirm with **确认清零** or press Esc to keep
+the count. Tap **查看详情** to open the private DetailsActivity,
 then press Esc or tap **返回计数器** to resume counting on the original screen.
 **加一并返回** sends an updated value back to the root Activity.
 For a larger increment, open **选择增量**. The third Activity previews the
@@ -125,7 +129,8 @@ A successful run prints `framework-apk-passed` and the evidence directory.
 Open `summary.json` for the package name, APK hash, selected checks, resource
 cleanup, disk hash comparison and diagnostics. Capture saves `activity.png`.
 The Counter adds `increment.png`, `details.png`, `returned.png`,
-`steps.png`, `chosen.png`, `kept.png`, `updated.png` and `reset.png`.
+`steps.png`, `chosen.png`, `kept.png`, `updated.png`, `confirm.png`,
+`retained.png` and `reset.png`.
 Before sending any taps, the Counter
 capture uses Tab, Tab, Shift+Tab, Enter, Down and Enter. It checks focus,
 increments and resets through the actual buttons, and then switches to
@@ -134,11 +139,31 @@ the first visit and keeps 1 on screen. The second visit opens the picker,
 chooses 5, opens the picker again and cancels. The details screen retains
 the step of 5 and returns 6 to the root through onActivityResult. Capture
 checks both parent windows, the count region, private file readback,
-request codes, lifecycle order and four rejected requests.
+request codes, lifecycle order and four rejected requests. At 6 it opens
+the reset PopupWindow, uses Back to retain the count, opens it again and
+confirms by touching a control in the separate decor tree.
 Screenshots come from QEMU's RAM framebuffer.
 Hashes in the receipt refer to the saved PNG files. A single uniform image
 cannot pass the capture check. The check rejects a process crash even after
 a successful first frame.
+
+## Application panels
+
+The [panel host](../../../user/app-manager/preview/PanelHost.java) presents
+up to eight additional application decor trees on display 0. The adapter
+installs a process-local WindowManager facade for Activity and application
+contexts. It delegates ordinary queries, checks the owning Activity token
+for a subwindow and refuses system windows. A paused or finishing
+Activity may still clear flags on its own primary decor during onStop.
+No guest process receives a new device handle.
+
+The window roots measure and lay out their Views with Android gravity.
+The software renderer clips each tree to its frame and composites it over
+the parent. Each gesture stays with the selected target through release.
+Focusable panels can consume Back. Nonmodal panels may request an outside
+touch. Closing or parking an Activity also detaches or hides its panels.
+System surfaces, other displays, transition timing, drag and drop and
+global window management remain out of scope.
 
 ## Temporary notebook and keyboard
 
@@ -201,8 +226,13 @@ After saving a revision, look for a short confirmation above the controls.
 Apps can show and cancel plain-text Android toasts on display 0. Up to
 five fit in the session queue. Each message is limited to 4096 encoded bytes
 including its TextUtils fields. The overlay shows up to two lines without
-changing focus. Custom toast windows, notification posting, channels and
+changing focus. Custom toast windows, notification posting and
 notification actions are unavailable. The app has no notification grant.
+
+Apps can create, query and delete [session notification channels](../../../user/app-manager/README.md#session-notification-channels).
+These metadata records are limited to 16 ungrouped channels and 48 KiB
+per app. They cannot bypass Do Not Disturb or enable notification posting.
+PendingIntent requests do not create senders.
 
 The notebook capture cancels a long toast and lets a short one expire.
 It checks both callback pairs against the displayed frames, compares the
@@ -233,6 +263,51 @@ For an eligible public MAIN entry that has no launcher icon, use the
 fully qualified Activity name from the manifest. Supply an APK you trust.
 
     scripts/run-android-apk.sh --window --component org.example.MyActivity /path/to/local.apk
+
+## Original SDK Clock
+
+Option 8 opens the unmodified Google Clock 7.5 app from the local SDK
+product partition on the same software display. The date and time come
+from Android's clock and locale configuration. Wait for the digits to
+appear beneath the toolbar before selecting a tab. Choose 秒表 to use
+the stopwatch. F12 ends the session. Keep using a separate alarm for
+real reminders. The guest has no background wakeup, audio or persistent
+alarm storage. Google Play services and the store are unavailable.
+
+    ./Bndroid.command --demo clock
+    ./Bndroid.command --demo clock --capture
+    BNDROID_ANDROID_LOCALE=en-US BNDROID_ANDROID_TIMEZONE=UTC ./Bndroid.command --demo clock
+
+The Clock launcher selects zh-CN. Other sessions default to en-US. Both
+locales work with the override above. A zone name from the host's
+`/etc/localtime` symlink is used only if it exists in the verified Android
+tzdata index. Otherwise the default is UTC. An explicitly requested
+unknown zone fails before boot. No host zone file is copied. The parser
+and first Activity each report the effective configuration for review.
+
+Capture uses the real virtual tablet after matching the installed APK
+hash, certificate, package, Activity and tab positions. It checks the
+clock view, opens the stopwatch, starts it, samples the digits twice,
+pauses and compares two visible nonzero readings at least a second
+apart, allowing for the blinking display. It then checks reset,
+visits the timer keypad and returns to the clock. This produces eight
+images. The combined suite has 33 images. The regular `--apk` path
+does not run this sequence.
+
+The foreground session does not execute background jobs. JobScheduler
+declines schedule and enqueue requests. Its pending lists are empty.
+ShortcutManager reports that no launcher accepts pinned or dynamic
+shortcuts. The Counter exercise checks this policy through the SDK.
+Clock can continue after its indexing request is declined.
+
+The kernel defers initially read-only mappings of immutable rootfs files
+of at least 1 MiB in APK sessions. This keeps large font collections,
+DEX and resources from consuming a physical frame for each untouched
+page. The guest still reserves the page tables. Faults copy from the
+verified file into a zeroed frame with the current mapping permissions.
+The final page can contain a partial file, and pages beyond it stay
+unmapped. MAP_POPULATE retains eager loading. The guest memory and
+resident page limits are unchanged.
 
 ## Compare local runs
 
@@ -399,6 +474,17 @@ root also avoids an unusable hardware buffer prewarm. A fatal allocator
 diagnostic now fails a run even if a frame reached the display. These
 observations cover this Activity on this SDK build. Other entry points
 and the full feature set of the original app remain unverified.
+
+The original com.google.android.deskclock version code 76002074 (7.5)
+has minimum SDK 23 and target SDK 33. The installed app opened
+com.android.deskclock.DeskClock with its own data provider. The
+[Clock capture](#original-sdk-clock) in check.ympXvj confirmed
+a foreground stopwatch advancing, holding a paused reading, resetting,
+then returning from the timer keypad to the clock. It logged 371,897
+Linux calls, zero unknown calls, zero bad addresses and 36 reaped
+threads. Eight screenshots and the final lifecycle callbacks were recorded.
+This run did not set a timer or an alarm. Clock reported missing Play Store,
+AppSearch and battery statistics services.
 
 ## Earlier local evidence from December 13, 2026
 

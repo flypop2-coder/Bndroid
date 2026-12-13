@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run(*arguments, crash=False):
     env = os.environ.copy()
-    for name in ("BNDROID_APK", "BNDROID_APK_ACTIVITY", "BNDROID_APK_SCREEN", "BNDROID_APK_COMPONENT",
+    for name in ("BNDROID_APK_SDK_CLOCK", "BNDROID_APK", "BNDROID_APK_ACTIVITY", "BNDROID_APK_SCREEN", "BNDROID_APK_COMPONENT",
                  "BNDROID_APK_SETTLE_SECONDS", "BNDROID_APK_NATIVE", "BNDROID_APK_NOTES", "BNDROID_APK_CRASH_PROBE", "BNDROID_APK_SDK_PAINT"):
         env.pop(name, None)
     if crash:
@@ -46,10 +46,11 @@ def run(*arguments, crash=False):
         if (not result["counter_input_verified"] or not result["activity_finished_verified"]
                 or not result["counter_back_verified"] or not result["counter_navigation_verified"]
                 or not result["counter_results_verified"] or not result["counter_stack_verified"]
-                or not result["counter_power_verified"]
+                or not result["counter_power_verified"] or not result["counter_panel_verified"]
+                or not result["counter_background_verified"] or not result["counter_channels_verified"]
                 or not result["counter_observers_verified"] or not result["counter_alarm_verified"]
                 or set(shots) != {"activity.png", "increment.png", "details.png", "returned.png", "steps.png",
-                                  "chosen.png", "kept.png", "updated.png", "reset.png"}
+                                  "chosen.png", "kept.png", "updated.png", "confirm.png", "retained.png", "reset.png"}
                 or any(hashlib.sha256((artifacts / name).read_bytes()).hexdigest() != digest
                        for name, digest in shots.items())):
             raise SystemExit("Missing or mismatched guest capture")

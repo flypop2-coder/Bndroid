@@ -24,10 +24,14 @@ DEMOS = {
     "notes": ("随手记", "org.bndroid.notes", {"keyboard", "SQLite"}),
     "counter": ("计数器", "org.bndroid.counter", {"JNI", "provider", "files", "taps", "navigation", "results", "back"}),
 }
+# The first three demos keep their original menu positions and can still
+# be reviewed together from archived receipts.
+ALL_DEMOS = {**DEMOS, "clock": ("原版时钟", "com.google.android.deskclock", {"tabs", "stopwatch"})}
 HINTS = {
     "paint": "在画布上按住鼠标拖动绘画。",
+    "clock": "等待表盘载入后可在下方切换标签。仅限前台演示，退出后闹钟不会响铃。",
     "notes": "英文键盘输入，Ctrl+A/C/X/V 全选、复制、剪切、粘贴，Ctrl+Z/Y 撤销、重做。剪贴板仅限本次会话。",
-    "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。也可用 Tab 或方向键选择，回车确认。",
+    "counter": "点击「查看详情」和「选择增量」，选 5 后点「加 5 并返回」。清零时按 Esc 可取消。也可以用方向键选择，回车确认。",
     "apk": "仅限你信任的签名 APK 或配置包目录。依赖其他系统服务的应用可能无法启动。",
 }
 
@@ -108,8 +112,8 @@ def local_path(raw):
 
 def command(name, capture, apk=None, component=None):
     mode = "--capture" if capture else "--window"
-    if name == "paint":
-        return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", mode]
+    if name in ("paint", "clock"):
+        return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", name, mode]
     cmd = [ROOT / "scripts/run-android-apk.sh", mode]
     if name == "apk":
         if component:
@@ -119,7 +123,8 @@ def command(name, capture, apk=None, component=None):
 
 
 def run(name, env, capture=False, apk=None, component=None):
-    print(f"\n正在运行 {DEMOS[name][0] if name in DEMOS else '本地 APK'}。每次都使用新的临时磁盘。")
+    label = ALL_DEMOS[name][0] if name in ALL_DEMOS else "本地 APK"
+    print(f"\n正在运行 {label}。每次都使用新的临时磁盘。")
     if not capture:
         print(HINTS[name])
         print("请等待画面出现。Esc 返回，F12 退出，部分键盘需按 Fn + F12。关闭后应用数据会清除。")
@@ -174,8 +179,8 @@ def validate_capture(folder):
     row = inspect(folder)
     if not row or row["status"] != "framework-apk-passed" or row["mode"] != "capture":
         raise ValueError(f"{folder.name} 缺少通过的截图记录")
-    name = next((key for key, (_, package, _) in DEMOS.items() if row["package"] == package), None)
-    if not name or not (DEMOS[name][2] | {"bind", "start", "frame", "attached", "finish"}) <= set(row["checks"]):
+    name = next((key for key, (_, package, _) in ALL_DEMOS.items() if row["package"] == package), None)
+    if not name or not (ALL_DEMOS[name][2] | {"bind", "start", "frame", "attached", "finish"}) <= set(row["checks"]):
         raise ValueError(f"{folder.name} 缺少指定演示的操作记录")
     summary = json.loads((folder / "summary.json").read_text())
     text = (folder / "serial.log").read_text(errors="replace")
@@ -195,11 +200,11 @@ def report(folders):
         if name in captures:
             raise ValueError("演示记录重复，不能替代缺失的应用。")
         captures[name] = (row, shots)
-    if captures.keys() != DEMOS.keys():
+    if captures.keys() not in (DEMOS.keys(), ALL_DEMOS.keys()):
         raise ValueError("需要画板、随手记和计数器各一次完整的运行记录。")
-    rows = [captures[name][0] for name in DEMOS]
+    rows = [captures[name][0] for name in ALL_DEMOS if name in captures]
     if len({(r["framework_sha256"], r["build"]) for r in rows}) != 1:
-        raise ValueError("三次运行使用了不同的 Android 框架。")
+        raise ValueError("运行记录使用了不同的 Android 框架。")
     from android_gallery import gallery
     page = gallery(captures)
     output = Path(tempfile.mkdtemp(prefix="suite.", dir=RUNS))
@@ -207,11 +212,11 @@ def report(folders):
     (output / "report.md").write_text("\n".join(markdown(rows)) + "\n")
     preview = output / "index.html"
     preview.write_text(page, encoding="utf-8")
-    print(f"\n三项演示均通过。查看本地截图和报告\n{preview.as_uri()}\n{output / 'report.md'}")
+    print(f"\n{len(rows)} 项演示均通过。查看本地截图和报告\n{preview.as_uri()}\n{output / 'report.md'}")
     return preview
 
 
-def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None):
+def launch(name, apk=None, component=None, capture=False, interactive=False, settle=None, with_clock=False):
     env = environment()
     if settle is not None:
         from android_preview import settle_seconds
@@ -229,7 +234,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         component = choose(info, component, interactive)
         env["BNDROID_APK_SHA256"] = info["apk_sha256"]
         env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
-    preflight(env, name in ("paint", "suite", "check"), name in ("counter", "suite", "check"))
+    preflight(env, name in ("paint", "clock", "suite", "check"), name in ("counter", "suite", "check"))
     if name == "check":
         return
     RUNS.mkdir(exist_ok=True, parents=True)
@@ -240,11 +245,11 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             raise ValueError("另一场演示正在使用构建目录。请先结束该会话。") from error
         if name == "suite":
             folders, failed = [], []
-            for case in DEMOS:
+            for case in (ALL_DEMOS if with_clock else DEMOS):
                 try:
                     folders.append(run(case, env, capture=True))
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
-                    failed.append(DEMOS[case][0] + "  " + str(error))
+                    failed.append(ALL_DEMOS[case][0] + "  " + str(error))
             if failed:
                 raise ValueError("以下演示未通过\n" + "\n".join(failed))
             report(folders)
@@ -256,7 +261,7 @@ ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.S
 
 
 def menu():
-    options = [*DEMOS, "apk", "suite", "check", "inspect"]
+    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock"]
     while True:
         print("\nBndroid  ·  Android 16 临时演示\n")
         print("  1  原版画板        鼠标绘画")
@@ -266,6 +271,7 @@ def menu():
         print("  5  统一验收        顺序运行前三项，保存截图和报告")
         print("  6  检查运行环境    不启动虚拟机")
         print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
+        print("  8  原版时钟        本机 SDK 的时钟应用，限前台演示")
         print("  0  退出\n")
         choice = input("输入编号并按回车  ").strip()
         if choice in ("0", "q", "Q"):
@@ -284,18 +290,21 @@ def menu():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--demo", choices=DEMOS, help="运行内置演示")
+    group.add_argument("--demo", choices=ALL_DEMOS, help="运行内置演示")
     group.add_argument("--apk", type=Path, help="运行本地签名 APK 或含 base.apk 的配置包目录")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
-    group.add_argument("--suite", action="store_true", help="在三个新会话中统一验收")
-    group.add_argument("--review", type=Path, nargs=3, metavar="RUN", help="复核三份现有记录，不启动虚拟机")
+    group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加原版时钟")
+    group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三份或四份现有记录，不启动虚拟机")
+    parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
     parser.add_argument("--capture", action="store_true", help="后台运行并截图")
     parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
     parser.add_argument("--component", help="指定 APK 中公开的 MAIN Activity 全名")
     args = parser.parse_args()
     if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
         parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
+    if args.with_clock and not args.suite:
+        parser.error("--with-clock 需要 --suite")
     if args.settle is not None and not (args.apk and args.capture):
         parser.error("--settle 需要 --apk 和 --capture")
     try:
@@ -305,7 +314,7 @@ def main():
             report(args.review)
         elif args.check or args.suite or args.demo or args.apk:
             name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
-            launch(name, args.apk, args.component, args.capture, settle=args.settle)
+            launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock)
         else:
             menu()
     except ERRORS as error:

@@ -46,6 +46,27 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def channel_proof(text, pid):
+    expected = ["APK_CHANNELS_SAVED count=2 total=2", "APK_NOTIFICATION_BLOCKED id=91",
+                "APK_CHANNELS_REMOVED total=1", "APK_CHANNELS_REMOVED total=0",
+                f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+                "message=COUNTER_CHANNELS_OK created=2 posted=0 removed=2"]
+    rows = [line for line in text.splitlines() if line.startswith(("APK_CHANNELS_", "APK_NOTIFICATION_"))
+            or "tag=bndroid-counter message=COUNTER_CHANNELS_" in line]
+    return (rows == expected and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(expected[0])
+            < text.find(expected[-1]) < text.find("APK_SCREEN_CLOSED "))
+
+
+def background_proof(text, pid):
+    events = ["APK_JOB_DECLINED id=73 enqueue=0", "APK_JOB_DECLINED id=73 enqueue=1",
+              f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_BACKGROUND_OK jobs=0 shortcuts=0"]
+    rows = [line for line in text.splitlines() if line.startswith(("APK_JOB_", "APK_SHORTCUT_"))
+            or "tag=bndroid-counter message=COUNTER_BACKGROUND_" in line]
+    return (rows == events and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(events[0])
+            < text.find(events[-1]) < text.find("APK_SCREEN_CLOSED "))
+
+
 def power_proof(text, pid):
     expected = ["APK_POWER_ACQUIRE level=1", "APK_POWER_RELEASE timeout=0",
                 f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
@@ -101,6 +122,13 @@ def catalog_proof(text, package):
     if (stage.get("signers") != package["signer_sha256"] or stage.get("uid") != "1003"
             or stage.get("sha256") != package["sha256"] or not split_proof(stage, package)):
         return False
+    if any(stage.get(key) != package.get(key) for key in ("timezone", "locale")):
+        return False
+    if "timezone" in package and package.get("screen"):
+        region = (f"ANDROID_LOG pid={entries[1][0]} buffer=0 priority=4 tag=bndroid-preview "
+                  f"message=PREVIEW_REGION timezone={package['timezone']} locale={package['locale']}")
+        if text.splitlines().count(region) != 1:
+            return False
     services = package.get("offline_services")
     if services:
         if (stage.get("network_state") not in {"0", "1"}
@@ -135,6 +163,12 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 13 and package.get("screen") == "capture"
+                and not channel_proof(text, entries[1][0])):
+            return False
+        if (int(package["version"]) >= 12 and package.get("screen") == "capture"
+                and not background_proof(text, entries[1][0])):
+            return False
         if (int(package["version"]) >= 10 and package.get("screen") == "capture"
                 and (stage.get("wake_lock") != "1" or not power_proof(text, entries[1][0]))):
             return False

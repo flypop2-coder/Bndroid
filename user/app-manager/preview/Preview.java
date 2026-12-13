@@ -56,6 +56,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private long downTime;
     private SoftwareWindow window;
     private boolean pendingInput;
+    private final PanelHost panels = new PanelHost();
     private final Keyboard keyboard = new Keyboard();
     private final ToastOverlay toasts = new ToastOverlay();
     private final Runnable frame = this::tick;
@@ -66,7 +67,15 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (grant == null) throw new IllegalStateException("Missing preview capability");
     }
 
+    @Override public boolean onException(Object source, Throwable failure) {
+        // Preserve the cause even when an app's crash handler terminates ART
+        // before AndroidRuntime reports the failed lifecycle transaction.
+        Log.e(TAG, "PREVIEW_EXCEPTION " + (source == null ? "unknown" : source.getClass().getName()), failure);
+        return super.onException(source, failure);
+    }
+
     @Override public void callActivityOnCreate(Activity activity, Bundle saved) {
+        panels.install(activity);
         activity.registerActivityLifecycleCallbacks(this);
         super.callActivityOnCreate(activity, saved);
     }
@@ -128,6 +137,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         restoring = !parked.isEmpty() && parked.peek().activity == current;
         if (restoring) {
             window = parked.pop().window;
+            window.update(current.getWindow().getAttributes());
             window.focus(true);
             Log.i(TAG, "PREVIEW_PARENT_RESTORED");
         } else {
@@ -137,9 +147,14 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, current == rootActivity ? "PREVIEW_ATTACHED display=0 focus=1" :
                     "PREVIEW_CHILD_ATTACHED");
         }
+        if (current == rootActivity && !restoring) {
+            Log.i(TAG, "PREVIEW_REGION timezone=" + java.util.TimeZone.getDefault().getID()
+                    + " locale=" + current.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
+        }
+        panels.activate(current, window, width, height);
     }
 
-    private void controls(View view, int x, int y) {
+    void controls(View view, int x, int y) {
         x += view.getLeft();
         y += view.getTop();
         if ((view.isClickable() || view.onCheckIsTextEditor()) && view.getId() != View.NO_ID) {
@@ -163,9 +178,13 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (!window.prepare(width, height)) return;
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
-        root.draw(canvas);
-        toasts.draw(canvas, width, height);
-        canvas.setBitmap(null);
+        try {
+            root.draw(canvas);
+            if (!panels.draw(canvas, this)) return;
+            toasts.draw(canvas, width, height);
+        } finally {
+            canvas.setBitmap(null);
+        }
         if (switching) controls(root, 0, 0);
         buffer.clear();
         bitmap.copyPixelsToBuffer(buffer);
@@ -180,6 +199,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (switching && sequence > 1)
                 Log.i(TAG, (restoring ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
                         + sequence);
+            panels.presented(sequence);
             toasts.presented(grant, sequence);
             switching = false;
         } finally {
@@ -210,9 +230,9 @@ public final class Preview extends Instrumentation implements Application.Activi
                 if (scan == 1) {
                     // No predictive animation on the software display. Esc
                     // still reaches app overrides and the fragment back stack.
-                    if (value == 1) current.onBackPressed();
+                    if (value == 1 && !panels.back()) current.onBackPressed();
                 } else {
-                    keyboard.send(current, window, scan, meta, value == 2);
+                    keyboard.send(current, panels.keyboardWindow(), scan, meta, value == 2);
                 }
                 return true;
             }
@@ -228,7 +248,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             MotionEvent e = MotionEvent.obtain(downTime, now, action, x, y, 0);
             e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
             try {
-                current.dispatchTouchEvent(e);
+                if (!panels.touch(e)) current.dispatchTouchEvent(e);
             } finally {
                 e.recycle();
             }
@@ -254,7 +274,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             }
             if (current == null || current.isFinishing()) return;
             boolean overlayChanged = toasts.poll(grant);
-            if (switching || pendingInput || overlayChanged || window.invalidated()) draw(root);
+            boolean panelChanged = panels.invalidated();
+            if (switching || pendingInput || overlayChanged || panelChanged || window.invalidated()) draw(root);
             pendingInput = false;
             handler.postDelayed(frame, 16);
         } catch (Exception error) {
@@ -297,6 +318,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     @Override public void onActivityPostDestroyed(Activity activity) {
+        panels.destroy(activity);
         if (current != activity) return;
         if (activity != rootActivity) {
             try {
@@ -318,6 +340,11 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
     @Override public void onActivityPaused(Activity activity) {
+        try {
+            panels.pause(activity);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Panel pause failed", error);
+        }
         keyboard.close();
         handler.removeCallbacks(frame);
     }

@@ -12,7 +12,7 @@ Build a secure, responsive, maintainable mobile operating system capable of runn
 - Least privilege, application isolation, signed installation, verified boot, protected keys, and auditable access.
 - Progressive validation of real APKs, ART, Bionic, Binder, JNI, Framework APIs, and compatibility tests.
 
-The QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's software-rendered View hierarchy. The SDK Paint Activity also runs from its original signed APK. It does not yet provide a general Android runtime or a physical-phone product.
+The QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's software-rendered View hierarchy. The SDK Paint Activity and Google Clock stopwatch also run from their original signed APKs. It does not yet provide a general Android runtime or a physical-phone product.
 
 ## 2. Architecture principles
 
@@ -184,6 +184,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Install same-process private providers before Application startup, validate publication, and query local data through ContentResolver.
 - [x] Admit same-process exported provider metadata without cross-app access. Support session ContentObserver callbacks, dynamic action-only receiver registration and TextClock attachment.
 - [x] Deliver a one-shot elapsed alarm to the main Looper after cancellation and replacement. Check partial wake-lock ownership, thermal status callbacks, package-local process queries and foreground HandlerThread priority.
+- [x] Provide foreground-only JobScheduler and ShortcutManager behavior. Decline submissions, report empty lists and verify namespace queries and cancellation.
 - [ ] Add process-independent alarm delivery, long-lived background policy and Android Service lifecycle support.
 - [x] Route physical keyboard input to focused Android editors and exercise typing, correction, save, clear and restore in a signed API 35 notebook.
 - [x] Complete ordered pause, stop and destroy with Android Back and Activity.finish for a single resumed foreground task.
@@ -195,14 +196,19 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Support broader Intent resolution, additional launch modes, multiple tasks and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
 - [x] Serve a session-only Android plain-text clipboard with change listeners. Verify copy, cut, paste, undo and redo through the real editor.
+- [x] Admit bounded, ungrouped notification channel metadata and verify list, readback and deletion. Block posting and bypass-DND requests in the unprivileged foreground profile.
 - [x] Render Android text toasts in the software preview, deliver callbacks after presentation and check cancellation and expiry.
 - [x] Report a full-screen window frame, dispatch Android insets and verify keyboard focus, button activation and touch handoff on the software display.
+- [x] Composite application PopupWindow decor trees on the software display and check focused Back, confirmation by touch and restoration of underlying Activity content.
+- [x] Load immutable rootfs file pages on demand for large APK-session mappings. Keep eager verifier windows and report file page faults separately from anonymous refaults.
+- [x] Propagate a validated Android time zone and locale through system properties, package parsing, Activity launch and capture receipts.
 - [ ] Complete window registration, native surfaces, frame scheduling, focus, input dispatch and IME integration.
 - [x] Compare host and Framework signer sets, expose verified certificates, device features and self-only package identity, and deliver an asynchronous denied permission result for the offline profile.
 - [x] Support Android offline connection-state, default-network callbacks, zero-traffic statistics and AppOps checks. Enforce the declared ACCESS_NETWORK_STATE grant separately from Internet access.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
 - [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
 - [x] Run an unmodified managed APK through ActivityThread and Framework. The local Android 16 SDK Paint Activity installs its two private providers, draws its own canvas and receives a tablet stroke.
+- [x] Run unmodified Google Clock 7.5 from the SDK product partition. Check the local time screen, stopwatch start, elapsed time, pause and reset, timer keypad and lifecycle completion.
 - [x] Attach one software-rendered decor hierarchy to the original Android 16 ViewRootImpl, deliver focus and MotionEvents, and verify detachment. System composition and IME remain open.
 - [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.
 - [ ] Bridge packages, permissions, windows/input, storage, networking, and media in order.

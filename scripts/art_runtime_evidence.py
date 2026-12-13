@@ -37,6 +37,8 @@ def apk_failure(text):
             return "invalid-apk-failure"
     except (KeyError, ValueError):
         return "invalid-apk-failure"
+    if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-preview message=PREVIEW_EXCEPTION ", text, re.MULTILINE):
+        return "apk-runtime-crash"
     if reason == "package-stage":
         return "apk-package-rejected"
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION",
@@ -197,6 +199,10 @@ def apk_status(text, package, attached, client, exits):
             ordered.extend([editor, "APK_KEY_FRAME ", "message=NOTE_FIRST", "message=NOTE_SAVED", sample,
                             "message=NOTE_CLEARED", "message=NOTE_RESTORED", "message=NOTE_PREVIOUS",
                             "message=NOTE_LATEST", "message=NOTE_SQLITE_OK"])
+        if package.get("clock_demo"):
+            from android_clock import clock_proof
+            if not clock_proof(package, text, entries[1][0], closed):
+                return "missing-clock-navigation"
         if package.get("paint_demo"):
             if package["screen"] != "capture" or closed.get("touches") != "1" or count != 2:
                 return "missing-paint-input"
@@ -727,6 +733,12 @@ def main():
                "counter_back_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_results_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 3
                                                 and status == "framework-apk-passed"),
+               "counter_panel_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 11
+                                              and status == "framework-apk-passed"),
+               "counter_channels_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 13
+                                                  and status == "framework-apk-passed"),
+               "counter_background_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 12
+                                                    and status == "framework-apk-passed"),
                "counter_power_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 10
                                               and status == "framework-apk-passed"),
                "counter_alarm_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 9
@@ -744,6 +756,7 @@ def main():
                "notes_toast_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 4
                                             and status == "framework-apk-passed"),
                "notes_sqlite_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
+               "clock_navigation_verified": bool(capture and package.get("clock_demo") and status == "framework-apk-passed"),
                "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
                "counter_application_verified": bool(package and package["counter_demo"] and status == "framework-apk-passed"),

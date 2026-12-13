@@ -21,6 +21,121 @@ static binder_status_t answer(AParcel *out, int32_t value) {
     return AParcel_writeInt32(out, value);
 }
 
+// The preview has neither an independent JobService host nor a launcher
+// shortcut store. Never retain, dispatch or decode denied parcelables.
+static binder_status_t empty_slice(AParcel *out) {
+    TRY(answer(out, 1));
+    return AParcel_writeInt32(out, 0);
+}
+
+static binder_status_t jobs(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                            AParcel *out) {
+    struct name name;
+    int32_t id;
+    switch (code) {
+    case JOB_CANCEL_ALL:
+        return END(in) ? platform_status(out, EX_NONE) : STATUS_BAD_VALUE;
+    case JOB_ALL:
+        return END(in) ? answer(out, 0) : STATUS_BAD_VALUE;
+    case JOB_CAN_RUN:
+    case JOB_PERMISSION:
+        if (!read_name(in, &name, false) || strcmp(name.data, pkg->name) ||
+            (code == JOB_PERMISSION && !integer(in, 0)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        return answer(out, 0);
+    case JOB_SCHEDULE:
+    case JOB_ENQUEUE:
+    case JOB_CLEAR:
+    case JOB_LIST:
+    case JOB_PENDING:
+    case JOB_REASON:
+    case JOB_REASONS:
+    case JOB_HISTORY:
+    case JOB_CANCEL:
+        break;
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!read_name(in, &name, true))
+        return STATUS_BAD_VALUE;
+    if (code == JOB_SCHEDULE || code == JOB_ENQUEUE) {
+        if (!integer(in, 1) || !OK(AParcel_readInt32(in, &id)) || END(in))
+            return STATUS_BAD_VALUE;
+        printf("APK_JOB_DECLINED id=%d enqueue=%d\n", id, code == JOB_ENQUEUE);
+        return answer(out, 0); // JobScheduler.RESULT_FAILURE
+    }
+    if (code != JOB_CLEAR && code != JOB_LIST)
+        TRY(AParcel_readInt32(in, &id));
+    if (!END(in))
+        return STATUS_BAD_VALUE;
+    switch (code) {
+    case JOB_CLEAR:
+    case JOB_CANCEL:
+        return platform_status(out, EX_NONE);
+    case JOB_LIST:
+        return empty_slice(out);
+    case JOB_REASON:
+        return answer(out, -2); // PENDING_JOB_REASON_INVALID_JOB_ID
+    case JOB_REASONS:
+        TRY(answer(out, 1));
+        return AParcel_writeInt32(out, -2);
+    default:
+        return answer(out, 0); // Absent JobInfo or empty history
+    }
+}
+
+static binder_status_t shortcuts(const struct package *pkg, transaction_code_t code, const AParcel *in,
+                                 AParcel *out) {
+    int32_t count, flags;
+    struct name name;
+    if (code == SHORTCUT_PIN_ENABLED) {
+        if (!integer(in, 0) || !OK(AParcel_readInt32(in, &flags)) || !END(in))
+            return platform_status(out, EX_SECURITY);
+        return answer(out, 0);
+    }
+    if (!read_name(in, &name, false) || strcmp(name.data, pkg->name))
+        return platform_status(out, EX_SECURITY);
+    switch (code) {
+    case SHORTCUT_SET:
+    case SHORTCUT_UPDATE:
+    case SHORTCUT_ADD:
+        // No cross-user request can publish anything. Drop the entire list
+        // including any remote list retriever without following its Binder.
+        if (!integer(in, 1) || !OK(AParcel_readInt32(in, &count)) || count < 0 || END(in))
+            return STATUS_BAD_VALUE;
+        return answer(out, 0);
+    case SHORTCUT_MAX:
+    case SHORTCUT_CALLS:
+    case SHORTCUT_CLEAR:
+        break;
+    case SHORTCUT_LIST:
+        TRY(AParcel_readInt32(in, &flags));
+        break;
+    case SHORTCUT_USED:
+        if (!read_name(in, &name, false))
+            return STATUS_BAD_VALUE;
+        break;
+    case SHORTCUT_REMOVE:
+    case SHORTCUT_REMOVE_LONG:
+        TRY(AParcel_readInt32(in, &count));
+        if (count < 0 || count > 256)
+            return STATUS_BAD_VALUE;
+        for (int32_t i = 0; i < count; ++i)
+            if (!read_name(in, &name, false))
+                return STATUS_BAD_VALUE;
+        break;
+    default:
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+    if (!integer(in, 0) || !END(in))
+        return platform_status(out, EX_SECURITY);
+    if (code == SHORTCUT_LIST)
+        return empty_slice(out);
+    if (code == SHORTCUT_MAX || code == SHORTCUT_CALLS)
+        return answer(out, 0);
+    return platform_status(out, EX_NONE);
+}
+
 static binder_status_t app_ops(const struct package *pkg, transaction_code_t code, const AParcel *in,
                                AParcel *out) {
     enum { ALLOWED = 0, IGNORED = 1, ERRORED = 2 };
@@ -463,6 +578,12 @@ binder_status_t offline_query(struct offline_services *s, const struct package *
     if (binder == s->ops) {
         name = "APP_OPS";
         result = app_ops(pkg, code, in, out);
+    } else if (binder == s->jobs) {
+        name = "JOB";
+        result = jobs(pkg, code, in, out);
+    } else if (binder == s->shortcuts) {
+        name = "SHORTCUT";
+        result = shortcuts(pkg, code, in, out);
     } else if (binder == s->thermal) {
         name = "THERMAL";
         result = thermal_query(s, code, in, out);
@@ -498,6 +619,10 @@ void offline_close(struct offline_services *s) {
         AIBinder_decStrong(s->legacy);
     if (s->power)
         AIBinder_decStrong(s->power);
+    if (s->jobs)
+        AIBinder_decStrong(s->jobs);
+    if (s->shortcuts)
+        AIBinder_decStrong(s->shortcuts);
     if (s->thermal)
         AIBinder_decStrong(s->thermal);
     for (size_t i = 0; i < sizeof(s->thermal_listeners) / sizeof(s->thermal_listeners[0]); ++i)

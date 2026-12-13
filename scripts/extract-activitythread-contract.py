@@ -24,6 +24,9 @@ SIGNATURES = {
 # renamed methods, changed signatures or transaction-code drift in the stubs.
 for interface, methods in {
     "android/app/IActivityManager": {
+        "getIntentSenderWithFeature": ("ACTIVITY_SENDER",
+            "(ILjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/String;I"
+            "[Landroid/content/Intent;[Ljava/lang/String;ILandroid/os/Bundle;I)Landroid/content/IIntentSender;"),
         "getMyMemoryState": ("ACTIVITY_MEMORY", "(Landroid/app/ActivityManager$RunningAppProcessInfo;)V"),
         "getRunningAppProcesses": ("ACTIVITY_PROCESSES", "()Ljava/util/List;"),
         "getHistoricalProcessExitReasons": ("ACTIVITY_HISTORY", "(Ljava/lang/String;III)Landroid/content/pm/ParceledListSlice;"),
@@ -106,6 +109,7 @@ for interface, methods in {
         "getLaunchedFromUid": ("CLIENT_UID", "(Landroid/os/IBinder;)I"),
         "getLaunchedFromPackage": ("CLIENT_SOURCE", "(Landroid/os/IBinder;)Ljava/lang/String;"),
         "setTaskDescription": ("CLIENT_DESCRIPTION", "(Landroid/os/IBinder;Landroid/app/ActivityManager$TaskDescription;)V"),
+        "reportActivityFullyDrawn": ("CLIENT_DRAWN", "(Landroid/os/IBinder;Z)V"),
         "reportSizeConfigurations": ("CLIENT_SIZES", "(Landroid/os/IBinder;Landroid/window/SizeConfigurationBuckets;)V"),
     },
     "android/view/IWindowManager": {
@@ -167,6 +171,34 @@ for interface, methods in {
     "android/database/IContentObserver": {
         "onChangeEtc": ("OBSERVER_CHANGE", "(Z[Landroid/net/Uri;II)V"),
     },
+    "android/app/job/IJobScheduler": {
+        "schedule": ("JOB_SCHEDULE", "(Ljava/lang/String;Landroid/app/job/JobInfo;)I"),
+        "enqueue": ("JOB_ENQUEUE", "(Ljava/lang/String;Landroid/app/job/JobInfo;Landroid/app/job/JobWorkItem;)I"),
+        "cancel": ("JOB_CANCEL", "(Ljava/lang/String;I)V"),
+        "cancelAll": ("JOB_CANCEL_ALL", "()V"),
+        "cancelAllInNamespace": ("JOB_CLEAR", "(Ljava/lang/String;)V"),
+        "getAllPendingJobs": ("JOB_ALL", "()Ljava/util/Map;"),
+        "getAllPendingJobsInNamespace": ("JOB_LIST", "(Ljava/lang/String;)Landroid/content/pm/ParceledListSlice;"),
+        "getPendingJob": ("JOB_PENDING", "(Ljava/lang/String;I)Landroid/app/job/JobInfo;"),
+        "getPendingJobReason": ("JOB_REASON", "(Ljava/lang/String;I)I"),
+        "getPendingJobReasons": ("JOB_REASONS", "(Ljava/lang/String;I)[I"),
+        "getPendingJobReasonsHistory": ("JOB_HISTORY", "(Ljava/lang/String;I)Ljava/util/List;"),
+        "canRunUserInitiatedJobs": ("JOB_CAN_RUN", "(Ljava/lang/String;)Z"),
+        "hasRunUserInitiatedJobsPermission": ("JOB_PERMISSION", "(Ljava/lang/String;I)Z"),
+    },
+    "android/content/pm/IShortcutService": {
+        "getShortcuts": ("SHORTCUT_LIST", "(Ljava/lang/String;II)Landroid/content/pm/ParceledListSlice;"),
+        "getMaxShortcutCountPerActivity": ("SHORTCUT_MAX", "(Ljava/lang/String;I)I"),
+        "getRemainingCallCount": ("SHORTCUT_CALLS", "(Ljava/lang/String;I)I"),
+        "reportShortcutUsed": ("SHORTCUT_USED", "(Ljava/lang/String;Ljava/lang/String;I)V"),
+        "isRequestPinItemSupported": ("SHORTCUT_PIN_ENABLED", "(II)Z"),
+        "setDynamicShortcuts": ("SHORTCUT_SET", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z"),
+        "updateShortcuts": ("SHORTCUT_UPDATE", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z"),
+        "addDynamicShortcuts": ("SHORTCUT_ADD", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z"),
+        "removeDynamicShortcuts": ("SHORTCUT_REMOVE", "(Ljava/lang/String;Ljava/util/List;I)V"),
+        "removeLongLivedShortcuts": ("SHORTCUT_REMOVE_LONG", "(Ljava/lang/String;Ljava/util/List;I)V"),
+        "removeAllDynamicShortcuts": ("SHORTCUT_CLEAR", "(Ljava/lang/String;I)V"),
+    },
     "android/os/IThermalService": {
         "getCurrentThermalStatus": ("THERMAL_STATUS", "()I"),
         "getThermalHeadroom": ("THERMAL_HEADROOM", "(I)F"),
@@ -210,6 +242,13 @@ for interface, methods in {
         "alarmComplete": ("ALARM_COMPLETE", "(Landroid/os/IBinder;)V"),
     },
     "android/app/INotificationManager": {
+        "getNotificationChannels": ("NOTIFY_CHANNELS", "(Ljava/lang/String;Ljava/lang/String;I)Landroid/content/pm/ParceledListSlice;"),
+        "getNotificationChannel": ("NOTIFY_CHANNEL", "(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)Landroid/app/NotificationChannel;"),
+        "createNotificationChannels": ("NOTIFY_CREATE", "(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;)V"),
+        "deleteNotificationChannel": ("NOTIFY_DELETE", "(Ljava/lang/String;Ljava/lang/String;)V"),
+        "getNotificationChannelGroupsWithoutChannels": ("NOTIFY_GROUPS_EMPTY", "(Ljava/lang/String;)Landroid/content/pm/ParceledListSlice;"),
+        "getNotificationChannelGroups": ("NOTIFY_GROUPS", "(Ljava/lang/String;)Landroid/content/pm/ParceledListSlice;"),
+        "enqueueNotificationWithTag": ("NOTIFY_POST", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILandroid/app/Notification;I)V"),
         "enqueueTextToast": ("NOTIFY_TEXT", "(Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/CharSequence;IZILandroid/app/ITransientNotificationCallback;)Z"),
         "enqueueToast": ("NOTIFY_CUSTOM", "(Ljava/lang/String;Landroid/os/IBinder;Landroid/app/ITransientNotification;IZI)Z"),
         "cancelNotificationWithTag": ("NOTIFY_DISMISS", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;II)V"),

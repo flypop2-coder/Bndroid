@@ -3,10 +3,49 @@ import re
 
 
 def counter_taps(version):
-    return 8 if version >= 7 else 5 if version >= 3 else 3
+    return 10 if version >= 11 else 8 if version >= 7 else 5 if version >= 3 else 3
+
+
+def panel_proof(text, pid, frames):
+    prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-"
+    app, host = prefix + "counter message=COUNTER_RESET_", prefix + "preview message=PREVIEW_"
+    events = [row for row in text.splitlines()
+              if "tag=bndroid-counter message=COUNTER_RESET_" in row
+              or re.search("tag=bndroid-preview message=PREVIEW_(?:PANEL|UNCOVERED)", row)]
+    if len(events) != 10:
+        return False
+    previous = 0
+    position = text.find("message=COUNTER_PARENT_RESUMED count=6")
+    if position < 0:
+        return False
+    for visit in range(2):
+        prompt, geometry, shown, dismiss, hidden = events[visit*5:visit*5+5]
+        bounds = re.fullmatch(re.escape(host) + r"PANEL type=1000 x=(\d+) y=(\d+) width=(\d+) height=(\d+) focus=1",
+                              geometry)
+        if (prompt != app + "PROMPT count=6" or dismiss != app + "DISMISSED count=6" or not bounds):
+            return False
+        x, y, w, h = map(int, bounds.groups())
+        if min(w, h) <= 0 or abs(x*2+w-720) > 1 or abs(y*2+h-1600) > 1:
+            return False
+        for line, preceding, stage, taps in ((shown, (prompt, geometry), "PANEL", 8 + visit),
+                                             (hidden, (dismiss,), "UNCOVERED", 8 + visit*2)):
+            marker = re.fullmatch(re.escape(host + stage) + r"_FRAME seq=(\d+)", line)
+            if not marker or not previous < int(marker[1]) <= frames:
+                return False
+            previous = int(marker[1])
+            receipt = f"APK_FRAME seq={previous} touches={taps}"
+            if text.splitlines().count(receipt) != 1:
+                return False
+            for item in (*preceding, receipt, line):
+                position = text.find(item + "\n", position + 1)
+                if position < 0:
+                    return False
+    return position < text.find("APK_ACTIVITY_BACK ")
 
 
 def navigation_proof(text, pid, sequence, frames, version=2):
+    if version >= 11 and not panel_proof(text, pid, frames):
+        return False
     lines = text.splitlines()
     base = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag="
     app = base + "bndroid-counter message=COUNTER_"
@@ -27,7 +66,7 @@ def navigation_proof(text, pid, sequence, frames, version=2):
         transitions.append((2, True, 3))
         if nested:
             transitions += [(3, True, 4), (3, False, 5), (4, True, 6), (4, False, 6)]
-        transitions.append((2, False, counter_taps(version) - 1))
+        transitions.append((2, False, 7 if nested else 4))
     expected_tasks = [rejected] * count
     expected_app = []
     rows = [i for i, line in enumerate(lines) if line.startswith("APK_TASK_OPEN ")

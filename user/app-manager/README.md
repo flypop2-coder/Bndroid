@@ -194,6 +194,35 @@ IAlarmListener.doAlarm and releases each in-flight callback on completion
 or timeout. No process wake, PendingIntent, repeating alarm or wall-clock
 change is available. Session exit drops all alarms.
 
+## Foreground-only work
+
+The [offline service adapters](offline.c) also export JobScheduler and
+ShortcutManager through the original service registry. Only the package
+process can call them. The app can list and cancel jobs in named and
+default namespaces. There are no pending jobs or job history. A job
+submission returns RESULT_FAILURE and releases the parcel without
+executing the target or retaining callbacks. An invalid job ID has reason
+-2. Dynamic and pinned shortcut lists are empty. The session cannot
+publish launcher shortcuts or accept a pin request.
+
+## Session configuration
+
+The privileged parser checks the selected locale and effective Android
+time zone against the launch specification. The same Configuration
+supplies the bind and launch transactions. Preview records the first
+Activity's effective values separately. The manager accepts the original
+one-way reportActivityFullyDrawn call from the top token. That app signal
+does not replace the display broker's frame acknowledgment.
+
+## Foreground panels
+
+The [panel host](preview/PanelHost.java) adapts the framework's WindowManager
+interface to the foreground software display. Activity and application
+context popups share one owner list. Additional ViewRootImpl trees have
+their own bounds, focus, dirty rectangles and drawing callbacks. No remote
+window session, graphics allocator or application input-channel grant is
+needed for this subset. See [application panels](../../docs/milestones/androidbox/APK_PREVIEW.md#application-panels).
+
 ## Session clipboard
 
 The [clipboard endpoint](clipboard.c) is registered by the manager. Only
@@ -207,6 +236,20 @@ spans. The manager timestamps accepted writes, marks classification as
 unavailable and keeps only the typed clip. It sends change notifications
 to at most eight distinct Binder listeners. Clear and process teardown
 release the value. No host clipboard or shared device file is involved.
+
+## Session notification channels
+
+The [channel adapter](channels.c) retains up to 16 ungrouped channel records
+and 48 KiB of flat Parcel data. The [Rust decoder](../../crates/bndr-sm/src/android_channels.rs)
+validates a complete inline list before any update becomes visible. It checks
+the Android 16 channel class, text, sound, audio attributes, single-channel
+boundaries and list terminator. The adapter clears the bypass-DND field and
+rejects remote list retrieval, objects, conversation metadata, nested bundles
+and vibration effects. Reusing an ID replaces its in-session record. There
+are no persistent user settings or deleted-channel history. Queries and
+deletion are package-local for user 0. Posted notifications are discarded
+with no visible or audible side effects. The session issues no PendingIntent
+sender. Channel records are released with the package.
 
 ## Foreground text toasts
 

@@ -26,6 +26,9 @@ def gaps(text):
     for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=4 priority=[67] tag=AndroidRuntime "
                            r"message=FATAL EXCEPTION: .*? PID: \d+ ([a-zA-Z0-9_.$]+)", text, re.MULTILINE):
         result.add(f"Java {name}")
+    for name in re.findall(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-preview "
+                           r"message=PREVIEW_EXCEPTION \S+ ([a-zA-Z0-9_.$]+)", text, re.MULTILINE):
+        result.add(f"Java {name}")
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=\d+ tag=GooglePlayServicesUtil "
                  r"message=[A-Za-z0-9_.]+ requires the Google Play Store, but it is missing\.", text, re.MULTILINE):
         result.add("Play Store missing")
@@ -73,6 +76,11 @@ def inspect(folder):
             if summary.get("apk_signers_verified") is not True or not catalog_proof(text, package):
                 raise ValueError("missing or inconsistent signer or package policy evidence")
             checks.append("signers")
+            if "timezone" in package or "locale" in package:
+                if any(package.get(key) != root.get("boot_properties", {}).get("persist.sys." + key)
+                       for key in ("timezone", "locale")):
+                    raise ValueError("different boot time zone or locale")
+                checks.append("region")
             if package.get("configuration_splits"):
                 checks.append(f"splits={package['split_count']}")
         elif summary.get("apk_signers_verified"):
@@ -145,10 +153,21 @@ def inspect(folder):
         observers = nested and int(package["version"]) >= 8
         alarms = observers and int(package["version"]) >= 9
         power = alarms and int(package["version"]) >= 10
+        panel = power and int(package["version"]) >= 11
+        if (panel and int(package["version"]) >= 13) != (summary.get("counter_channels_verified") is True):
+            raise ValueError("inconsistent notification channel receipt")
+        if panel and int(package["version"]) >= 13:
+            checks.extend(["channels", "post-blocked"])
+        if (panel and int(package["version"]) >= 12) != (summary.get("counter_background_verified") is True):
+            raise ValueError("inconsistent background policy receipt")
+        if panel != (summary.get("counter_panel_verified") is True):
+            raise ValueError("inconsistent panel receipt")
         if power != (summary.get("counter_power_verified") is True):
             raise ValueError("inconsistent power receipt")
         if power:
             checks.extend(["power", "thermal", "process"])
+            if int(package["version"]) >= 12:
+                checks.extend(["jobs-declined", "shortcuts-off"])
         if alarms != (summary.get("counter_alarm_verified") is True):
             raise ValueError("inconsistent alarm receipt")
         if alarms:
@@ -173,6 +192,8 @@ def inspect(folder):
         toast = clipboard and int(package["version"]) >= 4
         if toast != (summary.get("notes_toast_verified") is True):
             raise ValueError("inconsistent toast receipt")
+        if bool(package.get("clock_demo")) != (summary.get("clock_navigation_verified") is True):
+            raise ValueError("inconsistent Clock receipt")
         if mode == "capture":
             shots = summary["screenshots"]
             required = {"activity.png"}
@@ -203,6 +224,11 @@ def inspect(folder):
                             raise ValueError("missing nested Activity result capture")
                         checks.append("stack")
                         required.update(("steps.png", "chosen.png", "kept.png"))
+                        if panel:
+                            if shots.get("confirm.png") in {shots.get("updated.png"), shots.get("retained.png")}:
+                                raise ValueError("missing Counter reset confirmation")
+                            required.update(("confirm.png", "retained.png"))
+                            checks.append("panel")
             if package.get("notes_demo"):
                 if "keyboard" not in checks or name != "org.bndroid.notes":
                     raise ValueError("missing notebook input proof")
@@ -229,6 +255,15 @@ def inspect(folder):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if package.get("clock_demo"):
+                from android_clock import SCREENS, clock_proof
+                from linux_runtime_evidence import parse_marker
+                closed, app = parse_marker(text, "APK_SCREEN_CLOSED"), parse_marker(text, "APK_PROCESS_END")
+                if (not app or not closed or not clock_proof(package, text, app["pid"], closed)
+                        or len({shots.get(tab + ".png") for tab in SCREENS if tab != "zero"}) != len(SCREENS) - 1):
+                    raise ValueError("missing Clock tab evidence")
+                required.update(tab + ".png" for tab in SCREENS)
+                checks.extend(["tabs", "stopwatch"])
             if package.get("paint_demo"):
                 from android_paint import COMPONENT, EXPECTED
                 if ("stroke" not in checks or digest != EXPECTED or entry != COMPONENT
@@ -257,6 +292,7 @@ def inspect(folder):
                 abi="arm64-v8a" if package["native"] == "true" else "DEX", mode=mode,
                 framework_sha256=contract, build=root["source"]["source"]["build_fingerprint"],
                 acceleration=summary.get("acceleration"), status=status, checks=checks,
+                timezone=package.get("timezone"), locale=package.get("locale"),
                 disk_unchanged=summary.get("disk_unchanged") is True,
                 linux_calls=int(runtime["linux_calls"]) if "linux_calls" in runtime else None,
                 elapsed_seconds=summary.get("elapsed_seconds"), gaps=gaps(text))

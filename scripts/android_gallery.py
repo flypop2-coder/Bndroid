@@ -12,12 +12,18 @@ SCENES = {
                 (("activity", "打开主页"), ("increment", "加一"), ("details", "查看详情"),
                  ("returned", "取消并返回"), ("updated", "加一并返回"), ("reset", "清零"))),
 }
-FEATURED = {"paint": "stroke", "notes": "latest", "counter": "updated"}
+CLOCK = ("原版时钟", "Android 16 SDK", "查看本地时间，开始、暂停和重置秒表，再切换定时器",
+         (("activity", "本地时间"), ("stopwatch", "秒表"), ("running", "开始计时"), ("elapsed", "持续走时"),
+          ("paused", "暂停"), ("zero", "重置"), ("timer", "定时器"), ("clock", "回到时钟")))
+FEATURED = {"paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
 
 
 def gallery(captures):
     cards = []
-    for name, (title, tech, subtitle, scenes) in SCENES.items():
+    cases = dict(SCENES)
+    if "clock" in captures:
+        cases["clock"] = CLOCK
+    for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
         if name == "notes" and "clipboard" in row["checks"]:
             subtitle = "复制、剪切、粘贴，撤销和重做，再读回两版笔记"
@@ -29,6 +35,8 @@ def gallery(captures):
             subtitle = "从详情页选择增量，取消第二次选择，再把计数传回主页"
             scenes = scenes[:4] + (("steps", "选择增量"), ("chosen", "选中加 5"), ("kept", "取消后保留"),
                                    ("updated", "加 5 并返回"), ("reset", "清零"))
+            if "panel" in row["checks"]:
+                scenes = scenes[:-1] + (("confirm", "清零确认"), ("retained", "返回保留计数"), ("reset", "确认清零"))
         if set(hashes) != {key + ".png" for key, _ in scenes}:
             raise ValueError(f"{title} 截图集合不完整")
         run = escape(row["run"], quote=True)
@@ -53,6 +61,7 @@ def gallery(captures):
           <fieldset><legend>{title}的操作步骤</legend>{''.join(steps)}</fieldset>
           <footer>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
         </article>""")
+    columns = 4 if len(cards) == 4 else 3
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -67,7 +76,7 @@ nav a{margin-left:18px}a{color:#086956;text-underline-offset:4px}a:hover{color:#
 h1,h2,p{margin:0}.head{margin:28px 0 8px}h1{font-size:clamp(26px,4vw,38px);line-height:1.2}
 h2{font-size:25px;margin:4px 0}small,footer,figcaption{font:12px/1.5 ui-monospace,monospace;color:#48635f}
 .status{color:#065844;font-weight:650;background:#d4eee3;padding:6px 14px;border-radius:30px}
-p{color:#43605c;font-size:14px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+p{color:#43605c;font-size:14px}.cards{display:grid;grid-template-columns:repeat(""" + str(columns) + """,minmax(0,1fr));
 gap:16px;margin:24px 0}article{display:flex;flex-direction:column;background:white;padding:22px;
 border:1px solid #d5e2df;border-radius:20px}header{min-height:112px}fieldset{display:flex;position:relative;
 flex-wrap:wrap;align-content:flex-start;gap:7px;border:0;padding:0;margin:0;min-inline-size:0}
@@ -83,8 +92,8 @@ figcaption{margin:14px 0 0}footer{margin-top:auto;padding-top:20px}footer a{colo
 @media(max-width:680px){main{margin:18px auto;width:92%}.cards{grid-template-columns:1fr}header{min-height:0;margin-bottom:20px}}
 </style></head>
 <body><main><nav><b>Bndroid</b><div><a href="report.md">兼容性报告</a><a href="report.json">JSON</a></div></nav>
-<div class="head"><h1>Android 应用运行记录</h1><span class="status">✓ 3 / 3 通过</span></div>
-<p>来自三个独立的临时磁盘会话。选择步骤切换来宾截图，点击图片查看原图。</p>
+<div class="head"><h1>Android 应用运行记录</h1><span class="status">✓ """ + str(len(cards)) + """ 项通过</span></div>
+<p>每个应用都在独立的临时磁盘里运行。选择步骤切换截图，点击图片查看原图。</p>
 <section class="cards">""" + "".join(cards) + """</section>
 <p>这些结果只覆盖上面的应用和操作。运行记录可能含有本地路径和应用日志，请保留在本机。</p>
 </main></body></html>

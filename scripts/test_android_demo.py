@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import android_demo as demo
-from android_gallery import SCENES, gallery
+from android_gallery import CLOCK, SCENES, gallery
 
 
 class DemoTests(unittest.TestCase):
@@ -44,7 +44,8 @@ class DemoTests(unittest.TestCase):
             demo.local_path("one.apk other.apk")
         self.assertEqual(demo.command("notes", False)[1:], ["--window", "--notes"])
         self.assertEqual(demo.command("counter", True)[1:], ["--capture", "--native"])
-        self.assertEqual(demo.command("paint", True)[-1], "--capture")
+        self.assertEqual(demo.command("paint", True)[-3:], ["--app", "paint", "--capture"])
+        self.assertEqual(demo.command("clock", False)[-3:], ["--app", "clock", "--window"])
 
     def test_suite_continues_after_failure_without_publishing_a_pass(self):
         with patch.object(demo, "RUNS", self.root), patch.object(demo, "environment", return_value={}), \
@@ -100,6 +101,21 @@ class DemoTests(unittest.TestCase):
             updated = gallery({key: (row, shots) for key, row, shots in records})
             self.assertEqual(updated.count("<img "), 23)
             self.assertIn("加 5 并返回", updated)
+            records[2][1]["checks"].append("panel")
+            records[2][2].update({key + ".png": "f" * 64 for key in ("confirm", "retained")})
+            panel = gallery({key: (row, shots) for key, row, shots in records})
+            self.assertEqual(panel.count("<img "), 25)
+            self.assertIn("确认清零", panel)
+            records[2][1]["build"] = "build"
+            clock = self.root / "check.clock"
+            clock.mkdir()
+            row = dict(records[0][1], run=clock.name, package=demo.ALL_DEMOS["clock"][1], checks=["tabs", "stopwatch"])
+            hashes = {key + ".png": "e" * 64 for key, _ in CLOCK[-1]}
+            with patch.object(demo, "validate_capture", side_effect=[*records, ("clock", row, hashes)]):
+                four = demo.report([*folders, clock]).read_text()
+            self.assertEqual(four.count("<img "), 33)
+            self.assertIn("../check.clock/elapsed.png", four)
+            self.assertIn("持续走时", four)
             records[0][2].pop("stroke.png")
             with self.assertRaisesRegex(ValueError, "截图"):
                 gallery({key: (row, shots) for key, row, shots in records})

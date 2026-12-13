@@ -19,6 +19,8 @@ static LIVE_TABLES: AtomicU64 = AtomicU64::new(0);
 static DISCARDED_PAGES: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "art-runtime")]
 static DEMAND_ZERO_PAGES: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "art-runtime")]
+static DEMAND_FILE_PAGES: AtomicU64 = AtomicU64::new(0);
 
 pub struct LinuxMemorySnapshot {
     pub pages: u64,
@@ -29,6 +31,8 @@ pub struct LinuxMemorySnapshot {
     pub discarded_pages: u64,
     #[cfg(feature = "art-runtime")]
     pub demand_zero_pages: u64,
+    #[cfg(feature = "art-runtime")]
+    pub demand_file_pages: u64,
 }
 pub fn linux_memory_snapshot() -> LinuxMemorySnapshot {
     let (pages, peak_pages, reclaimed_pages) = linux_pages::snapshot();
@@ -41,6 +45,8 @@ pub fn linux_memory_snapshot() -> LinuxMemorySnapshot {
         discarded_pages: DISCARDED_PAGES.load(Ordering::Acquire),
         #[cfg(feature = "art-runtime")]
         demand_zero_pages: DEMAND_ZERO_PAGES.load(Ordering::Acquire),
+        #[cfg(feature = "art-runtime")]
+        demand_file_pages: DEMAND_FILE_PAGES.load(Ordering::Acquire),
     }
 }
 
@@ -234,14 +240,11 @@ impl LinuxMappings {
         if self.resident(address).is_some() {
             return Ok(false);
         }
-        let Some(region) = self.layout.regions.iter().find(|r| {
-            r.start <= address as u64
-                && (address as u64) < r.end
-                && r.file.is_some_and(|f| f.memory)
-        }) else {
+        let Some(region) = self.layout.region_at(address as u64) else {
             return Ok(false);
         };
-        if address as u64 >= region.file_page_end
+        if !region.file.is_some_and(|f| f.memory)
+            || address as u64 >= region.file_page_end
             || region.protection == Protection::None
             || write && region.protection != Protection::ReadWrite
             || execute && region.protection != Protection::ReadExecute
@@ -298,7 +301,7 @@ impl LinuxMappings {
 
     #[cfg(feature = "art-runtime")]
     #[inline(never)]
-    fn demand_zero(
+    fn demand_private(
         &mut self,
         asid: u8,
         address: usize,
@@ -308,17 +311,12 @@ impl LinuxMappings {
         if self.resident(address).is_some() {
             return Ok(false);
         }
-        let Some(region) = self
-            .layout
-            .regions
-            .iter()
-            .find(|r| r.start <= address as u64 && (address as u64) < r.end)
-        else {
+        let Some(region) = self.layout.region_at(address as u64) else {
             return Ok(false);
         };
         let protection = region.protection;
-        if region.file_backed
-            || region.shared
+        let bytes = region.file_fault_bytes(address as u64);
+        if ((region.file_backed || region.shared) && bytes.is_none())
             || protection == Protection::None
             || write && protection != Protection::ReadWrite
             || execute && protection != Protection::ReadExecute
@@ -328,8 +326,8 @@ impl LinuxMappings {
         if self.pages.len() >= MAX_PAGES {
             return Err(ENOMEM);
         }
-        // Only discarded resident pages can reach this path; their tables
-        // remain owned. Never create hierarchy in a privileged arena.
+        // The original mapping owns all required tables even when its
+        // anonymous pages were discarded or file pages have not been read.
         let Some(leaf) = self.leaf(address) else {
             return Ok(false);
         };
@@ -337,7 +335,18 @@ impl LinuxMappings {
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         assert_eq!(unsafe { ptr::read_volatile(leaf) }, 0);
         let frame = Frame::private(linux_pages::Page::allocate()?);
-        if execute {
+        if let Some(source) = bytes {
+            // The boot archive lives outside the frame allocator. Copy only
+            // the bytes that belong to this file into a fresh zeroed page.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    source.as_ptr(),
+                    frame.start_address() as *mut u8,
+                    source.len(),
+                );
+            }
+        }
+        if protection == Protection::ReadExecute {
             crate::userboot::synchronize_instruction_cache(frame.start_address(), PAGE_SIZE);
         }
         let page = Page {
@@ -352,7 +361,11 @@ impl LinuxMappings {
         let index = self.pages.partition_point(|other| other.address < address);
         self.pages.insert(index, page);
         drop(guard);
-        DEMAND_ZERO_PAGES.fetch_add(1, Ordering::Relaxed);
+        if bytes.is_some() {
+            DEMAND_FILE_PAGES.fetch_add(1, Ordering::Relaxed);
+        } else {
+            DEMAND_ZERO_PAGES.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(true)
     }
     #[cfg(feature = "art-runtime")]
@@ -535,7 +548,14 @@ impl LinuxMappings {
             if count > MAX_PAGES {
                 return Err(ENOMEM);
             }
-            pending.pages.try_reserve_exact(count).map_err(|_| ENOMEM)?;
+            if !(change.replace
+                && change
+                    .layout
+                    .region_at(change.start)
+                    .is_some_and(|r| r.deferred.is_some()))
+            {
+                pending.pages.try_reserve_exact(count).map_err(|_| ENOMEM)?;
+            }
             pending
                 .tables
                 .try_reserve_exact(MAX_TABLES)
@@ -546,6 +566,29 @@ impl LinuxMappings {
                     continue;
                 }
                 if !change.replace && self.resident(address).is_some() {
+                    continue;
+                }
+                for (level, key) in [(2, address >> 30), (3, address >> 21)] {
+                    if self
+                        .tables
+                        .iter()
+                        .chain(pending.tables.iter())
+                        .any(|table| table.level == level && table.key == key)
+                    {
+                        continue;
+                    }
+                    if self.tables.len() + pending.tables.len() >= MAX_TABLES {
+                        return Err(ENOMEM);
+                    }
+                    let frame = memory::allocate_frame().map_err(|_| ENOMEM)?;
+                    unsafe {
+                        zero_table(&frame);
+                    }
+                    pending.tables.push(Table { level, key, frame });
+                }
+                // Reserve page tables at map time. Faults can only fill a
+                // validated leaf. Preserve any private edits on mprotect.
+                if region.deferred.is_some() {
                     continue;
                 }
                 #[cfg(feature = "art-runtime")]
@@ -623,24 +666,6 @@ impl LinuxMappings {
                     frame,
                     protection: change.protection.unwrap(),
                 });
-                for (level, key) in [(2, address >> 30), (3, address >> 21)] {
-                    if self
-                        .tables
-                        .iter()
-                        .chain(pending.tables.iter())
-                        .any(|table| table.level == level && table.key == key)
-                    {
-                        continue;
-                    }
-                    if self.tables.len() + pending.tables.len() >= MAX_TABLES {
-                        return Err(ENOMEM);
-                    }
-                    let frame = memory::allocate_frame().map_err(|_| ENOMEM)?;
-                    unsafe {
-                        zero_table(&frame);
-                    }
-                    pending.tables.push(Table { level, key, frame });
-                }
             }
         }
         // Reserve every metadata mutation before publishing any descriptor.
@@ -779,13 +804,11 @@ impl LinuxMappings {
         #[cfg(feature = "art-runtime")]
         let protection = protection.or_else(|| {
             self.layout
-                .regions
-                .iter()
-                .find(|r| {
-                    ((!r.file_backed && !r.shared)
-                        || (r.file.is_some_and(|f| f.memory) && (address as u64) < r.file_page_end))
-                        && r.start <= address as u64
-                        && (address as u64) < r.end
+                .region_at(address as u64)
+                .filter(|r| {
+                    (!r.file_backed && !r.shared)
+                        || ((r.deferred.is_some() || r.file.is_some_and(|f| f.memory))
+                            && (address as u64) < r.file_page_end)
                 })
                 .map(|r| r.protection)
         });
@@ -1036,7 +1059,7 @@ impl UserAddressSpace {
             return true;
         }
         self.linux
-            .demand_zero(
+            .demand_private(
                 self.asid(),
                 page,
                 class != 0x20 && esr & (1 << 6) != 0,
@@ -1320,6 +1343,12 @@ impl UserAddressSpace {
                 may_execute: true,
             }),
         )?;
+        #[cfg(feature = "apk-runtime")]
+        let change = {
+            let mut plan = change;
+            plan.defer_file(bytes, args[3]);
+            plan
+        };
         let start = change.start;
         let count = length.min(available) as usize;
         self.linux.apply(

@@ -7,6 +7,11 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.pm.PackageManager;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup.LayoutParams;
+import android.view.WindowManager;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import java.io.DataInputStream;
@@ -36,7 +41,7 @@ public final class MainActivity extends Activity {
             });
         }
         findViewById(R.id.increment).setOnClickListener(v -> show(CounterMath.next(count)));
-        findViewById(R.id.reset).setOnClickListener(v -> show(0));
+        findViewById(R.id.reset).setOnClickListener(this::reset);
         findViewById(R.id.details).setOnClickListener(v -> openDetails());
         show(count);
         ContentCheck.start(this);
@@ -137,6 +142,34 @@ public final class MainActivity extends Activity {
         } catch (IOException error) {
             throw new IllegalStateException("Could not read count", error);
         }
+    }
+
+    private void reset(View anchor) {
+        if (count <= 1) {
+            show(0);
+            return;
+        }
+        View content = getLayoutInflater().inflate(R.layout.reset, null, false);
+        PopupWindow panel = new PopupWindow(content, Math.min(anchor.getWidth(),
+                Math.round(280 * getResources().getDisplayMetrics().density)), LayoutParams.WRAP_CONTENT, true);
+        TextView prompt = content.findViewById(R.id.prompt);
+        prompt.setText(getString(R.string.reset_prompt, count));
+        content.findViewById(R.id.keep_count).setOnClickListener(v -> panel.dismiss());
+        content.findViewById(R.id.confirm_reset).setOnClickListener(v -> {
+            if (!content.isAttachedToWindow() || !content.hasWindowFocus() || !panel.isShowing())
+                throw new IllegalStateException("Reset requires the foreground confirmation");
+            panel.dismiss();
+            show(0);
+        });
+        panel.setOnDismissListener(() -> Log.i("bndroid-counter", "COUNTER_RESET_DISMISSED count=" + count));
+        panel.setOutsideTouchable(true);
+        panel.showAtLocation(anchor, Gravity.CENTER, 0, 0);
+        View window = content.getRootView();
+        WindowManager.LayoutParams attributes = (WindowManager.LayoutParams)window.getLayoutParams();
+        attributes.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        attributes.dimAmount = 0.5f;
+        getWindowManager().updateViewLayout(window, attributes);
+        Log.i("bndroid-counter", "COUNTER_RESET_PROMPT count=" + count);
     }
 
     private void show(int value) {

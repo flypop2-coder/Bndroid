@@ -275,7 +275,7 @@ def install_digest(base_digest, records):
     return hashlib.sha256(manifest.encode("ascii")).hexdigest()
 
 
-def include_apk(inputs, work, contract):
+def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
     sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
                or Path.home() / "Library/Android/sdk")
     tools = sdk / "build-tools/36.1.0"
@@ -297,7 +297,7 @@ def include_apk(inputs, work, contract):
     if members:
         info.update(split_count=len(members), install_sha256=install)
     info["signer_sha256"] = ",".join(sorted(certificates))
-    info.update(sha256=checksum, native=str(bool(libraries)).lower(),
+    info.update(sha256=checksum, native=str(bool(libraries)).lower(), timezone=timezone, locale=locale,
                 bind=contract["transactions"]["APPLICATION_BIND"])
     if os.environ.get("BNDROID_APK_ACTIVITY") == "1":
         info.update(activity=True, transaction=contract["transactions"]["APPLICATION_TRANSACTION"])
@@ -306,9 +306,14 @@ def include_apk(inputs, work, contract):
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
             info.update(screen=screen[2:], input_devices=True, window_metrics=True)
+    if os.environ.get("BNDROID_APK_SDK_CLOCK") == "1":
+        from android_clock import eligible
+        if not local or members or not eligible(info):
+            raise ValueError("Automatic tab navigation requires the frozen SDK Clock Activity")
+        info["clock_demo"] = True
     if os.environ.get("BNDROID_APK_SDK_PAINT") == "1":
         from android_paint import COMPONENT, EXPECTED
-        if (not local or info.get("screen") != "capture" or info["launcher"] != COMPONENT
+        if (not local or members or info.get("screen") != "capture" or info["launcher"] != COMPONENT
                 or info["sha256"] != EXPECTED or not info.get("explicit_main")):
             raise ValueError("Automatic tablet stroke requires the frozen SDK Paint Activity")
         info["paint_demo"] = True

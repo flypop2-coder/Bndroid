@@ -36,6 +36,7 @@ import java.util.Properties;
  */
 public final class PackageStage {
     private static final String TAG = "bndroid-package";
+    private static Locale sessionLocale;
     static final String CONTROL = "org.bndroid.core.IApplicationControl";
 
     private static void require(boolean condition, String problem) {
@@ -193,7 +194,7 @@ public final class PackageStage {
     static Configuration configuration() {
         Configuration c = new Configuration();
         c.setToDefaults();
-        c.setLocale(Locale.US);
+        c.setLocale(sessionLocale);
         c.densityDpi = 320;
         c.screenWidthDp = 360;
         c.screenHeightDp = 800;
@@ -339,6 +340,11 @@ public final class PackageStage {
             try (FileInputStream input = new FileInputStream("/system/etc/bndroid-package.properties")) {
                 spec.load(input);
             }
+            sessionLocale = Locale.forLanguageTag(spec.getProperty("locale"));
+            require(sessionLocale.equals(Locale.US) || sessionLocale.equals(Locale.SIMPLIFIED_CHINESE),
+                    "Unsupported session locale");
+            String zone = java.util.TimeZone.getDefault().getID();
+            require(zone.equals(spec.getProperty("timezone")), "Android time zone mismatch " + zone);
             File apk = new File("/data/app/" + spec.getProperty("package") + "/base.apk");
             require(sha256(apk).equals(spec.getProperty("sha256")), "APK digest mismatch");
             Log.i(TAG, "Parsing " + apk);
@@ -365,6 +371,7 @@ public final class PackageStage {
                     + " signers=" + catalog.signers + " features=" + catalog.features.size()
                     + " network_state=" + (catalog.networkState ? 1 : 0)
                     + " wake_lock=" + (catalog.wakeLock ? 1 : 0)
+                    + " timezone=" + zone + " locale=" + sessionLocale.toLanguageTag()
                     + (spec.containsKey("split_count") ? " splits=" + pkg.splitNames.length
                             + " install=" + spec.getProperty("install_sha256") : ""));
         } catch (Exception | Error failure) {

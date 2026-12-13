@@ -1,9 +1,32 @@
+import os
+from pathlib import Path
+import struct
 import unittest
+from unittest.mock import patch
 
-from android_properties import BOOT_PROPERTIES, encode_properties, runtime_properties
+from android_properties import BOOT_PROPERTIES, encode_properties, runtime_properties, session_locale, session_timezone
 
 
 class PropertyEncodingTests(unittest.TestCase):
+    def test_session_selects_only_guest_time_zones_and_supported_locales(self):
+        zones = b"UTC".ljust(52, b"\0") + b"Asia/Shanghai".ljust(52, b"\0")
+        data = b"tzdata2025b\0" + struct.pack(">III", 24, 128, 128) + zones
+        with patch.object(Path, "resolve", return_value=Path("/etc/zoneinfo/Asia/Shanghai")):
+            self.assertEqual(session_timezone(data), "Asia/Shanghai")
+            self.assertEqual(session_timezone(data, "UTC"), "UTC")
+        with patch.object(Path, "resolve", side_effect=OSError):
+            self.assertEqual(session_timezone(data), "UTC")
+        for zone in ("Nowhere", "../UTC", "UTC\n", "Asia/Fake"):
+            with self.assertRaises(ValueError):
+                session_timezone(data, zone)
+        with self.assertRaises(ValueError):
+            session_timezone(data[:-1])
+        with patch.dict(os.environ, BNDROID_ANDROID_LOCALE="zh-CN"):
+            self.assertEqual(session_locale(), "zh-CN")
+        with patch.dict(os.environ, BNDROID_ANDROID_LOCALE="xx-X"):
+            with self.assertRaises(ValueError):
+                session_locale()
+
     def test_mutable_keys_require_explicit_native_publication_and_start_empty(self):
         values = {**BOOT_PROPERTIES, "ro.property_service.version": "2", "servicemanager.ready": ""}
         with self.assertRaises(ValueError):

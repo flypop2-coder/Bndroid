@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "package.h"
+#include "parcel.h"
 #include "offline.h"
 #include "clipboard.h"
 #include "notification.h"
@@ -222,6 +223,18 @@ static binder_status_t attach(AIBinder *binder, transaction_code_t code, const A
         if (!app_caller(m, false))
             return platform_status(out, EX_SECURITY);
         return receivers_update(&m->receivers, &m->pkg, m->application, code, in, out);
+    }
+    if (code == ACTIVITY_SENDER && m->pkg.name) {
+        struct name owner;
+        int32_t type;
+        if (!app_caller(m, false) || AParcel_readInt32(in, &type) != STATUS_OK || type < 1 || type > 5 ||
+            !read_name(in, &owner, false) || strcmp(owner.data, m->pkg.name))
+            return platform_status(out, EX_SECURITY);
+        // No PendingIntent delivery authority. Discard the whole request
+        // including embedded intents, FDs and callbacks. Return no sender.
+        printf("APK_SENDER_UNAVAILABLE type=%d\n", type);
+        binder_status_t status = platform_status(out, EX_NONE);
+        return status == STATUS_OK ? AParcel_writeStrongBinder(out, NULL) : status;
     }
     if (code == ACTIVITY_PUBLISH_PROVIDERS && m->pkg.name) {
         if (!app_caller(m, false))
@@ -457,6 +470,11 @@ static bool start_offline_services(struct manager *m) {
         m->api.add(m->clipboard.service, "clipboard") != EX_NONE)
         return false;
     struct offline_services *s = &m->offline;
+    s->jobs = endpoint(m, "android.app.job.IJobScheduler", offline_transaction);
+    s->shortcuts = endpoint(m, "android.content.pm.IShortcutService", offline_transaction);
+    if (!s->jobs || !s->shortcuts || m->api.add(s->jobs, "jobscheduler") != EX_NONE ||
+        m->api.add(s->shortcuts, "shortcut") != EX_NONE)
+        return false;
     // SystemServiceRegistry constructs PowerManager only after resolving both services.
     s->thermal = endpoint(m, "android.os.IThermalService", offline_transaction);
     s->thermal_type = AIBinder_Class_define("android.os.IThermalStatusListener", create, destroy, unused);
@@ -694,7 +712,8 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
                                           AParcel *out) {
     struct manager *m = AIBinder_getUserData(binder);
     bool oneway = code == CLIENT_SIZES || code == CLIENT_RESUMED || code == CLIENT_IDLE ||
-                  code == CLIENT_BACK || code == CLIENT_STOPPED || code == CLIENT_DESTROYED;
+                  code == CLIENT_BACK || code == CLIENT_STOPPED || code == CLIENT_DESTROYED ||
+                  code == CLIENT_DRAWN;
     if (!app_caller(m, oneway)) {
         fprintf(stderr, "APK_CLIENT_DENIED code=%u reason=identity uid=%u pid=%u sid=%d\n", code,
                 AIBinder_getCallingUid(), AIBinder_getCallingPid(), m->api.calling_sid() != NULL);
@@ -762,6 +781,14 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
             return task_report(m, v->child_on_top ? TASK_CHILD_RESUMED : TASK_PARENT_RESUMED, out);
         m->resumed = true;
         printf("APK_ACTIVITY_RESUMED launcher=%s seq=%" PRIu64 "\n", m->pkg.launcher, m->sequence);
+        return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
+    }
+    case CLIENT_DRAWN: {
+        bool restored;
+        TRY(AParcel_readBool(in, &restored));
+        if (!m->pkg.screen || !END(in))
+            return STATUS_BAD_VALUE;
+        printf("APK_ACTIVITY_DRAWN seq=%" PRIu64 " restored=%d\n", m->sequence, restored);
         return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
     }
     case CLIENT_IDLE:

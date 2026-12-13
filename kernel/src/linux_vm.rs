@@ -55,6 +55,25 @@ pub struct FileBacking {
     /// Device receive buffers cannot be made executable by mprotect.
     pub may_execute: bool,
 }
+/// Immutable bytes held by an Android rootfs mapping. Compare identity,
+/// never scan an entire font collection while merging split VMAs.
+#[derive(Clone, Copy, Eq)]
+pub struct DeferredFile(&'static [u8]);
+
+impl core::fmt::Debug for DeferredFile {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("DeferredFile")
+            .field("len", &self.0.len())
+            .finish()
+    }
+}
+
+impl PartialEq for DeferredFile {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self.0, other.0)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Region {
     pub start: u64,
@@ -63,6 +82,7 @@ pub struct Region {
     pub file_backed: bool,
     pub file: Option<FileBacking>,
     pub file_origin: u64,
+    pub deferred: Option<DeferredFile>,
     pub shared: bool,
     pub file_page_end: u64,
     pub wipe_on_fork: bool,
@@ -83,6 +103,63 @@ pub struct Change {
     pub protection: Option<Protection>,
     pub replace: bool,
     pub layout: Layout,
+}
+
+impl Change {
+    /// Only defer large, initially read-only mappings of immutable bytes.
+    /// The verifier's MAP_POPULATE windows must still be populated eagerly.
+    pub fn defer_file(&mut self, bytes: &'static [u8], flags: u64) -> bool {
+        if !self.replace
+            || self.protection != Some(Protection::Read)
+            || self.end - self.start < 1024 * 1024
+            || flags & 0x8000 != 0
+        {
+            return false;
+        }
+        let Some(region) =
+            self.layout.regions.iter_mut().find(|r| {
+                r.start == self.start && r.end == self.end && r.file_origin == self.start
+            })
+        else {
+            return false;
+        };
+        let Some(file) = region.file else {
+            return false;
+        };
+        if file.memory
+            || file.may_write
+            || file.available == 0
+            || file.offset.checked_add(file.available) != Some(bytes.len() as u64)
+        {
+            return false;
+        }
+        region.deferred = Some(DeferredFile(bytes));
+        true
+    }
+}
+
+impl Region {
+    /// A partial final page is zero-filled by the frame allocator. A whole
+    /// page beyond EOF must remain absent, even after a protection change.
+    pub fn file_fault_bytes(&self, address: u64) -> Option<&'static [u8]> {
+        if !address.is_multiple_of(PAGE)
+            || address < self.start
+            || address >= self.end
+            || address >= self.file_page_end
+        {
+            return None;
+        }
+        let data = self.deferred?.0;
+        let offset = self
+            .file?
+            .offset
+            .checked_add(address.checked_sub(self.file_origin)?)?;
+        let start = usize::try_from(offset).ok()?;
+        if start >= data.len() {
+            return None;
+        }
+        Some(&data[start..data.len().min(start + PAGE as usize)])
+    }
 }
 
 pub fn rounded_length(length: u64) -> Result<u64, i64> {
@@ -159,7 +236,7 @@ impl Layout {
         const NOREPLACE: u64 = 0x100000;
         const HINTS: u64 = 0x4000 | 0x20000; // NORESERVE, STACK
         const POPULATE: u64 = 0x8000;
-        // Immutable file pages are already populated by apply(). Android's
+        // Keep explicit prefaults eager even for sparse files. Android's
         // APK verifier requests this hint on each read-only digest window.
         let hints = if file_bytes.is_some_and(|f| !f.memory) {
             HINTS | POPULATE
@@ -413,6 +490,7 @@ impl Layout {
                 file_backed: file_bytes.is_some(),
                 file: file_bytes,
                 file_origin: if file_bytes.is_some() { start } else { 0 },
+                deferred: None,
                 shared,
                 file_page_end: match file_bytes.map(|file| file.available) {
                     Some(0) => start,
@@ -431,6 +509,7 @@ impl Layout {
                 && regions[index - 1].file_backed == regions[index].file_backed
                 && regions[index - 1].file == regions[index].file
                 && regions[index - 1].file_origin == regions[index].file_origin
+                && regions[index - 1].deferred == regions[index].deferred
                 && regions[index - 1].shared == regions[index].shared
                 && regions[index - 1].file_page_end == regions[index].file_page_end
                 && regions[index - 1].wipe_on_fork == regions[index].wipe_on_fork
@@ -888,6 +967,80 @@ mod tests {
         );
     }
     #[test]
+    fn sparse_file_preserves_offsets_across_split_and_replacement() {
+        static BYTES: [u8; 8201] = {
+            let mut bytes = [0; 8201];
+            bytes[4096] = 42;
+            bytes[8192] = 77;
+            bytes
+        };
+        let backing = FileBacking {
+            offset: PAGE,
+            ..file(BYTES.len() as u64 - PAGE)
+        };
+        let mut plan = Layout::default()
+            .map_with_backing(0, 1024 * 1024, 1, 0x22, PAGE, Some(backing))
+            .unwrap();
+        assert!(plan.defer_file(&BYTES, 2));
+        let a = plan.start;
+        let b = a + PAGE;
+        let split = plan.layout.protect(b, PAGE, 3).unwrap().layout;
+        assert_eq!(
+            split.region_at(a).unwrap().file_fault_bytes(a).unwrap()[0],
+            42
+        );
+        let last = split.region_at(b).unwrap();
+        assert_eq!(last.protection, Protection::ReadWrite);
+        assert_eq!(last.file_fault_bytes(b), Some(&BYTES[8192..]));
+        assert_eq!(last.file_fault_bytes(a), None);
+        assert_eq!(last.file_fault_bytes(b + 1), None);
+        assert_eq!(
+            split
+                .region_at(b + PAGE)
+                .unwrap()
+                .file_fault_bytes(b + PAGE),
+            None
+        );
+        let merged = split.protect(b, PAGE, 1).unwrap().layout;
+        assert_eq!(merged.regions.len(), 1);
+        let replaced = merged.map(a, PAGE, 3, 0x32, 0).unwrap().layout;
+        assert_eq!(replaced.region_at(a).unwrap().file_fault_bytes(a), None);
+        assert_eq!(
+            replaced.region_at(b).unwrap().file_fault_bytes(b).unwrap()[0],
+            77
+        );
+        let unmapped = replaced.unmap(b, PAGE).unwrap().layout;
+        assert!(unmapped.region_at(b).is_none());
+    }
+
+    #[test]
+    fn eager_files_and_non_file_regions_cannot_defer() {
+        static BYTES: [u8; 4096] = [0; 4096];
+        for (length, prot, flags, source) in [
+            (PAGE, 1, 0x22, Some(file(PAGE))),
+            (1 << 20, 1, 0x8022, Some(file(PAGE))),
+            (1 << 20, 3, 0x22, Some(file(PAGE))),
+            (1 << 20, 1, 0x22, None),
+            (1 << 20, 1, 0x22, Some(file(PAGE - 1))),
+            (
+                1 << 20,
+                1,
+                0x22,
+                Some(FileBacking {
+                    memory: true,
+                    ..file(PAGE)
+                }),
+            ),
+        ] {
+            let mut plan = Layout::default()
+                .map_with_backing(0, length, prot, flags, 0, source)
+                .unwrap();
+            assert!(!plan.defer_file(&BYTES, flags));
+            assert!(plan.layout.regions[0].deferred.is_none());
+        }
+    }
+
+    #[test]
     fn sparse_reservation_and_protection_split_merge() {
         let layout = Layout::default()
             .map(0, 1 << 38, 0, 0x4022, 0)
@@ -902,6 +1055,7 @@ mod tests {
                 file_backed: false,
                 file: None,
                 file_origin: 0,
+                deferred: None,
                 shared: false,
                 file_page_end: 0,
                 wipe_on_fork: false,

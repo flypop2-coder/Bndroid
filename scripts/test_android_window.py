@@ -17,12 +17,56 @@ class WindowTests(unittest.TestCase):
                      root.replace("pid=42", "pid=43"), root.replace("height=1600", "height=0")]:
             self.assertFalse(window_proof(text, "42"))
 
+    def test_confirmation_requires_focused_centered_panel_and_both_dismissals(self):
+        from android_task import counter_taps, panel_proof
+        preview = prefix("42", "preview") + "PREVIEW_"
+        app = prefix("42", "counter") + "COUNTER_"
+        rows = [app + "PARENT_RESUMED count=6"]
+        for show, hide, taps in [(34, 35, 8), (36, 37, 9)]:
+            rows.extend([app + "RESET_PROMPT count=6",
+                         preview + "PANEL type=1000 x=80 y=620 width=560 height=360 focus=1",
+                         f"APK_FRAME seq={show} touches={taps}", preview + f"PANEL_FRAME seq={show}",
+                         app + "RESET_DISMISSED count=6",
+                         f"APK_FRAME seq={hide} touches={8 if taps == 8 else 10}",
+                         preview + f"UNCOVERED_FRAME seq={hide}"])
+        log = "\n".join(rows + ["APK_ACTIVITY_BACK seq=1"]) + "\n"
+        self.assertEqual((counter_taps(10), counter_taps(11)), (8, 10))
+        self.assertTrue(panel_proof(log, "42", 38))
+        for old, new in (("focus=1", "focus=0"), ("width=560", "width=0"), ("x=80", "x=0"),
+                         ("seq=34", "seq=35"), ("touches=10", "touches=9"), ("pid=42", "pid=99"),
+                         ("DISMISSED count=6", "DISMISSED count=0")):
+            self.assertFalse(panel_proof(log.replace(old, new), "42", 38))
+        self.assertFalse(panel_proof(log, "42", 36))
+        late = rows.copy()
+        late[3], late[4] = late[4], late[3]
+        self.assertFalse(panel_proof("\n".join(late + ["APK_ACTIVITY_BACK seq=1"]), "42", 38))
+
     def test_generic_capture_settle_time_is_finite_and_bounded(self):
         from android_preview import settle_seconds
         for value in ("-1", "61", "nan", "inf", "foo"):
             with self.assertRaises(ValueError):
                 settle_seconds(value)
         self.assertEqual(settle_seconds("0.25"), 0.25)
+
+    def test_notification_channels_need_readback_blocked_post_and_removal(self):
+        from android_catalog import channel_proof
+        log = ("APK_ACTIVITY_SENT seq=1\nAPK_CHANNELS_SAVED count=2 total=2\n"
+               "APK_NOTIFICATION_BLOCKED id=91\nAPK_CHANNELS_REMOVED total=1\nAPK_CHANNELS_REMOVED total=0\n"
+               + prefix("42", "counter") + "COUNTER_CHANNELS_OK created=2 posted=0 removed=2\nAPK_SCREEN_CLOSED seq=2\n")
+        self.assertTrue(channel_proof(log, "42"))
+        for old, new in (("total=1", "total=2"), ("posted=0", "posted=2"), ("pid=42", "pid=4"),
+                         ("id=91", "id=92"), ("APK_SCREEN_CLOSED", "APK_NOTIFICATION_UNSUPPORTED")):
+            self.assertFalse(channel_proof(log.replace(old, new, 1), "42"))
+        self.assertFalse(channel_proof(log + "APK_NOTIFICATION_UNSUPPORTED code=59\n", "42"))
+
+    def test_background_policy_needs_both_denials_and_empty_queries(self):
+        from android_catalog import background_proof
+        log = ("APK_ACTIVITY_SENT seq=1\nAPK_JOB_DECLINED id=73 enqueue=0\nAPK_JOB_DECLINED id=73 enqueue=1\n"
+               + prefix("42", "counter") + "COUNTER_BACKGROUND_OK jobs=0 shortcuts=0\nAPK_SCREEN_CLOSED seq=2\n")
+        self.assertTrue(background_proof(log, "42"))
+        for old, new in (("enqueue=1", "enqueue=0"), ("jobs=0", "jobs=2"), ("pid=42", "pid=4"),
+                         ("id=73", "id=74"), ("APK_SCREEN_CLOSED", "APK_JOB_UNSUPPORTED")):
+            self.assertFalse(background_proof(log.replace(old, new, 1), "42"))
 
     def test_power_proof_needs_authorized_acquire_and_release(self):
         from android_catalog import power_proof

@@ -30,6 +30,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 
 /** A plain APK, built and signed separately from the system package parser. */
 public final class CounterApplication extends Application {
@@ -234,8 +235,10 @@ public final class CounterApplication extends Application {
                     | PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNATURES
                     | PackageManager.GET_SIGNING_CERTIFICATES);
             ApplicationInfo info = pkg.applicationInfo;
+            boolean englishSplit = BuildConfig.SPLIT && "en".equals(
+                    getResources().getConfiguration().getLocales().get(0).getLanguage());
             if (!getString(R.string.app_name).equals("Bndroid Counter")
-                    || !getString(R.string.label).equals(BuildConfig.SPLIT ? "Counter" : "计数器")
+                    || !getString(R.string.label).equals(englishSplit ? "Counter" : "计数器")
                     || !name.equals("org.bndroid.counter") || pkg.getLongVersionCode() != BuildConfig.VERSION_CODE
                     || info.uid != Process.myUid() || !getPackageCodePath().equals(info.sourceDir)
                     || getClassLoader() != getClass().getClassLoader()
@@ -259,6 +262,10 @@ public final class CounterApplication extends Application {
                         || !Arrays.equals(info.splitSourceDirs, info.splitPublicSourceDirs)
                         || !getString(R.string.increment).equals("Add one"))
                     throw new IllegalStateException("Missing installed configurations");
+                android.content.res.Configuration en = new android.content.res.Configuration();
+                en.setLocale(Locale.US);
+                if (!"Counter".equals(createConfigurationContext(en).getString(R.string.label)))
+                    throw new IllegalStateException("Missing English resources");
                 Log.i("bndroid-counter", "COUNTER_SPLIT_OK configs=3 language=1 density=1 native=1");
             }
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name

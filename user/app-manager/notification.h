@@ -1,6 +1,7 @@
 #ifndef BNDROID_APP_NOTIFICATION_H
 #define BNDROID_APP_NOTIFICATION_H
 #include "protocol.h"
+#include "channels.h"
 
 #define MAX_TOASTS 5
 struct toast {
@@ -14,6 +15,7 @@ struct notification {
     AIBinder *service;
     AIBinder_Class *callback_type;
     struct toast queue[MAX_TOASTS];
+    struct channel_list channels;
     int32_t count, generation;
     bool preview;
 };

@@ -1,5 +1,7 @@
 #![no_std]
 // The same allocation-free owner is exercised by bndr-sm's host tests.
+#[path = "../../crates/bndr-sm/src/android_channels.rs"]
+mod android_channels;
 #[path = "../../crates/bndr-sm/src/android_clip.rs"]
 mod android_clip;
 #[path = "../../crates/bndr-sm/src/android_content.rs"]
@@ -236,6 +238,27 @@ pub unsafe extern "C" fn bndroid_app_clip(
         return true;
     }
     false
+}
+
+// The native owner passes disjoint flat bytes and storage for every
+// channel descriptor. No output is consumed on a failed decode.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bndroid_channels(
+    data: *const u8,
+    size: usize,
+    records: *mut android_channels::Record,
+    capacity: usize,
+) -> i32 {
+    if data.is_null()
+        || records.is_null()
+        || size > android_channels::MAX_BYTES
+        || capacity != android_channels::MAX_CHANNELS
+    {
+        return -1;
+    }
+    let data = unsafe { core::slice::from_raw_parts(data, size) };
+    let records = unsafe { core::slice::from_raw_parts_mut(records, capacity) };
+    android_channels::decode(data, records).map_or(-1, |count| count as i32)
 }
 
 #[unsafe(no_mangle)]

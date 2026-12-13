@@ -4,6 +4,8 @@ ABI reference: platform_bionic/android16-release/libc/system_properties/
 include/system_properties/{prop_area,prop_info}.h and prop_area.cpp.
 This is a read-only bootstrap area, not a property-service implementation.
 """
+import os
+from pathlib import Path
 import re
 import struct
 
@@ -16,6 +18,34 @@ BOOT_PROPERTIES = {
     "ro.product.name": "bndroid",
     "ro.product.manufacturer": "Bndroid",
 }
+
+
+def session_timezone(data, override=None, localtime=Path("/etc/localtime")):
+    """Select a zone from the verified Android tzdata index, never a host file path."""
+    if len(data) < 24 or data[:6] != b"tzdata":
+        raise ValueError("Missing Android time-zone index")
+    first, end, limit = struct.unpack_from(">III", data, 12)
+    if first < 24 or not first < end <= limit <= len(data) or (end - first) % 52:
+        raise ValueError("Invalid Android time-zone index")
+    zones = {data[i:i+40].partition(b"\0")[0].decode("ascii") for i in range(first, end, 52)}
+    zone = override
+    if not zone:
+        try:
+            zone = str(localtime.resolve(strict=True)).partition("/zoneinfo/")[2]
+        except (OSError, RuntimeError):
+            zone = None
+        if zone not in zones:
+            zone = "UTC"
+    if zone not in zones or not re.fullmatch(r"[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*", zone):
+        raise ValueError("Unknown Android time zone. Set BNDROID_ANDROID_TIMEZONE to an IANA zone")
+    return zone
+
+
+def session_locale():
+    tag = os.environ.get("BNDROID_ANDROID_LOCALE", "en-US")
+    if tag not in {"en-US", "zh-CN"}:
+        raise ValueError("BNDROID_ANDROID_LOCALE must be en-US or zh-CN")
+    return tag
 
 
 def runtime_properties(source):

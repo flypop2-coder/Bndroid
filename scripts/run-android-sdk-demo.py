@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the original Android 16 Paint Activity from the local, read-only SDK image."""
+"""Run an original signed application from the local read-only Android 16 SDK image."""
 import argparse
 import hashlib
 import os
@@ -9,19 +9,24 @@ import shutil
 import subprocess
 import tempfile
 
-from android_paint import COMPONENT, EXPECTED
+import android_paint
+import android_clock
 from android_sdk_image import Image, require
 
 ROOT = Path(__file__).resolve().parents[1]
-APK = "/system/app/EasterEgg/EasterEgg.apk"
+APPS = {
+    "paint": ("system", "/system/app/EasterEgg/EasterEgg.apk", android_paint),
+    "clock": ("product", "/app/PrebuiltDeskClockGoogle/PrebuiltDeskClockGoogle.apk", android_clock),
+}
 
 
-def read_demo(source, dump):
+def read_demo(source, dump, name="paint"):
+    partition, path, app = APPS[name]
     with Image(source) as image:
-        spans = image.partitions.get("system", [])
-        require(len(spans) == 1, "expected a single contiguous SDK system partition")
+        spans = image.partitions.get(partition, [])
+        require(len(spans) == 1, f"expected a single contiguous SDK {partition} partition")
         offset, length = spans[0]
-        command = [dump, f"--offset={offset}", f"--path={APK}"]
+        command = [dump, f"--offset={offset}", f"--path={path}"]
         info = subprocess.run([*command, source], capture_output=True, text=True,
                               check=True, timeout=30).stdout
         match = re.search(r"\bSize:\s+(\d+)", info)
@@ -29,15 +34,16 @@ def read_demo(source, dump):
                 "missing or oversized SDK application")
         data = subprocess.run([*command, "--cat", source], check=True,
                               capture_output=True, timeout=30).stdout
-        require(len(data) == int(match[1]) and hashlib.sha256(data).hexdigest() == EXPECTED,
+        require(len(data) == int(match[1]) and hashlib.sha256(data).hexdigest() == app.EXPECTED,
                 "the APK differs from the frozen Android 16 SDK demo")
         return data
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", choices=APPS, default="paint")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--capture", action="store_true", help="capture the guest display before and after a tablet stroke")
+    mode.add_argument("--capture", action="store_true", help="capture the guest display and run the selected demo")
     mode.add_argument("--window", action="store_true", help="open an interactive QEMU window (default)")
     args = parser.parse_args()
     sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
@@ -46,18 +52,25 @@ def main():
                      or sdk / "system-images/android-36.1/google_apis_playstore/arm64-v8a")
     dump = shutil.which("dump.erofs") or "/opt/homebrew/opt/erofs-utils/bin/dump.erofs"
     try:
-        data = read_demo(directory / "system.img", dump)
+        data = read_demo(directory / "system.img", dump, args.app)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(f"Cannot read local demo ({error})")
     with tempfile.TemporaryDirectory(prefix="bndroid-android-sdk-demo-") as folder:
-        path = Path(folder) / "EasterEgg.apk"
+        _, source, app = APPS[args.app]
+        path = Path(folder) / Path(source).name
         path.write_bytes(data)
-        print(f"Local SDK demo {COMPONENT} SHA-256 {EXPECTED}", flush=True)
+        print(f"Local SDK demo {app.COMPONENT} SHA-256 {app.EXPECTED}", flush=True)
         env = {key: value for key, value in os.environ.items() if not key.startswith("BNDROID_APK")}
-        if args.capture:
+        env["BNDROID_APK_SHA256"] = app.EXPECTED
+        if args.capture and args.app == "paint":
             env["BNDROID_APK_SDK_PAINT"] = "1"
+        if args.app == "clock":
+            env.setdefault("BNDROID_ANDROID_LOCALE", "zh-CN")
+        if args.capture and args.app == "clock":
+            env["BNDROID_APK_SETTLE_SECONDS"] = "12"
+            env["BNDROID_APK_SDK_CLOCK"] = "1"
         command = [ROOT / "scripts/run-android-apk.sh", "--capture" if args.capture else "--window",
-                   "--component", COMPONENT, path]
+                   "--component", app.COMPONENT, path]
         return subprocess.run(command, env=env, cwd=ROOT).returncode
 
 

@@ -108,6 +108,14 @@ static binder_status_t enqueue(struct notification *s, const AParcel *in, AParce
 binder_status_t notification_query(struct notification *s, const char *package, transaction_code_t code,
                                    const AParcel *in, AParcel *out) {
     switch (code) {
+    case NOTIFY_CHANNELS:
+    case NOTIFY_CHANNEL:
+    case NOTIFY_CREATE:
+    case NOTIFY_DELETE:
+    case NOTIFY_GROUPS:
+    case NOTIFY_GROUPS_EMPTY:
+    case NOTIFY_POST:
+        return channels_query(&s->channels, package, code, in, out);
     case NOTIFY_ENABLED:
     case NOTIFY_PACKAGE:
     case NOTIFY_PAUSED:
@@ -204,6 +212,7 @@ binder_status_t notification_update(struct notification *s, transaction_code_t c
 }
 
 void notification_close(struct notification *s) {
+    channels_close(&s->channels);
     while (s->count)
         erase(s, s->count - 1);
     if (s->service)

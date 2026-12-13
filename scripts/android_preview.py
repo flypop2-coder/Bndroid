@@ -31,14 +31,16 @@ def capture(socket, artifacts, package, deadline):
     records = {}
     close_key = "f12"
 
-    def grab(name):
+    def grab(name, *, save=True):
         path = artifacts / (name + ".ppm")
         screenshot(qmp, str(path))
         pixels = ppm_pixels(path)
         if pixels == pixels[:3] * (720 * 1600):
             raise RuntimeError("Guest returned a uniform screen")
-        path.with_suffix(".png").write_bytes(png(pixels))
-        records[name + ".png"] = hashlib.sha256(path.with_suffix(".png").read_bytes()).hexdigest()
+        if save:
+            data = png(pixels)
+            path.with_suffix(".png").write_bytes(data)
+            records[name + ".png"] = hashlib.sha256(data).hexdigest()
         path.unlink()
         return pixels
 
@@ -58,6 +60,10 @@ def capture(socket, artifacts, package, deadline):
                     raise RuntimeError("APK failed while waiting for its screen")
                 time.sleep(min(0.2, remaining))
         first = grab("activity")
+        if package.get("clock_demo"):
+            from android_clock import navigate_clock
+            navigate_clock(qmp, read, grab, first, deadline, package)
+            return records
         if package.get("paint_demo"):
             from android_paint import draw
             draw(qmp, read, grab, first, deadline)
@@ -107,7 +113,27 @@ def capture(socket, artifacts, package, deadline):
             navigate(qmp, read, deadline, owners[0])
         for touches, key, value in ((1, "increment", 1), (counter_taps(version), "reset", 0)):
             start = len(read())
-            tap(qmp, *controls[key])
+            if key == "reset" and version >= 11:
+                # A focused panel owns Back until it is dismissed. The first
+                # dismissal must reveal the same count, then confirm by touch.
+                tap(qmp, *controls[key])
+                presented("PANEL")
+                popup = grab("confirm")
+                if popup[645*2160:930*2160] == updated[645*2160:930*2160]:
+                    raise RuntimeError("Missing reset panel")
+                start = len(read())
+                back()
+                presented("UNCOVERED")
+                if grab("retained")[:row*2160] != updated[:row*2160]:
+                    raise RuntimeError("Back did not retain the count")
+                start = len(read())
+                tap(qmp, *controls[key])
+                dialog = presented("PANEL")
+                start = len(read())
+                tap(qmp, *point(dialog, "confirm_reset"))
+                presented("UNCOVERED")
+            else:
+                tap(qmp, *controls[key])
             while time.monotonic() < deadline:
                 text = read()[start:]
                 if "FATAL EXCEPTION" in text or "kernel panic:" in text:

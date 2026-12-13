@@ -10,7 +10,7 @@ struct network_tracker {
     int32_t id;
 };
 struct offline_services {
-    AIBinder *connectivity, *stats, *ops, *legacy, *power;
+    AIBinder *connectivity, *stats, *ops, *legacy, *power, *jobs, *shortcuts;
     AIBinder *wake_locks[16], *thermal, *thermal_listeners[8];
     AIBinder_Class *thermal_type;
     struct network_tracker trackers[MAX_DEFAULT_TRACKERS];

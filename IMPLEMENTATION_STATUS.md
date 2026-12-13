@@ -2,6 +2,63 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android application panels and local time — December 13, 2026
+
+The [software panel host](user/app-manager/preview/PanelHost.java) supports
+up to eight additional application windows. Each gets its own decor
+attachment, layout, input target and drawing callbacks. A focused popup
+can consume Back without closing its Activity. A paused Activity can
+still clear its own primary window flags during onStop.
+
+The [local SDK Clock demo](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-clock)
+uses the Android time zone index and defaults to zh-CN. Both the privileged
+parser and the app report the effective region. The Chinese font path hit
+the resident page limit in an earlier run. Large immutable file mappings
+now populate frames on access. Mappings with MAP_POPULATE retain their
+original behavior. No guest memory limits changed.
+
+JobScheduler declines work because the session has no background job host.
+ShortcutManager has no external launcher store. Counter v12 verified
+the rejection of both job submission methods, empty pending job and
+shortcut lists, and a focused popup via the public Android APIs. It kept
+the count at six on Back, then confirmed reset by touch.
+
+A later pause landed on a blank frame of the blinking stopwatch. Capture
+now waits for visible digits twice. Exiting while paused also exposed a
+missing notification channel list. The manager now exposes bounded,
+session-only channel metadata and keeps posting disabled. Counter v13
+created and queried two channels with Chinese names, confirmed that DND
+bypass was cleared, checked a blocked notification and deleted both
+channels. This also exercises Android 16's separate empty-group query.
+
+The original Google Clock 7.5 APK in check.ympXvj reached its Chinese
+clock view with Asia/Shanghai time. Six tablet taps covered the stopwatch
+and timer tabs, starting, pausing and resetting the stopwatch, and returning
+to the clock. The guest reported 53 frames, 3,510 file page faults,
+112,734 peak resident Linux pages and 36 reaped threads. This was an
+offline foreground session. Timer expiration, alarm delivery and audio
+remain unverified. Play Store, AppSearch and battery statistics were
+unavailable. BoringSSL's optional execute-only protection request still
+returned EACCES.
+
+The grouped checks passed 105 Python tests, 112 service manager tests,
+466 kernel tests in each of the APK runtime and display profiles, host
+Clippy, and ARM64 Clippy with and without syscall tracing.
+
+Four HVF captures passed the combined offline review after the fixes.
+Paint and Notes retained their successful suite runs. Clock and Counter
+were rerun after the notification fixes. All 33 PNG hashes and 72 local
+links checked out. Each session reclaimed all five child processes,
+released the temporary disk and reported zero unknown Linux calls and
+invalid addresses. The remaining host artifacts contain local diagnostics.
+
+| App | Target SDK | Capture | Frames | Images | Reaped threads |
+| --- | ---: | --- | ---: | ---: | ---: |
+| SDK Paint | 36 | check.PwTMuR | 14 | 2 | 21 |
+| Notes | 35 | check.M681GM | 55 | 12 | 21 |
+| JNI Counter v13 | 36 | check.OyKECJ | 49 | 11 | 22 |
+| SDK Clock | 33 | check.ympXvj | 53 | 8 | 36 |
+
 ## Android content, power and time — December 13, 2026
 
 The application manager now routes [local content changes](user/app-manager/content.c)

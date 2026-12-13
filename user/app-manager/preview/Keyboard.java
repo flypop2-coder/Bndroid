@@ -107,7 +107,7 @@ final class Keyboard {
             close();
             return;
         }
-        View focus = activity.getCurrentFocus();
+        View focus = window.focused(activity);
         if (owner != focus) close();
         if (focus == null || !focus.isAttachedToWindow() || !focus.hasWindowFocus()
                 || !focus.isEnabled() || !focus.isShown() || !focus.hasFocus()) {
@@ -163,10 +163,10 @@ final class Keyboard {
             // Use TextView's own canCopy/canCut rules, including password
             // fields, plus its Android clipboard, receive-content and undo stack.
             if (ctrl && action == KeyEvent.ACTION_DOWN && focus.dispatchKeyShortcutEvent(event)) return;
-            boolean consumed = activity.dispatchKeyEvent(event);
+            boolean consumed = window.dispatchKey(activity, event);
             if (action == KeyEvent.ACTION_DOWN) handled = consumed;
         }
-        if (!handled && direction != 0 && activity.getCurrentFocus() == focus) {
+        if (!handled && direction != 0 && window.focused(activity) == focus) {
             View next = focus.focusSearch(direction);
             if (next != null && next != focus && next.requestFocus(direction)) close();
         }
