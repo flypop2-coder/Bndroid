@@ -154,6 +154,11 @@ def inspect(folder):
         alarms = observers and int(package["version"]) >= 9
         power = alarms and int(package["version"]) >= 10
         panel = power and int(package["version"]) >= 11
+        pipes = panel and int(package["version"]) >= 16
+        if pipes != (summary.get("counter_pipe_verified") is True):
+            raise ValueError("inconsistent pipe receipt")
+        if pipes:
+            checks.extend(["pipe", "socketpair"])
         device = panel and int(package["version"]) >= 15
         if device != (summary.get("counter_device_verified") is True):
             raise ValueError("inconsistent device receipt")

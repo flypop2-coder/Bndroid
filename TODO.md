@@ -209,7 +209,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Compare host and Framework signer sets, expose verified certificates, device features and self-only package identity, and deliver an asynchronous denied permission result for the offline profile.
 - [x] Support Android offline connection-state, default-network callbacks, zero-traffic statistics and AppOps checks. Enforce the declared ACCESS_NETWORK_STATE grant separately from Internet access.
 - [ ] Extend service grants into CoreSystem-owned dynamic application policy and integrate managed Framework providers with resident supervision and application lifecycle.
-- [ ] Extend readiness to socket/pipe and other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
+- [x] Support anonymous pipes and AF_UNIX socket pairs, readiness, EOF, worker wakeups and Android ParcelFileDescriptor error delivery.
+- [ ] Extend readiness to other devices, add select and ppoll remaining-time writeback, and implement clock-change cancellation, alarm wakeups and native power policy.
 - [x] Run an unmodified managed APK through ActivityThread and Framework. The local Android 16 SDK Paint Activity installs its two private providers, draws its own canvas and receives a tablet stroke.
 - [x] Run unmodified Google Clock 7.5 from the SDK product partition. Check the local time screen, stopwatch start, elapsed time, pause and reset, timer keypad and lifecycle completion.
 - [x] Attach one software-rendered decor hierarchy to the original Android 16 ViewRootImpl, deliver focus and MotionEvents, and verify detachment. System composition and IME remain open.

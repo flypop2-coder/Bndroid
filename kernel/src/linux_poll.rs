@@ -1,5 +1,7 @@
 //! Event counters and epoll ownership. No user pointers or FileRefs live here:
 //! watches do not retain their targets and cannot create reference cycles.
+mod local;
+pub use local::{LOCAL_CAPACITY, LocalKind, RDHUP};
 #[cfg(test)]
 mod tests;
 use alloc::vec::Vec;
@@ -25,6 +27,9 @@ pub struct Stats {
     pub eventfds: u64,
     pub epolls: u64,
     pub timers: u64,
+    pub local: u64,
+    pub local_reads: u64,
+    pub local_writes: u64,
     pub external: u64,
     pub external_delivered: u64,
     pub closed: u64,
@@ -49,6 +54,7 @@ enum Object {
     Epoll { watches: Vec<Watch>, cursor: usize },
     External { key: u64 },
     Timer(crate::linux_timerfd::Timer),
+    Local(local::Endpoint),
 }
 struct Entry {
     id: u64,
@@ -93,6 +99,9 @@ impl Hub {
                 eventfds: 0,
                 epolls: 0,
                 timers: 0,
+                local: 0,
+                local_reads: 0,
+                local_writes: 0,
                 external: 0,
                 external_delivered: 0,
                 closed: 0,
@@ -407,6 +416,9 @@ impl Hub {
                 ready[i] =
                     if value > 0 { IN } else { 0 } | if value < MAX_COUNTER { OUT } else { 0 };
             }
+            if let Object::Local(ref endpoint) = e.object {
+                ready[i] = self.local_mask(endpoint);
+            }
             if let Object::External { key } = e.object {
                 ready[i] = external(key);
             }
@@ -504,7 +516,9 @@ impl Hub {
     }
     pub fn close(&mut self, id: u64) {
         let Ok(i) = self.index(id) else { return };
-        self.entries.remove(i);
+        if let Object::Local(endpoint) = self.entries.remove(i).object {
+            self.local_closed(&endpoint);
+        }
         for e in &mut self.entries {
             if let Object::Epoll { watches, .. } = &mut e.object {
                 watches.retain(|w| w.target != id);

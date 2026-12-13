@@ -36,6 +36,10 @@ pub enum Target {
         inode: u64,
     },
     UnixDatagram,
+    Local {
+        kind: crate::linux_poll::LocalKind,
+        inode: u64,
+    },
     Memory {
         inode: u64,
         length: u64,
@@ -187,6 +191,31 @@ impl FileRef {
             Some(PollFile { id: poll }),
         )
     }
+    pub fn try_local_pair(
+        kind: crate::linux_poll::LocalKind,
+        flags: u32,
+    ) -> Result<[Self; 2], i64> {
+        if flags & !(0x800 | 0x80000) != 0 {
+            return Err(EINVAL);
+        }
+        let ids = crate::linux_poll::with(|h| h.local_pair(kind))?;
+        // Wrap both ends before allocating either description. Allocation
+        // failure must close both hub objects, including the uninstalled end.
+        let [a, b] = ids.map(|id| PollFile { id });
+        let create = |end: PollFile, side| {
+            let pipe = kind == crate::linux_poll::LocalKind::Pipe;
+            let inode = if pipe { ids[0] } else { end.id };
+            Self::create(
+                Target::Local { kind, inode },
+                (flags & 0x800) | if pipe { side } else { 2 },
+                None,
+                None,
+                None,
+                Some(end),
+            )
+        };
+        Ok([create(a, 0)?, create(b, 1)?])
+    }
     pub fn try_eventfd(value: u32, flags: u32) -> Result<Self, i64> {
         if flags & !(1 | 0x800 | 0x80000) != 0 {
             return Err(EINVAL);
@@ -335,12 +364,14 @@ impl FileRef {
     pub fn unix_socket_type(&self) -> Result<u32, i64> {
         match self.target() {
             Target::UnixDatagram => Ok(2),
+            Target::Local { kind, .. } if kind != crate::linux_poll::LocalKind::Pipe => {
+                Ok(kind as u32)
+            }
             Target::Control(crate::linux_control::Kind::Property) => Ok(1),
             _ => Err(88),
         }
     }
-    // The log and property transports complete synchronously. Keep their
-    // SO_RCVTIMEO/SO_SNDTIMEO state on the open description across dup/IPC.
+    // SO_RCVTIMEO/SO_SNDTIMEO follow the open description across dup/IPC.
     pub fn socket_timeout(&self, send: bool) -> Result<[i64; 2], i64> {
         self.unix_socket_type()?;
         let value = self.inner().socket_timeouts_us[send as usize].load(Ordering::Acquire);
@@ -366,6 +397,11 @@ impl FileRef {
         let kind = self.unix_socket_type()?;
         if how > 2 {
             return Err(EINVAL);
+        }
+        if matches!(self.target(), Target::Local { .. }) {
+            return crate::linux_poll::with(|h| {
+                h.shutdown_local(self.poll().ok_or(EBADF)?.id, how)
+            });
         }
         if kind == 1 && !self.control().with(|state| state.connected) {
             return Err(107);
@@ -622,6 +658,30 @@ impl Table {
         let file = self.private.open(path, flags, mode, now, resize)?;
         self.insert(file, 0, flags & 0x80000 != 0)
     }
+    pub fn insert_pair(
+        &mut self,
+        pair: [FileRef; 2],
+        close_on_exec: bool,
+    ) -> Result<[u64; 2], i64> {
+        self.ensure_storage()?;
+        let mut slots = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.is_none());
+        let a = slots.next().ok_or(EMFILE)?.0;
+        let b = slots.next().ok_or(EMFILE)?.0;
+        let [first, second] = pair;
+        self.entries[a] = Some(Descriptor {
+            file: first,
+            close_on_exec,
+        });
+        self.entries[b] = Some(Descriptor {
+            file: second,
+            close_on_exec,
+        });
+        Ok([a as u64, b as u64])
+    }
     pub fn insert(&mut self, file: FileRef, minimum: u64, close_on_exec: bool) -> Result<u64, i64> {
         let first = usize::try_from(minimum).map_err(|_| EINVAL)?;
         if first >= CAPACITY {
@@ -676,6 +736,31 @@ pub fn live_descriptions() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pair_install_dup_and_last_close() {
+        use crate::linux_poll::{self, LocalKind};
+        let mut table = Table::empty();
+        let pair = FileRef::try_local_pair(LocalKind::Pipe, 0x80800).unwrap();
+        let [a, b] = table.insert_pair(pair, true).unwrap();
+        assert_eq!(table.fd_flags(a), Ok(1));
+        assert_eq!(table.fd_flags(b), Ok(1));
+        assert_eq!(table.file(a).unwrap().flags(), 0x800);
+        let alias = table.duplicate(b, 0, false).unwrap();
+        table.close(b).unwrap();
+        let id = table.file(a).unwrap().poll().unwrap().id;
+        assert!(!linux_poll::with(|h| h.local_read_ready(id)).unwrap());
+        table.close(alias).unwrap();
+        assert!(linux_poll::with(|h| h.local_read_ready(id)).unwrap());
+        let f = table.file(a).unwrap();
+        assert_eq!(f.seek(0, 0), Err(ESPIPE));
+        for _ in 1..CAPACITY - 1 {
+            table.duplicate(a, 0, false).unwrap();
+        }
+        let pair = FileRef::try_local_pair(LocalKind::Stream, 0).unwrap();
+        assert_eq!(table.insert_pair(pair, false), Err(EMFILE));
+        assert_eq!(table.duplicate(a, 0, false), Ok((CAPACITY - 1) as u64));
+    }
+
     #[test]
     fn snapshots_survive_dup_and_original_close_without_becoming_static() {
         let mut table = Table::empty();

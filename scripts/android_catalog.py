@@ -46,6 +46,17 @@ def observer_proof(text, pid):
     return rows == expected
 
 
+def pipe_proof(text, pid):
+    marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter "
+              "message=COUNTER_PIPE_OK bytes=6 eof=1 poll=1 error=1 duplex=1")
+    record = parse_marker(text, "LINUX_POLL_OK")
+    return (bool(record) and int(record.get("local", 0)) >= 8 and int(record["local"]) % 2 == 0
+            and int(record.get("local_reads", 0)) >= 4 and int(record.get("local_writes", 0)) >= 4
+            and record.get("live") == record.get("watches") == "0"
+            and [s for s in text.splitlines() if "tag=bndroid-counter message=COUNTER_PIPE_" in s] == [marker]
+            and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
+
+
 def device_proof(text, pid):
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-counter message=COUNTER_"
     files = prefix + "STORAGE_OK dirs=4 aliases=3 quota=1 isolated=1"
@@ -235,6 +246,9 @@ def catalog_proof(text, package):
                     or not text.index("APK_BIND_SENT ") < text.index(expected[0])
                     or text.index(expected[-1]) > text.index("message=COUNTER_APPLICATION_OK ")):
                 return False
+        if (int(package["version"]) >= 16 and package.get("screen") == "capture"
+                and not pipe_proof(text, entries[1][0])):
+            return False
         if (int(package["version"]) >= 15 and package.get("screen") == "capture"
                 and not device_proof(text, entries[1][0])):
             return False

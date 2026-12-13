@@ -477,6 +477,23 @@ count file after every change before updating its label. A new run starts
 at zero. The runtime checks the disk base before releasing the generated
 rootfs and storage images. Set BNDROID_KEEP_RUNTIME_IMAGES=1 to keep them.
 
+## Local pipes and socket pairs
+
+The [poll hub](../../../kernel/src/linux_poll/local.rs) provides one-way
+pipes and anonymous AF_UNIX stream, datagram and sequenced-packet pairs.
+The two descriptions share their lifetime across dup and descriptor
+transfer. Each receiving endpoint holds up to 16 KiB and at most 64
+packet records. Pipe writes through 4096 bytes are atomic. A longer
+transfer can return a partial count. The scheduler retains the original
+file when a thread blocks. It copies user data only on the caller’s stack.
+Poll and epoll observe queued data, shutdown and peer closure.
+
+The Counter uses ParcelFileDescriptor.createPipe with a worker thread,
+poll, nonblocking reads, vectored I/O and a duplicated writer. It verifies
+the status sent by closeWithError on a reliable pipe and a reply after a
+stream half-close. There is no path-based socket server, descriptor
+passing over Unix messages or external network adapter.
+
 ## Native library checks
 
 The native build packages a 16 KiB-aligned NDK arm64-v8a library in the signed

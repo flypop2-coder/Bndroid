@@ -2,6 +2,28 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android ParcelFileDescriptor transports — December 13, 2026
+
+The [poll hub](kernel/src/linux_poll/local.rs) supports pipe2 and
+anonymous AF_UNIX socket pairs. The [scheduler](kernel/src/scheduler/linux_threads/io/local.rs)
+handles nonblocking calls, vector reads and writes, poll, EOF and peer
+shutdown. The per-endpoint queue is limited to 16 KiB. Paths, network
+sockets and descriptor passing in socket messages are outside this change.
+
+Android StrictMode rejected the initial blocking poll on the app's main
+thread. The Counter moved the transport checks to a worker, keeping the
+policy in effect. The corrected v16 capture check.4Yib2W reported four
+local writes, four reads and eight endpoints, all closed. It checked an
+empty nonblocking read, a wakeup from a second thread, six bytes through
+writev and readv, last-writer EOF, reliable pipe error delivery, and a
+reply after socket half-close. All 24 threads were reaped. The run had
+49 frames, 11 captures, zero unknown calls and zero bad addresses.
+
+Host checks passed 474 kernel tests in each APK profile, 119 service
+manager tests, 112 Python tests, host and both ARM64 Clippy builds.
+The joint review reused the other three app captures from the preceding
+batch and verified all 33 images again.
+
 ## Emulated package storage and local APK history — December 13, 2026
 
 The [private volume](kernel/src/linux_private.rs) also backs user 0's

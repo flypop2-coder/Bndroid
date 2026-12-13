@@ -1,5 +1,6 @@
 //! Blocking eventfd/epoll calls retain the original open file. Timer wakeups
 //! inspect readiness only; user copies and consumption run on the owner's stack.
+mod local;
 use super::*;
 use alloc::vec::Vec;
 use bndroid_kernel::{
@@ -13,6 +14,7 @@ struct Segment {
     length: usize,
 }
 enum Operation {
+    Transfer(local::Transfer),
     Read([Segment; 8]),
     Write(u64),
     Poll {
@@ -66,18 +68,27 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         85 => FileRef::try_timerfd(r[0] as u32, r[1] as u32).and_then(|f| insert(f, r[1])),
         #[cfg(feature = "art-runtime")]
         86 | 87 => timer_control(r),
-        63..=66 => {
-            let f = match file(r[0]) {
-                Ok(f)
-                    if matches!(
-                        f.target(),
-                        Target::EventFd | Target::TimerFd | Target::Epoll
-                    ) =>
-                {
-                    f
-                }
-                _ => return None,
-            };
+        59 | 199 => local::pair(r),
+        29 if r[1] == 0x541b => {
+            let f = file(r[0]).ok()?;
+            if !matches!(f.target(), Target::Local { .. }) {
+                return None;
+            }
+            local::available(f, r[2])
+        }
+        63..=66 | 206 | 207 => {
+            let f = file(r[0]).ok()?;
+            if let Target::Local { kind, .. } = f.target() {
+                return Some(local::transfer(frame, r, f, kind));
+            }
+            if matches!(r[8], 206 | 207)
+                || !matches!(
+                    f.target(),
+                    Target::EventFd | Target::TimerFd | Target::Epoll
+                )
+            {
+                return None;
+            }
             if matches!(f.target(), Target::Epoll)
                 || matches!(f.target(), Target::TimerFd) && matches!(r[8], 64 | 66)
             {
@@ -451,14 +462,15 @@ fn ready(call: &Call) -> Result<bool, i64> {
             h.epoll_ready_using(id, |key| snapshot.mask(key))
         });
     }
-    poll::with(|h| match call.operation {
-        Operation::Read(_) => h.can_read(id),
-        Operation::Write(value) => h.can_write(id, value),
+    match &call.operation {
+        Operation::Read(_) => poll::with(|h| h.can_read(id)),
+        Operation::Transfer(op) => op.ready(id),
+        Operation::Write(value) => poll::with(|h| h.can_write(id, *value)),
         Operation::Poll { .. } | Operation::PollFds { .. } => unreachable!(),
-    })
+    }
 }
 #[inline(never)]
-fn attempt(call: &Call) -> Result<Option<u64>, i64> {
+fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     advance_timers();
     if let Operation::PollFds { address, entries } = &call.operation {
         let count = pollfds_ready(call, entries, |index, mask| {
@@ -474,7 +486,8 @@ fn attempt(call: &Call) -> Result<Option<u64>, i64> {
         .then_some(count));
     }
     let id = call.file.as_ref().unwrap().poll().unwrap().id;
-    match &call.operation {
+    match &mut call.operation {
+        Operation::Transfer(op) => op.attempt(id, call.deadline),
         Operation::PollFds { .. } => unreachable!(),
         Operation::Read(parts) => {
             let Some(value) = poll::with(|h| h.read(id))? else {
@@ -528,8 +541,8 @@ fn attempt(call: &Call) -> Result<Option<u64>, i64> {
         }
     }
 }
-fn run(frame: *mut TrapFrame, call: Call) -> *mut TrapFrame {
-    let result = attempt(&call);
+fn run(frame: *mut TrapFrame, mut call: Call) -> *mut TrapFrame {
+    let result = attempt(&mut call);
     wake_ready(crate::arch::aarch64::timer::counter_value());
     let result = match result {
         Ok(None) if call.file.as_ref().is_some_and(|f| f.flags() & 0x800 != 0) => Err(11),
@@ -560,7 +573,7 @@ fn suspend(frame: *mut TrapFrame, call: Call) -> *mut TrapFrame {
         call.operation,
         Operation::Poll { .. } | Operation::PollFds { .. }
     ) {
-        signals::note_restartable(frame, call.args, None);
+        signals::note_restartable(frame, call.args, call.deadline);
     }
     assert!(slot(c).is_none());
     *slot(c) = Some(call);
@@ -607,7 +620,7 @@ pub(super) fn evidence() {
     assert!((0..CONTEXT_COUNT).all(|c| slot(c).is_none()));
     let s = poll::with(|h| h.stats());
     crate::kprintln!(
-        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={}",
+        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={}",
         s.eventfds,
         s.epolls,
         s.closed,
@@ -623,7 +636,10 @@ pub(super) fn evidence() {
         s.watches,
         s.external,
         s.external_delivered,
-        s.timers
+        s.timers,
+        s.local,
+        s.local_reads,
+        s.local_writes
     );
     assert_eq!((s.live, s.watches), (0, 0));
 }

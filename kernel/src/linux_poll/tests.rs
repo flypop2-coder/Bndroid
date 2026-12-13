@@ -1,6 +1,116 @@
 use super::*;
 
 #[test]
+fn pipe_atomic_writes_eof_and_edge_notifications() {
+    let mut hub = Hub::new();
+    let [a, b] = hub.local_pair(LocalKind::Pipe).unwrap();
+    let ep = hub.epoll().unwrap();
+    hub.control(ep, 1, 4, a, IN | EDGE, 11).unwrap();
+    assert_eq!(hub.local_write_ready(a, 1), Err(9));
+    assert_eq!(hub.local_read_ready(b), Err(9));
+    assert_eq!(hub.peek_local(a, &mut [0; 3]), Ok(None));
+    let fill = alloc::vec![7; LOCAL_CAPACITY - 2];
+    assert_eq!(hub.write_local(b, &fill), Ok(Some(fill.len())));
+    assert_eq!(hub.write_local(b, b"abc"), Ok(None));
+    assert_eq!(hub.local_available(b), Ok(fill.len()));
+    let event = hub.prepare(ep, 1).unwrap()[0];
+    assert_eq!(event.mask, IN);
+    hub.commit(ep, event).unwrap();
+    assert!(!hub.epoll_ready(ep).unwrap());
+    hub.consume_local(a, fill.len() - 1).unwrap();
+    assert_eq!(hub.write_local(b, b"xyz"), Ok(Some(3)));
+    let mut out = [0; 4];
+    assert_eq!(hub.peek_local(a, &mut out), Ok(Some(4)));
+    assert_eq!(out, [7, 120, 121, 122]);
+    hub.close(b);
+    assert_eq!(hub.prepare(ep, 1).unwrap()[0].mask, IN | HUP);
+    hub.consume_local(a, 4).unwrap();
+    assert_eq!(hub.peek_local(a, &mut out), Ok(Some(0)));
+    assert_eq!(hub.mask_using(a, |_| 0), Ok(HUP));
+    hub.close(a);
+    hub.close(ep);
+    assert_eq!(hub.stats().local, 2);
+    assert_eq!((hub.stats().live, hub.stats().watches), (0, 0));
+}
+
+#[test]
+fn pipe_reader_close_wakes_full_writer_and_reports_error() {
+    let mut hub = Hub::new();
+    let [a, b] = hub.local_pair(LocalKind::Pipe).unwrap();
+    assert_eq!(
+        hub.write_local(b, &alloc::vec![7; LOCAL_CAPACITY]),
+        Ok(Some(LOCAL_CAPACITY))
+    );
+    assert!(!hub.local_write_ready(b, 1).unwrap());
+    hub.close(a);
+    assert_ne!(hub.mask_using(b, |_| 0).unwrap() & ERR, 0);
+    assert_eq!(hub.write_local(b, b"!"), Err(32));
+    assert_eq!(hub.shutdown_local(b, 0), Err(88));
+}
+
+#[test]
+fn local_stream_half_close_preserves_reply_and_unread_tail() {
+    let mut hub = Hub::new();
+    let [a, b] = hub.local_pair(LocalKind::Stream).unwrap();
+    assert_eq!(hub.write_local(a, b"one"), Ok(Some(3)));
+    assert_eq!(hub.shutdown_local(a, 1), Ok(0));
+    assert_eq!(hub.write_local(a, b"two"), Err(32));
+    assert_eq!(hub.mask_using(b, |_| 0), Ok(IN | RDHUP | OUT));
+    let mut bytes = [0; 2];
+    assert_eq!(hub.peek_local(b, &mut bytes), Ok(Some(3)));
+    assert_eq!(&bytes, b"on");
+    hub.consume_local(b, 2).unwrap();
+    assert_eq!(hub.local_available(b), Ok(1));
+    assert_eq!(hub.write_local(b, b"ok"), Ok(Some(2)));
+    hub.close(b);
+    assert_eq!(hub.peek_local(a, &mut bytes), Ok(Some(2)));
+    assert_eq!(&bytes, b"ok");
+    assert_ne!(hub.mask_using(a, |_| 0).unwrap() & HUP, 0);
+    hub.consume_local(a, 2).unwrap();
+    assert_eq!(hub.peek_local(a, &mut bytes), Ok(Some(0)));
+}
+
+#[test]
+fn packet_boundaries_zero_records_and_truncated_reads() {
+    for kind in [LocalKind::Datagram, LocalKind::SeqPacket] {
+        let mut hub = Hub::new();
+        let [a, b] = hub.local_pair(kind).unwrap();
+        assert_eq!(hub.local_write_ready(a, LOCAL_CAPACITY + 1), Err(90));
+        assert_eq!(hub.write_local(a, b"abc"), Ok(Some(3)));
+        assert_eq!(hub.write_local(a, b""), Ok(Some(0)));
+        assert_eq!(hub.write_local(a, b"defg"), Ok(Some(4)));
+        let mut bytes = [0; 2];
+        assert_eq!(hub.peek_local(b, &mut bytes), Ok(Some(3)));
+        assert_eq!(hub.local_available(b), Ok(3));
+        assert_eq!(&bytes, b"ab");
+        hub.consume_local(b, 2).unwrap();
+        assert_eq!(hub.peek_local(b, &mut bytes), Ok(Some(0)));
+        hub.consume_local(b, 0).unwrap();
+        assert_eq!(hub.peek_local(b, &mut bytes), Ok(Some(4)));
+        assert_eq!(&bytes, b"de");
+        hub.consume_local(b, 2).unwrap();
+        assert_eq!(hub.peek_local(b, &mut bytes), Ok(None));
+        for _ in 0..64 {
+            hub.write_local(a, b"").unwrap().unwrap();
+        }
+        assert!(!hub.local_write_ready(a, 0).unwrap());
+        hub.consume_local(b, 0).unwrap();
+        assert!(hub.local_write_ready(a, 0).unwrap());
+    }
+}
+
+#[test]
+fn local_pair_allocation_does_not_orphan_the_first_end() {
+    let mut hub = Hub::new();
+    for _ in 0..MAX_OBJECTS - 1 {
+        hub.epoll().unwrap();
+    }
+    assert_eq!(hub.local_pair(LocalKind::Pipe), Err(23));
+    assert_eq!(hub.stats().live, MAX_OBJECTS - 1);
+    assert_eq!(hub.stats().local, 0);
+}
+
+#[test]
 fn timers_wake_nested_edge_watches_and_disappear_on_last_close() {
     use crate::linux_timerfd::Setting;
     let mut h = Hub::new();

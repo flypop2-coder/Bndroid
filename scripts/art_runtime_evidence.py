@@ -349,6 +349,16 @@ def service_bridge_status(text, managed=False):
     return None
 
 
+def poll_closed(poll):
+    if not poll or any(poll.get(key) != "0" for key in ("live", "watches")):
+        return False
+    local = int(poll.get("local", 0))
+    if local < 0 or local % 2:
+        return False
+    opened = int(poll["eventfds"]) + int(poll["epolls"]) + int(poll.get("external", 0)) + int(poll.get("timers", 0))
+    return int(poll["closed"]) == opened + local
+
+
 def completion_status(text, mode, package=None):
     try:
         proof = parse_marker(text, "BIONIC_DYNAMIC_RUNTIME_OK")
@@ -406,7 +416,7 @@ def completion_status(text, mode, package=None):
                 return "missing-binder-security-proof"
             if not binder or any(binder.get(key) != "0" for key in ("connections", "transactions", "buffers", "nodes", "references", "call_frames", "pending_fds")) or int(binder.get("submitted", 0)) < 1 or int(binder.get("replied", 0)) < 1 or binder.get("opened") != binder.get("closed"):
                 return "invalid-service-binder-proof"
-            if not poll or any(poll.get(key) != "0" for key in ("live", "watches")) or int(poll["closed"]) != sum(int(poll.get(k, 0)) for k in ("eventfds", "epolls", "external", "timers")):
+            if not poll_closed(poll):
                 return "invalid-service-poll-proof"
             if mode == "framework-identities":
                 signals = parse_marker(text, "LINUX_SIGNALS_OK")
@@ -446,7 +456,7 @@ def completion_status(text, mode, package=None):
             binder = parse_marker(text, "LINUX_BINDER_OK")
             if not binder or any(binder.get(key) != "0" for key in ("connections", "transactions", "buffers", "nodes", "references", "call_frames", "pending_fds")) or int(binder.get("opened", 0)) < 4 or binder["opened"] != binder.get("closed") or int(binder.get("flush_returns", 0)) < 2:
                 return "missing-framework-shutdown-proof"
-            if int(poll["closed"]) != int(poll["eventfds"]) + int(poll["epolls"]) + int(poll.get("external", 0)) + int(poll.get("timers", 0)):
+            if not poll_closed(poll):
                 return "missing-framework-shutdown-proof"
         except (ValueError, KeyError):
             return "invalid-poll-record"
@@ -470,7 +480,7 @@ def completion_status(text, mode, package=None):
             poll = parse_marker(text, "LINUX_POLL_OK")
             if not poll or any(poll.get(key) != "0" for key in ("live", "watches")) or any(int(poll.get(key,0)) < count for key,count in (("external",5),("external_delivered",2),("epolls",4),("eventfds",1))):
                 return "missing-binder-poll-proof"
-            if int(poll["closed"]) != int(poll["eventfds"]) + int(poll["epolls"]) + int(poll["external"]) + int(poll.get("timers", 0)):
+            if not poll_closed(poll):
                 return "invalid-binder-poll-cleanup"
         except (ValueError, KeyError):
             return "invalid-binder-record"
@@ -498,7 +508,7 @@ def completion_status(text, mode, package=None):
         try:
             poll = parse_marker(text, "LINUX_POLL_OK")
             signals = parse_marker(text, "LINUX_SIGNALS_OK")
-            if not poll or poll.get("live") != "0" or poll.get("watches") != "0" or int(poll["closed"]) != int(poll["eventfds"]) + int(poll["epolls"]) + int(poll.get("external", 0)) + int(poll.get("timers", 0)):
+            if not poll_closed(poll):
                 return "invalid-poll-cleanup"
             if any(int(poll.get(key, 0)) < count for key, count in (("eventfds", 20), ("epolls", 10), ("reads", 30), ("writes", 30), ("delivered", 20), ("blocked", 16), ("ready", 10), ("expired", 4), ("cancelled", 8))) or int(threads["created"]) < 20:
                 return "missing-poll-transport-proof"
@@ -734,6 +744,8 @@ def main():
                "counter_results_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 3
                                                 and status == "framework-apk-passed"),
                "counter_panel_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 11
+                                              and status == "framework-apk-passed"),
+               "counter_pipe_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 16
                                               and status == "framework-apk-passed"),
                "counter_device_verified": bool(capture and package["counter_demo"] and int(package["version"]) >= 15
                                                 and status == "framework-apk-passed"),

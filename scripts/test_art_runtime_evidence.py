@@ -20,6 +20,22 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_local_pairs_have_balanced_endpoints_and_real_transfers(self):
+        from android_catalog import pipe_proof
+        from art_runtime_evidence import poll_closed
+        log = ("APK_ACTIVITY_SENT pid=4\nANDROID_LOG pid=42 buffer=0 priority=4 tag=bndroid-counter "
+               "message=COUNTER_PIPE_OK bytes=6 eof=1 poll=1 error=1 duplex=1\nAPK_SCREEN_CLOSED pid=5\n"
+               "LINUX_POLL_OK local=8 local_reads=4 local_writes=4 live=0 watches=0\n")
+        self.assertTrue(pipe_proof(log, "42"))
+        for old, new in (("pid=42", "pid=43"), ("local=8", "local=9"), ("local_reads=4", "local_reads=3"),
+                         ("error=1", "error=0"), ("live=0", "live=1")):
+            self.assertFalse(pipe_proof(log.replace(old, new), "42"))
+        counts = dict(live="0", watches="0", epolls="1", eventfds="2", closed="11", local="8")
+        self.assertTrue(poll_closed(counts))
+        self.assertFalse(poll_closed(dict(counts, closed="10")))
+        self.assertFalse(poll_closed(dict(counts, local="9", closed="12")))
+        self.assertFalse(poll_closed(dict(counts, local="-2", closed="1")))
+
     def test_supervised_failure_requires_cleanup_and_expected_peer(self):
         cleanup = ("LINUX_RUNTIME_FAILURE_CLEANUP live_processes=1 faulted=0 reaped=5 "
                    "live_pages=0 live_tables=0 live_files=0\n")

@@ -202,6 +202,22 @@ pub(super) fn has_pending(context: usize) -> bool {
     (thread(context).pending.mask() | group(context).pending.mask()) & !local(context).signal_mask
         != 0
 }
+// EPIPE is synchronous to this writer. A blocked SIGPIPE stays pending
+// for the current thread and never interrupts an unrelated worker.
+pub(super) fn broken_pipe() {
+    let c = current_running_context();
+    if !ignored(c, 13) {
+        let _ = thread(c).pending.push(Info {
+            signal: 13,
+            code: 0,
+            pid: owner(c) as u32,
+            uid: crate::process::linux_current_credentials().uid,
+            address: 0,
+            value: 0,
+        });
+    }
+}
+
 fn send(r: &[u64; 31]) -> Result<u64, i64> {
     let current = current_running_context();
     let process = owner(current);

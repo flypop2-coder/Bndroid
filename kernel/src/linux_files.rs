@@ -723,6 +723,14 @@ fn fcntl(fd: u64, command: u64, argument: u64) -> Result<u64, i64> {
             .and_then(|f| f.set_status_flags(u32::try_from(argument).map_err(|_| EINVAL)?))
             .map(|_| 0),
         #[cfg(feature = "art-runtime")]
+        1032 => match file(fd)?.target() {
+            Target::Local {
+                kind: bndroid_kernel::linux_poll::LocalKind::Pipe,
+                ..
+            } => Ok(bndroid_kernel::linux_poll::LOCAL_CAPACITY as u64),
+            _ => Err(EBADF),
+        },
+        #[cfg(feature = "art-runtime")]
         1033 => {
             let opened = file(fd)?;
             if !opened.writable() {
@@ -881,6 +889,14 @@ fn stat(target: Target, address: u64) -> Result<u64, i64> {
         Target::Console => (6, 0o020222, 0, 0),
         Target::Snapshot { inode, .. } => (inode, 0o100444, 0, 0),
         Target::UnixDatagram => (0, 0o140777, 0, 0),
+        Target::Local { kind, inode } => {
+            let mode = if kind == bndroid_kernel::linux_poll::LocalKind::Pipe {
+                0o010600
+            } else {
+                0o140777
+            };
+            (inode, mode, 0, 0)
+        }
         Target::Control(bndroid_kernel::linux_control::Kind::Property) => (0x20201, 0o140666, 0, 0),
         Target::Control(_) => (0x20200, 0o100666, 0, 0),
         Target::Memory { inode, length } => (inode, 0o100777, length, 0),
@@ -982,6 +998,16 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
             return out(output, &bytes[..length]).map(|_| length as u64);
         }
         let path = match opened.target() {
+            Target::Local { kind, inode } => {
+                let prefix = if kind == bndroid_kernel::linux_poll::LocalKind::Pipe {
+                    "pipe"
+                } else {
+                    "socket"
+                };
+                let link = alloc::format!("{prefix}:[{inode}]");
+                let length = link.len().min(capacity as usize);
+                return out(output, &link.as_bytes()[..length]).map(|_| length as u64);
+            }
             Target::EventFd | Target::TimerFd | Target::Epoll => {
                 let name: &[u8] = if matches!(opened.target(), Target::EventFd) {
                     b"anon_inode:[eventfd]"
