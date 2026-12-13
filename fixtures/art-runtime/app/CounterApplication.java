@@ -86,6 +86,22 @@ public final class CounterApplication extends Application {
                 || result == null || !DetailsActivity.class.getName().equals(result.activityInfo.name)
                 || pm.resolveActivity(new Intent(Intent.ACTION_VIEW), 0) != null)
             throw new IllegalStateException("Unexpected Activity resolution");
+        Intent service = new Intent(this, CountService.class);
+        Intent receiver = new Intent(this, ReminderReceiver.class);
+        Intent provider = new Intent(this, StartupProvider.class);
+        ResolveInfo resolved = pm.resolveService(service, PackageManager.MATCH_DEFAULT_ONLY);
+        java.util.List<ResolveInfo> services = pm.queryIntentServices(service, 0);
+        java.util.List<ResolveInfo> receivers = pm.queryBroadcastReceivers(receiver, 0);
+        java.util.List<ResolveInfo> providers = pm.queryIntentContentProviders(provider, 0);
+        if (resolved == null || !CountService.class.getName().equals(resolved.serviceInfo.name)
+                || services.size() != 1 || !resolved.serviceInfo.name.equals(services.get(0).serviceInfo.name)
+                || receivers.size() != 1 || !ReminderReceiver.class.getName().equals(receivers.get(0).activityInfo.name)
+                || providers.size() != 1 || !StartupProvider.AUTHORITY.equals(providers.get(0).providerInfo.authority)
+                || pm.resolveService(child, 0) != null || !pm.queryIntentActivities(service, 0).isEmpty()
+                || !pm.queryBroadcastReceivers(provider, 0).isEmpty()
+                || !pm.queryIntentContentProviders(receiver, 0).isEmpty()
+                || !pm.queryIntentContentProviders(new Intent("org.bndroid.other"), 0).isEmpty())
+            throw new IllegalStateException("Unexpected component resolution");
     }
 
     private int verifyPolicy(PackageInfo pkg) throws PackageManager.NameNotFoundException {
@@ -271,7 +287,7 @@ public final class CounterApplication extends Application {
             Log.i("bndroid-counter", "COUNTER_APPLICATION_OK package=" + name
                     + " pid=" + Process.myPid() + " uid=" + Process.myUid()
                     + " resources=1 package_info=1 class_loader=1 main_looper=1 private_files=1 preferences=1 provider_query=1"
-                    + " identity=1 signatures=1 resolver=1 camera_denied=1 features=" + features
+                    + " identity=1 signatures=1 resolver=1 components=1 camera_denied=1 features=" + features
                     + " ops=1 network_state=1 offline=1 traffic=1 callbacks=2");
         } catch (PackageManager.NameNotFoundException | IOException error) {
             throw new IllegalStateException(error);

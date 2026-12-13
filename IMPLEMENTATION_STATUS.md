@@ -2,6 +2,40 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Original OpenCalc and five-application capture — December 13, 2026
+
+The [launcher](Bndroid.command) ran `--suite --with-clock --with-opencalc`
+on Apple Silicon with HVF. The [OpenCalc script](fixtures/art-runtime/opencalc.json)
+sent four presses through the tablet, checking 6 in the input, 42 in the
+live preview and 42 in the input after equals. OpenCalc 3.2.1 is an
+unchanged, locally supplied [upstream release](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1).
+The repository contains no OpenCalc binary. The earlier check.3537P5
+completed this calculation but logged an unsupported provider query.
+The final run handled that query and both Activity display preferences.
+
+| Local run | Application | Target API | Frames | Worker threads reaped | Captures |
+| --- | --- | ---: | ---: | ---: | ---: |
+| check.84M5nr | SDK Paint | 36 | 14 | 21 | 2 |
+| check.a6uAUz | Notebook v6 | 35 | 69 | 21 | 13 |
+| check.XN7diD | JNI Counter v25 | 36 | 50 | 27 | 11 |
+| check.73ktQc | SDK Google Clock 7.5 | 33 | 53 | 36 | 8 |
+| check.B0vYzo | OpenCalc 3.2.1 | 35 | 35 | 26 | 5 |
+
+The five independent sessions executed 1,612,498 Linux calls with zero
+unsupported calls or bad addresses. They reaped all 131 workers, verified
+unchanged storage and released the temporary disks and rootfs archives.
+Counter checked four explicit component lookups, wrong-kind and unknown
+queries, entry handoff, nested results and native code. Clock still
+reported missing Play Store and AppSearch. Its foreground stopwatch ran,
+paused, reset and returned to the clock through the timer tab. No
+background alarm, lock screen, GPU ripple or network claim follows.
+
+Host checks passed 127 service tests, service Clippy and 149 script tests.
+The local report suite.cizhv_es verified 39 screen hashes and 85 links.
+Chrome loaded all 39 images and switched all steps at window widths 430,
+1050 and 1440. The separate history report checked 123 sessions across
+52 groups and 536 links. [Reproduction and limits](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts).
+
 ## Android launch handoff and process teardown — December 13, 2026
 
 [Counter v24](fixtures/art-runtime/app/MainActivity.java) check.OeAmQw

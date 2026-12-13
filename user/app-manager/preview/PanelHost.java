@@ -246,6 +246,11 @@ final class PanelHost {
         if (focused == target) target.keyFocus(true);
     }
 
+    boolean hasVisiblePanel() {
+        for (Panel panel : panels) if (visible(panel)) return true;
+        return false;
+    }
+
     SoftwareWindow keyboardWindow() {
         return focused;
     }

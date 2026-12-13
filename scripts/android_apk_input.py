@@ -406,6 +406,14 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US"):
         info["paint_demo"] = True
     app = "data/app/" + info["package"]
     props = "".join(f"{k}={v}\n" for k, v in info.items())
+    if "BNDROID_APK_FLOW" in os.environ:
+        import json
+        from android_flow import encoded, unique
+        if not local:
+            raise ValueError("操作脚本需要本地 APK。")
+        plan = json.loads(os.environ["BNDROID_APK_FLOW"], object_pairs_hook=unique)
+        props += "flow=" + encoded(plan, info) + "\n"
+        info["flow"] = plan
     for index, record in enumerate(members):
         props += f"split.{index}.name={record['name']}\nsplit.{index}.sha256={record['sha256']}\n"
     files = {

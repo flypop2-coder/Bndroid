@@ -12,7 +12,7 @@ Build a secure, responsive, maintainable mobile operating system capable of runn
 - Least privilege, application isolation, signed installation, verified boot, protected keys, and auditable access.
 - Progressive validation of real APKs, ART, Bionic, Binder, JNI, Framework APIs, and compatibility tests.
 
-The QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's software-rendered View hierarchy. The SDK Paint Activity and Google Clock stopwatch also run from their original signed APKs. It does not yet provide a general Android runtime or a physical-phone product.
+The QEMU prototype validates a bounded APK/DEX/resource/layout subset and original Android Framework startup through a signed APK's software-rendered View hierarchy. The SDK Paint Activity, Google Clock stopwatch and OpenCalc calculator also run from their original signed APKs. It does not yet provide a general Android runtime or a physical-phone product.
 
 ## 2. Architecture principles
 
@@ -203,6 +203,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Queue a same-process launch during onCreate, validate a forwarded MAIN Intent, destroy the finishing entry before replacing the root and distinguish an app closing before the first frame from a visible run.
 - [x] Pass bounded scalar Intent extras to the child, verify caller identity and deliver both cancellation and a successful Activity result to the originating root.
 - [x] Resolve the selected icon through its installed MAIN filters and query plain explicit same-package destinations without granting launch authority.
+- [x] Resolve same-process explicit service, receiver and provider queries through typed Android results. Keep component discovery separate from execution rights.
 - [x] Keep a bounded stack of stopped Activities, deliver results to the immediate caller and restore keyboard focus, selection and state on return.
 - [ ] Support broader Intent resolution, additional launch modes, multiple tasks and lifecycle recovery after process death.
 - [x] Expose the virtual keyboard and touch device through Android InputManager, supply a queryable US key map for platform menus and editors, and verify input metadata before the first frame.
@@ -223,6 +224,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Support select and pselect through the arm64 pselect6 ABI, including signal masks and remaining-time writeback for pselect6 and ppoll.
 - [ ] Extend readiness to other devices and implement clock-change cancellation, alarm wakeups and native power policy.
 - [x] Run an unmodified managed APK through ActivityThread and Framework. The local Android 16 SDK Paint Activity installs its two private providers, draws its own canvas and receives a tablet stroke.
+- [x] Run [original OpenCalc 3.2.1](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts), check both live and committed results and offer package-bound scripts for other trusted offline APKs.
 - [x] Run unmodified Google Clock 7.5 from the SDK product partition. Check the local time screen, stopwatch start, elapsed time, pause and reset, timer keypad and lifecycle completion.
 - [x] Attach one software-rendered decor hierarchy to the original Android 16 ViewRootImpl, deliver focus and MotionEvents, and verify detachment. System composition and IME remain open.
 - [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.

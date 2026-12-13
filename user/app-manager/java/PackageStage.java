@@ -305,7 +305,7 @@ public final class PackageStage {
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(CONTROL);
-            data.writeInt(18);
+            data.writeInt(19);
             data.writeString(pkg.packageName);
             data.writeString(spec.getProperty("launcher"));
             data.writeString(spec.getProperty("sha256"));
@@ -330,6 +330,8 @@ public final class PackageStage {
                 writeItem(data, info);
             }
             Bundle preview = spec.containsKey("screen") ? ActivityStage.preview(manager) : null;
+            if (preview != null && "capture".equals(spec.getProperty("screen")) && spec.containsKey("flow"))
+                preview.putString("flow", spec.getProperty("flow"));
             new ThreadWriter(data, Integer.parseInt(spec.getProperty("bind")))
                     .encode(pkg.applicationInfo, providers, fd, preview);
             if (Boolean.parseBoolean(spec.getProperty("activity"))) {

@@ -385,10 +385,14 @@ static bool take_catalog(struct session_catalog *c, const AParcel *in, bool scre
         return false;
     for (int32_t i = 0; i < c->resolution_count; ++i) {
         struct intent_resolution *entry = &c->resolution[i];
-        if (!read_string(in, &name) || (entry->component_index = component_index(c, name.text)) < 0 ||
+        if (!OK(AParcel_readInt32(in, &entry->kind)) || entry->kind < RES_ACTIVITY ||
+            entry->kind > RES_PROVIDER || !read_string(in, &name) ||
+            (entry->component_index = component_index(c, name.text)) < 0 ||
             !OK(AParcel_readInt32(in, &entry->matches_default)) ||
             (entry->matches_default != 0 && entry->matches_default != 1) || !take_item(in, &entry->query) ||
-            !take_item(in, &entry->single) || !take_item(in, &entry->list))
+            ((entry->kind == RES_ACTIVITY || entry->kind == RES_SERVICE) &&
+             !take_item(in, &entry->single)) ||
+            !take_item(in, &entry->list))
             return false;
     }
     if (!take_item(in, &c->packages) || !take_item(in, &c->applications) || !take_item(in, &c->source) ||
@@ -555,7 +559,7 @@ binder_status_t package_publish(struct package *pkg, uint32_t pid, const AParcel
         return platform_status(out, EX_ILLEGAL_STATE);
     int32_t protocol, uid, target;
     int64_t version;
-    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 18 || !matches(in, pkg->name) ||
+    if (!OK(AParcel_readInt32(in, &protocol)) || protocol != 19 || !matches(in, pkg->name) ||
         !matches(in, pkg->launcher) || !matches(in, pkg->digest) || !OK(AParcel_readInt32(in, &uid)) ||
         uid != (int32_t)state[2] || !OK(AParcel_readInt32(in, &target)) || target != pkg->target ||
         !OK(AParcel_readInt64(in, &version)) || version != pkg->version)
@@ -1239,13 +1243,19 @@ binder_status_t package_permissions(struct package *pkg, transaction_code_t code
 // A different package, action, data, selector or component has no match.
 static binder_status_t resolve_intent(struct session_catalog *catalog, transaction_code_t code,
                                       const AParcel *in, AParcel *out) {
+    bool single = code == PM_RESOLVE_INTENT || code == PM_RESOLVE_SERVICE;
+    int32_t kind = (code == PM_RESOLVE_SERVICE || code == PM_QUERY_SERVICES) ? RES_SERVICE
+                   : code == PM_QUERY_RECEIVERS                              ? RES_RECEIVER
+                   : code == PM_QUERY_PROVIDERS                              ? RES_PROVIDER
+                                                                             : RES_ACTIVITY;
     const int32_t footer = 4 + 8 + 4; // null resolvedType, flags, userId
     int32_t size = AParcel_getDataSize(in) - AParcel_getDataPosition(in);
     if (size <= footer || size > 65536)
         return STATUS_BAD_VALUE;
     for (int32_t i = 0; i < catalog->resolution_count; ++i) {
         struct intent_resolution *entry = &catalog->resolution[i];
-        if (size - footer != AParcel_getDataSize(entry->query) || !flat_item_matches(in, entry->query))
+        if (entry->kind != kind || size - footer != AParcel_getDataSize(entry->query) ||
+            !flat_item_matches(in, entry->query))
             continue;
         int32_t type, user;
         int64_t flags;
@@ -1256,10 +1266,12 @@ static binder_status_t resolve_intent(struct session_catalog *catalog, transacti
             (!(flags & 0x200) && catalog->components[entry->component_index].state == 2))
             break;
         TRY(platform_status(out, EX_NONE));
-        return append(code == PM_RESOLVE_INTENT ? entry->single : entry->list, out);
+        if (kind != RES_ACTIVITY)
+            printf("APK_RESOLVED_COMPONENT kind=%d single=%d\n", kind, single);
+        return append(single ? entry->single : entry->list, out);
     }
     TRY(platform_status(out, EX_NONE));
-    if (code == PM_QUERY_ACTIVITIES)
+    if (!single)
         TRY(AParcel_writeInt32(out, 1));
     return AParcel_writeInt32(out, 0);
 }
@@ -1301,6 +1313,10 @@ binder_status_t package_query(struct package *pkg, transaction_code_t code, cons
         return component_setting(pkg, code == PM_SET_COMPONENT, in, out);
     case PM_RESOLVE_INTENT:
     case PM_QUERY_ACTIVITIES:
+    case PM_RESOLVE_SERVICE:
+    case PM_QUERY_SERVICES:
+    case PM_QUERY_RECEIVERS:
+    case PM_QUERY_PROVIDERS:
         return resolve_intent(&pkg->catalog, code, in, out);
     case PM_QUERY_PROPERTY:
         // No product-level window compatibility properties are installed.

@@ -9,8 +9,9 @@ The runner saves its receipts, screenshots and logs in a local
 ## Demo launcher
 
 Double-click [Bndroid.command](../../../Bndroid.command) on macOS or start
-it from a terminal. Its Chinese menu opens the SDK Paint Activity,
-SDK Clock, SQLite notebook, JNI Counter or a trusted local APK. You can drag an APK
+it from a terminal. Type `?` or run `./Bndroid.command --guide` to read
+the Chinese walkthrough offline. Its menu opens the SDK Paint Activity,
+SDK Clock, SQLite notebook, JNI Counter, OpenCalc or a trusted local APK. You can drag an APK
 path or a [folder with base.apk and its configuration APKs](APK_BINDING.md#configuration-apks)
 into the terminal after choosing option 4. The launcher detects
 HVF support on Apple Silicon and otherwise selects TCG. Set
@@ -55,19 +56,22 @@ manifest, process, signer and component policy.
 When capturing a local APK, the launcher waits five seconds after the first
 frame to allow asynchronous content to load. Use `--apk /path/to/trusted.apk
 --capture --settle 12` to wait twelve seconds instead. Supported delays are
-0 to 60 seconds. Only the session exit key is sent to a supplied APK.
+0 to 60 seconds. A supplied APK receives only the session exit key by
+default. Add an explicit [interaction script](#opencalc-and-local-interaction-scripts)
+to send taps and verify text.
 Review the resulting screen to check for a splash screen or a dialog.
 A successful capture alone cannot establish that an app's features work.
 
 Option 5 or `--suite` runs the three built-in captures sequentially with
 independent disks. The launcher checks the guest receipts, replays
 the log checks, verifies screenshot hashes and requires the same Android
-Framework build for all three. It prints a local `index.html` with 25
+Framework build for all three. It prints a local `index.html` with 26
 screens and links to Markdown and JSON results. The page reads PNGs from
 their original local folders. Keep those folders alongside the report.
 
-Add `--with-clock` to include the original SDK Clock. Use `--review` with
-the three existing capture directories and optionally Clock, in any order, to
+Add `--with-clock` for SDK Clock and `--with-opencalc` for the locally
+supplied calculator. Use `--review` with the three existing capture
+directories and optionally Clock and OpenCalc, in any order, to
 repeat the verification and build a new gallery without starting QEMU.
 Replace the example directory names with the ones from your runs.
 
@@ -385,8 +389,8 @@ in emulator build BP41.250916.009.A1 / 14246511. It uses dump.erofs to
 read the system partition without mounting or modifying it, checks the
 hash and passes a temporary intact APK to the regular signature verifier.
 The app runs as an ordinary UID 10000 application, without system privileges.
-Only this pinned demo accepts the automatic stroke. Arbitrary local APKs
-receive no automatic gestures.
+Only this pinned demo accepts the automatic stroke. Local APK captures
+receive no taps unless a matching script is supplied.
 
 For an eligible public MAIN entry that has no launcher icon, use the
 fully qualified Activity name from the manifest. Supply an APK you trust.
@@ -438,6 +442,62 @@ The final page can contain a partial file, and pages beyond it stay
 unmapped. MAP_POPULATE retains eager loading. The guest memory and
 resident page limits are unchanged.
 
+## OpenCalc and local interaction scripts
+
+Option 10 opens the original [OpenCalc 3.2.1 release](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1).
+Place the 2,298,891-byte upstream file `OpenCalc.v3.2.1.apk` in
+`.bndroid/demos/` on the host. This is a local test input under
+[its upstream license](https://github.com/clementwzk/OpenCalc/blob/v3.2.1/LICENSE).
+The launcher does not download it. No third-party APK or source is distributed
+with this example. The [four taps](../../../fixtures/art-runtime/opencalc.json)
+pin the package, public MAIN component and release SHA-256. The launcher
+also checks the certificate fingerprint
+`21050fd6d36798d9758b6ca5202aeb50a5bbbdc756141d94e36f6c8c168c0959`.
+Using a different version or distribution requires a separate review.
+
+```sh
+./Bndroid.command --demo opencalc
+./Bndroid.command --demo opencalc --capture
+./Bndroid.command --suite --with-clock --with-opencalc
+./Bndroid.command --apk .bndroid/demos/OpenCalc.v3.2.1.apk --capture --flow fixtures/art-runtime/opencalc.json
+```
+
+The first command opens an interactive window with no automatic taps.
+Capture sends four real tablet presses. It waits for the calculator's
+input field to show 6, selects multiplication, checks that the preview
+after 7 reads 42 and verifies the input field after equals. The adapter
+only observes Views. It never calls a button listener or changes a field.
+The guest display stays on and unlocked. The Activity can change its own
+show-when-locked and turn-screen-on preferences without affecting the host.
+
+To check another trusted APK, start with `--inspect`. Set the script's
+`package`, `component` and `install_sha256` from the inspection.
+Use the aggregate digest for configuration APKs. Each step names one
+clickable resource entry in `tap`. Optionally specify `expect` with
+a TextView resource `id` and exact `text`. The last step requires an
+expectation. In a previous ordinary capture, the application's startup
+log may list clickable names in `PREVIEW_CONTROL` records. For text
+fields use the resource names from the application's layout. A different
+public MAIN entry also needs `--component` on the command line.
+
+Use a UTF-8 JSON file up to 16 KiB with 1–16 steps and up to 256 Unicode
+characters per expected value. The capture accepts a single visible,
+enabled, clickable View for each tap. A visible application panel, missing
+button, duplicate ID, hidden result or unmet expectation prevents the next
+tap. Password-transformed fields are excluded. Compose semantics, WebView
+content, custom canvas regions and scrolling off-screen are outside this
+adapter. Each step waits at most 12 seconds within the overall capture
+deadline. A timeout attempts to save a local diagnostic image.
+
+The host binds the script to the inspected install and sends the guest
+only control names and expected text digests. The guest computes the text
+digest locally after frame presentation. The report rechecks the script
+digest, app process, input sequence, display updates and file hashes.
+History separates each script from a plain capture of the same app.
+These checks assume a trusted APK and host. An app can control its own
+View hierarchy and log messages. Screenshots and logs may expose private
+information, and short text digests are guessable. Use sample input only.
+
 ## Compare local runs
 
 The launcher displays the last observed startup or teardown stage on failure.
@@ -471,7 +531,7 @@ reports private when the package names or screens are sensitive.
 
 The default view selects the newest receipt by local summary modification
 time for each installation digest, package, entry point, Framework build,
-locale, time zone and execution mode. Select all records to see earlier
+locale, time zone, execution mode and interaction script. Select all records to see earlier
 attempts. Filter by target API, mode, outcome or diagnostics. Diagnostics
 are counted separately for passing and failing runs. A warning alone does
 not establish a cause. Incomplete receipts and identified native termination

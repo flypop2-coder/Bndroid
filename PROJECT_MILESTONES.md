@@ -61,7 +61,8 @@ This index follows the milestone locations established on GitHub. English pages 
 | [Framework Service-3](docs/milestones/androidbox/FRAMEWORK_SERVICE_3.md) | Android Java Binder client on the main Looper and native service rediscovery |
 | [ActivityThread attachment](docs/milestones/androidbox/ACTIVITY_THREAD_0.md) | Authenticated app attachment and original handler acknowledgement |
 | [APK binding](docs/milestones/androidbox/APK_BINDING.md) | Signed package admission, Application startup and private content providers |
-| [APK preview](docs/milestones/androidbox/APK_PREVIEW.md) | Original SDK Paint, SQLite notes, arm64 JNI, keyboard, pointer, Back, two Activities and results |
+| [APK preview](docs/milestones/androidbox/APK_PREVIEW.md) | SDK Paint and Clock, SQLite notes, arm64 JNI, keyboard input, launch handoff and nested Activity results |
+| [Third-party APK interaction](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) | Original OpenCalc, digest-bound tap sequences and TextView checks |
 | [Local demo launcher](Bndroid.command) | Chinese menu for interactive and captured sessions, supplied APKs and offline evidence review |
 
 ## Historical OS design records

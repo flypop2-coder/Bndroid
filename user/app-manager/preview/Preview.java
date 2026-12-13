@@ -56,6 +56,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private long downTime;
     private SoftwareWindow window;
     private boolean pendingInput;
+    private Flow flow;
     private final PanelHost panels = new PanelHost();
     private final Keyboard keyboard = new Keyboard();
     private final ToastOverlay toasts = new ToastOverlay();
@@ -64,6 +65,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     @Override public void onCreate(Bundle options) {
         super.onCreate(options);
         grant = options.getBinder("surface");
+        if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (grant == null) throw new IllegalStateException("Missing preview capability");
     }
 
@@ -205,6 +207,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (switching && sequence > 1)
                 Log.i(TAG, (restoring ? "PREVIEW_PARENT_FRAME seq=" : "PREVIEW_CHILD_FRAME seq=")
                         + sequence);
+            if (flow != null) flow.presented(root, sequence, panels.hasVisiblePanel());
             panels.presented(sequence);
             toasts.presented(grant, sequence);
             switching = false;
@@ -246,6 +249,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             int x = reply.readInt(), y = reply.readInt();
             if (reply.dataAvail() != 0 || x < 0 || y < 0 || x >= width || y >= height)
                 throw new RemoteException("Invalid pointer");
+            if (flow != null && action != MotionEvent.ACTION_MOVE)
+                flow.pointer(action == MotionEvent.ACTION_DOWN);
             if (keyboard.touch(action, x, y)) return true;
             long now = SystemClock.uptimeMillis();
             if (action == MotionEvent.ACTION_DOWN) {

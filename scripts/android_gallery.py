@@ -15,7 +15,10 @@ SCENES = {
 CLOCK = ("原版时钟", "Android 16 SDK", "查看本地时间，开始、暂停和重置秒表，再切换定时器",
          (("activity", "本地时间"), ("stopwatch", "秒表"), ("running", "开始计时"), ("elapsed", "持续走时"),
           ("paused", "暂停"), ("zero", "重置"), ("timer", "定时器"), ("clock", "回到时钟")))
-FEATURED = {"paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
+OPENCALC = ("OpenCalc", "原版 APK 3.2.1", "输入 6 × 7，核对预览值，按等号后确认结果为 42",
+            (("activity", "打开计算器"), ("step_01", "输入 6"), ("step_02", "选择乘号"),
+             ("step_03", "预览结果"), ("step_04", "确认 42")))
+FEATURED = {"opencalc": "step_04", "paint": "stroke", "notes": "latest", "counter": "updated", "clock": "clock"}
 
 
 def gallery(captures):
@@ -23,6 +26,8 @@ def gallery(captures):
     cases = dict(SCENES)
     if "clock" in captures:
         cases["clock"] = CLOCK
+    if "opencalc" in captures:
+        cases["opencalc"] = OPENCALC
     for name, (title, tech, subtitle, scenes) in cases.items():
         row, hashes = captures[name]
         if name == "notes" and "clipboard" in row["checks"]:
@@ -64,7 +69,7 @@ def gallery(captures):
           <fieldset><legend>{title}的操作步骤</legend>{''.join(steps)}</fieldset>
           <footer>{run} · <a href="../{run}/summary.json">运行记录 ↗</a></footer>
         </article>""")
-    columns = 4 if len(cards) == 4 else 3
+    columns = len(cards)
     return """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -72,7 +77,7 @@ def gallery(captures):
 <title>Bndroid · Android 应用运行记录</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f5f4;color:#102f2c;font:15px/1.6 -apple-system,
-BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}main{width:min(1220px,94%);margin:34px auto}
+BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}main{width:min(""" + ("1520" if columns == 5 else "1220") + """px,94%);margin:34px auto}
 nav,.head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 nav{border-bottom:1px solid #cad9d6;padding:0 0 18px}nav b{font-size:22px;letter-spacing:-.8px}
 nav a{margin-left:18px}a{color:#086956;text-underline-offset:4px}a:hover{color:#094435}
@@ -89,15 +94,16 @@ font-size:13px;padding:7px 10px}label:hover{background:#dfede9}input:focus-visib
 input:checked+label{background:#126959;color:white}label span{font:11px ui-monospace,monospace;opacity:.75;margin-right:5px}
 figure{display:none;order:-1;width:100%;margin:0 0 12px;text-align:center}
 input:checked+label+figure{display:block}figure a{display:block;width:fit-content;margin:0 auto}
-img{display:block;width:min(238px,68vw);height:auto;border:5px solid #173634;border-radius:22px;box-shadow:0 8px 20px #152f2a12}
+img{display:block;width:min(238px,68vw);max-width:100%;height:auto;border:5px solid #173634;border-radius:22px;box-shadow:0 8px 20px #152f2a12}
 figcaption{margin:14px 0 0}footer{margin-top:auto;padding-top:20px}footer a{color:inherit}
-@media(max-width:1040px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:680px){main{margin:18px auto;width:92%}.cards{grid-template-columns:1fr}header{min-height:0;margin-bottom:20px}}
+@media(max-width:1350px){.cards.five{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1040px){.cards,.cards.five{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){main{margin:18px auto;width:92%}.cards,.cards.five{grid-template-columns:1fr}header{min-height:0;margin-bottom:20px}}
 </style></head>
 <body><main><nav><b>Bndroid</b><div><a href="report.md">兼容性报告</a><a href="report.json">JSON</a></div></nav>
 <div class="head"><h1>Android 应用运行记录</h1><span class="status">✓ """ + str(len(cards)) + """ 项通过</span></div>
 <p>每个应用都在独立的临时磁盘里运行。选择步骤切换截图，点击图片查看原图。</p>
-<section class="cards">""" + "".join(cards) + """</section>
+<section class="cards""" + (" five" if columns == 5 else "") + """">""" + "".join(cards) + """</section>
 <p>这些结果只覆盖上面的应用和操作。运行记录可能含有本地路径和应用日志，请保留在本机。</p>
 </main></body></html>
 """

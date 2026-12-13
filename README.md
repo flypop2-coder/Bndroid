@@ -66,9 +66,13 @@ The tour exercises Calculator, shared appearance/accessibility settings, and the
 
 Use `./Bndroid.command --history` or menu option 9 for a [searchable local history](docs/milestones/androidbox/APK_PREVIEW.md#compare-local-runs) with target APIs, captured screens and observed gaps. It reads previous guest receipts without booting QEMU.
 
+For a Chinese walkthrough, run `./Bndroid.command --guide` or type `?` in the launcher. The guide runs without an SDK or VM.
+
 Install the [local SDK prerequisites](docs/milestones/androidbox/APK_BINDING.md) first. On macOS, double-click [Bndroid.command](Bndroid.command) for a Chinese menu with Paint, Clock, Notes, Counter, local APKs and a [combined capture and review](docs/milestones/androidbox/APK_PREVIEW.md#demo-launcher). Run `./Bndroid.command --check` to check for local tools without starting QEMU.
 
 Use option 7 or `./Bndroid.command --inspect /path/to/trusted.apk` to examine a local package without running it. Option 4 also checks the selected file and offers a choice of public MAIN entry points. The build verifies the selected file's hash again before launch. To capture a screen after asynchronous loading, use `./Bndroid.command --apk /path/to/trusted.apk --capture --settle 12`. The default delay is five seconds.
+
+An optional [OpenCalc 3.2.1 example](docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts) runs an unmodified third-party application. Menu option 10 opens the locally supplied APK. Run `./Bndroid.command --demo opencalc --capture` to tap 6 × 7 and verify 42. Use `--apk /path/to/trusted.apk --capture --flow /path/to/steps.json` for your own package-specific checks. The five-app capture command is `./Bndroid.command --suite --with-clock --with-opencalc`.
 
 Each run uses a fresh temporary disk. App-private files and [package-scoped emulated storage](docs/milestones/androidbox/APK_PREVIEW.md#temporary-application-files) share an 8 MiB budget for the session. The following commands use hardware acceleration on Apple Silicon. Omit the environment variable to use TCG.
 

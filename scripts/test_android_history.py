@@ -52,6 +52,13 @@ class HistoryTests(unittest.TestCase):
             self.assertIn(fragment, html)
         self.assertTrue(history.passed(row(gaps=["Play Store missing"])))
 
+    def test_flow_diagnostics_are_distinct_from_normal_first_frames(self):
+        completed = row(flow_sha256="f" * 64, checks=["flow", "taps", "text"])
+        self.assertIn("操作脚本 " + "f" * 12, history.element(completed, True))
+        self.assertIn("点击与文字核对", history.element(completed, True))
+        self.assertIn("操作未完成", history.element(dict(completed, status="missing-flow-proof"), True))
+        self.assertNotIn("操作脚本 ", history.element(row(), True))
+
     def test_page_escapes_metadata_and_separates_modes(self):
         data = history.index([row(build="<script>alert(1)</script>", gaps=["Java <fault>"]),
                               row("check.Z", mode="application", shots=[])], [])

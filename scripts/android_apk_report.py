@@ -140,6 +140,11 @@ def inspect(folder):
     text = (folder / "serial.log").read_text(errors="replace")
     mode = package.get("screen") or ("activity" if package.get("activity") else "application")
     status = summary["status"]
+    flow_digest = None
+    if "flow" in package:
+        from android_flow import encoded, identity
+        encoded(package["flow"], package)
+        flow_digest = identity(package["flow"])
     if mode not in ("application", "activity", "window", "capture") or not re.fullmatch(r"[a-z0-9-]+", status):
         raise ValueError("invalid mode or result")
     if package["native"] not in ("true", "false") or not isinstance(package["counter_demo"], bool):
@@ -225,6 +230,8 @@ def inspect(folder):
                     checks.append("shared counter")
             if mode == "capture":
                 checks.append("FileObserver")
+            if int(package["version"]) >= 25:
+                checks.append("component queries")
             if int(package["version"]) >= 24 and package.get("screen"):
                 from android_task import entry_proof
                 from linux_runtime_evidence import parse_marker
@@ -364,6 +371,8 @@ def inspect(folder):
         toast = clipboard and int(package["version"]) >= 4
         if toast != (summary.get("notes_toast_verified") is True):
             raise ValueError("inconsistent toast receipt")
+        if ("flow" in package) != (summary.get("flow_verified") is True):
+            raise ValueError("inconsistent interaction receipt")
         if bool(package.get("clock_demo")) != (summary.get("clock_navigation_verified") is True):
             raise ValueError("inconsistent Clock receipt")
         if mode == "capture":
@@ -432,6 +441,14 @@ def inspect(folder):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if "flow" in package:
+                from android_flow import names, proof
+                from linux_runtime_evidence import parse_marker
+                closed, end = parse_marker(text, "APK_SCREEN_CLOSED"), parse_marker(text, "APK_PROCESS_END")
+                if not closed or not end or not proof(package, text, end["pid"], closed):
+                    raise ValueError("missing interaction and visible text evidence")
+                required.update(step + ".png" for step in names(package["flow"]))
+                checks.extend(["flow", "taps", "text"])
             if package.get("clock_demo"):
                 from android_clock import SCREENS, clock_proof
                 from linux_runtime_evidence import parse_marker
@@ -463,7 +480,7 @@ def inspect(folder):
                     or sources[source] != root["source"]["files"][source]["sha256"]):
                 raise ValueError("different service API receipts")
     runtime = summary.get("runtime") or {}
-    return dict(run=folder.name, storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
+    return dict(run=folder.name, flow_sha256=flow_digest, storage=sizes, blocker=blocker, package=name, component=entry, explicit_main=bool(package.get("explicit_main")),
                 version=int(package["version"]), sha256=digest, install_sha256=package.get("install_sha256", digest),
                 configuration_splits=package.get("configuration_splits", []),
                 minimum=int(package["minimum"]), target=int(package["target"]),

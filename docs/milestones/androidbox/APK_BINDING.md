@@ -173,6 +173,13 @@ For discovery the parser matches the selected public MAIN Activity against
 the actual INFO and LAUNCHER filters. It serializes the resulting implicit
 queries with and without a package name, plus plain explicit Intents for the
 root and up to 24 eligible private or public same-process destinations.
+The same catalog accepts plain explicit service, receiver and provider
+Intents for enabled components in the same process. It stores a maximum
+of 16 per kind within a shared 96 KiB budget, in provider, service and
+receiver order. Extra records have no match. The manager distinguishes
+component kinds even when the serialized Intents have identical shapes.
+A service may also resolve to a single ResolveInfo. Other implicit
+queries for these kinds return an empty list or null.
 The native manager checks the complete typed query and MATCH_DEFAULT_ONLY.
 Unsupported selectors, data, other packages and nonzero users yield no match.
 Discovery does not widen the task manager's separate launch policy.

@@ -23,7 +23,12 @@
 // Seven subordinate Activities plus the root. The Rust owner independently
 // checks depth, token identity and the expected acknowledgement at each step.
 #define MAX_VISITS 7
+struct display_preferences {
+    bool show_when_locked, turn_screen_on;
+};
+
 struct visit {
+    struct display_preferences display;
     struct task_call call;
     AIBinder *token;
     uint32_t number;
@@ -60,6 +65,7 @@ struct manager {
     AIBinder *replacement, *replacement_started;
     const char *root_name;
     bool early_finish, destroying_entry;
+    struct display_preferences root_display;
     struct visit stack[MAX_VISITS];
     uint32_t depth, visits;
     AIBinder_Class *thread_type, *finish_type;
@@ -744,6 +750,7 @@ static binder_status_t launch_replacement(struct manager *m) {
         return STATUS_INVALID_OPERATION;
     struct task_call *call = &m->pending_launch;
     m->root_name = call->target->name;
+    m->root_display = (struct display_preferences){0};
     printf("APK_ENTRY_DESTROYED seq=%" PRIu64 "\n", m->sequence);
     if (package_step(&call->target->launch, m->application, m->token, m->replacement, call) != STATUS_OK ||
         ping(m->application, m->replacement_started) != STATUS_OK) {
@@ -897,7 +904,7 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
     struct manager *m = AIBinder_getUserData(binder);
     bool oneway = code == CLIENT_SIZES || code == CLIENT_RESUMED || code == CLIENT_IDLE ||
                   code == CLIENT_BACK || code == CLIENT_STOPPED || code == CLIENT_DESTROYED ||
-                  code == CLIENT_DRAWN;
+                  code == CLIENT_DRAWN || code == CLIENT_SHOW_LOCKED;
     if (!app_caller(m, oneway)) {
         fprintf(stderr, "APK_CLIENT_DENIED code=%u reason=identity uid=%u pid=%u sid=%d\n", code,
                 AIBinder_getCallingUid(), AIBinder_getCallingPid(), m->api.calling_sid() != NULL);
@@ -976,6 +983,24 @@ static binder_status_t client_transaction(AIBinder *binder, transaction_code_t c
         m->resumed = true;
         printf("APK_ACTIVITY_RESUMED launcher=%s seq=%" PRIu64 "\n", m->pkg.launcher, m->sequence);
         return AIBinder_getCallingPid() == 0 ? STATUS_OK : platform_status(out, EX_NONE);
+    }
+    case CLIENT_SHOW_LOCKED:
+    case CLIENT_TURN_ON: {
+        // This session has one always-on display and no keyguard. Retain
+        // preferences on the addressed Activity only, without a wake grant.
+        int32_t value;
+        TRY(AParcel_readInt32(in, &value));
+        if (!m->pkg.screen || !END(in) || (value != 0 && value != 1))
+            return STATUS_BAD_VALUE;
+        uint32_t index = top_index(m);
+        struct display_preferences *prefs = index ? &m->stack[index - 1].display : &m->root_display;
+        if (code == CLIENT_SHOW_LOCKED)
+            prefs->show_when_locked = value;
+        else
+            prefs->turn_screen_on = value;
+        printf("APK_DISPLAY_PREFERENCES depth=%u show_locked=%d turn_on=%d\n", index,
+               prefs->show_when_locked, prefs->turn_screen_on);
+        return code == CLIENT_SHOW_LOCKED ? STATUS_OK : platform_status(out, EX_NONE);
     }
     case CLIENT_DRAWN: {
         bool restored;

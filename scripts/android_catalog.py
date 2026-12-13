@@ -72,6 +72,15 @@ def watch_proof(text, pid):
             and 0 <= text.find("APK_ACTIVITY_SENT ") < text.find(marker) < text.find("APK_SCREEN_CLOSED "))
 
 
+def component_query_proof(text):
+    matches = [line for line in text.splitlines() if line.startswith("APK_RESOLVED_COMPONENT ")]
+    expected = [f"APK_RESOLVED_COMPONENT kind={kind} single={single}"
+                for kind, single in ((1, 1), (1, 0), (2, 0), (3, 0))]
+    return (matches == expected and "APK_PM_UNSUPPORTED " not in text
+            and 0 <= text.find("APK_BIND_SENT ") < text.find(expected[0]) < text.find(expected[-1])
+            < text.find("message=COUNTER_APPLICATION_OK "))
+
+
 def metadata_proof(text):
     rows = [line for line in text.splitlines()
             if line.startswith(("APK_APPLICATION_NIGHT ", "APK_PROVIDER_METADATA ", "APK_WIDGET_UNSUPPORTED ",
@@ -361,6 +370,8 @@ def catalog_proof(text, package, *, before_frame=False):
                 return False
     if package.get("counter_demo") and int(package["version"]) >= 4:
         app = log(1, "bndroid-counter", "COUNTER_APPLICATION_OK")
+        if int(package["version"]) >= 25 and (app.get("components") != "1" or not component_query_proof(text)):
+            return False
         if (app.get("uid") != str(package["uid"])
                 or any(app.get(k) != "1" for k in ("identity", "signatures", "resolver", "camera_denied"))):
             return False

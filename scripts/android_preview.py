@@ -60,6 +60,10 @@ def capture(socket, artifacts, package, deadline):
                     raise RuntimeError("APK failed while waiting for its screen")
                 time.sleep(min(0.2, remaining))
         first = grab("activity")
+        if "flow" in package:
+            from android_flow import play
+            play(qmp, read, grab, deadline, package)
+            return records
         if package.get("clock_demo"):
             from android_clock import navigate_clock
             navigate_clock(qmp, read, grab, first, deadline, package)

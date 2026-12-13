@@ -2,6 +2,8 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ComponentInfo;
+import android.content.pm.ProviderInfo;
 import android.content.pm.FeatureInfo;
 import android.content.pm.InstallSourceInfo;
 import android.content.pm.PackageInfo;
@@ -155,21 +157,50 @@ final class SessionCatalog {
         }
     }
 
-    private static void resolution(Parcel data, Intent query, ActivityInfo activity, IntentFilter filter)
-            throws Exception {
+    private static final int ACTIVITY = 0, SERVICE = 1, RECEIVER = 2, PROVIDER = 3;
+    private static void resolution(Parcel data, Intent query, int kind, ComponentInfo component,
+                                   IntentFilter filter) throws Exception {
         ResolveInfo result = new ResolveInfo();
-        result.activityInfo = activity;
+        if (kind == PROVIDER) result.providerInfo = (ProviderInfo)component;
+        else if (kind == SERVICE) result.serviceInfo = (ServiceInfo)component;
+        else result.activityInfo = (ActivityInfo)component;
         result.match = IntentFilter.MATCH_CATEGORY_EMPTY + IntentFilter.MATCH_ADJUSTMENT_NORMAL;
         if (filter != null) {
             result.priority = filter.getPriority();
             result.isDefault = filter.hasCategory(Intent.CATEGORY_DEFAULT);
             result.filter = filter;
         }
-        data.writeString(activity.name);
+        data.writeInt(kind);
+        data.writeString(component.name);
         data.writeInt(filter == null || result.isDefault ? 1 : 0);
         PackageStage.writeItem(data, query);
-        PackageStage.writeItem(data, result);
+        if (kind == ACTIVITY || kind == SERVICE) PackageStage.writeItem(data, result);
         writeList(data, Collections.singletonList(result));
+    }
+
+    // Optional discovery records share a bounded budget. Do not duplicate
+    // a large ApplicationInfo for every declaration in a large manifest.
+    private static int components(Parcel data, int start, int kind, ComponentInfo[] items,
+                                  PackageInfo pkg) throws Exception {
+        if (items == null) return 0;
+        int count = 0;
+        for (ComponentInfo info : items) {
+            if (count == 16 || data.dataPosition() - start >= 98304) break;
+            if (!info.enabled || !pkg.packageName.equals(info.packageName)
+                    || !pkg.applicationInfo.processName.equals(info.processName)
+                    || info.applicationInfo.uid != pkg.applicationInfo.uid) continue;
+            Parcel sample = Parcel.obtain();
+            try {
+                Intent query = new Intent().setComponent(new ComponentName(pkg.packageName, info.name));
+                resolution(sample, query, kind, info, null);
+                if (sample.dataSize() + data.dataPosition() - start > 98304) continue;
+                data.appendFrom(sample, 0, sample.dataSize());
+                ++count;
+            } finally {
+                sample.recycle();
+            }
+        }
+        return count;
     }
 
     private void writeResolutions(Parcel data, PackageInfo pkg, ActivityInfo launcher) throws Exception {
@@ -180,7 +211,7 @@ final class SessionCatalog {
         visible.add(launcher);
         for (ActivityInfo activity : visible) {
             Intent query = new Intent().setComponent(new ComponentName(pkg.packageName, activity.name));
-            resolution(data, query, activity, null);
+            resolution(data, query, ACTIVITY, activity, null);
             ++count;
         }
         // Let Android's IntentFilter perform category and data checks. An
@@ -190,12 +221,16 @@ final class SessionCatalog {
             for (IntentFilter filter : mainFilters) {
                 if (filter.match(query.getAction(), null, null, null, query.getCategories(), "bndroid") < 0)
                     continue;
-                resolution(data, query, launcher, filter);
-                resolution(data, new Intent(query).setPackage(pkg.packageName), launcher, filter);
+                resolution(data, query, ACTIVITY, launcher, filter);
+                resolution(data, new Intent(query).setPackage(pkg.packageName), ACTIVITY, launcher, filter);
                 count += 2;
                 break;
             }
         }
+        int start = data.dataPosition();
+        count += components(data, start, PROVIDER, pkg.providers, pkg);
+        count += components(data, start, SERVICE, pkg.services, pkg);
+        count += components(data, start, RECEIVER, pkg.receivers, pkg);
         int end = data.dataPosition();
         data.setDataPosition(at);
         data.writeInt(count);

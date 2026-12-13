@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import android_demo as demo
-from android_gallery import CLOCK, SCENES, gallery
+from android_gallery import CLOCK, OPENCALC, SCENES, gallery
 
 
 class DemoTests(unittest.TestCase):
@@ -33,6 +33,17 @@ class DemoTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 demo.environment()
 
+    def test_guide_requires_no_sdk_or_vm(self):
+        with patch.object(demo, "environment", side_effect=AssertionError("unexpected build")), \
+                patch("sys.stdout", new=io.StringIO()) as output:
+            with patch("sys.argv", ["demo", "--guide"]):
+                self.assertEqual(demo.main(), 0)
+            with patch("builtins.input", side_effect=["？", "0"]):
+                demo.menu()
+            self.assertEqual(output.getvalue().count("Android 应用快速上手"), 2)
+            self.assertIn("--suite --with-clock --with-opencalc", output.getvalue())
+            self.assertIn("F12", output.getvalue())
+
     def test_local_paths_are_always_one_argument(self):
         path = self.root / "我的 $demo; --notes.apk"
         path.touch()
@@ -46,6 +57,27 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(demo.command("counter", True)[1:], ["--capture", "--native"])
         self.assertEqual(demo.command("paint", True)[-3:], ["--app", "paint", "--capture"])
         self.assertEqual(demo.command("clock", False)[-3:], ["--app", "clock", "--window"])
+
+    def test_calculator_checks_pinned_inputs_and_only_automates_captures(self):
+        from android_flow import load_flow
+        plan = load_flow(demo.CALC_FLOW)
+        path = self.root / "application.apk"
+        path.touch()
+        info = dict(package=plan["package"], default=plan["component"], apk_sha256=plan["install_sha256"],
+                    install_sha256=plan["install_sha256"], configuration_splits=[], issues=[],
+                    entries={plan["component"]: True}, signers=[demo.CALC_CERT])
+        with patch.object(demo, "CALC_APK", path), patch.object(demo, "inspect_apk", return_value=info), \
+                patch.object(demo, "run") as run:
+            env = {}
+            demo.calculator(env, True)
+            self.assertIn("BNDROID_APK_FLOW", run.call_args.args[1])
+            self.assertEqual(env, {})
+            demo.calculator(env, False)
+            self.assertNotIn("BNDROID_APK_FLOW", run.call_args.args[1])
+            info["signers"] = ["b" * 64]
+            with self.assertRaisesRegex(ValueError, "签名"):
+                demo.calculator(env, True)
+            self.assertEqual(run.call_count, 2)
 
     def test_suite_continues_after_failure_without_publishing_a_pass(self):
         with patch.object(demo, "RUNS", self.root), patch.object(demo, "environment", return_value={}), \
@@ -116,6 +148,15 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(four.count("<img "), 33)
             self.assertIn("../check.clock/elapsed.png", four)
             self.assertIn("持续走时", four)
+            calc = self.root / "check.calculator"
+            calc_row = dict(row, package=demo.REVIEW_CASES["opencalc"][1], run=calc.name, checks=["flow"])
+            calc_shots = {key + ".png": "a" * 64 for key, _ in OPENCALC[-1]}
+            mixed = [*records, ("clock", row, hashes), ("opencalc", calc_row, calc_shots)]
+            with patch.object(demo, "validate_capture", side_effect=mixed):
+                five = demo.report([*folders, clock, calc]).read_text()
+            self.assertEqual(five.count("<img "), 38)
+            self.assertIn("5 项通过", five)
+            self.assertIn("../check.calculator/step_04.png", five)
             records[1][1]["checks"].append("pinyin")
             records[1][2]["pinyin.png"] = "9" * 64
             chinese = gallery({key: (row, shots) for key, row, shots in records})

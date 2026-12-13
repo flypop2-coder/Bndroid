@@ -81,17 +81,25 @@ the parser's VM exits. Unknown transactions fail. The app may read its own
 record and the platform split-permission metadata. Only the controller and
 the parser may discover the private control service.
 
-The version 18 handoff includes a verified [session catalog](java/SessionCatalog.java).
+The version 19 handoff includes a verified [session catalog](java/SessionCatalog.java).
 Framework verifies the signing history before publication and compares the
 current signers with the SDK verifier. The manager supports self-only UID,
 installation and certificate queries. The parser receives only the split
 permission query on the permission endpoint. The attached app may inspect
 permission descriptions and denial state. The platform callback handles
 unrequestable permissions without posting a grant request to another app.
-The catalog also holds plain same-package Activity resolutions and the
+The catalog also holds plain same-package Activity, provider, receiver
+and service resolutions. Discovery grants no launch or binding rights.
+The package parser serializes the
 selected launcher’s matching MAIN queries. The same portrait and single-touch
 features populate both the application shared memory and Binder service.
 See [package queries](../../docs/milestones/androidbox/APK_BINDING.md#session-package-queries).
+
+A capture can opt into [View checks](preview/Flow.java) through a
+[digest-bound script](../../docs/milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts).
+Normal window sessions do not construct a script observer. Activity display
+preferences are stored per current token. This always-on virtual display
+has no host wake, lock or unlock capability.
 
 The installed catalog includes Framework-encoded StorageVolume and
 VolumeInfo records for one primary emulated volume. The application

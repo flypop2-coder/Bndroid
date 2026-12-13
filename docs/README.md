@@ -6,6 +6,8 @@ Public Markdown documentation is maintained in English. Paths already establishe
 
 - [Project overview](../README.md)
 - [Interactive demo and smoke checks](DEMO.md)
+- [Signed Android APKs, temporary disks and local app demos](milestones/androidbox/APK_PREVIEW.md)
+- [Third-party OpenCalc and interaction scripts](milestones/androidbox/APK_PREVIEW.md#opencalc-and-local-interaction-scripts)
 - [Whitepaper](../WHITEPAPER.md)
 - [Roadmap](../TODO.md)
 - [Implementation status](../IMPLEMENTATION_STATUS.md)

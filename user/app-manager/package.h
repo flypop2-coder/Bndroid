@@ -54,9 +54,10 @@ struct named_item {
     char name[512];
     AParcel *info;
 };
-#define MAX_RESOLUTIONS (MAX_TASK_TARGETS + 5)
+enum { RES_ACTIVITY, RES_SERVICE, RES_RECEIVER, RES_PROVIDER };
+#define MAX_RESOLUTIONS (MAX_TASK_TARGETS + 5 + 3 * 16)
 struct intent_resolution {
-    int32_t matches_default, component_index;
+    int32_t kind, matches_default, component_index;
     AParcel *query, *single, *list;
 };
 struct service_target {

@@ -1,0 +1,11 @@
+{
+  "package": "com.darkempire78.opencalculator",
+  "component": "com.darkempire78.opencalculator.activities.MainActivity",
+  "install_sha256": "43b6befd1fecc686ba1611bbda18896cc26d966047e788be995def569a4510f3",
+  "steps": [
+    {"tap": "sixButton", "expect": {"id": "input", "text": "6"}},
+    {"tap": "multiplyButton"},
+    {"tap": "sevenButton", "expect": {"id": "resultDisplay", "text": "42"}},
+    {"tap": "equalsButton", "expect": {"id": "input", "text": "42"}}
+  ]
+}

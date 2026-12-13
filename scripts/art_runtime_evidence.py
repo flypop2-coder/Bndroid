@@ -230,6 +230,10 @@ def apk_status(text, package, attached, client, exits):
             ordered.extend([editor, "APK_KEY_FRAME ", "message=NOTE_FIRST", "message=NOTE_SAVED", sample,
                             "message=NOTE_CLEARED", "message=NOTE_RESTORED", "message=NOTE_PREVIOUS",
                             "message=NOTE_LATEST", "message=NOTE_SQLITE_OK"])
+        if "flow" in package:
+            from android_flow import proof as flow_proof
+            if not flow_proof(package, text, entries[1][0], closed):
+                return "missing-flow-proof"
         if package.get("clock_demo"):
             from android_clock import clock_proof
             if not clock_proof(package, text, entries[1][0], closed):
@@ -834,6 +838,7 @@ def main():
                "notes_toast_verified": bool(capture and package.get("notes_demo") and int(package["version"]) >= 4
                                             and status == "framework-apk-passed"),
                "notes_sqlite_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
+               "flow_verified": bool(capture and package.get("flow") and status == "framework-apk-passed"),
                "clock_navigation_verified": bool(capture and package.get("clock_demo") and status == "framework-apk-passed"),
                "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),
