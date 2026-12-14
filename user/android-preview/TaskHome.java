@@ -15,7 +15,7 @@ import java.util.Date;
 
 /** Session launcher for resident tasks and local desk tools. */
 final class TaskHome {
-    static final int RECENTS = 0, HOME = 1, CALCULATOR = 2, CALENDAR = 3, CLOCK = 4, TOOLS = 5, STYLE = 6;
+    static final int RECENTS = 0, HOME = 1, CALCULATOR = 2, CALENDAR = 3, CLOCK = 4, TOOLS = 5, STYLE = 6, FINDER = 7;
     private static final String TAG = "bndroid-preview";
     private static final String[] KEYS = {"AC","±","%","÷", "7","8","9","×", "4","5","6","−",
             "1","2","3","+", "0",".","⌫","="};
@@ -35,6 +35,7 @@ final class TaskHome {
     private String packageName, packageTitle;
     final DeskTools tools;
     final HomeStyle style;
+    final DeskFinder finder;
     private final ToolArtwork art = new ToolArtwork();
     private final PocketMath calculator = new PocketMath();
     private ClipboardManager clipboard;
@@ -53,6 +54,7 @@ final class TaskHome {
         this.language = language;
         tools = new DeskTools(language,this::copy);
         style = new HomeStyle(language);
+        finder = new DeskFinder(this,language);
         otherTitle = peerTitle;
         localize();
     }
@@ -61,6 +63,7 @@ final class TaskHome {
         widgets = new WidgetFace(language);
         peerTitle = label(peer, otherTitle);
         title = label(packageName, packageTitle);
+        if (finding()) finder.refresh();
         time = new SimpleDateFormat("HH:mm", language.locale);
         date = new SimpleDateFormat(language.text("EEEE, MMMM d", "M月d日  EEEE",
                 "M月d日  EEEE", "M월 d일 EEEE"), language.locale);
@@ -101,6 +104,7 @@ final class TaskHome {
         peerIcon.copyPixelsFromBuffer(buffer);
     }
 
+    String taskId(boolean other) { return other ? peer : packageName; }
     String taskLabel(boolean other) { return other ? peerTitle : title; }
 
     void appIcon(Canvas c, boolean other, int x, int y, int size) {
@@ -162,6 +166,7 @@ final class TaskHome {
     String frameName() {
         switch (screen) {
             case HOME: return "HOME";
+            case FINDER: return finder.keyboard() ? "FINDER" : "LIBRARY";
             case STYLE: return "STYLE";
             case TOOLS: return tools.page()==DeskTools.TIMER?"TIMER":tools.page()==DeskTools.WORLD?"WORLD":"CONVERT";
             case CALCULATOR: return "CALCULATOR";
@@ -171,6 +176,18 @@ final class TaskHome {
         }
     }
     boolean reduced() { return style.appearance.reduced; }
+    boolean finding() { return screen == FINDER; }
+    void openFinder(boolean keyboard) {
+        show(FINDER);
+        finder.open(keyboard);
+    }
+    void destination(int page) {
+        if (page>=QuickCenter.TOOL && page<QuickCenter.TOOL+4) tool(page-QuickCenter.TOOL);
+        else if (page==QuickCenter.CALCULATOR) show(CALCULATOR);
+        else if (page==QuickCenter.CLOCK) show(CLOCK);
+        else if (page==QuickCenter.CALENDAR) show(CALENDAR);
+        else show(RECENTS);
+    }
     boolean onHome() { return screen==HOME; }
     boolean content() { return screen!=HOME && screen!=RECENTS; }
     void tool(int id) {
@@ -179,6 +196,7 @@ final class TaskHome {
     }
     boolean recents() { return screen == RECENTS; }
     void show(int page) {
+        if (finding() && page != FINDER) finder.close();
         screen = page;
         if (screen == CALENDAR) monthShift = 0;
         copied = copyFailed = false;
@@ -197,6 +215,7 @@ final class TaskHome {
     }
 
     int tap(int x, int y) {
+        if (finding()) return finder.tap(x,y);
         if (screen==STYLE) {
             if (y<840 || y<956 && x>548) show(HOME);
             else style.tap(x,y);
@@ -242,7 +261,7 @@ final class TaskHome {
                     if (i == 3) return PhoneShell.SHADE;
                 }
             }
-            if (x >= 194 && x <= 526 && y >= 1200 && y <= 1312) return PhoneShell.RESUME;
+            if (x >= 244 && x <= 476 && y >= 1200 && y <= 1312) openFinder(true);
         } else if (screen == TOOLS) {
             int old=tools.phase();
             tools.activate(tools.hit(x,y-200));
@@ -359,7 +378,7 @@ final class TaskHome {
 
     void wallpaper(Bitmap low) { frosted = low; }
 
-    private void panel(Canvas c, float l, float t, float r, float b, float radius, boolean light, int alpha) {
+    void panel(Canvas c, float l, float t, float r, float b, float radius, boolean light, int alpha) {
         tile.set(l,t,r,b);
         glass.panel(c, tile, radius, 2, frosted, 720,1600,0,0, light ? 0xffe4ecff : 0xff182349, alpha);
     }
@@ -482,6 +501,10 @@ final class TaskHome {
     }
 
     void draw(Canvas c, Bitmap icons, boolean light, int downX, int downY) {
+        if (finding()) {
+            finder.draw(c,icons,light,downX,downY);
+            return;
+        }
         Date now = new Date();
         if (screen==TOOLS) {
             subpage(c,tools.title(tools.page()),light);
@@ -549,10 +572,11 @@ final class TaskHome {
             text(c, peerTitle, 393, 1106, 36, ink, true, 285);
             glyphs.chevron(c, 568, 1070, -14, ink);
         }
-        panel(c,199,1218,521,1291,37,false,82);
-        symbols.draw(c,ControlGlyphs.PLAY,240,1255,31,Color.WHITE);
-        text(c, language.text("Resume","继续","再開","이어하기") + "  " + title, 380,1264,26,
-                Color.WHITE,false,244);
+        boolean searchPressed = downX >= 244 && downX <= 476 && downY >= 1200 && downY <= 1312;
+        int radius = language.index()==0 ? 94 : 80;
+        panel(c,360-radius,1222,360+radius,1288,33,false,searchPressed ? 153 : 82);
+        symbols.draw(c,ControlGlyphs.FIND,402-radius,1255,31,Color.WHITE);
+        text(c,finder.label(),379,1264,26,Color.WHITE,true,2*radius-71);
         drawDock(c, icons, light, downX, downY);
     }
     private void drawCalculator(Canvas c, boolean light, int pressed) {

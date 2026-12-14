@@ -20,8 +20,8 @@ class TouchChecks {
     static void verify(TouchKeys keys) {
         for (TouchKeys.Key k : keys.cells()) {
             assert k.width > 0 && k.left >= 0 && k.left + k.width <= 720;
-            assert k.top >= 0 && k.top + 108 <= TouchKeys.HEIGHT;
-            assert keys.target(k.left + k.width/2, keys.top() + k.top + 54) == k.value;
+            assert k.top >= 0 && k.top + TouchKeys.ROW <= TouchKeys.HEIGHT - 48;
+            assert keys.target(k.left + k.width/2, keys.top() + k.top + TouchKeys.ROW/2) == k.value;
         }
     }
     public static void main(String[] args) {
@@ -32,6 +32,8 @@ class TouchChecks {
         verify(keys);
         assert !keys.down(360, 1151);
         assert keys.target(669, 1538) == TouchKeys.HIDE;
+        assert keys.target(360, 1551) == ' ';
+        for (int y=1552; y<1600; y++) assert keys.target(360, y) == TouchKeys.PANEL;
         assert keys.down(61, 1430);
         keys.place(1240);
         assert keys.top() == 1152;

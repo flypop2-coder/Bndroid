@@ -153,7 +153,7 @@ final class TouchKeyboard {
         canvas.drawRect(0, top, 720, top + TouchKeys.HEIGHT, paint);
         paint.setTextAlign(Paint.Align.CENTER);
         for (TouchKeys.Key k : keys.cells()) {
-            int x = k.left + k.width / 2, y = k.top + top + 54, code = k.value;
+            int x = k.left + k.width / 2, y = k.top + top + TouchKeys.ROW/2, code = k.value;
             boolean active = code == TouchKeys.ENTER || (code == TouchKeys.SHIFT && keys.shifted())
                     || (code == TouchKeys.LANGUAGE && composition.active());
             boolean disabled = (code == TouchKeys.LANGUAGE && !canCompose)
@@ -162,10 +162,10 @@ final class TouchKeyboard {
             int rise = pressed ? 2 : 0;
             float r = code <= 32 ? 17 : 14;
             paint.setColor(0x59071430);
-            canvas.drawRoundRect(k.left+4, y-43, k.left+k.width-4, y+48, r, r, paint);
+            canvas.drawRoundRect(k.left+4, y-40, k.left+k.width-4, y+44, r, r, paint);
             paint.setColor(active ? BLUE : code < 32 ? 0xffb1b7c3 : 0xfffcfcff);
             if (pressed) paint.setColor(active ? 0xff005cda : 0xff8cbff9);
-            canvas.drawRoundRect(k.left+4, y-46+rise, k.left+k.width-4, y+45+rise, r, r, paint);
+            canvas.drawRoundRect(k.left+4, y-43+rise, k.left+k.width-4, y+41+rise, r, r, paint);
             y += rise;
             paint.setColor(disabled ? 0xff626b7a : active ? 0xffffffff : INK);
             if (code == TouchKeys.BACKSPACE || code == TouchKeys.HIDE

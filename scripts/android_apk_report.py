@@ -653,6 +653,8 @@ def inspect(folder, *, pending_summary=None):
                 from android_notifications import review as review_notifications
                 required.update(review_notifications(folder, text))
                 checks.extend(["notification-action", "calendar", "stopwatch", "wallpaper", "system-languages"])
+                if "PREVIEW_FINDER_FRAME" in text:
+                    checks.extend(["launcher-search", "app-library"])
             if package.get("picker_demo"):
                 from android_picker import review as review_picker
                 required.update(review_picker(folder, text))

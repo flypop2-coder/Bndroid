@@ -137,7 +137,7 @@ archive limit. The normal single-app configuration uses 1 GiB.
 ```
 
 Wait for both applications to load. A long swipe up from the bottom
-opens Home. The card above Resume becomes available when the other
+opens Home. The card above Search becomes available when the other
 Activity has stopped and can be restored. Tap the card to change apps,
 or use the dock icon to return to the current task. A short upward swipe
 opens Recents. Scroll horizontally between the two live task previews
@@ -280,7 +280,9 @@ line for full-screen windows, popups and the on-screen keyboard. Open the
 | Back | Drag inward from the left or right 30 pixels. Back closes the panel, keyboard or dialog first, then reaches the Activity |
 | Show Recents | From the bottom 48 pixels, swipe up 166–479 pixels, or swipe farther and hold still before releasing |
 | Go Home | From the bottom 48 pixels, swipe up 480 pixels or more and release without pausing |
-| Use Home | The dock opens the current app, calculator, Recents or Control Center. The resume button also restores the app |
+| Use Home | The dock opens the current app, calculator, Recents or Control Center |
+| Search | Swipe down in the middle of Home, tap Search above the dock or press Ctrl+F. Type on the screen or a hardware keyboard. Tap a row or press Return for the top match |
+| Browse apps | Swipe left or up from the wallpaper for App Library. Tap the field to search, or swipe right to leave |
 | Calculate | Tap numbers and operations, then =. Copy puts the result on the Android clipboard. Swipe in from the edge to go Home, open the app and use Ctrl+V |
 | Return from a task card to Home | Tap outside the card or swipe up from the bottom handle |
 | Resume | Tap the card or press Esc on the overview screen |
@@ -301,6 +303,20 @@ secure dialogs hide their thumbnail. Home and the calculator run in
 the display adapter. They use no extra Android task or host clipboard.
 Control Center changes the shell appearance and display brightness.
 The separate [offline desktop](../../DEMO.md) runs without an Android SDK.
+
+Search includes the current app, the other live app if available, and the
+local tools. Try `wor` for World Clock, `rili` for Calendar or an app's
+package name. The editor supports English, Pinyin, Kana and Hangul. The
+search term belongs to the launcher. The app's composing span, saved
+revisions and clipboard are outside the search index. Clearing the field
+restores the grid. Enter on a query without matches leaves it open.
+F3 toggles the software keyboard. Back returns to Home.
+
+<p>
+  <img width="30%" src="../../assets/bndroid-session-library.png" alt="Chinese session app library">
+  <img width="30%" src="../../assets/bndroid-session-search.png" alt="Calendar found with a Pinyin shortcut on the Japanese desktop">
+  <img width="30%" src="../../assets/bndroid-session-search-result.png" alt="Calendar opened from the result">
+</p>
 
 The single APK session has one card. [Paired sessions](#paired-sessions)
 have two cards and share a display language, wallpaper, theme and software

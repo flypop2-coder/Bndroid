@@ -60,6 +60,7 @@ preparer, application manager, display broker and runtime service are Rust.
 Android applications and instrumentation run on the installed Android
 Framework. The two Android launchers share [Rust rules](crates/bndr-handset/src)
 for gestures, pagination, drag previews, animation, countdowns, preferences and conversions.
+The AndroidBox library also uses Rust to rank matches and resolve taps.
 The [Rust host tools](tools/bndroid/README.md) handle both desktop
 shortcuts and the 35-option, four-language menu, select and verify packages,
 build the launcher APKs and own the temporary Android device. The
@@ -160,7 +161,9 @@ Add `--capture` to either command to run a guided check without a window.
 
 On AndroidBox, pull down from the right corner for Control Center.
 Pull from the left for notifications. Tap a running countdown on Home
-to return to the timer. The local tools work while the app is parked.
+to return to the timer. Swipe down in the middle for search, or up from
+the wallpaper to see installed tasks and local tools. Type `wor` and
+press Enter to open World Clock without changing the parked draft.
 Use `./Bndroid.command --demo notifications --capture --locale zh-CN`
 to record the complete sequence.
 

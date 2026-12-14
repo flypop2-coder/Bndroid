@@ -3,6 +3,9 @@ package org.bndroid.preview;
 /** Geometry and gesture ownership for a 720px software keyboard. */
 final class TouchKeys {
     static final int HEIGHT = 448;
+    // Leave the last 48 px for the system gesture handle. Keep the same
+    // IME inset and candidate-bar anchor observed by the app.
+    static final int ROW = (HEIGHT - 48 - 8) / 4;
     static final int NONE = -1, PANEL = -2, SHIFT = 1, LAYER = 2, LANGUAGE = 3, HIDE = 4;
     static final int BACKSPACE = 8, ENTER = 10;
     private static final String[] LETTERS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
@@ -21,7 +24,7 @@ final class TouchKeys {
         }
 
         boolean contains(int x, int y) {
-            return x >= left && x < left + width && y >= top && y < top + 108;
+            return x >= left && x < left + width && y >= top && y < top + ROW;
         }
     }
 
@@ -78,18 +81,18 @@ final class TouchKeys {
         for (int row = 0; row < rows.length; ++row) {
             String line = rows[row];
             int x = (720 - 70 * line.length()) / 2;
-            if (row == 2) cells[index++] = new Key(SHIFT, 8, 224, x - 8);
+            if (row == 2) cells[index++] = new Key(SHIFT, 8, 8 + 2 * ROW, x - 8);
             for (int i = 0; i < line.length(); ++i) {
                 char value = line.charAt(i);
                 if (!symbols && shifted) value = Character.toUpperCase(value);
-                cells[index++] = new Key(value, x, 8 + row * 108, 70);
+                cells[index++] = new Key(value, x, 8 + row * ROW, 70);
                 x += 70;
             }
-            if (row == 2) cells[index++] = new Key(BACKSPACE, x, 224, 712 - x);
+            if (row == 2) cells[index++] = new Key(BACKSPACE, x, 8 + 2 * ROW, 712 - x);
         }
         int x = 8;
         for (int i = 0; i < BOTTOM.length; ++i) {
-            cells[index++] = new Key(BOTTOM[i], x, 332, WIDTHS[i]);
+            cells[index++] = new Key(BOTTOM[i], x, 8 + 3 * ROW, WIDTHS[i]);
             x += WIDTHS[i];
         }
     }

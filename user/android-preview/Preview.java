@@ -491,7 +491,14 @@ public final class Preview extends Instrumentation implements Application.Activi
                         || (value != 1 && value != 2)) throw new RemoteException("Invalid keyboard event");
                 if (parkedTask) {
                     if (scan == 1 && value == 1 && !shell.parkedBack()) unpark(false);
-                    else if (scan != 1) shell.parkedKey(scan, meta, value == 2);
+                    else if (scan != 1) {
+                        int result = shell.parkedKey(scan, meta, value == 2);
+                        if (result == PhoneShell.RESUME) unpark(false);
+                        else if (paired && result == PhoneShell.SWITCH) {
+                            taskCommand(5);
+                            return false;
+                        }
+                    }
                     return true;
                 }
                 if (picker.visible()) {

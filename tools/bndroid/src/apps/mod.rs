@@ -21,6 +21,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const SHARED: &[&str] = &[
     "Handset",
+    "AppSearch",
     "DeskTools",
     "ToolArtwork",
     "Appearance",

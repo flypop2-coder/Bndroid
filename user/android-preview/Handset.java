@@ -6,6 +6,10 @@ final class Handset {
     private Handset() {}
     static { System.loadLibrary("bndrdesk"); }
 
+    static native long order(long scores);
+    static native int findItem(long sorted, int slot, int count);
+    static native int findHit(int x, int y, boolean keyboard, boolean typed);
+    static native int findPoint(int index, boolean typed);
     static native int page(int index);
     static native int start(int page, int count);
     static native int destination(int count, int page, int width, int step, int x, int y);

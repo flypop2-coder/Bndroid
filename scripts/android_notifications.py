@@ -18,7 +18,7 @@ def catalog(package, stage, text, pid):
                 and package.get("package") == "org.bndroid.notes" and package["screen"] == "capture")))
 
 
-def plan(text, *, include_timer=True, include_tools=True):
+def plan(text, *, include_timer=True, include_tools=True, include_finder=True, include_physical=True):
     points = set(re.findall(r"message=PREVIEW_CONTROL id=save x=(\d+) y=(\d+)$", text, re.M))
     if len(points) != 1:
         raise ValueError("No unique save button")
@@ -26,6 +26,19 @@ def plan(text, *, include_timer=True, include_tools=True):
     if not (0 < save[0] < 720 and 0 < save[1] < 1600):
         raise ValueError("Save button outside the display")
     down, back = DRAGS[1:3]
+    # Use the same physical keys in every locale. An empty result must
+    # survive Return without launching the previous result or the app.
+    finder = (("finder", (354, 687, 354, 1091), "FINDER"),
+              ("", (115, 1214), "FINDER"), ("", (605, 1214), "FINDER"),
+              ("found", (255, 1214), "FINDER"), ("", (45, 1214), "FINDER"),
+              ("no-match", (572, 1527), "FINDER"), ("", (657, 1430), "FINDER"),
+              ("world-search", (572, 1527), "WORLD"), ("", back, "HOME"),
+              ("library", (350, 1060, 353, 472), "LIBRARY"),
+              ("", (340, 1384), "FINDER"), ("", (115, 1214), "FINDER"),
+              ("cleared", (628, 919), "FINDER"), ("", back, "HOME"),
+              ("search-pill", (360, 1255), "FINDER"), ("", back, "HOME")) if include_finder else ()
+    physical = (("keyboard-match", (503, 281), "CALENDAR"),
+                ("", back, "HOME")) if include_finder and include_physical else ()
     live = (("timing", back, "HOME"), ("reopened-clock", (360, 36), "CLOCK")) if include_timer else ()
     tools = (("quick", (623, 10, 586, 1170), "QUICK"),
              ("quick-dim", (594, 271, 594, 497), "QUICK"), ("", (594, 258), "QUICK"),
@@ -46,7 +59,7 @@ def plan(text, *, include_timer=True, include_tools=True):
             ("updated", down, "PREVIEW_SHADE opened"), ("tapped", (326, 1110), "NOTE_ALERT_TAPPED revision=2 left=0"),
             ("", save, "NOTE_ALERT_ACTIVE revision=3 count=1"), ("", down, "PREVIEW_SHADE opened"),
             ("empty", (572, 1140, 148, 1140), "PREVIEW_NOTIFICATIONS_ACTIVE count=0"),
-            ("", back, "PREVIEW_SHADE closed"), ("home", HOME, "HOME"),
+            ("", back, "PREVIEW_SHADE closed"), ("home", HOME, "HOME"), *finder, *physical,
             ("month", (122, 457), "CALENDAR"), ("next", (536, 730, 159, 730), "CALENDAR"),
             ("today", (360, 1220), "CALENDAR"), ("", back, "HOME"),
             ("clock", (280, 457), "CLOCK"), ("", (202, 1310), "CLOCK"), *live,
@@ -82,6 +95,14 @@ def play(qmp, read, grab, deadline):
             start = len(read())
             key_press(qmp, str(count))
             wait(start, rf"^APK_KEY_FRAME seq=\d+ events={count}$")
+        if name == "keyboard-match":
+            for key in ("ctrl+f", "r", "i", "l", "i"):
+                count += 1
+                start = len(read())
+                key_press(qmp, key)
+                wait(start, rf"^APK_KEY_FRAME seq=\d+ events={count}$")
+            wait(start, r"message=PREVIEW_FINDER_FRAME seq=\d+$")
+            grab("keyboard-query")
         if name == "paused":
             time.sleep(.75)
         if name == "reopened-clock":
@@ -106,7 +127,9 @@ def play(qmp, read, grab, deadline):
 def recorded_plan(text):
     # Runs recorded before the live stopwatch kept the clock in the foreground.
     return plan(text, include_timer="PREVIEW_LIVE_TIMER" in text,
-                include_tools="PREVIEW_COUNTDOWN_RETURN" in text)
+                include_tools="PREVIEW_COUNTDOWN_RETURN" in text,
+                include_finder="PREVIEW_FINDER_FRAME" in text,
+                include_physical="APK_KEYBOARD events=8 display=0" in text)
 
 
 def proof(text, pid, closed):
@@ -117,9 +140,11 @@ def proof(text, pid, closed):
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-"
     pointers = [f"APK_POINTER action={n} x={x} y={y}" for _, points, _ in expected
                 for n, (x, y) in enumerate((points[:2], points[-2:]))]
+    keys = 8 if any(name == "keyboard-match" for name, _, _ in expected) else 3
     if (closed.get("touches") != str(len(expected))
+            or text.count(f"APK_KEYBOARD events={keys} display=0\n") != 1
             or pointers != [line for line in text.splitlines() if line.startswith("APK_POINTER ")]
-            or re.findall(r"^APK_KEY_FRAME seq=\d+ events=(\d+)$", text, re.M) != ["1", "2", "3"]
+            or re.findall(r"^APK_KEY_FRAME seq=\d+ events=(\d+)$", text, re.M) != [str(i) for i in range(1, keys + 1)]
             or text.count("message=NOTE_ALERT_TAPPED ") != 1 or text.count("message=PREVIEW_NOTIFICATION_ACTION\n") != 1
             or text.count("APK_PENDING_SEND alarm=0 delivered=1 ") != 1
             or "PREVIEW_NOTIFICATIONS_UNREADABLE" in text or "PREVIEW_NOTIFICATION_EXPIRED" in text
@@ -168,6 +193,19 @@ def review(folder, text):
     def timer(name):
         return area(name, 90, 1070, 630, 1184)
 
+    if "keyboard-match" in pictures:
+        pictures["keyboard-query"] = capture_pixels(folder / "keyboard-query.png")
+        if not (page("keyboard-match") == page("month")
+                and area("keyboard-query", 66, 230, 560, 326) != area("found", 66, 230, 560, 326)
+                and area("keyboard-query", 130, 888, 305, 951) != area("finder", 130, 888, 305, 951)):
+            raise ValueError("Physical search or Calendar selection was not visible")
+    if "finder" in pictures and not (
+            len({area(n, 70, 240, 655, 817) for n in ("finder", "found", "no-match")}) == 3
+            and area("finder", 42, 870, 663, 1548) == area("cleared", 42, 870, 663, 1548)
+            == area("search-pill", 42, 870, 663, 1548)
+            and area("finder", 42, 1110, 663, 1548) != area("library", 42, 1110, 663, 1548)
+            and area("world-search", 32, 106, 680, 298) == area("world", 32, 106, 680, 298)):
+        raise ValueError("Search input, empty result, world clock, reset or library was not visible")
     if "quick" in pictures and not (
             page("quick") != page("quick-dim")
             and area("countdown-home", 250, 12, 470, 73) != area("home", 250, 12, 470, 73)

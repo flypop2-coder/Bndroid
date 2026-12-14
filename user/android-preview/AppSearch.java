@@ -45,6 +45,9 @@ final class AppSearch {
 
     private static String names(String id) {
         switch (id) {
+            case "recent": return "recents switcher windows recentapps 后台 任务切换 houtai 最近使用 最近のアプリ アプリスイッチャー 최근앱";
+            case "clock": return "clock stopwatch 时钟 秒表 shizhong miaobiao 時計 とけい ストップウォッチ 시계 스톱워치";
+            case "org.bndroid.counter": return "counter count 计数器 jishuqi カウンター 카운터";
             case "timer": return "timer countdown 计时器 倒计时 jishiqi daojishi タイマー カウントダウン 타이머";
             case "world": return "worldclock timezone 世界时钟 世界时间 shijieshizhong 时区 世界時計 せかいどけい 세계시계";
             case "convert": return "convert units converter 换算 单位换算 huansuan 単位換算 たんいかんさん 단위변환";
@@ -55,6 +58,7 @@ final class AppSearch {
             case "org.bndroid.bill": return "split bill 一起算 分账 yiqisuan fenzhang 割り勘 わりかん 정산";
             case "com.google.android.deskclock":
             case "com.android.deskclock": return "alarm timer clock 时钟 闹钟 shizhong naozhong 時計 とけい 시계 알람";
+            case "calendar":
             case "com.google.android.calendar":
             case "com.android.calendar": return "calendar 日历 rili カレンダー 캘린더 달력";
             case "com.android.settings": return "settings 设置 shezhi 設定 せってい 설정";
@@ -71,6 +75,7 @@ final class AppSearch {
             case "com.brouken.player": return "just player movie film video 视频 播放器 shipin bofangqi 動画 ビデオ 동영상 플레이어";
             case "com.artifex.mupdf.mini.app": return "pdf reader ebook 阅读器 电子书 yuedu dianzi shu リーダー 電子書籍 리더 전자책";
             case "com.maxistar.textpad": return "editor 文本编辑 记事本 jishiben テキスト 편집기";
+            case "calculator":
             case "com.google.android.calculator":
             case "com.android.calculator":
             case "com.darkempire78.opencalculator": return "calculator 计算器 jisuanqi 電卓 でんたく 계산기";

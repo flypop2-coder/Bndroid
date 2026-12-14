@@ -65,6 +65,13 @@ standard library dependency. The SDK loads it from the installed APK.
 For AndroidBox with system bars, the image builder adds a read-only
 copy in the target's temporary native library directory. It refuses
 a name collision. The target APK bytes and signing identity stay intact.
+
+For local search, the APKs share [Unicode folding and aliases](../android-preview/AppSearch.java).
+The AndroidBox [finder](../../crates/bndr-handset/src/finder.rs) receives
+only 12 four-bit ranks, orders them and maps taps to the same coordinates
+used for rendering. An empty slot cannot activate a task. Search has its
+own [bounded input connection](../android-preview/FinderInput.java).
+No text, Android object or Activity pointer crosses these JNI calls.
 The Android views own touch events, accessibility and canvas drawing.
 The Rust crate owns gesture decisions, time arithmetic, motion curves,
 unit conversions and preference encoding.

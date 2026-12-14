@@ -19,7 +19,7 @@ import java.util.zip.ZipFile;
 final class PhoneShell {
     static final int PASS = 0, CONSUME = 1, BACK = 2, PARK = 3, RESUME = 4, CLOSE = 5, REPLAY = 6,
             HOME = 7, SHADE = 8, SWITCH = 9, WALL = 10, LANGUAGE = 11, QUICK_SWITCH = 12;
-    private static final int EDGE = 1, TOP = 2, BOTTOM = 3, PANEL = 4, CARD = 5, DESK = 6;
+    private static final int EDGE = 1, TOP = 2, BOTTOM = 3, PANEL = 4, CARD = 5, DESK = 6, TYPING = 7;
     private static final String TAG = "bndroid-preview";
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private int track, startX, startY, x, y, dim;
@@ -39,7 +39,8 @@ final class PhoneShell {
     private static final int QUICK = 13;
     private final QuickCenter quick;
     private int pendingPage = -1;
-    private long transitionStart;
+    private long transitionStart, deskStart;
+    private int axis;
     private float fromScale, originX, originY;
     private boolean animating;
 
@@ -64,7 +65,9 @@ final class PhoneShell {
     private long appMinute = -1;
 
     void peerAvailable(boolean available) {
+        if (home.peerAvailable == available) return;
         home.peerAvailable = available;
+        if (home.finding()) home.finder.refresh();
         if (!available) peerPage = false;
     }
 
@@ -194,6 +197,7 @@ final class PhoneShell {
     }
 
     void reset() {
+        if (home.finding()) home.show(TaskHome.HOME);
         track = 0;
         pendingPage = -1;
         animating = false;
@@ -215,8 +219,14 @@ final class PhoneShell {
         return resting ? "REST" : !shade ? home.frameName() : panelMode==QUICK ? "QUICK" :
                 panelMode == WALL ? "WALLPAPER" : panelMode == LANGUAGE ? "LANGUAGE" : "CONTROL";
     }
-    void parkedKey(int scan, int meta, boolean repeat) {
-        if (!shade && !resting && track == 0) home.key(scan, meta, repeat);
+    int parkedKey(int scan, int meta, boolean repeat) {
+        if (shade || resting || track != 0) return CONSUME;
+        if (home.onHome() && (meta & 2) != 0 && scan == 33) {
+            home.openFinder(true);
+            arrive(.90f);
+        } else if (home.finding()) return deskAction(home.finder.key(scan, meta, repeat),true);
+        else home.key(scan, meta, repeat);
+        return CONSUME;
     }
 
     boolean parkedBack() {
@@ -269,11 +279,7 @@ final class PhoneShell {
 
     private void openDestination(int page) {
         peerPage=false;
-        if (page>=QuickCenter.TOOL && page<QuickCenter.TOOL+4) home.tool(page-QuickCenter.TOOL);
-        else if (page==QuickCenter.CALCULATOR) home.show(TaskHome.CALCULATOR);
-        else if (page==QuickCenter.CLOCK) home.show(TaskHome.CLOCK);
-        else if (page==QuickCenter.CALENDAR) home.show(TaskHome.CALENDAR);
-        else home.show(TaskHome.RECENTS);
+        home.destination(page);
         arrive(.63f);
     }
 
@@ -352,6 +358,16 @@ final class PhoneShell {
         return CONSUME;
     }
 
+    private int deskAction(int decision, boolean wasFinding) {
+        if (decision == SHADE || decision == WALL || decision == LANGUAGE) {
+            panelMode = decision == SHADE ? 0 : decision;
+            openShade();
+            return CONSUME;
+        }
+        if (wasFinding && !home.finding()) arrive(.86f);
+        return decision;
+    }
+
     int downX() { return startX; }
     int downY() { return startY; }
 
@@ -365,9 +381,14 @@ final class PhoneShell {
             anchor();
             track = resting ? PANEL : (y < 46 || (parked && y < 78 && x > 545)) && !shade ? TOP
                     : y >= 1552 && !shade ? BOTTOM
+                    : parked && home.finding() && !shade && home.finder.handles(y) ? TYPING
                     : (x < 30 || x >= 690) ? EDGE : shade ? PANEL
                     : parked ? (home.recents() ? CARD : DESK) : 0;
             if (track==TOP) panelMode=startX>=508?QUICK:0;
+            if (track==DESK) {
+                axis = 0;
+                deskStart = android.os.SystemClock.uptimeMillis();
+            }
         }
         if (track == 0) return PASS;
         if (action == MotionEvent.ACTION_CANCEL) {
@@ -376,6 +397,12 @@ final class PhoneShell {
         }
         if (track == BOTTOM && Handset.moved(x,y,anchorX,anchorY)) anchor();
         int dx = x - startX, dy = y - startY;
+        if (track == TYPING) {
+            if (action == MotionEvent.ACTION_UP) track = 0;
+            if (!home.finding()) return CONSUME;
+            return deskAction(home.finder.touch(action, x, y), true);
+        }
+        if (track == DESK && axis == 0) axis = Handset.axis(dx/2, dy/2, false);
         if (resting) {
             if (action == MotionEvent.ACTION_UP) {
                 track = 0;
@@ -409,19 +436,19 @@ final class PhoneShell {
         }
         if (gesture == DESK) {
             if (!tap) {
-                home.shiftMonth(dx, dy);
+                int move = Handset.swipe(axis,dx/2,dy/2,360,android.os.SystemClock.uptimeMillis()-deskStart,true);
+                if (home.onHome() && (move == 2 || move == 3)) {
+                    home.openFinder(move == 2);
+                    arrive(.90f);
+                } else if (home.finding() && move == -1) home.back();
+                else home.shiftMonth(dx, dy);
                 return CONSUME;
             }
             peerPage = false;
-            boolean before=home.onHome();
+            boolean before = home.onHome(), finding = home.finding();
             int decision = home.tap(startX, startY);
-            if(before && home.content()) arrive(.46f);
-            if (decision == SHADE || decision == WALL || decision == LANGUAGE) {
-                panelMode = decision == SHADE ? 0 : decision;
-                openShade();
-                return CONSUME;
-            }
-            return decision;
+            if (before && home.content()) arrive(home.finding() ? .90f : .46f);
+            return deskAction(decision,finding);
         }
         if (gesture == PANEL) return control(parked, dy, tap);
         int nav = Handset.release(gesture,startX,dx,dy,hasPeer(),Handset.held(idleAt,lastPoll));
@@ -459,7 +486,7 @@ final class PhoneShell {
     private void handle(Canvas c, int color) { box(c, 244, 1570, 476, 1580, 5, color); }
 
     void overview(Canvas c) {
-        backdrop(c,home.recents());
+        backdrop(c,home.recents() || home.finding());
         if (home.recents()) drawCard(c);
         else {
             float dx=x-startX, dy=startY-y;
@@ -497,12 +524,13 @@ final class PhoneShell {
                 c.clipPath(gestureClip);
                 // An opaque backing keeps text and widgets below the moving
                 // card out of the tool's translucent background.
-                c.drawColor(light?0xffe6edfb:0xff08152b);
+                if (home.finding()) backdrop(c,true);
+                else c.drawColor(light?0xffe6edfb:0xff08152b);
             }
             home.draw(c,icons,light,track==DESK?startX:-1,track==DESK?startY:-1);
             if(transform)c.restore();
         }
-        overlay(c, 0xff111b3a);
+        overlay(c, home.finding() && (light || home.finder.keyboard()) ? Color.WHITE : 0xff111b3a);
     }
 
     private void drawCard(Canvas c) {

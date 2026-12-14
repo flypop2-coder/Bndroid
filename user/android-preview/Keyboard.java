@@ -79,7 +79,7 @@ final class Keyboard implements TouchKeyboard.Actions {
         Log.i("bndroid-preview", "PREVIEW_INPUT_READY keyboard=-1 touch=0 display=0");
     }
 
-    private static int keyCode(int scan) {
+    static int keyCode(int scan) {
         if (scan >= 16 && scan <= 25) return KeyEvent.KEYCODE_A + "qwertyuiop".charAt(scan - 16) - 'a';
         if (scan >= 30 && scan <= 38) return KeyEvent.KEYCODE_A + "asdfghjkl".charAt(scan - 30) - 'a';
         if (scan >= 44 && scan <= 50) return KeyEvent.KEYCODE_A + "zxcvbnm".charAt(scan - 44) - 'a';

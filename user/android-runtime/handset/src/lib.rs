@@ -4,7 +4,7 @@
 #![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
 use bndr_handset::{
     clock::{self, Countdown},
-    desktop, gesture, motion, preferences, units,
+    desktop, finder, gesture, motion, preferences, units,
 };
 use core::ffi::c_void;
 
@@ -50,6 +50,17 @@ bridge!(Java_org_bndroid_preview_Handset_remaining(duration:i64,mark:i64,now:i64
 });
 bridge!(Java_org_bndroid_preview_Handset_convert(pair:i32,reverse:u8,value:f64)->f64{
     units::convert(pair,reverse!=0,value).unwrap_or(f64::NAN)
+});
+
+bridge!(Java_org_bndroid_preview_Handset_order(scores:i64)->i64{finder::order(scores as u64) as i64});
+bridge!(Java_org_bndroid_preview_Handset_findItem(sorted:i64,slot:i32,count:i32)->i32{
+    finder::select(sorted as u64, slot, count)
+});
+bridge!(Java_org_bndroid_preview_Handset_findHit(x:i32,y:i32,keyboard:u8,typed:u8)->i32{
+    finder::hit(x,y,keyboard!=0,typed!=0)
+});
+bridge!(Java_org_bndroid_preview_Handset_findPoint(index:i32,typed:u8)->i32{
+    finder::center(index,typed!=0).map_or(-1,|(x,y)|x|(y<<16))
 });
 
 bridge!(Java_org_bndroid_preview_Handset_page(index:i32)->i32{desktop::page(index)});

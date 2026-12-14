@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## AndroidBox launcher search — December 15, 2026
+
+The [AndroidBox launcher](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)
+can search running tasks and local tools by name, alias or package. The
+[handset crate](crates/bndr-handset/src/finder.rs) owns ranking and hit
+testing. The two APKs share search normalization. The Preview keyboard
+leaves 48 pixels for the navigation handle.
+
+The Chinese run (`check.5jZGyf`) covered touch search, a missing result,
+correction, Return, the app grid and reset. The Japanese run
+(`check.wUmOvr`) added Ctrl+F, a Pinyin alias and Calendar, recording
+55 screens across 79 touches and eight keyboard events. Both returned
+to the notebook. The Korean draft (`check.VOVH0O`), paired sharing
+(`check.BmekR0`) and Korean SDK phone (`run.t2qqQe`, 58 screens)
+also completed. The temporary devices were released.
+
 ## Android boot policy in Rust — December 15, 2026
 
 [Rust boot tooling](tools/bndroid/README.md#androidbox-launch-policy)
