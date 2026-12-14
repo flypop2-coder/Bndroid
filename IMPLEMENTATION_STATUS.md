@@ -13,6 +13,12 @@ verified both copies before launching the app. The existing photo album
 (`check.VeT7DP`) and paired apps (`check.Z9fcyr`) also passed.
 The 378 Python, 134 service and 509 paired-kernel tests passed, as did
 504 tests under the separate expanded display feature selection.
+The eight-workflow regression (`suite.6a2irqmc`) contains 86 captures.
+On the Contacts run (`check.ehwvr7`), the editor lost focus and the keyboard
+closed before the app posted its hide request. The reviewer now verifies
+the matching `ALREADY_HIDDEN` callback in this case, along with the inset
+change and the frame showing the keyboard had already disappeared.
+All eight original records passed review.
 
 ## Camera and media playback on the SDK device — December 14, 2026
 

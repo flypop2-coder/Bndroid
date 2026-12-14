@@ -219,13 +219,25 @@ def ime_proof(text, pid):
         lines = iter(section.splitlines())
         return all(any(re.fullmatch(pattern, line.rstrip()) for line in lines) for pattern in patterns)
 
-    return (ordered(search[request.start():], re.escape(preview + "EDITOR_CONNECTED display=0"),
-                    re.escape(preview + "TOUCH_KEYS visible=1"), re.escape(root + "[0,0,0,524]"),
-                    r"APK_FRAME seq=\d+ touches=3", re.escape(tracker + request[1] + ": onShown"),
-                    r"APK_KEY_FRAME seq=\d+ events=1")
-            and ordered(leaving, re.escape(tracker) + r"[0-9a-f]+: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT .*",
-                        re.escape(preview + "TOUCH_KEYS visible=0"), re.escape(root + "null"),
-                        r"APK_FRAME seq=\d+ touches=4"))
+    if not ordered(search[request.start():], re.escape(preview + "EDITOR_CONNECTED display=0"),
+                   re.escape(preview + "TOUCH_KEYS visible=1"), re.escape(root + "[0,0,0,524]"),
+                   r"APK_FRAME seq=\d+ touches=3", re.escape(tracker + request[1] + ": onShown"),
+                   r"APK_KEY_FRAME seq=\d+ events=1"):
+        return False
+
+    # Losing editor focus can commit the hidden insets before Contacts'
+    # posted hide request runs. In that case require the same tracker id to
+    # confirm ALREADY_HIDDEN inside this tap, after a real hidden frame.
+    hide = re.escape(tracker) + r"([0-9a-f]+): onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT .*"
+    hidden = (re.escape(preview + "TOUCH_KEYS visible=0"), re.escape(root + "null"),
+              r"APK_FRAME seq=\d+ touches=4")
+    if ordered(leaving, hide, *hidden):
+        return True
+    late = re.search("^" + hide + "$", leaving, re.M)
+    return bool(late and ordered(leaving[:late.start()], *hidden)
+                and ordered(leaving[late.end():],
+                            re.escape(tracker + late[1] + ": onCancelled at PHASE_CLIENT_ALREADY_HIDDEN"))
+                and preview + "TOUCH_KEYS visible=1" not in leaving)
 
 
 def keyboard_top(pixels):

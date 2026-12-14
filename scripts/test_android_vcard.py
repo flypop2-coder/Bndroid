@@ -156,6 +156,18 @@ class ImportTests(unittest.TestCase):
             self.assertFalse(contacts.ime_proof(trace.replace(marker, ""), "5"), marker)
         self.assertFalse(contacts.ime_proof(trace.replace("96a: onShown", "7bc: onShown"), "5"))
 
+        late = lines[:9] + lines[10:13] + [lines[9], tracker + "7bc: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN",
+                                           lines[-1]]
+        trace = "\n".join(late) + "\n"
+        self.assertTrue(contacts.ime_proof(trace, "5"))
+        for old, new in [("7bc: onCancelled", "12: onCancelled"), ("ALREADY_HIDDEN", "ALREADY_SHOWN"),
+                         ("touches=4", "touches=3"), (root+"null", root+"[0,0,0,524]"),
+                         (lines[9], lines[9] + "\n" + preview + "TOUCH_KEYS visible=1"),
+                         ("ORIGIN_CLIENT reason HIDE_SOFT_INPUT", "ORIGIN_SERVER reason HIDE_SOFT_INPUT")]:
+            self.assertFalse(contacts.ime_proof(trace.replace(old, new), "5"))
+        for line in late:
+            self.assertFalse(contacts.ime_proof(trace.replace(line, ""), "5"), line)
+
     def test_screen_content_and_bound_decode(self):
         def screen(*boxes):
             pixels = bytearray(b"\xff" * (720 * 1600 * 3))
