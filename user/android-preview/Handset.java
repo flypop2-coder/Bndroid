@@ -6,6 +6,14 @@ final class Handset {
     private Handset() {}
     static { System.loadLibrary("bndrdesk"); }
 
+    static native int page(int index);
+    static native int start(int page, int count);
+    static native int destination(int count, int page, int width, int step, int x, int y);
+    static native int source(int index, int from, int to);
+    static native int edge(int x, int width, int page, int last);
+    static native int axis(int dx, int dy, boolean corner);
+    static native int swipe(int track, int dx, int dy, int width, long elapsed, boolean last);
+    static native float offset(float delta, float width, boolean outer);
     static native float spring(float progress);
     static native float ease(float progress);
     static native float pull(int distance, int full);

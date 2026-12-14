@@ -45,6 +45,12 @@ final class AppSearch {
 
     private static String names(String id) {
         switch (id) {
+            case "timer": return "timer countdown 计时器 倒计时 jishiqi daojishi タイマー カウントダウン 타이머";
+            case "world": return "worldclock timezone 世界时钟 世界时间 shijieshizhong 时区 世界時計 せかいどけい 세계시계";
+            case "convert": return "convert units converter 换算 单位换算 huansuan 単位換算 たんいかんさん 단위변환";
+            case "customize": return "customize edit icons 自定 图标 ziding カスタマイズ アイコン 사용자화 아이콘";
+            case "language": return "languages 语言 yuyan 言語 げんご 언어";
+            case "wallpaper": return "wallpaper background 壁纸 bizhi 壁紙 かべがみ 배경화면";
             case "org.bndroid.notes": return "notes notebook memo 随手记 备忘录 suishouji beiwanglu メモ 메모";
             case "org.bndroid.bill": return "split bill 一起算 分账 yiqisuan fenzhang 割り勘 わりかん 정산";
             case "com.google.android.deskclock":

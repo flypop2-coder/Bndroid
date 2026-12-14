@@ -14,19 +14,14 @@ import android.os.Process;
 import android.os.UserHandle;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +30,7 @@ import java.util.concurrent.Executors;
 /** Home role for a single temporary SDK device. Android owns system bars, tasks and application processes. */
 public final class HomeActivity extends Activity {
     final DeskIcons icons = new DeskIcons();
+    final ToolArtwork artwork = new ToolArtwork();
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     Bitmap atlas;
     Bitmap customWall;
@@ -95,7 +91,7 @@ public final class HomeActivity extends Activity {
         customWall = PhotoWall.read(this);
         int current = prefs.getInt("wall", Wallpaper.PRISM);
         wall.select(current, prefs.getInt("published", -1) != current);
-        desktop = new Desktop();
+        desktop = new Desktop(this);
         root.addView(desktop);
         root.setOnApplyWindowInsetsListener((view, bars) -> {
             android.graphics.Insets areas = bars.getInsets(WindowInsets.Type.systemBars()
@@ -138,6 +134,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        if (desktop.edit.active()) desktop.edit.finish();
         if (panel == null && controls == null) leavingHome = true;
         super.onPause();
     }
@@ -156,6 +153,7 @@ public final class HomeActivity extends Activity {
         if (actions != null) actions.dismiss();
         if (controls != null) closeControls(false);
         else if (panel != null) dismiss(false);
+        else if (desktop.edit.active()) desktop.edit.finish();
         else if (active) desktop.first();
     }
 
@@ -223,7 +221,16 @@ public final class HomeActivity extends Activity {
     }
 
     void open(LaunchTarget target, View button) {
+        if (desktop.edit.active()) {
+            desktop.edit.finish();
+            return;
+        }
         if (target.component == null) {
+            if (target.kind >= LaunchTarget.TIMER && target.kind <= LaunchTarget.UNITS) {
+                tools.select(target.kind - LaunchTarget.TIMER);
+                show(LaunchTarget.TOOLS, false);
+                return;
+            }
             show(target.kind, false);
             return;
         }
@@ -255,8 +262,8 @@ public final class HomeActivity extends Activity {
 
     boolean actions(LaunchTarget target) {
         if (actions != null || !active) return false;
-        boolean fixed = desktop.fixed.contains(target);
-        actions = new AppActions(this, target, fixed, desktop.pinned.indexOf(target));
+        boolean fixed = desktop.apps.fixed.contains(target);
+        actions = new AppActions(this, target, fixed, desktop.apps.pinned.indexOf(target));
         actions.setOnDismissListener(d -> actions = null);
         actions.show();
         return true;
@@ -269,18 +276,7 @@ public final class HomeActivity extends Activity {
             unavailable();
             return;
         }
-        if (desktop.fixed.contains(item)) return;
-        desktop.pinned.remove(item);
-        if (keep) desktop.pinned.add(0, item);
-        org.json.JSONArray ids = new org.json.JSONArray();
-        for (LaunchTarget app : desktop.pinned) ids.put(app.id());
-        // Remember every package the user has already arranged. A new app
-        // can join this row without reviving previously removed shortcuts.
-        java.util.Set<String> known = new java.util.HashSet<>(
-                prefs.getStringSet("arranged", Collections.emptySet()));
-        for (LaunchTarget app : applications) if (app.installedByUser)
-            known.add(app.component.getPackageName());
-        prefs.edit().putString("favorites", ids.toString()).putStringSet("arranged", known).apply();
+        if (!desktop.apps.change(item, keep)) return;
         dismiss(false);
         if (keep) desktop.current = 0;
         desktop.update();
@@ -397,10 +393,12 @@ public final class HomeActivity extends Activity {
     private void back() {
         if (controls != null) controls.settle(false);
         else if (panel != null) dismiss(true);
+        else if (desktop.edit.active()) desktop.edit.finish();
         else desktop.first();
     }
 
-    private ControlCenter controlCenter() {
+    ControlCenter controlCenter() {
+        if (desktop.edit.active()) desktop.edit.finish();
         if (controls != null) return controls;
         if (panel != null) dismiss(false);
         controls = new ControlCenter(this);
@@ -440,6 +438,7 @@ public final class HomeActivity extends Activity {
 
     void show(int kind, boolean keyboard) {
         if (writingPhoto) return;
+        if (desktop.edit.active()) desktop.edit.finish();
         if (controls != null) closeControls(false);
         if (panel != null) dismiss(false);
         panel = new HomeSheet(this, kind);
@@ -474,416 +473,6 @@ public final class HomeActivity extends Activity {
         } else {
             desktop.animate().scaleX(1).scaleY(1).setInterpolator(Motion.SPRING).setDuration(420).start();
             old.depart(() -> root.removeView(old));
-        }
-    }
-
-    /** Page contents travel as one unit while the dock remains anchored. */
-    private final class Desktop extends ViewGroup {
-        private final ArrayList<LaunchTarget> pinned = new ArrayList<>();
-        private final ArrayList<LaunchTarget> fixed = new ArrayList<>();
-        private final ArrayList<LaunchTarget> tools = new ArrayList<>();
-        private final ArrayList<LaunchTarget> utilities = new ArrayList<>();
-        private LaunchTarget calendar, timer;
-        private View glass, dock, search, pages, dots, grip;
-        private int current;
-        private float startX, startY;
-        private long began;
-        private static final int IDLE = 0, HORIZONTAL = 1, VERTICAL = 2, CONTROL = 3;
-        private int tracking;
-        private View adjacent;
-        private int neighbor = -1;
-        private final Runnable finder = () -> {
-            if (search != null) search.animate().alpha(1).setDuration(motion.duration(215)).start();
-            if (dots != null) dots.animate().alpha(0).setDuration(motion.duration(175)).start();
-        };
-
-        Desktop() {
-            super(HomeActivity.this);
-            setClipChildren(false);
-            setOnLongClickListener(v -> { show(LaunchTarget.STYLE, false); return true; });
-        }
-
-        private void extra(List<LaunchTarget> row, String... names) {
-            LaunchTarget app = LaunchTarget.find(applications, names);
-            if (app != null && !row.contains(app) && !pinned.contains(app) && !fixed.contains(app)) {
-                row.add(app);
-                fixed.add(app);
-            }
-        }
-
-        void update() {
-            clearMotion();
-            removeAllViews();
-            removeCallbacks(finder);
-            tools.clear();
-            utilities.clear();
-            List<LaunchTarget> grid = tools;
-            List<LaunchTarget> favorites = new ArrayList<>();
-            calendar = LaunchTarget.find(applications, LaunchTarget.CALENDAR);
-            timer = LaunchTarget.find(applications, LaunchTarget.CLOCK);
-            boolean widgets = appearance.widgets && calendar != null && timer != null;
-            if (widgets) {
-                LaunchTarget contacts = LaunchTarget.find(applications,"com.google.android.contacts","com.android.contacts");
-                LaunchTarget messages = LaunchTarget.find(applications,"com.google.android.apps.messaging","com.android.messaging");
-                grid.add(messages == null ? calendar : messages);
-                grid.add(contacts == null ? timer : contacts);
-            } else {
-                if (calendar != null) grid.add(calendar);
-                if (timer != null) grid.add(timer);
-            }
-            grid.add(new LaunchTarget(LaunchTarget.WALL, t("Wallpaper", "壁纸", "壁紙", "배경화면")));
-            grid.add(new LaunchTarget(LaunchTarget.LANGUAGE, t("Language", "语言", "言語", "언어")));
-            String library = t("App Library", "应用库", "アプリ一覧", "앱 보관함");
-            LaunchTarget notes = LaunchTarget.find(applications, LaunchTarget.NOTES);
-            LaunchTarget files = LaunchTarget.find(applications, LaunchTarget.FILES);
-            LaunchTarget settings = LaunchTarget.find(applications, LaunchTarget.SETTINGS);
-            if (notes != null) favorites.add(notes);
-            if (files != null) favorites.add(files);
-            favorites.add(new LaunchTarget(LaunchTarget.LIBRARY, library));
-            if (settings != null) favorites.add(settings);
-            fixed.clear();
-            fixed.addAll(favorites);
-            fixed.addAll(grid);
-            pinned.clear();
-            boolean customized = false;
-            String stored = prefs.getString("favorites", null);
-            if (stored != null) {
-                try {
-                    org.json.JSONArray ids = new org.json.JSONArray(stored);
-                    for (int i = 0; i < ids.length(); i++) {
-                        LaunchTarget item = LaunchTarget.byId(applications, ids.optString(i));
-                        if (item != null && !fixed.contains(item) && !pinned.contains(item)) pinned.add(item);
-                    }
-                    customized = true;
-                } catch (org.json.JSONException invalid) {
-                    prefs.edit().remove("favorites").apply();
-                }
-            }
-            if (!customized) for (String packageName : Installed.PINNED) {
-                LaunchTarget app = LaunchTarget.find(applications, packageName);
-                if (app != null && !fixed.contains(app)) pinned.add(app);
-            }
-            // A running device can receive new installs after this APK
-            // was built. Keep the command-line order, then add at most
-            // one launchable shortcut per additional user package.
-            java.util.Set<String> seen = new java.util.HashSet<>();
-            if (customized) seen.addAll(prefs.getStringSet("arranged", Collections.emptySet()));
-            for (LaunchTarget app : pinned) seen.add(app.component.getPackageName());
-            for (LaunchTarget app : fixed) if (app.component != null) seen.add(app.component.getPackageName());
-            for (LaunchTarget app : applications) {
-                if (app.installedByUser && seen.add(app.component.getPackageName())) pinned.add(app);
-            }
-            if (!customized && pinned.isEmpty()) {
-                for (String group : new String[]{"com.google.android.calculator", "com.android.calculator",
-                        "com.google.android.contacts", "com.google.android.apps.photos", "com.google.android.dialer",
-                        "com.google.android.apps.messaging"}) {
-                    LaunchTarget app = LaunchTarget.find(applications, group);
-                    if (app != null && !fixed.contains(app)) pinned.add(app);
-                    if (pinned.size() == 4) break;
-                }
-            }
-            current = Math.min(current, Math.max(0, (pinned.size() - 1)/4));
-            extra(utilities, "com.android.camera2", "com.google.android.GoogleCamera", "com.android.camera");
-            extra(utilities, "com.google.android.apps.photos");
-            extra(utilities, "com.google.android.apps.maps");
-            extra(utilities, "com.android.chrome", "com.android.browser");
-            if (utilities.size() < 4) extra(utilities, "com.google.android.gm");
-            if (utilities.size() < 4) extra(utilities, "com.google.android.dialer","com.android.dialer");
-            pages = rowAt(current);
-            addView(pages);
-            dots = indicators();
-            addView(dots);
-            dots.setAlpha(0);
-            FrameLayout pill = new FrameLayout(HomeActivity.this);
-            pill.addView(wall.glass(18, 0xff111e38, 47));
-            TextView label = text(t("Search", "搜索", "検索", "검색"), 12);
-            label.setCompoundDrawablePadding(px(3));
-            label.setCompoundDrawablesWithIntrinsicBounds(new HomeSheet.Lens(px(13)), null, null, null);
-            pill.addView(label, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-            pill.setOnClickListener(v -> show(LaunchTarget.LIBRARY, true));
-            pill.setFocusable(true);
-            pill.setContentDescription(label.getText());
-            label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            search = pill;
-            addView(search);
-            glass = wall.glass(35, 0xff334274, 21);
-            addView(glass);
-            dock = row(favorites, true);
-            addView(dock);
-            grip = new View(HomeActivity.this) {
-                private final android.graphics.Paint paint = new android.graphics.Paint(1);
-                @Override protected void onDraw(android.graphics.Canvas c) {
-                    paint.setColor(0x99ffffff);
-                    c.drawRoundRect(getWidth()-px(66), px(4), getWidth()-px(18), px(6), px(1), px(1), paint);
-                }
-            };
-            grip.setContentDescription(t("Control Center", "控制中心", "コントロールセンター", "제어 센터"));
-            grip.setFocusable(true);
-            grip.setOnClickListener(v -> controlCenter().settle(true));
-            addView(grip);
-        }
-
-        private void repaint(View v) {
-            v.invalidate();
-            if (v instanceof ViewGroup) {
-                ViewGroup g = (ViewGroup)v;
-                for (int i = 0; i < g.getChildCount(); i++) repaint(g.getChildAt(i));
-            }
-        }
-
-        void repaint() { repaint(this); }
-
-        private LinearLayout row(List<LaunchTarget> apps, boolean dock) {
-            LinearLayout layout = new LinearLayout(HomeActivity.this);
-            layout.setGravity(Gravity.CENTER);
-            for (LaunchTarget app : apps)
-                layout.addView(new LaunchTarget.Tile(HomeActivity.this, app, dock, true),
-                        new LinearLayout.LayoutParams(0, -1, 1));
-            layout.setWeightSum(4);
-            return layout;
-        }
-
-        private View rowAt(int position) {
-            LinearLayout result = new LinearLayout(HomeActivity.this);
-            result.setOrientation(LinearLayout.VERTICAL);
-            int start = position * 4;
-            if (position == 0) {
-                if (appearance.widgets && calendar != null && timer != null) {
-                    LinearLayout pair = new LinearLayout(HomeActivity.this);
-                    pair.addView(new HomeWidgets(HomeActivity.this, calendar, false),
-                            new LinearLayout.LayoutParams(0, -1, 1));
-                    pair.addView(new HomeWidgets(HomeActivity.this, timer, true),
-                            new LinearLayout.LayoutParams(0, -1, 1));
-                    result.addView(pair, new LinearLayout.LayoutParams(-1, 0, 2));
-                }
-                result.addView(row(tools, false), new LinearLayout.LayoutParams(-1, 0, 1));
-            }
-            result.addView(row(pinned.subList(start, Math.min(start+4, pinned.size())), false),
-                    new LinearLayout.LayoutParams(-1, 0, 1));
-            if (position == 0 && !utilities.isEmpty())
-                result.addView(row(utilities, false), new LinearLayout.LayoutParams(-1, 0, 1));
-            float used = 0;
-            for (int i = 0; i < result.getChildCount(); ++i)
-                used += ((LinearLayout.LayoutParams)result.getChildAt(i).getLayoutParams()).weight;
-            result.setWeightSum(Math.max(5.28f, used));
-            return result;
-        }
-
-        private View indicators() {
-            LinearLayout bar = new LinearLayout(HomeActivity.this);
-            bar.setGravity(Gravity.CENTER);
-            if (pinned.size() > 4) {
-                int count = (pinned.size()+3)/4;
-                int start = Math.max(0, Math.min(current-4, count-9));
-                for (int i = start; i < Math.min(count, start+9); ++i) {
-                    View dot = new View(HomeActivity.this);
-                    dot.setBackground(surface(i == current ? Color.WHITE : 0x66ffffff, 4));
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(px(6), px(6));
-                    params.setMargins(px(3), 0, px(3), 0);
-                    bar.addView(dot, params);
-                }
-            }
-            return bar;
-        }
-
-        void first() { page(-current); }
-
-        private int clamp(int position) {
-            return Math.max(0, Math.min(position, Math.max(0, (pinned.size()-1)/4)));
-        }
-
-        private void removeNeighbor() {
-            if (adjacent != null) {
-                adjacent.animate().cancel();
-                removeView(adjacent);
-                adjacent = null;
-            }
-            neighbor = -1;
-        }
-
-        private void clearMotion() {
-            tracking = IDLE;
-            removeNeighbor();
-            if (pages != null) {
-                pages.animate().cancel();
-                pages.setTranslationX(0);
-            }
-        }
-
-        private void prepareNeighbor(int to) {
-            if (to == neighbor) return;
-            removeNeighbor();
-            if (to == current || pages == null) return;
-            neighbor = to;
-            adjacent = rowAt(to);
-            adjacent.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            ((ViewGroup)adjacent).setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-            adjacent.setTranslationX(Math.signum(to-current)*getWidth());
-            addView(adjacent);
-        }
-
-        private void showDots() {
-            if (pinned.size() <= 4) return;
-            removeCallbacks(finder);
-            dots.animate().alpha(1).setDuration(motion.duration(125)).start();
-            search.animate().alpha(0).setDuration(motion.duration(110)).start();
-        }
-
-        private void pull(float dx) {
-            pages.animate().cancel();
-            int to = clamp(current + (dx > 0 ? -1 : 1));
-            prepareNeighbor(to);
-            if (to == current) {
-                // Resist an outward pull on the first or last page.
-                pages.setTranslationX(Math.copySign(Math.min(px(29), Math.abs(dx)*.18f), dx));
-            } else {
-                float distance = Math.max(-getWidth(), Math.min(getWidth(), dx));
-                pages.setTranslationX(distance);
-                adjacent.setTranslationX(distance + (to-current)*getWidth());
-            }
-        }
-
-        void page(int add) {
-            if (pages == null) return;
-            int to = clamp(current + add);
-            if (to != current) {
-                prepareNeighbor(to);
-                View previous = pages;
-                pages = adjacent;
-                adjacent = previous;
-                neighbor = current;
-                current = to;
-                pages.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-                ((ViewGroup)pages).setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
-                adjacent.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                ((ViewGroup)adjacent).setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-                removeView(dots);
-                dots = indicators();
-                addView(dots);
-                sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED);
-            }
-            showDots();
-            postDelayed(finder, 1000);
-            pages.animate().translationX(0).setDuration(motion.duration(390)).setInterpolator(Motion.SPRING).start();
-            if (adjacent != null) {
-                View outgoing = adjacent;
-                outgoing.animate().translationX(Math.signum(neighbor-current)*getWidth()).setDuration(motion.duration(390))
-                        .setInterpolator(Motion.SPRING).withEndAction(() -> {
-                            if (adjacent == outgoing) removeNeighbor();
-                        }).start();
-            }
-        }
-
-        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
-            super.onInitializeAccessibilityNodeInfo(info);
-            info.setScrollable(pinned.size() > 4);
-            if (current != 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
-            if (current < clamp(current+1)) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
-        }
-
-        @Override public boolean performAccessibilityAction(int action, Bundle arguments) {
-            int add = action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1
-                    : action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD ? -1 : 0;
-            if (add != 0 && clamp(current + add) != current) {
-                page(add);
-                return true;
-            }
-            return super.performAccessibilityAction(action, arguments);
-        }
-
-        private void trackSwipe(MotionEvent e) {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                clearMotion();
-                began = e.getEventTime();
-                startX = e.getX();
-                startY = e.getY();
-            }
-            if (e.getActionMasked() != MotionEvent.ACTION_MOVE || e.getPointerCount() != 1 ||
-                    startY >= getHeight() - getPaddingBottom() - px(10)) return;
-            float dx = Math.abs(e.getX()-startX), dy = Math.abs(e.getY()-startY);
-            if (tracking == IDLE) {
-                if (startX > getWidth()*.62f && startY < getPaddingTop()+px(52)
-                        && dy > px(10) && dy > dx*1.25f && e.getY() > startY) tracking = CONTROL;
-                else if (dx > px(14) && dx > dy * 1.45f) {
-                    tracking = HORIZONTAL;
-                    showDots();
-                }
-                else if (dy > px(22) && dy > dx*1.65f) tracking = VERTICAL;
-            }
-            if (tracking == HORIZONTAL) pull(e.getX() - startX);
-            else if (tracking == CONTROL) controlCenter().pull((e.getY()-startY)/(getHeight()*.49f));
-        }
-
-        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
-            trackSwipe(e);
-            return tracking != IDLE;
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            // ViewGroup stops calling intercept when no child took DOWN.
-            trackSwipe(e);
-            boolean swiped = tracking != IDLE;
-            if (swiped) cancelLongPress();
-            boolean handled = super.onTouchEvent(e);
-            if (e.getActionMasked() == MotionEvent.ACTION_CANCEL || e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
-                if (tracking == CONTROL && controls != null) controls.settle(false);
-                clearMotion();
-                finder.run();
-            } else if (e.getActionMasked() == MotionEvent.ACTION_UP && swiped) {
-                float dx = e.getX() - startX, dy = e.getY() - startY;
-                int gesture = tracking;
-                tracking = IDLE;
-                if (gesture == CONTROL) {
-                    if (controls != null) controls.settle(dy > px(64));
-                } else if (panel == null && gesture == HORIZONTAL) {
-                    boolean flick = e.getEventTime()-began < 325;
-                    boolean change = Math.abs(dx) > (flick ? px(35) : getWidth()*.26f)
-                            && Math.abs(dx) > Math.abs(dy) * 1.22f;
-                    if (change && dx < 0 && current == clamp(current+1)) {
-                        page(0);
-                        show(LaunchTarget.LIBRARY, false);
-                    } else page(change ? (dx > 0 ? -1 : 1) : 0);
-                } else if (panel == null && Math.abs(dy) > px(60) && Math.abs(dy) > Math.abs(dx)*1.5f) {
-                    show(LaunchTarget.LIBRARY, dy > 0);
-                }
-            }
-            return handled || swiped;
-        }
-
-        @Override protected void onMeasure(int widthSpec, int heightSpec) {
-            int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
-            setMeasuredDimension(w, h);
-            if (pages == null) return;
-            int available = h-getPaddingTop()-getPaddingBottom();
-            int rail = Math.min(px(87), Math.round(.126f*available));
-            int gridH = Math.max(px(100), available-rail-px(89));
-            fit(pages, w - px(21), gridH);
-            if (adjacent != null) fit(adjacent, w - px(21), gridH);
-            fit(search, px(81), px(30));
-            fit(dots, w, px(16));
-            fit(glass, w - px(18), rail);
-            fit(dock, w - px(24), rail);
-            fit(grip, px(86), px(28));
-        }
-        private void fit(View view, int w, int h) {
-            view.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
-        }
-        private void center(View view, int y) {
-            int x = (getWidth()-view.getMeasuredWidth())/2;
-            view.layout(x, y, x+view.getMeasuredWidth(), y+view.getMeasuredHeight());
-        }
-        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            if (pages == null) return;
-            int bottom = getHeight() - getPaddingBottom() - px(7);
-            center(glass, bottom-glass.getMeasuredHeight());
-            center(dock, glass.getTop());
-            center(search, dock.getTop() - px(53));
-            center(dots, search.getTop() + px(7));
-            center(pages, getPaddingTop()+px(15));
-            if (adjacent != null) center(adjacent, pages.getTop());
-            grip.layout(getWidth()-grip.getMeasuredWidth(), getPaddingTop(), getWidth(),
-                    getPaddingTop()+grip.getMeasuredHeight());
         }
     }
 }

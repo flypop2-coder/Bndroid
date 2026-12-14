@@ -105,6 +105,96 @@ impl<D: Device> Check<'_, D> {
         self.report.check("home-pages");
         Ok(())
     }
+    fn drag_to_page(&mut self, label: &str, forward: bool, landing: (u32, u32)) -> Result<()> {
+        let (x, y) = self.control(label)?.center()?;
+        let edge = if forward { 686 } else { 34 };
+        let (a, b) = landing;
+        ensure!(
+            x < 720 && y < 1600 && a < 720 && b < 1600,
+            "图标不在屏幕内。"
+        );
+        // One gesture, including a hold inside the page-turn margin. Only
+        // measured integer coordinates are passed to the SDK input command.
+        ui::activity(self.device, HOME, "org.bndroid.preview.HomeActivity")?;
+        let drag = format!(
+            "input motionevent DOWN {x} {y} && input motionevent MOVE {x} {} && input motionevent MOVE {edge} {y} && sleep 0.85 && input motionevent MOVE {a} {b} && sleep 0.25 && input motionevent UP {a} {b}",
+            y.saturating_sub(46)
+        );
+        self.device.text(&["shell", &drag], 12)?;
+        ms(850);
+        let (nx, ny) = self.control(label)?.center()?;
+        ensure!(
+            nx.abs_diff(a) < 32 && ny.abs_diff(b) < 64,
+            "跨页拖动没有到达目标位置 ({a},{b})，实际为 ({nx},{ny})。"
+        );
+        Ok(())
+    }
+
+    fn edit_home(&mut self, label: &str, package: &str, pages: bool) -> Result<()> {
+        let edit = self.words([
+            "Edit Home Screen",
+            "编辑主屏幕",
+            "ホーム画面を編集",
+            "홈 화면 편집",
+        ]);
+        let done = self.words(["Done", "完成", "完了", "완료"]);
+        self.long_press(label, package)?;
+        self.tap(edit)?;
+        self.control(done)?;
+        self.home_screen("edit-home")?;
+        let (x, y) = self.control(label)?.center()?;
+        ensure!(x < 180, "首个图标位置异常。");
+        let nodes = tree(self.device)?;
+        let next = nodes.iter().find_map(|n| {
+            if n.pkg != HOME || n.class != "android.widget.Button" || n.desc.is_empty() {
+                return None;
+            }
+            let (a, b) = n.center().ok()?;
+            (a > 180 && a < 360 && y.abs_diff(b) < 12).then(|| (n.desc.clone(), a))
+        });
+        if let Some((name, x2)) = next {
+            self.swipe([x, y, x2, y, 580])?;
+            let (moved, _) = self.control(label)?.center()?;
+            let (shifted, _) = self.control(&name)?.center()?;
+            ensure!(
+                moved.abs_diff(x2) < 8 && shifted.abs_diff(x) < 8,
+                "拖动没有交换图标。"
+            );
+            self.home_screen("moved")?;
+            self.tap(done)?;
+            self.long_press(label, package)?;
+            self.tap(edit)?;
+            self.control(done)?;
+            ensure!(
+                self.control(label)?.center()?.0.abs_diff(x2) < 8,
+                "重新打开编辑时位置未保留。"
+            );
+            self.swipe([x2, y, x, y, 580])?;
+            ensure!(
+                self.control(label)?.center()?.0.abs_diff(x) < 8,
+                "拖回原位失败。"
+            );
+            // A drop over the dock must not remove the shortcut or launch an app.
+            self.swipe([x, y, 501, 1452, 560])?;
+            self.control(done)?;
+            ensure!(
+                self.control(label)?.center()?.0.abs_diff(x) < 8,
+                "放到无效位置改变了排列。"
+            );
+            self.checks(&["drag-reorder", "drag-persist", "drag-cancel"]);
+            if pages {
+                self.drag_to_page(label, true, (x, 188))?;
+                self.home_screen("moved-page")?;
+                self.drag_to_page(label, false, (x, y))?;
+                self.home_screen("moved-back")?;
+                self.report.check("drag-between-pages");
+            }
+        }
+        self.tap(done)?;
+        self.home_screen("edit-done")?;
+        self.report.check("edit-home");
+        Ok(())
+    }
     pub(super) fn shortcuts(&mut self, expected: &str, bill: &Package, pages: bool) -> Result<()> {
         let package = &bill.identity.package;
         let flow = Flow::bill(&bill.install_sha256, self.locale);
@@ -157,7 +247,8 @@ impl<D: Device> Check<'_, D> {
             "swipe-library",
             "pin-first",
         ]);
-        ui::press(self.device, icon)?;
+        self.edit_home(title, package, pages)?;
+        self.tap(title)?;
         wait_focus(self.device, package, 20)?;
         ms(700);
         self.report.screen(self.device, "split-app", package)?;

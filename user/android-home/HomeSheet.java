@@ -217,7 +217,13 @@ final class HomeSheet extends FrameLayout {
         List<LaunchTarget> results = new ArrayList<>();
         String match = AppSearch.key(query.getText().toString());
         List<LaunchTarget> partial = new ArrayList<>(), other = new ArrayList<>();
-        for (LaunchTarget item : home.applications) {
+        List<LaunchTarget> candidates = new ArrayList<>(home.applications);
+        if (!match.isEmpty()) {
+            candidates.addAll(home.desktop.apps.locals);
+            for (LaunchTarget tool : home.desktop.apps.tools)
+                if (tool.component == null) candidates.add(tool);
+        }
+        for (LaunchTarget item : candidates) {
             int score = item.search.score(match);
             if (score == 0) results.add(item);
             else if (score == 1) partial.add(item);

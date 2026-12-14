@@ -4,7 +4,7 @@
 #![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
 use bndr_handset::{
     clock::{self, Countdown},
-    gesture, motion, preferences, units,
+    desktop, gesture, motion, preferences, units,
 };
 use core::ffi::c_void;
 
@@ -50,4 +50,21 @@ bridge!(Java_org_bndroid_preview_Handset_remaining(duration:i64,mark:i64,now:i64
 });
 bridge!(Java_org_bndroid_preview_Handset_convert(pair:i32,reverse:u8,value:f64)->f64{
     units::convert(pair,reverse!=0,value).unwrap_or(f64::NAN)
+});
+
+bridge!(Java_org_bndroid_preview_Handset_page(index:i32)->i32{desktop::page(index)});
+bridge!(Java_org_bndroid_preview_Handset_start(position:i32,count:i32)->i32{desktop::start(position,count)});
+bridge!(Java_org_bndroid_preview_Handset_destination(count:i32,position:i32,width:i32,step:i32,x:i32,y:i32)->i32{
+    desktop::destination(count,position,width,step,x,y)
+});
+bridge!(Java_org_bndroid_preview_Handset_source(index:i32,from:i32,to:i32)->i32{desktop::source(index,from,to)});
+bridge!(Java_org_bndroid_preview_Handset_edge(x:i32,width:i32,page:i32,last:i32)->i32{
+    desktop::edge(x,width,page,last)
+});
+bridge!(Java_org_bndroid_preview_Handset_axis(dx:i32,dy:i32,corner:u8)->i32{desktop::axis(dx,dy,corner!=0)});
+bridge!(Java_org_bndroid_preview_Handset_swipe(track:i32,dx:i32,dy:i32,width:i32,elapsed:i64,last:u8)->i32{
+    desktop::release(track,dx,dy,width,elapsed,last!=0)
+});
+bridge!(Java_org_bndroid_preview_Handset_offset(delta:f32,width:f32,outer:u8)->f32{
+    desktop::offset(delta,width,outer!=0)
 });

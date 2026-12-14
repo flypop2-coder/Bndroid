@@ -23,7 +23,7 @@ import android.widget.TextView;
 final class AppActions extends Dialog {
     private final HomeActivity home;
     private final LinearLayout body;
-    private static final int ADD = 0, FIRST = 1, REMOVE = 2, INFO = 3, OPEN = 4;
+    private static final int ADD = 0, FIRST = 1, REMOVE = 2, INFO = 3, OPEN = 4, EDIT = 5;
 
     AppActions(HomeActivity owner, LaunchTarget app, boolean fixed, int index) {
         super(owner, android.R.style.Theme_Material_Dialog_NoActionBar);
@@ -70,6 +70,8 @@ final class AppActions extends Dialog {
                     () -> home.favorite(app, true));
         }
         if (!fixed && index >= 0) {
+            action(EDIT, home.t("Edit Home Screen", "编辑主屏幕", "ホーム画面を編集", "홈 화면 편집"),
+                    () -> home.desktop.edit.begin(app));
             action(REMOVE, home.t("Remove from Home", "从桌面移除", "ホームから削除", "홈에서 삭제"),
                     () -> home.favorite(app, false));
         }
@@ -175,6 +177,9 @@ final class AppActions extends Dialog {
                     c.drawLine(6, 18, 18, 6, brush);
                     c.drawLine(6, 6, 18, 6, brush);
                     c.drawLine(18, 6, 18, 18, brush);
+                } else if (kind == EDIT) {
+                    for (int y = 4; y <= 14; y += 10) for (int x = 4; x <= 14; x += 10)
+                        c.drawRoundRect(x, y, x+6, y+6, 2, 2, brush);
                 } else if (kind == FIRST) {
                     c.drawLine(12, 20, 12, 8, brush);
                     c.drawLine(6, 14, 12, 8, brush);

@@ -25,7 +25,9 @@ to start a countdown, compare eight world clocks or convert units.
 
 Swipe up on the wallpaper for the app library, or down from the middle
 to search in English, Simplified Chinese, Japanese or Korean. Long-press
-an app for its shortcuts, pinning and page order. Open Notes and save
+an app for its shortcuts and pinning. Choose **Edit Home Screen** on a
+pinned app. Drag by the icon to reorder, or hold at an edge to turn
+the page. Tap **Done** to return to normal use. Open Notes and save
 a draft to try **History** and **Import** from the icon. To navigate,
 swipe in from either edge for Back, and swipe up and hold from the bottom
 for Recents. Close the emulator to **erase the temporary session**.
@@ -57,7 +59,7 @@ process to its owners and reproducible checks. The kernel, Init, package
 preparer, application manager, display broker and runtime service are Rust.
 Android applications and instrumentation run on the installed Android
 Framework. The two Android launchers share [Rust rules](crates/bndr-handset/src)
-for gestures, animation, countdowns, preferences and conversions.
+for gestures, pagination, drag previews, animation, countdowns, preferences and conversions.
 The [Rust host tools](tools/bndroid/README.md) handle both desktop
 shortcuts and the 35-option, four-language menu, select and verify packages,
 build the launcher APKs and own the temporary Android device. The

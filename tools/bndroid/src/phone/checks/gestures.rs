@@ -43,8 +43,16 @@ impl<D: Device> Check<'_, D> {
                 .any(|n| n.pkg == HOME && n.text == self.search()),
             "搜索框未清空。"
         );
+        ui::input(self.device, HOME, "worldclock")?;
+        ms(500);
+        let world = self.words(["World Clock", "世界时钟", "世界時計", "세계 시계"]);
+        self.home_screen("search-action")?;
+        self.tap(world)?;
+        self.selected(world)?;
+        self.home_screen("world-from-search")?;
         ui::go_home(self.device)?;
         ms(700);
+        self.report.check("search-local-tools");
         self.report.check("swipe-search-clear");
         Ok(())
     }

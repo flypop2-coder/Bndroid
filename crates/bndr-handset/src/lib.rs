@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod desktop;
 pub mod gesture;
 pub mod motion;
 pub mod preferences;

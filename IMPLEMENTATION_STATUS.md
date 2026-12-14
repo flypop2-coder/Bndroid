@@ -2,6 +2,19 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Editing Home and finding tools — December 15, 2026
+
+The SDK launcher now has [editable Home pages](docs/milestones/androidbox/ANDROID_SDK.md#desktop).
+Android handles drawing, accessibility and pointer delivery. A pure
+[Rust module](crates/bndr-handset/src/desktop.rs) calculates positions
+and preview order. Moving a shortcut at an edge works across pages.
+The app list stays unchanged during a drag. The Chinese and Japanese
+runs verified that a valid drop persists on reentry and a drop on the
+dock cancels. Both ran 11 steps in the split bill app after editing.
+There were 58 captures in each language and a further 27 for the Korean
+stock-keyboard desktop. The launcher can find six built-in tools using
+labels from all four languages.
+
 ## Clock shutdown and verification — December 15, 2026
 
 A Google Clock worker called `createNotificationChannels` after the last

@@ -254,6 +254,27 @@ be added to Home from the library, moved to the first page or removed
 without uninstalling. Empty pages disappear. The order, photo and
 language survive a restart of Home during this session.
 
+Long-press an app in the shortcut row and choose **Edit Home Screen**.
+Movable icons get a small grip. Drag one over another to preview the order.
+Hold at the left or right edge to turn a page, then release inside the
+shortcut grid. Drop outside the grid or cancel to restore the old order.
+Tap **Done** to leave edit mode. Accessibility actions can also move
+a shortcut one place at a time. With reduced motion, grips remain visible
+and the icons stay still.
+
+The [Android view](../../../user/android-home/Desktop.java) keeps the dock
+in place. [HomeApps](../../../user/android-home/HomeApps.java) owns installed
+identities and preferences. [HomeEdit](../../../user/android-home/HomeEdit.java)
+tracks one pointer across layout changes. The [Rust desktop rules](../../../crates/bndr-handset/src/desktop.rs)
+compute the row, page, insertion preview, pull resistance and release action.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-edit-home.png" alt="Editable icons with grips">
+  <img width="23%" src="../../assets/bndroid-sdk-moved.png" alt="Calculator and Split exchanged">
+  <img width="23%" src="../../assets/bndroid-sdk-moved-page.png" alt="Split moved to another page">
+  <img width="23%" src="../../assets/bndroid-sdk-search-action.png" alt="World Clock shortcut found using an English search">
+</p>
+
 The press-and-hold menu also shows up to four Android shortcuts from
 the selected activity in the current user profile. Android supplies
 the icons and localized labels and starts the chosen shortcut. Home
@@ -279,10 +300,13 @@ App labels can fall back to the resources provided by their publishers.
 </p>
 
 Apps supplied on the command line have a row of their own on the first
-page. Additional apps have up to four positions per subsequent page.
+page. Timer, World Clock, Convert and Customize fill unused space in
+the row. Each subsequent page has room for sixteen app shortcuts.
 Swipe past the final page to open the app library. Tap a miniature
 cluster to expand its group. Tap the group caption to collapse it.
-Search includes the apps in collapsed groups.
+Search includes apps in collapsed groups, wallpapers, language settings
+and desk tools. Try `worldclock`, `计时器`, `単位換算` or `배경화면`
+in any launcher language. Select a result to open that tool directly.
 
 <p>
   <img width="23%" src="../../assets/bndroid-sdk-groups.png" alt="App groups with expandable clusters">
@@ -554,9 +578,15 @@ compatibility is claimed.
 
 The one-click demo with `--capture --check-home` additionally opens
 the Split shortcut menu, removes the shortcut and swipes up on the
-wallpaper. It finds the same package, adds it to the front, opens
-the four-part app and verifies [a saved and restored bill](../../assets/bndroid-sdk-bill.png).
-The Chinese run `run.0wz_spfv` recorded 39 screens, including both pages
+wallpaper. It finds the same package, adds it to the front, checks
+dragging and cancellation when a neighbor exists, then opens the
+four-part app and verifies [a saved and restored bill](../../assets/bndroid-sdk-bill.png).
+The Simplified Chinese (`run.JRviQW`) and Japanese (`run.dINPQ9`)
+runs recorded 58 screens each. Both included dragging Split to the next
+page and back. The Korean run (`run.6fR8Qw`) recorded 27 screens with
+the stock keyboard and a shorter list of installed apps.
+
+The earlier Chinese run `run.0wz_spfv` recorded 39 screens, including both pages
 and the shortcut restored in first position. The Japanese run
 `run.a3kht41l` recorded 37 screens without the optional reader. The English desktop
 run `run.7u7k61ve` exercised Android's default keyboard. An independent

@@ -37,6 +37,7 @@ final class LaunchTarget {
     static final String[] FILES = {"com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
     static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5, STYLE = 6, TOOLS = 7;
+    static final int TIMER = 8, WORLD = 9, UNITS = 10;
 
     final ComponentName component;
     final String label;
@@ -48,7 +49,17 @@ final class LaunchTarget {
 
     LaunchTarget(int kind, String label) {
         this.component = null;
-        this.search = null;
+        String keyword;
+        switch (kind) {
+            case WALL: keyword = "wallpaper"; break;
+            case LANGUAGE: keyword = "language"; break;
+            case STYLE: keyword = "customize"; break;
+            case TIMER: keyword = "timer"; break;
+            case WORLD: keyword = "world"; break;
+            case UNITS: keyword = "convert"; break;
+            default: keyword = "library";
+        }
+        this.search = new AppSearch(label, keyword);
         this.installedByUser = false;
         this.category = android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED;
         this.kind = kind;
@@ -189,6 +200,7 @@ final class LaunchTarget {
         private final Date now = new Date();
         private String caption;
         private int lastWidth = -1;
+        boolean editing;
 
         Tile(HomeActivity home, LaunchTarget target, boolean dock) {
             this(home, target, dock, false);
@@ -260,6 +272,9 @@ final class LaunchTarget {
             if (slot >= 0) {
                 source.set(128*slot, 0, 128*slot+128, 128);
                 c.drawBitmap(home.atlas, source, box, p);
+            } else if (target.kind == STYLE || target.kind >= TIMER && target.kind <= UNITS) {
+                int id = target.kind == STYLE ? ToolArtwork.STYLE : target.kind - TIMER;
+                home.artwork.draw(c, id, cx, y + side / 2, side);
             } else if (target.kind >= 0) {
                 now.setTime(System.currentTimeMillis());
                 home.icons.glyph(c, target.kind, cx, y + side / 2, side, now, home.language, home.atlas);
@@ -300,6 +315,19 @@ final class LaunchTarget {
             p.setShader(isFocused() ? null : rim);
             c.drawPath(mask, p);
             p.setShader(null);
+            if (editing) {
+                float unit = home.px(1), r = 10*unit;
+                float x = box.left + 3*unit, top = box.top + 3*unit;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x500d1931);
+                c.drawCircle(x, top + 1.5f*unit, r, p);
+                p.setColor(0xf5f2f5fc);
+                c.drawCircle(x, top, r, p);
+                p.setColor(0xff313949);
+                for (int row = -1; row <= 1; row++)
+                    for (int col = -1; col <= 1; col += 2)
+                        c.drawCircle(x + col*2.2f*unit, top + row*4.1f*unit, 1.35f*unit, p);
+            }
             if (label) {
                 if (getWidth() != lastWidth) {
                     lastWidth = getWidth();
