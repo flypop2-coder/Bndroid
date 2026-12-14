@@ -157,7 +157,7 @@ final class LaunchTarget {
             } else {
                 int w = Math.max(1, d.getIntrinsicWidth()), h = Math.max(1, d.getIntrinsicHeight());
                 boolean full = is("org.bndroid.bill", "org.bndroid.counter", "org.bndroid.address",
-                        "org.bndroid.relay");
+                        "org.bndroid.relay", "org.bndroid.expansion");
                 float fit = (full ? 148f : 119f) / Math.max(w, h);
                 int x = Math.round(w * fit / 2), y = Math.round(h * fit / 2);
                 d.setBounds(72 - x, 72 - y, 72 + x, 72 + y);

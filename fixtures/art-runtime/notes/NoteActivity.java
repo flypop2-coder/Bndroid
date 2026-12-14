@@ -33,6 +33,33 @@ public final class NoteActivity extends Activity {
     private android.widget.ImageView attachment;
     private android.net.Uri previousPicture;
     private int incoming;
+    private int quickAction, publishedActions = -1;
+    private boolean foreground;
+
+    private void shortcuts() {
+        if (!BuildConfig.SDK_DEVICE || isFinishing() || isDestroyed()) return;
+        int available = total == 0 ? 0 : 1;
+        if (foreground && !busy && publishedActions != available) {
+            publishedActions = available;
+            NoteActions.publish(this, total > 0);
+        }
+        if (!foreground || busy || quickAction == 0) return;
+        int action = quickAction;
+        quickAction = 0;
+        View button = findViewById(action);
+        if (button != null && button.isEnabled() && button.isShown()) button.performClick();
+    }
+
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        foreground = true;
+        if (BuildConfig.SDK_DEVICE) body.post(this::shortcuts);
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        super.onPause();
+    }
 
     static void systemBars(Activity activity) {
         if (android.os.Build.VERSION.SDK_INT < 30) return;
@@ -190,6 +217,9 @@ public final class NoteActivity extends Activity {
             ((TextView)findViewById(R.id.session)).setText(R.string.persisted);
         }
         Intent intent = getIntent();
+        if (BuildConfig.SDK_DEVICE) {
+            quickAction = saved == null ? NoteActions.view(intent) : saved.getInt("quick");
+        }
         if (saved == null && Intent.ACTION_VIEW.equals(intent.getAction()) && "text/plain".equals(intent.getType())
                 && "content".equals(intent.getScheme()) && intent.getData() != null) {
             readDocument(intent.getData(), false);
@@ -216,6 +246,7 @@ public final class NoteActivity extends Activity {
         state.putInt("total", total);
         state.putInt("number", number);
         state.putInt("notice", pendingNotice);
+        if (BuildConfig.SDK_DEVICE) state.putInt("quick", quickAction);
     }
 
     // The transient preview stays in-process across rotation. Never put
@@ -240,6 +271,11 @@ public final class NoteActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (BuildConfig.SDK_DEVICE && NoteActions.view(intent) != 0) {
+            quickAction = NoteActions.view(intent);
+            body.post(this::shortcuts);
+            return;
+        }
         if (BuildConfig.SDK_DEVICE && !busy && Intent.ACTION_VIEW.equals(intent.getAction())
                 && "text/plain".equals(intent.getType()) && "content".equals(intent.getScheme())
                 && intent.getData() != null) {
@@ -474,6 +510,7 @@ public final class NoteActivity extends Activity {
         clear.setEnabled(!busy);
         version.setText(total == 0 ? getString(R.string.history) :
                 getString(R.string.version, number, total));
+        if (BuildConfig.SDK_DEVICE && !busy && foreground) body.post(this::shortcuts);
     }
 
     private boolean checkResume;

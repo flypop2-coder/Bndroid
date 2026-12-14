@@ -60,7 +60,7 @@ class AndroidDeviceTests(unittest.TestCase):
 
     def test_landscape_nodes_keep_their_window_rotation(self):
         device = mock.Mock()
-        device.shell.return_value = "UI hierarchy dumped to: /data/local/tmp/bndroid-window.xml"
+        device.shell.side_effect = lambda *args, **options: "UI hierarchy dumped to: " + args[-1]
         for rotation in ("1", "3"):
             device.call.return_value = ('<hierarchy rotation="' + rotation +
                 '"><node bounds="[1350,125][1512,195]" rotation="0"/></hierarchy>').encode()
@@ -228,6 +228,23 @@ class AndroidDeviceTests(unittest.TestCase):
                      [prompt, {**allow, "resource-id": "com.example:id/permission_allow_button"}]):
             with self.assertRaises(ValueError):
                 notification_prompt(rows, controller, "Notes")
+
+    def test_timed_out_tree_uses_a_new_snapshot_path(self):
+        device = mock.Mock()
+        seen = []
+        def dump(*args, **kwargs):
+            if args[0] == "rm":
+                return ""
+            seen.append(args[-1])
+            if len(seen) == 1:
+                raise subprocess.TimeoutExpired("uiautomator", 22)
+            return "UI hierarchy dumped to: " + args[-1]
+        device.shell.side_effect = dump
+        device.call.return_value = b'<hierarchy rotation="0"><node text="latest"/></hierarchy>'
+        with mock.patch("android_device_ui.time.sleep"):
+            self.assertEqual(tree(device)[0]["text"], "latest")
+        self.assertEqual(len(set(seen)), 2)
+        device.call.assert_called_once_with("exec-out", "cat", seen[-1], binary=True)
 
     def test_a_failed_tree_dump_cannot_return_a_stale_file(self):
         device = mock.Mock()

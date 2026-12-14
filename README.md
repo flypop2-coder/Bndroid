@@ -18,7 +18,8 @@ Wait for the terminal to report that the desktop is ready.
 
 Swipe up on the wallpaper for the app library, or down from the middle
 to search in English, Simplified Chinese, Japanese or Korean. Long-press
-an app to pin it or move it to the front. Pull down the system status bar,
+an app for its shortcuts, pinning and page order. Open Notes and save
+a draft to try **History** and **Import** from the icon. Pull down the status bar,
 swipe in from either edge for Back, and swipe up and hold from the bottom
 for Recents. Close the emulator to **erase the temporary session**.
 
@@ -29,8 +30,10 @@ for Recents. Close the emulator to **erase the temporary session**.
 
 While the Android SDK device is running, drop more trusted APKs into
 its Terminal window and press Enter. Type `apps` to see what you can
-open. `open 0` returns to Notes, `home` shows the desktop and `wide`
-or `tall` turns the phone. [Running device controls](docs/milestones/androidbox/ANDROID_SDK.md#install-while-running)
+open. Use `file 1 "/path/to/report.pdf"` to open a read-only copy in
+app 1 or `send 0 A note for tomorrow` to send text to Notes. You can
+repeat both while the phone is running. `open 0` brings Notes forward,
+`home` shows the desktop and `wide` or `tall` turns the phone. [Running device controls](docs/milestones/androidbox/ANDROID_SDK.md#install-while-running)
 also work with split packages.
 
 <p>

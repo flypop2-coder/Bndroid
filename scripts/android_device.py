@@ -256,7 +256,7 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
             raise ValueError("操作脚本需要 --apk 和 --capture。")
         plan, keys = linked_flow(flow, external[0], selected or external[0].launch) if flow else (None, [])
         print("正在构建 Bndroid 桌面和随手记。", flush=True)
-        builtins = build_builtin(root, sdk, external, transfer=bool(request or target))
+        builtins = build_builtin(root, sdk, external, transfer=not capture or bool(request or target))
         apps = builtins + external
         report = dict(runtime="android-sdk", sdk=36, abi="arm64-v8a", hardware="emulator", temporary=True,
                       locale=locale, online=online, started=datetime.now(timezone.utc).isoformat(),
@@ -361,7 +361,7 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                 if not capture:
                     print("已启动。顶部下拉打开通知，边缘内滑返回，底部上滑回桌面，上滑停住看后台。"
                           "关掉本次模拟器窗口或按 Ctrl+C 结束。", flush=True)
-                    wait_for_close(device, sdk, locale, external, target)
+                    wait_for_close(device, sdk, locale, external, target, initial=request)
                 report["status"] = "ok"
         except subprocess.CalledProcessError as exc:
             message = (exc.stderr or exc.stdout or b"")
@@ -377,7 +377,7 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
         if tour:
             print("已核对下滑搜索、跨语言查找、壁纸、侧滑返回、上滑后台、版本搜索与通知点按。")
         if phone and tour:
-            print("已核对桌面长按、移除与重新添加快捷方式，以及分包应用计算和恢复账单。")
+            print("已核对应用快捷操作、草稿恢复、桌面图标移除与添加，以及分包应用计算和恢复账单。")
         horizontal = [key for key, info in report["screens"].items() if info["width"] == 1600]
         if wide and not horizontal:
             print("已请求横屏，目标应用仍采用竖屏布局。")

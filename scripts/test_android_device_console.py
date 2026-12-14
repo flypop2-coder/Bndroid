@@ -96,6 +96,65 @@ class InteractiveInstall(unittest.TestCase):
             with self.assertRaises(ValueError):
                 console.handle("open 3")
 
+    def test_sending_inputs_to_an_installed_app_never_reuses_a_local_copy(self):
+        console = Console(self.device, self.sdk, "ja-JP", self.apps)
+        path = self.root / "important file.txt"
+        payloads = []
+        def opened(device, request, target, capture, settle, folder, report):
+            self.assertEqual(target, "org.test0")
+            self.assertFalse(capture)
+            self.assertEqual(report["checks"], [])
+            self.assertNotIn(str(self.root), request.config.decode())
+            payloads.append((request.staged, request.staged.read_bytes()))
+        with mock.patch("android_device_console.dispatch", side_effect=opened):
+            for value in (b"first", b"second"):
+                path.write_bytes(value)
+                console.handle("file 1 " + shlex.quote(str(path)))
+                self.assertFalse(payloads[-1][0].exists())
+        self.assertEqual([p for _, p in payloads], [b"first", b"second"])
+        self.assertNotEqual(payloads[0][0], payloads[1][0])
+        self.assertNotIn("important file", self.output.getvalue())
+        self.assertEqual(console.inputs, 2)
+        self.assertEqual(console.free_bytes, 2*1024**3-11)
+
+    def test_command_receivers_are_session_bound_and_private(self):
+        import json
+        console = Console(self.device, self.sdk, "en-US", self.apps)
+        with mock.patch("android_device_console.dispatch") as opened:
+            for command in ("send 0 你好 Hello 世界", "view 1 https://example.org/app?id=2",
+                            "search 2 abc def"):
+                console.handle(command)
+                method, target, value = command.split(" ", 2)
+                config = json.loads(opened.call_args.args[1].config)
+                self.assertEqual((config["kind"], config["value"]), (method, value))
+                self.assertEqual(config["package"], ["org.bndroid.notes", "org.test0", "org.test1"][int(target)])
+                self.assertNotIn(value, self.output.getvalue())
+            for bad in ("send 3 other", "send 0", "view 0 content://provider/item", "view 2 file:///path",
+                        "file 2 /no/such/path", "search -1 bad", "send 1 a\0b"):
+                with self.assertRaises((ValueError, OSError)):
+                    console.handle(bad)
+            self.assertEqual(opened.call_count, 3)
+        self.device.shell.assert_not_called()
+
+    def test_initial_and_failed_transfers_count_toward_temporary_disk_budget(self):
+        from android_device_transfer import MAX_REQUESTS, MAX_SESSION_INPUT
+        initial = mock.Mock(facts={"size": MAX_SESSION_INPUT-3})
+        console = Console(self.device, self.sdk, "ko-KR", self.apps, initial)
+        self.assertEqual(console.inputs, 1)
+        path = self.root / "sample.txt"
+        with mock.patch("android_device_console.dispatch", side_effect=ValueError("failed")) as opened:
+            path.write_bytes(b"abc")
+            with self.assertRaisesRegex(ValueError, "failed"):
+                console.handle("file 0 " + str(path))
+            for target in (0, 1):
+                with self.assertRaises(ValueError):
+                    console.handle(f"file {target} " + str(path))
+            self.assertEqual((console.inputs, console.free_bytes), (2, 0))
+            console.inputs = MAX_REQUESTS
+            with self.assertRaises(ValueError):
+                console.handle("send 1 ok")
+            self.assertEqual(opened.call_count, 1)
+
     def test_valid_commands_do_not_become_remote_shell_text(self):
         console = Console(self.device, self.sdk, "zh-CN", self.apps)
         console.handle("apps")

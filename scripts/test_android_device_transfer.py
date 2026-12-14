@@ -57,6 +57,39 @@ class DeviceTransfer(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install_request(device, request)
 
+    def test_same_named_files_have_disjoint_immutable_uris_and_checked_launch_outcomes(self):
+        from android_device_transfer import dispatch
+        device = mock.Mock()
+        device.call.return_value = b""
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "same name.txt"
+            slots = set()
+            for payload, outcome in [(b"note", "opened"), (b"other", "failed")]:
+                path.write_bytes(payload)
+                request = prepare_request(NOTES, open_file=path)
+                device.shell.side_effect = ["Result: Bundle[{receipt=" + hashlib.sha256(b).hexdigest() + "}]"
+                                            for b in (request.data, request.config)] + [
+                    "Status: ok", "Result: Bundle[{receipt=pending}]", "Result: Bundle[{receipt="+outcome+"}]"]
+                report = {"checks":[]}
+                with mock.patch("android_device_transfer.time.sleep"):
+                    if outcome == "opened":
+                        dispatch(device, request, NOTES, False, None, None, report)
+                        self.assertIn("delivered-request", report["checks"])
+                    else:
+                        with self.assertRaises(ValueError):
+                            dispatch(device, request, NOTES, False, None, None, report)
+                        self.assertNotIn("delivered-request", report["checks"])
+                input_uri = device.call.call_args_list[-2].args[-1]
+                config_uri = device.call.call_args_list[-1].args[-1]
+                slot = input_uri.rsplit("/", 1)[1]
+                self.assertRegex(slot, r"^[0-9a-f]{32}$")
+                self.assertTrue(config_uri.endswith("/config/"+slot))
+                self.assertEqual(device.shell.call_args_list[-3].args[-3:], ("--es", "slot", slot))
+                self.assertNotIn(slot, repr(report))
+                self.assertNotIn(path.name, repr(device.shell.call_args_list))
+                slots.add(slot)
+            self.assertEqual(len(slots), 2)
+
     def test_larger_files_stream_from_the_original_snapshot(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "私人短片.mkv"

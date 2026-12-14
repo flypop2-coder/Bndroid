@@ -97,9 +97,25 @@ interpreter does not evaluate shell expressions.
 | `apps` | Show the numbered apps supplied to this session and their versions |
 | `open 0` | Bring Notes to the front |
 | `open 1` | Open or resume the first supplied app. Use the number from `apps` |
+| `file 1 "/path/to/my file.pdf"` | Hand a read-only snapshot to app 1 with Android's View action |
+| `send 0 Meet at the station` | Share the text with Notes. Use another app number for a different receiver |
+| `view 2 https://example.org` | Ask app 2 to view a web link. Network access still requires `--online` |
+| `search 3 Tokyo` | Pass the query to app 3 if it has a matching Android Search activity |
 | `home` | Return to Bndroid Home |
 | `wide` or `tall` | Simulate turning the phone to landscape or portrait |
 | `?` | Print a reminder in the startup language |
+
+For `file`, drop a local file after the app number or quote its path.
+For `send` and `search`, everything after the number is literal text.
+Choose the recipient with `apps`. App 0 handles text only. Receivers
+choose how to handle a new request. Each delivered file has a separate
+URI and digest, even when two files share a name. Opening another file
+does not replace an earlier copy. Android decides how long the receiving
+task keeps its read grant. The temporary phone accepts up to 64 requests
+including startup, and up to 2 GiB of file data in total, with the
+[per-request restrictions](#open-and-share) below. A rejected request
+can still count once copying starts. Incoming content lives only on
+the temporary phone. Export is a separate, opt-in action.
 
 The 16-package and 2 GiB installation budgets cover the entire session.
 Once verified, each APK or split set goes to Android's own installer.
@@ -193,6 +209,20 @@ app information screen. Apps outside the fixed tools and dock can
 be added to Home from the library, moved to the first page or removed
 without uninstalling. Empty pages disappear. The order, photo and
 language survive a restart of Home during this session.
+
+The press-and-hold menu also shows up to four Android shortcuts from
+the selected activity in the current user profile. Android supplies
+the icons and localized labels and starts the chosen shortcut. Home
+rechecks it on selection. To try this, open Notes, save a version, type
+a few more characters, then press Home. Hold the Notes icon and choose
+**History** or **Import**. Go back without picking anything to recover
+the current draft. Other apps decide which shortcuts they publish.
+
+<p>
+  <img width="26%" src="../../assets/bndroid-sdk-shortcuts.png" alt="Long press on Notes showing two Android shortcuts">
+  <img width="26%" src="../../assets/bndroid-sdk-quick-history.png" alt="Notes history opened from the launcher">
+</p>
+
 The language sheet changes the launcher labels and date. It also links
 to Android's language settings for apps that follow the system locale.
 App labels can fall back to the resources provided by their publishers.

@@ -26,8 +26,7 @@ import java.util.Locale;
 public final class Outbox extends ContentProvider {
     static final int MAX_BYTES = 6 * 1024 * 1024;
     private static final String TRANSFER = "transfer";
-    private static final Uri INPUT = Uri.parse("content://org.bndroid.transfer.outbox/input");
-    private static final Uri CONFIG = Uri.parse("content://org.bndroid.transfer.outbox/config");
+    private static final String AUTHORITY = "org.bndroid.transfer.outbox";
     private static final Uri COPY = Uri.parse("content://org.bndroid.transfer.outbox/copy");
 
     @Override public boolean onCreate() { return true; }
@@ -83,8 +82,10 @@ public final class Outbox extends ContentProvider {
 
     @Override public synchronized ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         checkOwner();
-        if ((INPUT.equals(uri) || CONFIG.equals(uri)) && "w".equals(mode)) {
-            File target = new File(getContext().getFilesDir(), INPUT.equals(uri) ? "input.dat" : "request.json");
+        java.util.List<String> parts = uri.getPathSegments();
+        if ("w".equals(mode) && AUTHORITY.equals(uri.getAuthority()) && parts.size() == 2
+                && ("input".equals(parts.get(0)) || "config".equals(parts.get(0)))) {
+            File target = LocalFile.path(getContext(), parts.get(1), "input".equals(parts.get(0)));
             try {
                 if (!target.createNewFile()) throw new IOException("Duplicate input");
                 return ParcelFileDescriptor.open(target, ParcelFileDescriptor.MODE_WRITE_ONLY);
@@ -96,6 +97,11 @@ public final class Outbox extends ContentProvider {
             return ParcelFileDescriptor.open(new File(getContext().getFilesDir(), "copy.dat"),
                     ParcelFileDescriptor.MODE_READ_ONLY);
         throw new FileNotFoundException("Invalid transfer");
+    }
+
+    static void dispatched(Context owner, String slot, boolean opened) {
+        if (slot != null && slot.matches("[a-f0-9]{32}"))
+            owner.getSharedPreferences(TRANSFER, 0).edit().putString("in-" + slot, opened ? "opened" : "failed").commit();
     }
 
     @Override public Bundle call(String method, String arg, Bundle extras) {
@@ -117,10 +123,14 @@ public final class Outbox extends ContentProvider {
                 break;
             case "poll":
                 break;
+            case "status":
+                LocalFile.path(getContext(), arg, false);
+                status = getContext().getSharedPreferences(TRANSFER, 0).getString("in-" + arg, "pending");
+                break;
             case "input":
             case "config":
                 boolean file = "input".equals(method);
-                File path = new File(getContext().getFilesDir(), file ? "input.dat" : "request.json");
+                File path = LocalFile.path(getContext(), arg, file);
                 try (FileInputStream input = new FileInputStream(path)) {
                     status = digest(input, file ? LocalFile.MAX_INPUT : 65536);
                 } catch (IOException error) { status = "invalid"; }

@@ -6,6 +6,7 @@ verified with the same limits as startup. No input line is a shell command.
 from contextlib import suppress
 from pathlib import Path
 import os
+import re
 import select
 import subprocess
 import sys
@@ -13,25 +14,28 @@ import tempfile
 import time
 
 from android_device_apps import NOTES, SESSION_BYTES, install, prepare, resolve
-from android_device_transfer import receipt_from, receive
+from android_device_transfer import (MAX_REQUESTS, MAX_SESSION_INPUT, dispatch, prepare_request,
+                                     receipt_from, receive)
 from android_device_ui import landscape, start
-from android_paths import apk_selection
+from android_paths import apk_selection, dropped_path
 
 HELP = {
-    "zh-CN": "拖入可信的 APK 或分包并按回车，安装后打开第一个。输 apps 查看列表，open 1 打开，home 回桌面，wide 横屏，tall 竖屏。关模拟器窗口即可退出。",
-    "en-US": "Drop trusted APKs here and press Enter to install and open the first. Use apps, open 1, home, wide or tall. Close the emulator to finish.",
-    "ja-JP": "信頼する APK をここにドロップし、Enter でインストールして先頭を開きます。apps 一覧、open 1 起動、home ホーム、wide 横、tall 縦。終了は画面を閉じてください。",
-    "ko-KR": "신뢰하는 APK를 여기에 놓고 Enter를 누르면 설치 후 첫 앱이 열립니다. apps 목록, open 1 실행, home 홈, wide 가로, tall 세로. 창을 닫으면 종료됩니다.",
+    "zh-CN": "拖入可信的 APK 或分包并按回车，安装后打开第一个。输 apps 查看列表，open 1 打开，home 回桌面，wide 横屏，tall 竖屏。file 1 路径 打开只读文件，send 0 文字 发到随手记。关模拟器窗口即可退出。",
+    "en-US": "Drop trusted APKs here and press Enter to install and open the first. Use apps, open 1, home, wide or tall. Use file 1 PATH or send 0 TEXT for a read-only file or text. Close the emulator to finish.",
+    "ja-JP": "信頼する APK をここにドロップし、Enter でインストールして先頭を開きます。apps 一覧、open 1 起動、home ホーム、wide 横、tall 縦。file 1 パス でファイルを開き、send 0 文字列 でメモに送信。終了は画面を閉じてください。",
+    "ko-KR": "신뢰하는 APK를 여기에 놓고 Enter를 누르면 설치 후 첫 앱이 열립니다. apps 목록, open 1 실행, home 홈, wide 가로, tall 세로. file 1 경로 파일 열기, send 0 텍스트 메모에 보내기. 창을 닫으면 종료됩니다.",
 }
 
 
 class Console:
-    def __init__(self, device, sdk, locale, apps):
+    def __init__(self, device, sdk, locale, apps, initial=None):
         self.device = device
         self.sdk = sdk
         self.locale = locale
         self.apps = []
         self.remaining = SESSION_BYTES
+        self.inputs = int(initial is not None)
+        self.free_bytes = MAX_SESSION_INPUT - (initial.facts.get("size", 0) if initial else 0)
         for app in apps:
             self.record(app)
 
@@ -43,6 +47,30 @@ class Console:
         activity = resolve(self.device, app)
         start(self.device, app.name, activity, verify=False)
         print("✓  " + app.name, flush=True)
+
+    def deliver(self, action, number, value):
+        if not 0 <= number <= len(self.apps):
+            raise ValueError("请用 apps 查看已安装的应用编号。")
+        if self.inputs >= MAX_REQUESTS:
+            raise ValueError(f"本次会话最多可传入 {MAX_REQUESTS} 个文件或请求。")
+        target = self.apps[number-1].name if number else NOTES
+        if action == "file":
+            params = dict(open_file=dropped_path(value))
+        elif action == "send":
+            params = dict(share_text=value)
+        elif action == "search":
+            params = dict(search=value)
+        elif action == "view":
+            params = dict(view=value)
+        else:
+            raise ValueError("未知的输入方式。")
+        with tempfile.TemporaryDirectory(prefix="bndroid-incoming-") as work:
+            request = prepare_request(target, work=Path(work), remaining=self.free_bytes, **params)
+            # Once a transfer starts it may occupy space even on failure.
+            self.inputs += 1
+            self.free_bytes -= request.facts.get("size", 0)
+            dispatch(self.device, request, target, False, None, None, {"checks": []})
+            print(f"✓  {target}  ·  {request.facts['kind']}", flush=True)
 
     def handle(self, line):
         line = line.strip()
@@ -57,6 +85,8 @@ class Console:
             self.device.shell("input", "keyevent", "KEYCODE_HOME")
         elif line in ("wide", "tall"):
             landscape(self.device, line == "wide")
+        elif match := re.fullmatch(r"(file|send|view|search) +([0-9]{1,2}) +(.+)", line):
+            self.deliver(match[1], int(match[2]), match[3])
         elif line.startswith("open ") and line[5:].isdecimal():
             number = int(line[5:])
             if number == 0:
@@ -85,10 +115,10 @@ def interactive(stream):
         return False
 
 
-def wait_for_close(device, sdk, locale, apps, target=None):
+def wait_for_close(device, sdk, locale, apps, target=None, *, initial=None):
     """Run optional terminal commands alongside the existing export monitor."""
     stream = sys.stdin if interactive(sys.stdin) else None
-    console = Console(device, sdk, locale, apps) if stream else None
+    console = Console(device, sdk, locale, apps, initial) if stream else None
     if console:
         print(HELP[locale], flush=True)
     failures = 0

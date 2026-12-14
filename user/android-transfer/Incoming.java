@@ -13,12 +13,14 @@ import org.json.JSONObject;
 public final class Incoming extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        String slot = getIntent().getStringExtra("slot");
+        boolean opened = false;
         try {
-            JSONObject source = LocalFile.config(this);
+            JSONObject source = LocalFile.config(this, slot);
             Intent open;
             switch (source.getString("kind")) {
                 case "file":
-                    open = new Intent(Intent.ACTION_VIEW).setDataAndType(LocalFile.address(source),
+                    open = new Intent(Intent.ACTION_VIEW).setDataAndType(LocalFile.address(source, slot),
                             source.getString("mime")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     break;
                 case "view":
@@ -40,9 +42,11 @@ public final class Incoming extends Activity {
             if (source.has("activity")) open.setComponent(new ComponentName(name, source.getString("activity")));
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(open);
+            opened = true;
         } catch (Exception unavailable) {
             Toast.makeText(this, R.string.unsupported, Toast.LENGTH_LONG).show();
         } finally {
+            Outbox.dispatched(this, slot, opened);
             finish();
         }
     }

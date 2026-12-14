@@ -14,6 +14,9 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 /** A long press identifies the exact app and offers reversible launcher actions. */
@@ -34,7 +37,6 @@ final class AppActions extends Dialog {
         window.setGravity(Gravity.CENTER);
         body = new LinearLayout(owner);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setBackground(home.surface(0xf322304a, 27));
         body.setPadding(px(10), px(11), px(10), px(10));
         body.setAccessibilityPaneTitle(app.label);
         LinearLayout header = new LinearLayout(home);
@@ -73,7 +75,60 @@ final class AppActions extends Dialog {
         }
         action(INFO, home.t("App info", "应用信息", "アプリ情報", "앱 정보"), () -> home.details(app));
         action(OPEN, home.t("Open", "打开", "開く", "열기"), () -> home.open(app, owner.root));
-        setContentView(body);
+        ScrollView menu = new ScrollView(owner);
+        menu.setClipToOutline(true);
+        menu.setBackground(home.surface(0xf322304a, 27));
+        menu.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        menu.addView(body, new FrameLayout.LayoutParams(-1, -2));
+        setContentView(menu);
+        // Append below the stable launcher controls. Package lookups and icon
+        // decoding run on Home's worker and never outlive the visible dialog.
+        home.worker.execute(() -> {
+            java.util.List<QuickActions.Action> shortcuts = QuickActions.query(home.launcher, app.component);
+            home.runOnUiThread(() -> {
+                if (!isShowing() || home.isDestroyed() || shortcuts.isEmpty()) return;
+                TextView heading = line(home.t("App shortcuts", "应用快捷操作", "ショートカット", "앱 바로가기"), 13);
+                heading.setTextColor(0xffb8cbed);
+                heading.setPadding(px(12), px(15), px(12), px(5));
+                heading.setAccessibilityHeading(true);
+                body.addView(heading, -1, -2);
+                for (QuickActions.Action item : shortcuts) shortcut(app, item);
+            });
+        });
+    }
+
+    private void shortcut(LaunchTarget app, QuickActions.Action item) {
+        LinearLayout row = new LinearLayout(home);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(10), 0, px(14), 0);
+        row.setContentDescription(item.label);
+        row.setFocusable(true);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x35e0f8ff),
+                home.surface(0x1a9ebafb, 16), null));
+        if (item.icon != null) {
+            ImageView image = new ImageView(home);
+            image.setImageBitmap(item.icon);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(image, px(32), px(32));
+        } else {
+            TextView glyph = home.text("↗", 19);
+            glyph.setBackground(home.surface(0x556a91e9, 10));
+            glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(glyph, px(32), px(32));
+        }
+        TextView text = line(item.label, 16);
+        text.setSingleLine();
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        text.setPadding(px(12), 0, 0, 0);
+        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(text, new LinearLayout.LayoutParams(0, -1, 1));
+        row.setOnClickListener(v -> {
+            dismiss();
+            home.shortcut(app, item);
+        });
+        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, px(52));
+        box.topMargin = px(5);
+        body.addView(row, box);
     }
 
     private int px(float dp) { return home.px(dp); }

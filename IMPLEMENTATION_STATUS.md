@@ -2,6 +2,18 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## App shortcuts and repeated file transfer — December 14, 2026
+
+In `run.sarks8et` both [launcher shortcuts](docs/milestones/androidbox/ANDROID_SDK.md#desktop)
+opened the intended screen. The editor still held an unsaved change
+after returning from history and the picker. In a separate interactive
+boot, TextPad opened a read-only document, MuPDF opened a PDF, and
+Notes received four-script text and two files named `Trip notes.txt`
+from separate folders. A confirmed export matched all 110 bytes.
+A missing file and three unsupported requests did not prevent a return
+to the PDF. The AndroidBox Notes, picker, notifications and paired apps
+captures passed as well as 383 Python, 134 service and 509 kernel tests.
+
 ## XAPK expansion files — December 14, 2026
 
 A [two-page Postcards XAPK](docs/milestones/androidbox/APK_MATRIX.md#main-and-patch-expansions)

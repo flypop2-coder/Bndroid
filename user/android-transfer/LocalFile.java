@@ -18,17 +18,32 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
-/** The single read-only input lives in the temporary app’s private data directory. */
+/** Each grant opens exactly the staged item named by the original Android URI. */
 public final class LocalFile extends ContentProvider {
     static final String AUTHORITY = "org.bndroid.transfer.inbox";
     static final int MAX_INPUT = 1024 * 1024 * 1024;
-    private Uri item;
-    private String mime, name;
-    private long length;
+    static final class Item {
+        final File input;
+        final String mime, name;
+        final long length;
+        Item(File input, JSONObject manifest) throws JSONException {
+            this.input = input;
+            mime = manifest.getString("mime");
+            name = manifest.getString("name");
+            length = manifest.getLong("size");
+        }
+    }
 
-    static JSONObject config(Context owner) throws IOException, JSONException {
-        try (InputStream input = new FileInputStream(new File(owner.getFilesDir(), "request.json"))) {
+    static File path(Context owner, String slot, boolean content) {
+        if (slot == null || !slot.matches("[a-f0-9]{32}"))
+            throw new IllegalArgumentException("Missing transfer slot");
+        return new File(owner.getFilesDir(), (content ? "file-" : "request-") + slot);
+    }
+
+    static JSONObject config(Context owner, String slot) throws IOException, JSONException {
+        try (InputStream input = new FileInputStream(path(owner, slot, false))) {
             return new JSONObject(new String(read(input, 65536), StandardCharsets.UTF_8));
         }
     }
@@ -45,41 +60,44 @@ public final class LocalFile extends ContentProvider {
         return bytes.toByteArray();
     }
 
-    static Uri address(JSONObject input) throws JSONException {
+    static Uri address(JSONObject input, String slot) throws JSONException {
         return new Uri.Builder().scheme("content").authority(AUTHORITY)
-                .appendPath("file").appendPath(input.getString("name")).build();
+                .appendPath("file").appendPath(slot).appendPath(input.getString("name")).build();
     }
 
     @Override public boolean onCreate() { return true; }
 
-    private synchronized boolean approved(Uri uri) {
-        if (item != null) return item.equals(uri);
+    private Item approved(Uri uri) {
+        List<String> parts = uri.getPathSegments();
+        if (parts.size() != 3 || !"file".equals(parts.get(0))) return null;
         try {
-            JSONObject source = config(getContext());
-            if (source.has("name")) {
-                mime = source.getString("mime");
-                name = source.getString("name");
-                length = source.getLong("size");
-                if (length > 0 && length <= MAX_INPUT) item = address(source);
-            }
-            return item != null && item.equals(uri);
-        } catch (IOException | JSONException invalid) {
-            return false;
+            String slot = parts.get(1);
+            JSONObject source = config(getContext(), slot);
+            if (!"file".equals(source.getString("kind")) || !uri.equals(address(source, slot))) return null;
+            Item item = new Item(path(getContext(), slot, true), source);
+            if (item.length <= 0 || item.length > MAX_INPUT || item.input.length() != item.length) return null;
+            return item;
+        } catch (IOException | JSONException | IllegalArgumentException invalid) {
+            return null;
         }
     }
 
-    @Override public String getType(Uri uri) { return approved(uri) ? mime : null; }
+    @Override public String getType(Uri uri) {
+        Item item = approved(uri);
+        return item == null ? null : item.mime;
+    }
 
     @Override public Cursor query(Uri uri, String[] fields, String selection, String[] args, String order) {
-        if (!approved(uri)) return null;
+        Item item = approved(uri);
+        if (item == null) return null;
         if (fields == null) fields = new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
         if (fields.length > 128) throw new IllegalArgumentException("Projection too wide");
         MatrixCursor result = new MatrixCursor(fields, 1);
         MatrixCursor.RowBuilder row = result.newRow();
         for (String key : fields) {
-            if (OpenableColumns.DISPLAY_NAME.equals(key)) row.add(name);
-            else if (OpenableColumns.SIZE.equals(key)) row.add(length);
-            else if ("mime_type".equals(key)) row.add(mime);
+            if (OpenableColumns.DISPLAY_NAME.equals(key)) row.add(item.name);
+            else if (OpenableColumns.SIZE.equals(key)) row.add(item.length);
+            else if ("mime_type".equals(key)) row.add(item.mime);
             else if ("flags".equals(key)) row.add(0);
             else if ("_id".equals(key)) row.add(1);
             else row.add(null);
@@ -87,11 +105,10 @@ public final class LocalFile extends ContentProvider {
         return result;
     }
 
-    @Override public synchronized ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        if (!approved(uri) || !"r".equals(mode)) throw new FileNotFoundException("No readable item");
-        File input = new File(getContext().getFilesDir(), "input.dat");
-        if (input.length() != length) throw new FileNotFoundException("Invalid input");
-        return ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY);
+    @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        Item item = approved(uri);
+        if (item == null || !"r".equals(mode)) throw new FileNotFoundException("No readable item");
+        return ParcelFileDescriptor.open(item.input, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }

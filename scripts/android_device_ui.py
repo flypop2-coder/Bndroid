@@ -166,18 +166,25 @@ def screen(device, folder, report, name, owner=None):
 
 
 def tree(device):
-    path = "/data/local/tmp/bndroid-window.xml"
-    for _ in range(3):
-        # A window transition or late package update can make the first
-        # snapshot unavailable. Never consume a previous dump as current.
-        device.shell("rm", "-f", path)
-        result = device.shell("uiautomator", "dump", path, timeout=22)
-        if path in result:
-            break
-        time.sleep(.5)
+    for attempt in range(3):
+        # UiAutomation can still be attached to the previous window after
+        # adb times out. A late write must never become the next snapshot.
+        path = f"/data/local/tmp/bndroid-window-{time.monotonic_ns()}.xml"
+        try:
+            device.shell("rm", "-f", path)
+            result = device.shell("uiautomator", "dump", path, timeout=22)
+            if path in result:
+                break
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt == 2:
+                raise ValueError("系统未能及时生成窗口结构，请稍后再试。") from None
+        time.sleep(.6 + .5 * attempt)
     else:
         raise ValueError("无法从 Android 读取当前窗口的无障碍控件。")
-    data = device.call("exec-out", "cat", path, binary=True)
+    try:
+        data = device.call("exec-out", "cat", path, binary=True)
+    finally:
+        device.shell("rm", "-f", path)
     if len(data) > 3*1024**2 or b"<!DOCTYPE" in data:
         raise ValueError("Android 窗口结构过大或格式错误。")
     try:
@@ -577,6 +584,74 @@ def gestures(device, folder, report, locale):
     report["checks"].append("gesture-home")
 
 
+def check_shortcuts(device, folder, report, locale):
+    """Long-press the stock editor and check the real history and document tasks."""
+    label, history, files = {
+        "zh-CN": ("随手记", "查找版本", "导入文件"), "en-US": ("Notes", "History", "Import files"),
+        "ja-JP": ("メモ", "履歴検索", "ファイルを読み込む"), "ko-KR": ("메모", "기록 검색", "파일 가져오기")
+    }[locale]
+    original = "Bndroid 16 B1你好日本語한글" if "multilingual-edit" in report["checks"] else "Bndroid 16"
+
+    def launch_action(name):
+        wait_focus(device, HOME)
+        node = locate(tree(device), HOME, description=label, active=True)
+        x, y = center(node)
+        if node.get("long-clickable") != "true" or current(device) != (HOME, HOME_ACTIVITY):
+            raise ValueError("随手记的快捷菜单不可用。")
+        device.shell("input", "swipe", x, y, x, y, 760)
+        time.sleep(.85)
+        nodes = tree(device)
+        if not any(n.get("package") == HOME and n.get("text") == NOTES for n in nodes):
+            raise ValueError("长按后未找到随手记菜单。")
+        for title in (history, files):
+            locate(nodes, HOME, description=title, active=True)
+        if name == history:
+            screen(device, folder, report, "shortcuts", HOME)
+        focus_tap(device, HOME, description=name)
+
+    def back_editor():
+        for _ in range(3):
+            front = current(device) or ("", "")
+            if front == (NOTES, NOTES+".NoteActivity"):
+                break
+            if front[0] not in (NOTES, "com.google.android.documentsui", "com.android.documentsui"):
+                raise ValueError("操作窗口已变化，不能返回随手记。")
+            device.shell("input", "keyevent", "KEYCODE_BACK")
+            time.sleep(.8)
+        if (current(device) != (NOTES, NOTES+".NoteActivity")
+                or locate(tree(device), NOTES, resource="body").get("text") != original+"9"):
+            raise ValueError("快捷操作后随手记的草稿不符。")
+        device.shell("input", "keyevent", "KEYCODE_HOME")
+        wait_focus(device, HOME)
+
+    print("正在核对应用快捷操作和未保存的草稿。", flush=True)
+    focus_tap(device, HOME, description=label)
+    wait_focus(device, NOTES)
+    if locate(tree(device), NOTES, resource="body").get("text") != original:
+        raise ValueError("快捷操作前的草稿不符。")
+    device.shell("input", "keyevent", "KEYCODE_MOVE_END")
+    device.shell("input", "text", "9")
+    if locate(tree(device), NOTES, resource="body").get("text") != original+"9":
+        raise ValueError("未能向已保存版本追加临时文字。")
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    launch_action(history)
+    wait_focus(device, NOTES)
+    time.sleep(.8)
+    locate(tree(device), NOTES, resource="search_query")
+    if current(device) != (NOTES, NOTES+".VersionSearchActivity"):
+        raise ValueError("快捷操作未启动版本搜索。")
+    screen(device, folder, report, "shortcut-history", NOTES)
+    back_editor()
+    launch_action(files)
+    time.sleep(1.4)
+    chooser = current(device) or ("", "")
+    if chooser[0] not in ("com.google.android.documentsui", "com.android.documentsui"):
+        raise ValueError("快捷操作未启动系统文件选择器。")
+    screen(device, folder, report, "shortcut-files", chooser[0])
+    back_editor()
+    report["checks"] += ["shortcut-history", "shortcut-files", "shortcut-draft-restored"]
+
+
 def phone_check(device, folder, report, locale, bill, multipage=False):
     """Remove and restore a real split app, then open it from the new tile."""
     from android_bill import plan, PACKAGE
@@ -608,6 +683,7 @@ def phone_check(device, folder, report, locale, bill, multipage=False):
             raise ValueError("长按菜单中的包名不匹配。")
         return nodes
 
+    check_shortcuts(device, folder, report, locale)
     print("正在核对桌面长按、移除、上滑搜索和重新添加。", flush=True)
     wait_focus(device, HOME)
     if multipage:

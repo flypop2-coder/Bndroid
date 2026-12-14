@@ -2,7 +2,7 @@
 
 The device receives input through a private shell pipe. No raw payload
 is stored in the APK, shared device paths or the JSON receipt. The
-temporary provider exposes one grantable, read-only URI.
+temporary provider exposes a distinct, grantable read-only URI per file.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import time
 
@@ -21,6 +22,8 @@ from android_entry import decode, encode, receipt
 from android_share import directory, MAX_BYTES, publish
 
 MAX_INPUT = 1024**3
+MAX_REQUESTS = 64
+MAX_SESSION_INPUT = 2*MAX_INPUT
 MEDIA_TYPES = {"mkv": "video/x-matroska", "mov": "video/quicktime", "m4v": "video/mp4",
                "mpeg": "video/mpeg", "mpg": "video/mpeg", "ts": "video/mp2t", "avi": "video/x-msvideo",
                "m4a": "audio/mp4", "opus": "audio/ogg", "flac": "audio/flac", "aac": "audio/aac",
@@ -39,7 +42,7 @@ class Request:
 
 
 def prepare_request(package, *, activity=None, open_file=None, view=None, share_text=None, search=None, mime=None,
-                    work=None):
+                    work=None, remaining=MAX_SESSION_INPUT):
     count = sum(x is not None for x in (open_file, view, share_text, search))
     if count > 1:
         raise ValueError("单次启动只能选择一种内容。")
@@ -60,10 +63,13 @@ def prepare_request(package, *, activity=None, open_file=None, view=None, share_
         if package != NOTES and work is not None:
             staged = work / "selected-content.bin"
             facts = identify(path, mime)
-            facts["sha256"] = copy_snapshot(path, staged, MAX_INPUT, "只支持非空且不超过 1 GiB 的文件。")
+            facts["sha256"] = copy_snapshot(path, staged, min(MAX_INPUT, remaining),
+                                             "文件须非空，单个最多 1 GiB，本次传入文件合计最多 2 GiB。")
             facts["size"] = staged.stat().st_size
         else:
             data, facts = load(path, mime)
+        if facts["size"] > remaining:
+            raise ValueError("本次传入文件合计最多 2 GiB。")
         if package == NOTES:
             expected = note_text(data, facts)
         facts = dict(kind="file", **facts)
@@ -99,8 +105,11 @@ def receipt_from(device, method, value=None):
 
 
 def install_request(device, request):
+    # All requests, including text, are write-once. Distinct private paths
+    # prevent a still-open grant from seeing a later file of the same name.
+    slot = secrets.token_hex(16)
     for name, content in (("input", request.data), ("config", request.config)):
-        command = ("shell", "-T", "content", "write", "--user", "0", "--uri", PROVIDER + "/" + name)
+        command = ("shell", "-T", "content", "write", "--user", "0", "--uri", PROVIDER + "/" + name + "/" + slot)
         # Always use a non-PTY channel, including when the launcher itself is
         # in Terminal. The provider independently hashes the complete input.
         if name == "input" and request.staged is not None:
@@ -118,7 +127,7 @@ def install_request(device, request):
         # restart between a configuration change and the first receipt.
         for attempt in range(3):
             try:
-                actual = receipt_from(device, name)
+                actual = receipt_from(device, name, slot)
             except (ValueError, subprocess.CalledProcessError):
                 if attempt == 2:
                     raise
@@ -127,13 +136,22 @@ def install_request(device, request):
             if actual != expected:
                 raise ValueError("临时设备输入完整性检查失败。")
             break
+    return slot
 
 
 def dispatch(device, request, target, capture, settle, folder, report):
-    install_request(device, request)
-    reply = device.shell("am", "start", "-W", "--user", "0", "-n", TRANSFER + "/.Incoming", timeout=45)
+    slot = install_request(device, request)
+    reply = device.shell("am", "start", "-W", "--user", "0", "-n", TRANSFER + "/.Incoming",
+                         "--es", "slot", slot, timeout=45)
     if re.search(r"^Error", reply, re.M) or "Status: ok" not in reply:
         raise ValueError("Android 无法打开指定内容。")
+    for _ in range(10):
+        outcome = receipt_from(device, "status", slot)
+        if outcome != "pending":
+            break
+        time.sleep(.18)
+    if outcome != "opened":
+        raise ValueError("目标应用没有接受这类内容，请检查文件格式或应用入口。")
     report.update(target=target, entry=request.facts)
     report["checks"].append("delivered-request")
     if not capture:

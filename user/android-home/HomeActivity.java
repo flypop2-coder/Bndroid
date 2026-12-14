@@ -238,6 +238,14 @@ public final class HomeActivity extends Activity {
         desktop.pages.animate().scaleX(1).scaleY(1).setDuration(220).start();
     }
 
+    void shortcut(LaunchTarget target, QuickActions.Action shortcut) {
+        if (!active || !QuickActions.open(launcher, target.component, shortcut)) {
+            unavailable();
+            return;
+        }
+        if (panel != null) dismiss(false);
+    }
+
     void details(LaunchTarget target) {
         try {
             launcher.startAppDetailsActivity(target.component, Process.myUserHandle(), null, null);
