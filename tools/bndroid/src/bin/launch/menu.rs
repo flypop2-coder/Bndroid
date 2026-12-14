@@ -1,11 +1,8 @@
 //! Interactive menu lives entirely in the host. File drops are parsed as
 //! data, never interpolated into a shell or executed.
 use super::options::Options;
-use anyhow::{Context, Result, ensure};
-use std::{
-    io::{self, Write},
-    path::Path,
-};
+use anyhow::Result;
+use std::io::{self, Write};
 
 const MODES: [&str; 35] = [
     "paint",
@@ -63,26 +60,7 @@ const DOCUMENT: [&str; 4] = [
     "ファイル、空欄で例を開くか中止",
     "파일, 빈칸으로 예시 열기 또는 취소",
 ];
-fn paths(line: &str) -> Result<Vec<String>> {
-    let raw = line.trim();
-    if raw.is_empty() {
-        return Ok(vec![]);
-    }
-    if Path::new(raw).exists() {
-        return Ok(vec![raw.to_owned()]);
-    }
-    let parts = shlex::split(raw).context("拖入的路径引号不匹配。")?;
-    ensure!(
-        !parts.is_empty() && parts.iter().all(|s| !s.is_empty()),
-        "请拖入有效的文件或目录。"
-    );
-    Ok(parts)
-}
-fn single(line: &str) -> Result<Option<String>> {
-    let mut selection = paths(line)?;
-    ensure!(selection.len() <= 1, "请一次只拖入一个文件或目录。");
-    Ok(selection.pop())
-}
+use bndroid_tools::finder::{paths, single};
 fn read(label: &str) -> Result<String> {
     print!("{label} › ");
     io::stdout().flush()?;

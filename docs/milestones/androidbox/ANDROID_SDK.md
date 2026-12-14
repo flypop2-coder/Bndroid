@@ -9,11 +9,15 @@ The [custom kernel](APK_PREVIEW.md) remains the default for `--apk` and
 its own workflows. There is no automatic change of runtime. Results from
 this page are separate from the [custom kernel matrix](APK_MATRIX.md).
 
+The [Rust SDK route](../../../tools/bndroid/README.md#android-sdk-route)
+runs locally, including terminal commands and automated captures. The
+custom kernel's Python scenario helpers are separate.
+
 ## Run
 
 Use the Android SDK on Apple Silicon with an arm64-v8a Android 16 image,
 Platform 36, Build Tools 36.1.0, the Android Emulator, platform-tools, a
-JDK, Python 3.10 or newer and the [pinned Rust toolchain](../../../rust-toolchain.toml).
+JDK and the [pinned Rust toolchain](../../../rust-toolchain.toml).
 Cargo builds the [host tools](../../../tools/bndroid/README.md) and the
 `aarch64-linux-android` launcher library with Rust's bundled linker.
 The SDK device alone needs no NDK. The tested emulator is 36.5.10 with the
@@ -101,6 +105,7 @@ interpreter does not evaluate shell expressions.
 | `open 0` | Bring Notes to the front |
 | `open 1` | Open or resume the first supplied app. Use the number from `apps` |
 | `file 1 "/path/to/my file.pdf"` | Hand a read-only snapshot to app 1 with Android's View action |
+| `share 0 "list.txt" "coast.webp"` | Share one to eight files with Notes or change the number for an installed receiver |
 | `send 0 Meet at the station` | Share the text with Notes. Use another app number for a different receiver |
 | `view 2 https://example.org` | Ask app 2 to view a web link. Network access still requires `--online` |
 | `search 3 Tokyo` | Pass the query to app 3 if it has a matching Android Search activity |
@@ -108,13 +113,13 @@ interpreter does not evaluate shell expressions.
 | `wide` or `tall` | Simulate turning the phone to landscape or portrait |
 | `?` | Print a reminder in the startup language |
 
-For `file`, drop a local file after the app number or quote its path.
+For `file` and `share`, drop paths after the app number or quote them.
 For `send` and `search`, everything after the number is literal text.
-Choose the recipient with `apps`. App 0 handles text only. Receivers
+Choose the recipient with `apps`. App 0 accepts plain text and one image per share. Receivers
 choose how to handle a new request. Each delivered file has a separate
 URI and digest, even when two files share a name. Opening another file
 does not replace an earlier copy. Android decides how long the receiving
-task keeps its read grant. The temporary phone accepts up to 64 requests
+task keeps its read grant. The temporary phone accepts up to 64 requests or attached files
 including startup, and up to 2 GiB of file data in total, with the
 [per-request restrictions](#open-and-share) below. A rejected request
 can still count once copying starts. Incoming content lives only on
@@ -424,6 +429,9 @@ untested.
 ~~~sh
 mkdir -p .bndroid/exports
 ./Bndroid-Android.command --open-file fixtures/art-runtime/notes/example.txt --share-out .bndroid/exports
+./Bndroid-Android.command --share-file fixtures/art-runtime/notes/example.txt \
+  --share-file user/android-preview/assets/coast.webp \
+  --share-file fixtures/art-runtime/notes/weekend.txt --locale zh-CN --capture
 ./Bndroid.command --android --locale ko-KR --share-text 'Bndroid · 海湾 · 日本語 · 안녕하세요' --capture
 ./Bndroid.command --android --apk .bndroid/demos/TextPad-v1.31.4.apk --open-file fixtures/art-runtime/notes/weekend.txt
 ./Bndroid.command --android --apk /path/to/browser.apk --view 'https://example.org/' --online
@@ -443,14 +451,23 @@ which may retain command history. Apps can keep and share received data.
   destination receives the base name and content. No host directory is
   mounted. `--mime-type` overrides detection or specifies a type for a link.
   Use the receiver's Save As command when the editor requires a writable copy.
+* Repeat `--share-file` to deliver one to eight attachments in order.
+  A single file uses `ACTION_SEND`. Several files use `ACTION_SEND_MULTIPLE`.
+  The transfer app supplies the stream URIs in `EXTRA_STREAM` and `ClipData`.
+  Each URI points to a separate read-only copy. The receiving app needs
+  to handle the action and common MIME type. Each attached file uses one
+  unit of the session budget. For a single document opened for viewing,
+  use `--open-file`.
 * `--share-text` sends `ACTION_SEND`. `--view` and `--search` request
   `ACTION_VIEW` and `ACTION_SEARCH`. Links cannot grant file or content
   access. This mode uses a private shell pipe to send the request and
   checks the SHA-256 of the staged bytes.
 * With no specified APK, a UTF-8 text file or text share opens in Notes.
   Its editor accepts up to 2,000 UTF-16 code units. The input file limit
-  here is 8,192 bytes. `--capture` checks the editor text as well as
-  foreground ownership. Omit `--flow` and `--check-home` with these actions.
+  here is 8,192 bytes per text file. A group share may contain one PNG,
+  JPEG or WebP of up to 6 MiB. Notes joins the text files with newlines.
+  `--capture` checks the text and presence of an image preview where
+  applicable, along with foreground ownership. Omit `--flow` and `--check-home` with these actions.
 
 **Saving a copy.** In a visible session `--share-out` enables a destination
 in Android's share sheet. Specify an existing, writable directory on the

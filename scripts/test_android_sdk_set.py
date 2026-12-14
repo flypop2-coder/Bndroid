@@ -9,7 +9,8 @@ import zipfile
 import android_package_set
 from test_support_sdk import fixture_sdk, DEFAULT_SIGNER
 from android_splits import install_digest
-from android_device_apps import ONE_APK
+
+ONE_APK = 1024**3
 
 LISTING = "package: name='org.sample.test' versionCode='8' versionName='1.0'\nsdkVersion:'28'\n"
 BASE = """E: manifest (line=1)

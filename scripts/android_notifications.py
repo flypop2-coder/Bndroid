@@ -84,8 +84,12 @@ def play(qmp, read, grab, deadline):
             wait(start, rf"^APK_KEY_FRAME seq=\d+ events={count}$")
         if name == "paused":
             time.sleep(.75)
-        if name in ("reopened-clock", "timer-return"):
+        if name == "reopened-clock":
             time.sleep(.5)
+        if name == "timer-return":
+            # The countdown renders whole seconds. Even on a fast guest,
+            # let one visible tick elapse while Home is in front.
+            time.sleep(1.15)
         start = len(read())
         (tap if len(points) == 2 else drag)(qmp, *points)
         if event.startswith(("NOTE_", "PREVIEW_")):

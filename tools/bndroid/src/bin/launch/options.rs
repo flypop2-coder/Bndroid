@@ -117,6 +117,9 @@ pub(super) struct Options {
     /// 向应用或随手记分享纯文本
     #[arg(long, group = "entry", value_name = "TEXT")]
     pub share_text: Option<String>,
+    /// 将只读文件分享给指定的 Android 应用或随手记，可重复最多八次
+    #[arg(long, group = "entry", value_name = "PATH")]
+    pub share_file: Option<Vec<String>>,
     /// 通过系统 SEARCH 操作传入搜索词
     #[arg(long, group = "entry", value_name = "QUERY")]
     pub search: Option<String>,

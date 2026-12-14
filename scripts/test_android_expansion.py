@@ -5,12 +5,9 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
 import zipfile
 
 import android_expansion as obb
-from android_device_apps import Application, install, prepare
-from android_device_console import Console
 import android_package_set
 from test_support_sdk import fixture_sdk
 
@@ -90,35 +87,6 @@ class ExpansionTests(unittest.TestCase):
             obb.check_receipt(dict(app, inputs={}), 106, 107)
         self.assertNotEqual(obb.pin(RECORDS), obb.pin([dict(RECORDS[0], sha256="b"*64), RECORDS[1]]))
 
-    def test_delivery_occurs_after_verified_install_and_is_accounted_on_failure(self):
-        with tempfile.TemporaryDirectory() as work:
-            root = Path(work)
-            part = root / "base.apk"
-            part.write_bytes(b"base")
-            item = obb.Expansion(path=root/"expansion_0.bin", **RECORDS[0])
-            item.path.write_bytes(FILES[MAIN])
-            app = Application(PACKAGE, "8", "a"*64, ["b"*64], (part,), expansions=(item,))
-            self.assertEqual(app.byte_size(), 7)
-            self.assertEqual(app.receipt()["parts"], 1)
-            self.assertEqual(app.receipt()["expansions"], RECORDS[:1])
-            self.assertNotIn(work, str(app.receipt()))
-            device = Mock()
-            controller = Console(device, Mock(), "en-US", [])
-            initial = controller.remaining
-            device.shell.side_effect = ["package:android", "package:/data/app/test/base.apk", "", "",
-                                        "0"*64+"  /sdcard/"+DIR+MAIN]
-            device.call.return_value = "Success"
-            with self.assertRaisesRegex(ValueError, "OBB"):
-                install(device, [app], installed=controller.record)
-            self.assertEqual(controller.remaining, initial-7)
-            self.assertEqual(controller.apps, [app])
-            device.call.assert_called_with("push", item.path, "/sdcard/"+DIR+MAIN, timeout=360)
-            device.reset_mock()
-            device.shell.side_effect = ["package:"+PACKAGE]
-            with self.assertRaises(ValueError):
-                install(device, [app])
-            device.call.assert_not_called()
-
     def test_sdk_stages_exactly_one_copy_and_strips_archive_paths(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -132,17 +100,23 @@ class ExpansionTests(unittest.TestCase):
                 outer.writestr(DIR+PATCH, FILES[PATCH])
                 outer.writestr(DIR+MAIN, FILES[MAIN])
             listing = f"package: name='{PACKAGE}' versionCode='8'\nsdkVersion:'28'\n"
+            def stage(leaf, extra=6):
+                folder = root / leaf
+                folder.mkdir()
+                return android_package_set.stage(archive, folder, Path("sdk"), "en-US", "sdk",
+                                                 len(base.getvalue()) + extra, True)
+
             with fixture_sdk(listing):
-                app, = prepare([archive], root, Path("sdk"), "en-US", remaining=len(base.getvalue())+6)
-            self.assertEqual(app.byte_size(), len(base.getvalue())+6)
-            self.assertEqual(app.receipt()["expansions"], RECORDS)
-            self.assertEqual(app.install_sha256, sha256(base.getvalue()).hexdigest())
-            self.assertEqual(app.expansions[0].path.name, "expansion_1.bin")
+                app = stage("exact")
+                with self.assertRaises(ValueError):
+                    stage("too-small", 5)
+            self.assertEqual(app["install_sha256"], sha256(base.getvalue()).hexdigest())
+            self.assertEqual([dict(name=e["name"], size=e["size"], sha256=e["sha256"])
+                              for e in app["expansions"]], RECORDS)
+            for i, item in enumerate(app["expansions"]):
+                self.assertEqual(android_package_set.read(item), FILES[item["name"]])
+                self.assertEqual(Path(item["path"]).name, f"expansion_{1-i}.bin")
             self.assertFalse((root/"Android").exists())
-            with self.assertRaises(ValueError):
-                (root/"too-small").mkdir()
-                prepare([archive], root/"too-small", Path("sdk"), "en-US", remaining=len(base.getvalue())+5)
-            (root/"wrong").mkdir()
             with fixture_sdk(listing.replace(PACKAGE, "org.other")), \
                     self.assertRaisesRegex(ValueError, "expansion"):
-                prepare([archive], root/"wrong", Path("sdk"), "en-US")
+                stage("wrong")

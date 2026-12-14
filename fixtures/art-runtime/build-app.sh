@@ -45,7 +45,7 @@ if [[ "${1:-}" == --permissions ]]; then
   exit 0
 fi
 
-if [[ "${1:-}" == --address || "${1:-}" == --relay || "${1:-}" == --expansion || "${1:-}" == --navigation ]]; then
+if [[ "${1:-}" == --address || "${1:-}" == --relay || "${1:-}" == --navigation ]]; then
   sample="${1#--}"
   SOURCE="$ROOT/fixtures/art-runtime/$sample"
   mkdir -p "$OUT/generated" "$OUT/classes" "$OUT/dex"
@@ -65,14 +65,9 @@ if [[ "${1:-}" == --address || "${1:-}" == --relay || "${1:-}" == --expansion ||
   exit 0
 fi
 
-if [[ "${1:-}" == --bill || "${1:-}" == --bill-expanded ]]; then
-  source "$ROOT/fixtures/art-runtime/bill/build.sh"
-  exit 0
-fi
-
 # Build the Android UI applications with the Rust host tool.
 case "${1:-}" in
-  --android-transfer|--android-home|--preview)
+  --android-transfer|--android-home|--android-notes|--preview|--bill|--bill-expanded|--expansion)
     host="$(rustc -vV | awk '/^host:/ {print $2}')"
     export CARGO_TARGET_DIR="$ROOT/target/bndroid-tools"
     exec cargo run --release --quiet --locked --manifest-path "$ROOT/tools/bndroid/Cargo.toml" \
@@ -87,20 +82,14 @@ if [[ "${1:-}" == --split-counter ]]; then
   unset BNDROID_APK_NOTES BNDROID_APK BNDROID_APK_CRASH_PROBE
 fi
 
-device=false
-if [[ "${1:-}" == --android-notes ]]; then
-  device=true
-  export BNDROID_APK_NOTES=1 BNDROID_APK_PICKER=1
-else
-  mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
-  # app_process needs a DEX entry class. Only the Binder declarations and
-  # System.load bridge are emitted here. The implementation is Rust.
-  host="$(rustc -vV | awk '/^host:/ {print $2}')"
-  CARGO_TARGET_DIR="$ROOT/target/android-runtime" cargo run --quiet --locked \
-    --manifest-path "$ROOT/user/android-runtime/Cargo.toml" --target "$host" \
-    -p bndroid-stage-loader -- "$OUT/stage/classes/PackageStage.class"
-  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/PackageStage.class"
-fi
+mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
+# app_process needs a DEX entry class. Only the Binder declarations and
+# System.load bridge are emitted here. The implementation is Rust.
+host="$(rustc -vV | awk '/^host:/ {print $2}')"
+CARGO_TARGET_DIR="$ROOT/target/android-runtime" cargo run --quiet --locked \
+  --manifest-path "$ROOT/user/android-runtime/Cargo.toml" --target "$host" \
+  -p bndroid-stage-loader -- "$OUT/stage/classes/PackageStage.class"
+"$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/PackageStage.class"
 if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   SOURCE="$ROOT/fixtures/art-runtime/notes"
   mkdir -p "$OUT/notes/generated" "$OUT/notes/classes" "$OUT/notes/dex"
@@ -125,7 +114,7 @@ if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   picker_check=false
   if [[ "${BNDROID_APK_PICKER_DEMO:-}" == 1 && "${BNDROID_APK_SCREEN:-}" == --capture ]]; then picker_check=true; fi
   printf 'package org.bndroid.notes; final class BuildConfig { static final boolean CAPTURE = %s, PERSISTENT = %s, INBOX_CHECK = %s, PICKER = %s, PICKER_CHECK = %s, NOTICES = %s, SDK_DEVICE = %s; }\n' \
-    "$verify" "$persistent" "$inbox" "$picker" "$picker_check" "$notices" "$device" > "$OUT/notes/generated/BuildConfig.java"
+    "$verify" "$persistent" "$inbox" "$picker" "$picker_check" "$notices" false > "$OUT/notes/generated/BuildConfig.java"
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/notes/classes" \
     "$SOURCE/"*.java "$OUT/notes/generated/BuildConfig.java" "$OUT/notes/generated/org/bndroid/notes/R.java"
   "$TOOLS/d8" --min-api 28 --lib "$ANDROID" --output "$OUT/notes/dex" "$OUT/notes/classes/org/bndroid/notes/"*.class

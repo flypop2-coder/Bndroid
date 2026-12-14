@@ -47,10 +47,10 @@ def build(folder, locale, env):
     return archive, flow, records
 
 
-def compare(folder, sdk):
-    from android_device_ui import screenshot_rgb
-    names = ("activity", "step-01", "step-02") if sdk else ("activity", "step_01", "step_02")
-    images = [screenshot_rgb((folder / (name + ".png")).read_bytes()) for name in names]
+def compare(folder):
+    from android_preview import capture_pixels
+    names = ("activity", "step_01", "step_02")
+    images = [capture_pixels(folder / (name + ".png")) for name in names]
     if any(len(frame) != 720*1600*3 for frame in images):
         raise ValueError("明信片画面尺寸不符。")
     # Ignore buttons, status, titles and date. The same artwork must return.
@@ -65,30 +65,20 @@ def compare(folder, sdk):
         raise ValueError("未核实明信片的切换与恢复。")
 
 
-def launch(locale, sdk, capture):
+def launch(locale, capture):
     import android_demo
-    from android_device import run
     locale = locale or "zh-CN"
     print("正在本机生成明信片 XAPK。点击图片或下方选项可以切换风景。", flush=True)
     with tempfile.TemporaryDirectory(prefix="bndroid-postcards-") as work:
         package, plan, records = build(Path(work), locale, android_demo.environment())
         options = dict(locale=locale, capture=capture, flow=plan if capture else None)
-        if sdk:
-            folder = run(package, keyboard=True, **options)
-        else:
-            folder = android_demo.launch("apk", apk=package, **options)
+        folder = android_demo.launch("apk", apk=package, **options)
         if not capture:
             return
-        if sdk:
-            result = json.loads((folder/"session.json").read_text())
-            app = next((a for a in result["apps"] if a["package"] == PACKAGE), {})
-            if result["status"] != "ok" or app.get("expansions") != records or result.get("steps") != 2:
-                raise ValueError("SDK 明信片校验不完整。")
-        else:
-            result = android_demo.inspect(folder)
-            text = (folder / "serial.log").read_text(errors="replace")
-            if (result.get("expansions") != records or not {"flow", "expansions"} <= set(result["checks"])
-                    or "tag=Postcards message=POSTCARDS_READ count=2 readonly=1" not in text):
-                raise ValueError("自研内核明信片校验不完整。")
-        compare(folder, sdk)
-        print(f"POSTCARDS_OK runtime={'sdk' if sdk else 'androidbox'} expansions=2 frames=3 evidence={folder}")
+        result = android_demo.inspect(folder)
+        text = (folder / "serial.log").read_text(errors="replace")
+        if (result.get("expansions") != records or not {"flow", "expansions"} <= set(result["checks"])
+                or "tag=Postcards message=POSTCARDS_READ count=2 readonly=1" not in text):
+            raise ValueError("自研内核明信片校验不完整。")
+        compare(folder)
+        print(f"POSTCARDS_OK runtime=androidbox expansions=2 frames=3 evidence={folder}")

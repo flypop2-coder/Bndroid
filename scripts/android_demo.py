@@ -11,7 +11,6 @@ import sys
 import tempfile
 
 from android_properties import SUPPORTED_LOCALES
-from android_phone import CALC_APK, CALC_CERT, CALC_FLOW
 from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
 from android_paths import local_path
@@ -20,6 +19,9 @@ from art_runtime_evidence import completion_status
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / ".bndroid/art-runtime"
+CALC_APK = ROOT / ".bndroid/demos/OpenCalc.v3.2.1.apk"
+CALC_FLOW = ROOT / "fixtures/art-runtime/opencalc.json"
+CALC_CERT = "21050fd6d36798d9758b6ca5202aeb50a5bbbdc756141d94e36f6c8c168c0959"
 DEMOS = {
     "paint": ("原版画板", "com.android.egg", {"stroke"}),
     "notes": ("随手记", "org.bndroid.notes", {"keyboard", "SQLite"}),
@@ -833,24 +835,21 @@ ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.S
 
 
 def scenario(plan):
-    """Bridge a Rust launch plan into a guest or SDK scenario, preserving stdin."""
+    """Bridge a Rust launch plan into a custom guest scenario, preserving stdin."""
     route, args = plan["route"], plan["args"]
     if route == "review":
         return report([Path(s) for s in args["review"]])
     if route == "postcards":
         from android_postcards import launch as postcards
-        return postcards(args.get("locale"), args.get("android", False), args.get("capture", False))
+        return postcards(args.get("locale"), args.get("capture", False))
     for field in ("apk", "open_file", "pair_with", "flow", "edit_copy", "save_to", "vcard", "poster"):
         if field in args:
             args[field] = Path(args[field])
-    for field in ("installs", "photos", "picker_files", "files"):
+    for field in ("photos", "picker_files"):
         if field in args:
             args[field] = [Path(s) for s in args[field]]
     if route == "guest":
         return launch(**args)
-    if route == "android":
-        from android_device import run as device
-        return device(**args)
     raise ValueError("无效的场景类型。")
 
 

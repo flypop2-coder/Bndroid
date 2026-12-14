@@ -10,6 +10,12 @@ fn parse(args: &[&str]) -> Result<Plan> {
 fn valid(args: &[&str], route: Route) -> Plan {
     let plan = parse(args).unwrap_or_else(|err| panic!("{args:?}: {err}"));
     assert_eq!(plan.route, route);
+    if route == Route::Android {
+        serde_json::from_value::<bndroid_tools::phone::Options>(serde_json::Value::Object(
+            plan.args.clone(),
+        ))
+        .unwrap();
+    }
     plan
 }
 fn invalid(args: &[&str]) {
@@ -38,7 +44,8 @@ fn shortcut_forwards_one_or_more_paths_in_order() {
     assert!(plan.args.get("online").is_none());
     valid(&[shortcut, "--demo", "camera", "--capture"], Route::Android);
     valid(&[shortcut, "--demo", "reader"], Route::Android);
-    valid(&[shortcut, "--demo", "postcards"], Route::Postcards);
+    valid(&[shortcut, "--demo", "postcards"], Route::Android);
+    valid(&["--demo", "postcards"], Route::Postcards);
 }
 #[test]
 fn modes_are_disjoint() {
@@ -232,4 +239,56 @@ fn guest_arguments_are_preserved() {
     invalid(&["--demo", "notes", "--locale", "en"]);
     invalid(&["--suite", "--tcp", "site.test:80"]);
     invalid(&["--review", "a", "b"]);
+}
+
+#[test]
+fn one_or_many_attachments_are_a_single_android_action() {
+    let plan = valid(
+        &[
+            "--android",
+            "--share-file",
+            "one.txt",
+            "--share-file",
+            "my file.webp",
+            "--capture",
+        ],
+        Route::Android,
+    );
+    assert_eq!(plan.args["share_file"], json!(["one.txt", "my file.webp"]));
+    for args in [
+        &["--share-file", "x"] as &[_],
+        &["--android", "--share-file", "x", "--share-text", "a"],
+        &["--android", "--share-file", "x", "--open-file", "a"],
+        &[
+            "--android",
+            "--share-file",
+            "x",
+            "--mime-type",
+            "text/plain",
+        ],
+        &[
+            "--android",
+            "--share-file",
+            "x",
+            "--capture",
+            "--check-home",
+        ],
+        &["--android", "--share-file", "x", "--demo", "phone"],
+        &[
+            "--android",
+            "--share-file",
+            "x",
+            "--view",
+            "https://example.org",
+            "--apk",
+            "a.apk",
+        ],
+    ] {
+        invalid(args)
+    }
+    let mut over = vec!["--android"];
+    for _ in 0..9 {
+        over.extend(["--share-file", "x"])
+    }
+    invalid(&over);
 }

@@ -59,9 +59,8 @@ class DemoTests(unittest.TestCase):
         with patch.object(demo, "launch") as run:
             demo.scenario(dict(route="guest", args={"name":"apk", "apk":"input.apk", "photos":["a", "b"]}))
             run.assert_called_once_with(name="apk", apk=Path("input.apk"), photos=[Path("a"), Path("b")])
-        with patch("android_device.run") as run:
+        with self.assertRaises(ValueError):
             demo.scenario(dict(route="android", args={"installs":["任意.apk"], "locale":"ko-KR"}))
-            run.assert_called_once_with(installs=[Path("任意.apk")], locale="ko-KR")
 
     def test_received_descriptor_is_closed_before_launch(self):
         with tempfile.TemporaryFile() as req:

@@ -1,26 +1,12 @@
-"""The phone shortcut always uses the same disposable SDK device."""
-from dataclasses import replace
+"""Search aliases for the installed Android launcher APK."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, mock
 import shutil
 import subprocess
 import unittest
 
-import android_bill
-import android_device
-from android_device_apps import Application
-from android_phone import prepare_phone, samples, verify
 
-
-class Phone(TestCase):
-    def setUp(self):
-        self.choices = samples()
-        self.examples = [Application(name, "1", digest, [signer], (path,))
-                         for path, name, digest, signer in self.choices]
-        self.bill = Application(android_bill.PACKAGE, "2", "a"*64, [android_bill.CERT],
-                                tuple(Path(str(i)+".apk") for i in range(4)))
-
+class Phone(unittest.TestCase):
     @unittest.skipUnless(shutil.which("java") and shutil.which("javac"), "requires a JDK")
     def test_library_search_can_find_an_app_in_each_language(self):
         source = Path(__file__).resolve().parents[1] / "user/android-home/AppSearch.java"
@@ -46,33 +32,3 @@ public class SearchTest {
 }""")
             subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-d", tmp, source, test], check=True)
             subprocess.run(["java", "-ea", "-cp", tmp, "org.bndroid.preview.SearchTest"], check=True)
-
-    def test_phone_without_optional_local_apks(self):
-        verify([self.bill], [])
-        verify(self.examples + [self.bill], self.choices)
-        for item, sample in zip(self.choices, self.examples):
-            verify([sample, self.bill], [item])
-        for changed in (replace(self.bill, name="other.example"), replace(self.bill, signers=["a"*64]),
-                        replace(self.bill, paths=()), replace(self.bill, version="1")):
-            with self.assertRaises(ValueError):
-                verify([changed], [])
-
-    def test_phone_does_not_install_other_local_apks(self):
-        first = self.examples[0]
-        for changed in (replace(first, name="org.bndroid.example"), replace(first, signers=[android_bill.CERT]),
-                        replace(first, install_sha256="f"*64), replace(first, paths=())):
-            with self.assertRaises(ValueError):
-                verify([changed, self.bill], self.choices[:1])
-        with self.assertRaises(ValueError):
-            verify([self.bill], self.choices)
-        with TemporaryDirectory() as work:
-            folder = Path(work)
-            link = folder / "symlink.apk"
-            link.symlink_to("unused.apk")
-            with mock.patch("android_phone.samples", return_value=[(link, "app", "digest", "signer")]), \
-                    self.assertRaises(ValueError):
-                prepare_phone(folder, mock.Mock(), "zh-CN")
-
-    def test_demo_is_explicit_and_offline(self):
-        with self.assertRaises(ValueError):
-            android_device.run(phone=True, online=True)

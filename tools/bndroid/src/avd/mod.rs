@@ -2,27 +2,23 @@
 //! this instance and cannot supply a device selector, port or emulator path.
 mod config;
 mod process;
-mod protocol;
 mod sdk;
 mod setup;
 mod transport;
 pub use sdk::Sdk;
 
-use anyhow::{Context, Result, ensure};
-use config::Options;
+use anyhow::{Result, ensure};
+pub use config::Options;
 use process::{Cancel, Emulator};
-use serde_json::json;
 use std::{
     fs::File,
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom},
     path::Path,
-    sync::mpsc::{Receiver, RecvTimeoutError},
-    time::Duration,
 };
 use tempfile::TempDir;
 use transport::{Connection, Job};
 
-struct Session {
+pub(crate) struct Session {
     // Declaration order is drop order. Reap the emulator before deleting its
     // backing storage, including if Android boot or the client fails.
     emulator: Emulator,
@@ -33,6 +29,53 @@ struct Session {
     cancel: Cancel,
 }
 impl Session {
+    pub(crate) fn open(
+        sdk: Sdk,
+        options: &Options,
+        stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<Self> {
+        let mut device = Self::start(sdk, options, Cancel::from(stopped))?;
+        if let Err(err) = setup::boot(&mut device.connection(), options) {
+            if device
+                .emulator
+                .poll()?
+                .is_some_and(|status| !status.success())
+            {
+                let _ = log_tail(device.disk.path());
+            }
+            return Err(err);
+        }
+        Ok(device)
+    }
+    pub(crate) fn alive(&mut self) -> Result<bool> {
+        self.cancel.check()?;
+        if let Some(status) = self.emulator.poll()? {
+            ensure!(status.success(), "Android 模拟器异常退出。");
+            return Ok(false);
+        }
+        Ok(true)
+    }
+    pub(crate) fn execute(
+        &mut self,
+        args: Vec<String>,
+        timeout: u64,
+        data: &[u8],
+        source: Option<std::path::PathBuf>,
+    ) -> Result<std::process::Output> {
+        let job = Job {
+            request: transport::Request {
+                args,
+                timeout,
+                bytes: data.len(),
+                source,
+            },
+            payload: data.to_vec(),
+        };
+        match self.connection().submit(job)? {
+            transport::Reply::Done(result) => Ok(result),
+            transport::Reply::Expired => anyhow::bail!("临时设备命令没有按时完成。"),
+        }
+    }
     fn start(sdk: Sdk, options: &Options, cancel: Cancel) -> Result<Self> {
         let name = config::device_name()?;
         let disk = tempfile::Builder::new()
@@ -64,27 +107,6 @@ impl Session {
             cancel: &self.cancel,
         }
     }
-    fn interact(
-        &mut self,
-        opts: &Options,
-        incoming: Receiver<Job>,
-        out: &mut impl Write,
-    ) -> Result<()> {
-        setup::boot(&mut self.connection(), opts)?;
-        protocol::send(out, json!({"ready":true}), &[], &[])?;
-        while !self.cancel.stopped() {
-            if let Some(status) = self.emulator.poll()? {
-                ensure!(status.success(), "Android 模拟器异常退出。");
-                break;
-            }
-            match incoming.recv_timeout(Duration::from_millis(150)) {
-                Ok(job) => protocol::respond(out, self.connection().submit(job)?)?,
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
-        }
-        Ok(())
-    }
 }
 fn log_tail(root: &Path) -> Result<()> {
     let mut log = File::open(root.join("emulator.log"))?;
@@ -104,18 +126,4 @@ fn log_tail(root: &Path) -> Result<()> {
         )
     }
     Ok(())
-}
-pub fn serve() -> Result<()> {
-    let opts = protocol::read::<Options>(&mut io::stdin().lock())?.context("缺少临时设备配置。")?;
-    let cancel = Cancel::default();
-    let incoming = protocol::incoming(cancel.clone());
-    let mut session = Session::start(Sdk::discover()?, &opts, cancel.clone())?;
-    let result = session.interact(&opts, incoming, &mut io::stdout().lock());
-    if result.is_err() && session.emulator.poll()?.is_some_and(|v| !v.success()) {
-        let _ = log_tail(session.disk.path());
-    }
-    if cancel.stopped() {
-        return Ok(());
-    }
-    result
 }

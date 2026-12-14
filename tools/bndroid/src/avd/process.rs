@@ -16,7 +16,13 @@ use std::{
 
 #[derive(Clone, Default)]
 pub(super) struct Cancel(Arc<AtomicBool>);
+impl From<Arc<AtomicBool>> for Cancel {
+    fn from(flag: Arc<AtomicBool>) -> Self {
+        Self(flag)
+    }
+}
 impl Cancel {
+    #[cfg(test)]
     pub fn stop(&self) {
         self.0.store(true, Ordering::Release)
     }

@@ -39,7 +39,7 @@ While the Android SDK device is running, drop more trusted APKs into
 its Terminal window and press Enter. Type `apps` to see what you can
 open. Use `file 1 "/path/to/report.pdf"` to open a read-only copy in
 app 1 or `send 0 A note for tomorrow` to send text to Notes. You can
-repeat both while the phone is running. `open 0` brings Notes forward,
+also use `share 0 "trip.txt" "beach.jpg"` to send a group of attachments. `open 0` brings Notes forward,
 `home` shows the desktop and `wide` or `tall` turns the phone. [Running device controls](docs/milestones/androidbox/ANDROID_SDK.md#install-while-running)
 also work with split packages.
 
@@ -60,8 +60,11 @@ Framework. The two Android launchers share [Rust rules](crates/bndr-handset/src)
 for gestures, animation, countdowns, preferences and conversions.
 The [Rust host tools](tools/bndroid/README.md) handle both desktop
 shortcuts and the 35-option, four-language menu, select and verify packages,
-build the launcher APKs and own the temporary Android device. Host setup,
-scenario control and reporting also use the local SDK, Python and shell.
+build the launcher APKs and own the temporary Android device. The
+[SDK route](tools/bndroid/src/phone) also handles input, exports,
+gestures, capture and reports directly in Rust. It uses the SDK and JDK.
+Custom guest image setup, some scenario controls and their host reports
+still use Python and shell.
 For the custom kernel, the pinned toolchain includes both
 `aarch64-unknown-none` and `aarch64-linux-android`.
 

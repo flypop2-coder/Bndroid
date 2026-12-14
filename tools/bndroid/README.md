@@ -17,8 +17,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | --- | --- | --- |
 | [launch](src/bin/launch/main.rs) | Parse the public CLI, Finder drops and four-language menu | Resolves one typed operation before a guest starts |
 | [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
-| [device-host](src/bin/device-host.rs) | Discover the SDK or own one temporary device until the client closes | Private stdin and stdout. No public listening socket |
-| [build-shell](src/bin/build-shell.rs) | Rebuild the Home, Preview and Transfer APKs from source | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
+| [build-shell](src/bin/build-shell.rs) | Rebuild Home, Preview, Notes, Transfer, Split and Postcards from source | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
 | [check-windows](src/bin/check-windows.rs) | Validate ordering and ownership of window changes | Reads receipts from an AndroidBox run |
 | [check-navigation](src/bin/check-navigation.rs) | Exercise the actual three-activity navigation APK on the custom kernel | Checks callbacks, depths, frame content and teardown |
@@ -26,7 +25,8 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 The [architecture tests](src/architecture.rs) check component direction and
 keep host and SDK dependencies out of the platform-independent Rust crates.
 Built-in Android apps live in their own packages under `user`.
-Host scenario scripts invoke these tools and assemble the reports.
+The SDK route calls the libraries in this workspace directly. AndroidBox
+scenario scripts invoke the command-line tools for custom guest images.
 
 ## Front door
 
@@ -36,7 +36,8 @@ the Android SDK selection and keyboard when opening dropped files. The
 are shared by both shortcuts. All 35 menus use the same operation table
 and a [label catalog](src/bin/launch/labels.tsv) with four columns.
 
-The adapter receives a single JSON plan through an unlinked descriptor.
+For a custom guest, the Python adapter receives a single JSON plan
+through an unlinked descriptor.
 The descriptor closes before the adapter starts any guest process.
 This keeps the original standard input available for interactive choices
 and keeps the plan out of the adapter's argument list. Command history
@@ -80,13 +81,37 @@ before the first install. The original SDK image is opened read-only.
 [Transport](src/avd/transport.rs) selects the session serial explicitly
 and checks the matching AVD name before issuing a command. ADB remains
 a local SDK dependency. The client cannot provide an emulator executable
-or change the serial. [Framing](src/avd/protocol.rs) uses a JSON line and
-explicit byte lengths. Binary replies such as PNGs are never interpreted
-as text. Only the Transfer provider accepts input streams.
+or change the serial. The [session](src/avd/mod.rs) owns the emulator
+directly. The bridge returns binary data for screenshots and content
+and accepts input streams only for the Transfer provider.
 
 The [child owner](src/avd/process.rs) reaps its own emulator before
-discarding the disk on normal exit, error or client EOF. This does not
+discarding the disk on normal exit, error or handled interruption. This does not
 guarantee cleanup after a host crash or forced termination of the supervisor.
 Only the user-requested exports, host build cache and reports persist.
 See [the SDK device guide](../../docs/milestones/androidbox/ANDROID_SDK.md)
 for launch commands and Android-specific behavior.
+
+## Android SDK route
+
+The [Rust coordinator](src/phone/mod.rs) has two phases. Preparation
+validates one request, snapshots the input and builds the selected apps
+before the emulator starts. Interaction operates on the owned session.
+The SDK mode does not need a Python interpreter.
+
+| Component | Owns |
+| --- | --- |
+| [Preparation](src/phone/prepare.rs) and [samples](src/phone/samples.rs) | Fixed demo identities, local assets and user selection |
+| [Apps](src/apps/mod.rs) | Deterministic Android source sets and SDK build steps |
+| [Catalog](src/phone/install.rs) | Install budget, existing package checks and verified OBB delivery |
+| [Device](src/phone/device.rs) | Focus, activity resolution, intents, orientation and IME |
+| [Console](src/phone/console.rs) | Foreground terminal commands that reuse the current catalog and content budget |
+| [Content](src/phone/content.rs) and [export](src/phone/export.rs) | Read-only file grants, immutable request slots and one user-confirmed output |
+| [UI](src/phone/ui.rs) and [flows](src/phone/flow.rs) | Bounded accessibility snapshots, target identity and per-step assertions |
+| [Checks](src/phone/checks) and [media](src/phone/media.rs) | Stock app journeys, camera, video, PDF and expansion checks |
+| [Report](src/phone/report.rs) and [image](src/phone/image.rs) | Validated screenshots, ordered gallery and JSON receipts |
+
+The [device boundary tests](src/phone/tests.rs) use scripted replies, so
+partial installation, a failed digest, a changed foreground window and
+a lost export acknowledgement can be reproduced without an emulator.
+Live checks exercise a fresh temporary device separately.

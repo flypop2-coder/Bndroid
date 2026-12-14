@@ -1,8 +1,6 @@
 """Bounded, unsigned main/patch data accompanying a verified APK in an XAPK."""
-from dataclasses import dataclass
 from hashlib import sha256
 import json
-from pathlib import Path
 import re
 
 BASE = "Android/obb/"
@@ -10,17 +8,6 @@ STAGED = "system/etc/bndroid-obb-"
 PACKAGE = r"[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+"
 NAME = re.compile(r"(main|patch)\.([1-9][0-9]{0,9})\.(" + PACKAGE + r")\.obb")
 INVALID = "Invalid Android expansion file"
-
-
-@dataclass(frozen=True)
-class Expansion:
-    name: str
-    size: int
-    sha256: str
-    path: Path
-
-    def receipt(self):
-        return dict(name=self.name, size=self.size, sha256=self.sha256)
 
 
 def parse(name):
@@ -98,21 +85,3 @@ def check_receipt(package, limit, installed_limit):
     if expected != entries or package.get("peer"):
         raise ValueError(INVALID)
     return total
-
-
-def deliver(device, app):
-    """Only after PackageInstaller has accepted the named APK, in the session's own AVD."""
-    records = [entry.receipt() for entry in app.expansions]
-    validate(records, app.name, app.version, 1024**3)
-    directory = "/sdcard/" + BASE + app.name
-    device.shell("mkdir", "-p", directory)
-    for entry in app.expansions:
-        target = directory + "/" + entry.name
-        # External storage belongs to the app after handoff. Never overwrite
-        # an existing file or assume an adb transfer was complete.
-        device.shell("test", "!", "-e", target)
-        device.call("push", entry.path, target, timeout=360)
-        reply = device.shell("sha256sum", target, timeout=180)
-        if reply.split() != [entry.sha256, target]:
-            raise ValueError("设备内 OBB 的内容与本地副本不符。")
-        print(f"已复制  {entry.name}  ·  {entry.size} B  ·  SHA-256 {entry.sha256}", flush=True)

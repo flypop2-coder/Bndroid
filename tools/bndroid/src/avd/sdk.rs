@@ -10,7 +10,7 @@ use std::{
     process::Command,
 };
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct Sdk {
     pub root: PathBuf,
     pub image: PathBuf,

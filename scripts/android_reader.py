@@ -111,24 +111,3 @@ def review(folder, text, package):
         if not matches(capture_pixels(folder / (name + ".png")), page):
             raise ValueError("Unexpected page in " + name)
     return {name + ".png" for name, _, _ in STEPS}
-
-
-def sdk_play(device, folder, report):
-    """Use the same page checks on SDK framebuffer captures and QEMU scanout."""
-    from android_device_ui import current, screen, screenshot_rgb
-
-    def check(name, page):
-        shot = report["screens"][name]
-        if (shot["focus"] != PACKAGE + "/" + ACTIVITY or shot["width"] != 720
-                or not matches(screenshot_rgb((folder / (name + ".png")).read_bytes()), page)):
-            raise ValueError(f"未在 MuPDF mini 看到第 {page} 页完整图文。")
-
-    check("opened", 1)
-    for name, x, page in STEPS:
-        if current(device) != (PACKAGE, ACTIVITY):
-            raise ValueError("MuPDF 已离开前台，取消翻页。")
-        device.shell("input", "tap", x, 814)
-        time.sleep(1.3)
-        screen(device, folder, report, name, PACKAGE)
-        check(name, page)
-    report["checks"] += ["pdf-render", "pdf-pages"]

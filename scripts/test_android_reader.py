@@ -1,16 +1,13 @@
 """Version, control and page evidence for the local PDF workflow."""
 import hashlib
 from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 import android_reader as reader
-from android_device_apps import Application
-from android_device_ui import screenshot_rgb
 from android_document import load
-from android_phone import sample_document
-from android_preview import png
+from android_preview import png, capture_pixels
+from tempfile import TemporaryDirectory
 
 
 class Reader(unittest.TestCase):
@@ -30,16 +27,6 @@ class Reader(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 reader.verify_session({**self.info, **change})
 
-    def test_only_the_optional_reader_imports_a_pdf_in_the_phone_demo(self):
-        app = Application(reader.PACKAGE, "270", reader.DIGEST, [reader.SIGNER], (reader.APK,))
-        with tempfile.TemporaryDirectory() as work:
-            root = Path(work)
-            self.assertEqual(sample_document([], root), [])
-            with patch("builtins.print"):
-                source, dest, facts = sample_document([app], root)[0]
-            self.assertEqual((source.parent, dest), (root, "/sdcard/Download/Bndroid/field-notes.pdf"))
-            self.assertEqual((source.read_bytes(), facts), (self.pdf, self.facts))
-
     def test_capture_needs_two_distinct_illustrated_pages_and_text(self):
         blank = b"\xff" * (720*1600*3)
         self.assertFalse(reader.matches(blank, 1))
@@ -54,7 +41,10 @@ class Reader(unittest.TestCase):
                 frame[2160*top:2160*(top+10)] = bytes(21600)
             self.assertTrue(reader.matches(frame, page))
             self.assertFalse(reader.matches(frame, 3-page))
-            self.assertEqual(screenshot_rgb(png(frame)), frame)
+            with TemporaryDirectory() as work:
+                path = Path(work) / "screen.png"
+                path.write_bytes(png(frame))
+                self.assertEqual(capture_pixels(path), frame)
 
     def test_reread_recordings_requires_both_turns_and_a_native_load(self):
         log = (f"tag=nativeloader message=Load /data/app/{reader.PACKAGE}/lib/arm64/libmupdf_java.so ok: ok\n"

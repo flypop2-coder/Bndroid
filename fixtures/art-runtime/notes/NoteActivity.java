@@ -225,6 +225,7 @@ public final class NoteActivity extends Activity {
             readDocument(intent.getData(), false);
             return;
         }
+        if (saved == null && receiveMultiple(intent)) return;
         if (saved == null && Intent.ACTION_SEND.equals(intent.getAction()) && receiveFile(intent)) return;
         if (saved == null && Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
@@ -283,12 +284,36 @@ public final class NoteActivity extends Activity {
             readDocument(intent.getData(), body.length() != 0);
             return;
         }
+        if (receiveMultiple(intent)) return;
         if (!Intent.ACTION_SEND.equals(intent.getAction()) || receiveFile(intent)
                 || !"text/plain".equals(intent.getType())) return;
         CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         if (text == null || text.length() == 0) return;
         setIntent(intent);
         appendText(text);
+    }
+
+    // A multi-file share and a picker selection are a single draft edit.
+    // Accept only the ordered read grants that correspond to the stream list.
+    private boolean receiveMultiple(Intent intent) {
+        if (!BuildConfig.SDK_DEVICE || !Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) return false;
+        try {
+            android.content.ClipData clip = intent.getClipData();
+            java.util.ArrayList<android.net.Uri> items = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (clip == null || items == null || items.isEmpty() || items.size() > 8
+                    || clip.getItemCount() != items.size()
+                    || (intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0)
+                throw new IllegalArgumentException("Invalid attachments");
+            for (int i = 0; i < items.size(); i++) {
+                android.net.Uri uri = items.get(i);
+                if (uri == null || !uri.equals(clip.getItemAt(i).getUri()))
+                    throw new IllegalArgumentException("Mismatched streams");
+            }
+            importSelection(intent);
+        } catch (RuntimeException invalid) {
+            state.setText(R.string.invalid_file);
+        }
+        return true;
     }
 
     private boolean receiveFile(Intent intent) {

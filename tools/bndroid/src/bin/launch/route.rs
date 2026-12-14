@@ -62,6 +62,7 @@ const SDK: &[&str] = &[
     "view",
     "search",
     "share_text",
+    "share_file",
     "share_out",
     "landscape",
     "camera",
@@ -109,6 +110,11 @@ impl Options {
             })?;
             plan.take_flag("demo");
             plan.take_flag("bndroid_keyboard");
+            if self.android {
+                plan.route = Route::Android;
+                plan.take_flag("android");
+                plan.set("postcards", json!(true));
+            }
             return Ok(plan);
         }
         if self.android
@@ -123,6 +129,7 @@ impl Options {
             plan.route = Route::Menu;
             return Ok(plan);
         }
+        ensure!(self.share_file.is_none(), "--share-file 需要 --android。");
         self.guest_plan(plan, interactive)
     }
 
@@ -157,7 +164,14 @@ impl Options {
                 let content = self.open_file.is_some()
                     || self.view.is_some()
                     || self.share_text.is_some()
-                    || self.search.is_some();
+                    || self.search.is_some()
+                    || self.share_file.is_some();
+                ensure!(
+                    self.share_file
+                        .as_ref()
+                        .is_none_or(|files| (1..=8).contains(&files.len())),
+                    "分享一次最多 8 个文件。"
+                );
                 ensure!(
                     !self.check_home || self.apk.is_none() && self.capture && !self.landscape,
                     "桌面验收需要 --android --check-home --capture 和竖屏。若要同时安装应用，请用 --install。"

@@ -2,6 +2,41 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust SDK sessions and attachment sharing — December 15, 2026
+
+The [Android SDK coordinator](tools/bndroid/src/phone/mod.rs) now owns the
+session in process. The same application catalog and transfer budget
+cover launch and later terminal actions. Capture uses a Rust accessibility
+reader, pixel checks, and ordered local HTML and JSON reports. SDK
+operation no longer goes through the AndroidBox Python scenario adapter.
+
+* `run.ko9NKH` recorded 51 images including four keyboard layouts,
+  the notification action, Home search, side and bottom gestures,
+  wallpaper and language changes, shortcuts and all 11 Split steps.
+* `run.Zm8Zyx` sent two text files and one photo in a single request.
+  Notes displayed the picture and returned both text sections in order.
+* `run.8Hvf1a` checked Just Player in Japanese including the initial
+  tutorial, static paused progress, resumed progress and changing frames.
+  `run.BO9edq` checked MuPDF turning to the second page and back.
+* `run.rpIt7F` switched both virtual lenses and read back the new
+  960 × 1280 JPEG from MediaStore. `run.Dm2Y5j` opened the XAPK and
+  verified both expansion hashes and the two picture changes.
+* `run.MCt7dk` ran the four OpenCalc steps. TextPad opened the document
+  in `run.8Scg7R` and Notes read a single shared attachment in
+  `run.c8gBRg`. The nine SDK runs produced 89 screenshots. Every file
+  matched its recorded SHA-256 and gallery entry.
+
+On the **custom kernel**, `check.vKYDuP` recorded 46 notification and
+desktop images, `check.zSGopS` tested Korean gestures and
+`check.iC9QdL` completed the two-task sharing workflow. `check.iRvRPL`
+read both expansions. `check.yXRNuk` opened a 58,791,713-byte APKS and
+verified the draft after restoring the split app.
+
+The host ran 71 Rust tests and 323 Python checks after the SDK migration.
+The Rust service, kernel, interface, handset and Android runtime suites
+passed 136, 509, 300, 7 and 13 tests respectively. Clippy passed for the
+host tools, handset and all Android runtime targets.
+
 ## Rust command launcher — December 15, 2026
 
 Both desktop shortcuts use the [Rust launcher](tools/bndroid/src/bin/launch/main.rs).

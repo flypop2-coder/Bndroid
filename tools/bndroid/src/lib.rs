@@ -1,11 +1,14 @@
 //! Host-side tooling. Does not depend on the kernel or JNI.
 #![forbid(unsafe_code)]
+pub mod apps;
 #[cfg(test)]
 mod architecture;
 pub mod avd;
 mod command;
 pub mod contract;
+pub mod finder;
 pub mod packages;
+pub mod phone;
 pub mod windows;
 
 pub fn digest(bytes: &[u8]) -> String {

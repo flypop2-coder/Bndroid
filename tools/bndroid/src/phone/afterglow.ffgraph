@@ -1,0 +1,4 @@
+[0:v]gblur=sigma=11,scale=1280:720,format=yuv420p,drawbox=x=0:y=0:w=iw:h=ih:color=0x0e0532@0.16:t=fill,drawtext=fontfile=/System/Library/Fonts/Supplemental/Arial Bold.ttf:fontcolor=white:text='B N D R O I D':fontsize=24:x=84:y=78,drawtext=fontfile=/System/Library/Fonts/Supplemental/Arial Bold.ttf:fontcolor=white:text='Afterglow':fontsize=104:x=78:y=405,drawtext=fontfile=/System/Library/Fonts/Menlo.ttc:fontcolor=white:text='01  /  01      24 FPS      FRAME  %{n}':fontsize=24:x=85:y=532,drawbox=x=84:y=622:w=1112:h=4:color=white@0.32:t=fill,format=yuv420p[bg];
+color=white:s=44x4:r=24:d=60[line];
+[bg][line]overlay=x='84+1068*t/60':y=622[v];
+[1:a]volume=0.01,afade=t=in:d=1,afade=t=out:st=57:d=3[a]
