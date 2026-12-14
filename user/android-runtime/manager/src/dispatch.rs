@@ -80,7 +80,7 @@ impl Manager {
         permission: bool,
     ) -> Result {
         let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
-        let final_reader = self.owner.finishing_reader(peer, self.sequence);
+        let final_reader = self.owner.finishing_process(peer, self.sequence);
         if permission {
             let parser = peer.uid == 1003 && peer.profile == 4 && code == PERMISSION_SPLITS;
             let read = matches!(
@@ -151,6 +151,27 @@ impl Manager {
             _ => false,
         };
         if !self.allowed(peer, oneway) {
+            // A worker can still finish initializing its own in-memory
+            // channels between Activity destruction and process death.
+            // No general service, display or notification-posting access.
+            if let Route::UserService(system::Service::Notification) = route
+                && matches!(
+                    code,
+                    NOTIFY_CREATE
+                        | NOTIFY_CHANNEL
+                        | NOTIFY_CHANNELS
+                        | NOTIFY_GROUPS
+                        | NOTIFY_GROUPS_EMPTY
+                )
+                && self.owner.finishing_process(peer, self.sequence)
+            {
+                let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
+                println!("APK_FINAL_CHANNEL code={code}");
+                return self.system.query(
+                    system::Service::Notification,
+                    system::Query { pkg, code, p, out },
+                );
+            }
             return if oneway {
                 Err(PERMISSION_DENIED)
             } else {

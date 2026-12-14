@@ -1,6 +1,9 @@
 """Exercise the pinned SDK Clock's tabs through the QEMU tablet."""
 import re
 import time
+import subprocess
+
+from android_rust import tool
 
 from mobile_ui_qmp import tap
 
@@ -31,30 +34,14 @@ def controls(text, pid):
 def clock_proof(package, text, pid, closed):
     if not eligible(package) or not controls(text, pid) or closed.get("touches") != str(len(ACTIONS)):
         return False
-    # Only the display broker emits these records. A down packet can cause
-    # a redraw with the previous touch count before the matching up packet.
-    phase = count = animated = last = 0
-    seen = False
-    for row in text.splitlines():
-        if row.startswith("APK_POINTER "):
-            if count >= len(ACTIONS) or (not phase and not seen):
-                return False
-            _, x, y = ACTIONS[count]
-            if row != f"APK_POINTER action={phase} x={x} y={y}":
-                return False
-            if phase:
-                count += 1
-                seen = False
-            phase ^= 1
-        elif row.startswith("APK_FRAME "):
-            frame = re.fullmatch(rf"APK_FRAME seq=(\d+) touches={count}", row)
-            if not frame or not last < int(frame[1]) <= int(closed.get("frames", 0)):
-                return False
-            last = int(frame[1])
-            seen = True
-            if count == 2 and not phase:
-                animated += 1
-    return count == len(ACTIONS) and seen and animated >= 3 and last == int(closed.get("frames", 0))
+    return subprocess.run([tool("check-clock"), str(pid), str(closed["touches"]), str(closed.get("frames", 0))],
+                          input=text, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          timeout=10).returncode == 0
+
+
+def same_reading(first, second):
+    return subprocess.run([tool("check-clock"), "digits"], input=first+second, timeout=10,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def check_body(pixels):
@@ -123,7 +110,8 @@ def navigate_clock(qmp, read, grab, first, deadline, package):
                 raise RuntimeError("Stopwatch did not advance")
         elif name == "paused":
             time.sleep(1.3)
-            if digits(pixels) == initial or digits(pixels) != digits(visible_time(grab, "held", deadline, save=False)):
+            held = digits(visible_time(grab, "held", deadline, save=False))
+            if same_reading(initial, digits(pixels)) or not same_reading(digits(pixels), held):
                 raise RuntimeError("Stopwatch did not hold a nonzero paused time")
         elif name == "zero" and digits(pixels) != initial:
             raise RuntimeError("Stopwatch did not reset")

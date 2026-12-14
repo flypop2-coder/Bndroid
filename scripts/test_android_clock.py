@@ -16,14 +16,21 @@ class ClockTests(unittest.TestCase):
         self.text += "APK_FRAME seq=1 touches=0\n"
         for count, (_, x, y) in enumerate(clock.ACTIONS, 1):
             self.text += (f"APK_POINTER action=0 x={x} y={y}\n"
-                          f"APK_POINTER action=1 x={x} y={y}\n"
-                          f"APK_FRAME seq={count*3+7} touches={count}\n")
+                          f"APK_POINTER action=1 x={x} y={y}\n")
+            if 2 <= count <= 4:
+                states = ("RESET", "RUNNING", "PAUSED", "RESET")
+                readings = [f"{{state={state}, accumulatedTime={5300 if state == 'PAUSED' else 0}}}"
+                            for state in states]
+                self.text += ("ANDROID_LOG pid=42 buffer=0 priority=4 tag=AlarmClock "
+                              f"message=Adjusting stopwatch from Stopwatch {readings[count-2]} "
+                              f"to Stopwatch {readings[count-1]}\n")
+            self.text += f"APK_FRAME seq={count*3+7} touches={count}\n"
             if count == 2:
                 self.text += "APK_FRAME seq=14 touches=2\nAPK_FRAME seq=15 touches=2\n"
 
     def test_clock_identity_and_order(self):
         self.assertTrue(clock.clock_proof(self.package, self.text, "42", self.closed))
-        for old, wrong in (("pid=42", "pid=41"), ("x=504", "x=502"), ("action=1", "action=0"),
+        for old, wrong in (("pid=42", "pid=41"), ("x=504", "x=502"), ("5300", "5400"), ("action=1", "action=0"),
                            ("seq=13", "seq=10"), ("seq=16", "seq=27"), ("touches=2", "touches=3"),
                            ("seq=14", "seq=15"), ("x=148", "x=149"), ("y=1312", "y=1520")):
             self.assertFalse(clock.clock_proof(self.package, self.text.replace(old, wrong, 1), "42", self.closed))

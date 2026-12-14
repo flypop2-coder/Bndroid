@@ -7,23 +7,23 @@ does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-The December 15 Rust build regression `suite.81f6vztn` completed all eight
+The December 15 Rust build regression `suite.yww5v1xz` completed all eight
 workflows in one invocation, with 86 screenshots. Each row below ran
 on the custom kernel, with separate temporary storage. The optional
 Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 
 | Application | Run | Checked |
 | --- | --- | --- |
-| SDK Paint | `check.m05ZIE` | Canvas, touch and stroke |
-| Notes | `check.cylZlG` | Reading and writing revisions, multilingual input and search |
-| Counter | `check.YLwRXE` | Native library, nested screens and returning results |
-| SDK Clock | `check.3n6asm` | Tab navigation and stopwatch |
-| OpenCalc | `check.WRjuv2` | Four steps and the visible result 42 |
-| Shared bill | `check.WAIj6V` | Feature splits, arithmetic, saving and restoring |
-| Contact card | `check.tlUzXY` | Fourteen steps with a temporary contact |
-| SDK Contacts | `check.rRu6f9` | Contacts and Organize tabs |
+| SDK Paint | `check.7SbDJH` | Canvas, touch and stroke |
+| Notes | `check.ZnA7Tl` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.IY68fx` | Native library, nested screens and returning results |
+| SDK Clock | `check.qrKhXF` | Tab navigation and stopwatch |
+| OpenCalc | `check.GDzo0h` | Four steps and the visible result 42 |
+| Shared bill | `check.Kfzk55` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.vZRy2S` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.URfew4` | Contacts and Organize tabs |
 
-The earlier launcher runs `suite.cvibg23y` and `suite.96vh_5um` also
+The earlier runs `suite.81f6vztn`, `suite.cvibg23y` and `suite.96vh_5um` also
 passed all eight workflows. The Rust userspace run `suite.zeym005k` produced the same eight
 successful workflows before the launcher migration. A separate MuPDF
 check (`check.IrKipo`) opened the local illustrated PDF and turned pages.

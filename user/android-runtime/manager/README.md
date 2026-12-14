@@ -669,6 +669,14 @@ and vibration effects. Reusing an ID replaces its in-session record. There
 are no persistent user settings or deleted-channel history. Queries and
 deletion are package-local for user 0. Posting stays disabled by default.
 
+A worker may still be creating channels when its last Activity is
+destroyed. While the original process is draining, the same synchronous
+caller and launch sequence can finish channel creation and read channel
+or group metadata. The normal decoder, package check and session bounds
+still apply. This allowance excludes deletion, posting, cancellation,
+toasts and display operations. Death of the registered Binder endpoint
+ends the allowance.
+
 An explicit local notification session requires the installed manifest
 to request Android's POST_NOTIFICATIONS permission. The native service
 checks calling credentials, package, operation package and user, then

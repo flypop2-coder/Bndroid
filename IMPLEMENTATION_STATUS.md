@@ -2,6 +2,20 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Clock shutdown and verification — December 15, 2026
+
+A Google Clock worker called `createNotificationChannels` after the last
+Activity had been destroyed. The [manager](user/android-runtime/manager/src/dispatch.rs)
+now permits the same attached process to initialize and read its own
+session channels during that interval. The caller, sequence and channel
+checks stay in force. The [Rust Clock check](tools/bndroid/src/stopwatch.rs)
+also compares glyph shapes across two visible phases of the blinking
+paused time. It verifies the actual elapsed milliseconds in the captured
+pause and reset callbacks, together with frame and touch ordering.
+The Clock rerun (`check.FPEbnT`) and all eight custom kernel workflows
+(`suite.yww5v1xz`, 86 images) passed. The tests retain the original
+input and signature checks. No APK was patched.
+
 ## Android task navigation — December 15, 2026
 
 The [Rust task rules](crates/bndr-sm/src/android_navigation.rs) now

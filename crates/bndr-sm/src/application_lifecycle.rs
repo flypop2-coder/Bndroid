@@ -676,8 +676,9 @@ impl Application {
     }
 
     /// A destroyed task does not imply a dead process. A worker may still
-    /// synchronously read the installed package while the app drains.
-    pub fn finishing_reader(&self, peer: Peer, sequence: u64) -> bool {
+    /// finish a synchronous package lookup or notification-channel setup.
+    /// The service adapter must still restrict the operation and payload.
+    pub fn finishing_process(&self, peer: Peer, sequence: u64) -> bool {
         self.phase == Phase::Finished
             && peer.pid != 0
             && self.permit.is_some_and(|p| p.sequence == sequence)
@@ -1403,24 +1404,24 @@ mod tests {
     ];
 
     #[test]
-    fn finishing_metadata_reads_require_the_live_process_and_launch() {
+    fn finishing_operations_require_the_live_process_and_launch() {
         let mut app = started_application();
         for (event, _) in FINISH {
-            assert!(!app.finishing_reader(APP, 7));
+            assert!(!app.finishing_process(APP, 7));
             app.finish_activity(APP, 7, 301, event).unwrap();
         }
-        assert!(app.finishing_reader(APP, 7));
-        assert!(!app.finishing_reader(APP, 8));
+        assert!(app.finishing_process(APP, 7));
+        assert!(!app.finishing_process(APP, 8));
         for other in [
             Peer { pid: 0, ..APP },
             Peer { pid: 5, ..APP },
             Peer { uid: 10001, ..APP },
             Peer { profile: 3, ..APP },
         ] {
-            assert!(!app.finishing_reader(other, 7));
+            assert!(!app.finishing_process(other, 7));
         }
         app.died(7, 101).unwrap();
-        assert!(!app.finishing_reader(APP, 7));
+        assert!(!app.finishing_process(APP, 7));
     }
 
     #[test]
