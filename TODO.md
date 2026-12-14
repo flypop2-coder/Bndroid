@@ -120,6 +120,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 - [x] Switch virtual lenses, capture a JPEG and review it in the SDK camera. Pass large videos to a signed external player, pause and verify moving frames.
 
+- [x] Add grouped app browsing, launcher controls, live widgets, adjustable glass and reduced motion. Use shared visual assets and input-queue-aware gesture holds in AndroidBox.
 - [x] Use real Android launcher shortcuts. Open successive read-only files and share text with a chosen app in the running temporary device.
 - [x] Install additional verified applications on a running SDK device. Preserve shortcut order and check paging and cross-language search.
 - [x] Rotate the SDK editor and keyboard, retain draft and photo state and verify four-script input in landscape.

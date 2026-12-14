@@ -2,6 +2,19 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Desktop, gesture handling and app groups — December 14, 2026
+
+The [temporary Android 16 launcher](docs/milestones/androidbox/ANDROID_SDK.md#desktop)
+recorded 47 images in `run.n193jrtz`. The run opened Control Center from its
+handle, dimmed Home, changed icon modes, searched the app library and
+resumed Notes and Split. AndroidBox `check.XzP8a7` returned to the same
+editor through Home and the calculator. `check.DkfTmi` switched tasks ten
+times and `check.9jd4NN` checked notifications and the three-wallpaper
+chooser. The paired shell preserves all 3,768 appearance combinations
+in its existing 12-bit message. A long frame during the first upward
+gesture no longer counts as holding the pointer still. The test run
+passed 385 Python, 134 service and 509 paired-kernel cases.
+
 ## App shortcuts and repeated file transfer — December 14, 2026
 
 In `run.sarks8et` both [launcher shortcuts](docs/milestones/androidbox/ANDROID_SDK.md#desktop)

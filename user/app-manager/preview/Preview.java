@@ -294,6 +294,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
+            boolean dragging = includeShell && shell != null && shell.beginGesture(canvas);
             root.draw(canvas);
             if (!panels.draw(canvas, this, keyboard.visible(), ime)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
@@ -302,6 +303,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 shell.appStatus(canvas, bitmap, statusHeight > 0 && !keyboard.visible() && !panels.hasVisiblePanel()
                         && (current.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN) == 0
                         && (root.getSystemUiVisibility() & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0);
+                if (dragging) canvas.restore();
                 shell.overlay(canvas, bitmap.getPixel(width / 2, height - 25));
             }
             if (includeShell) {
@@ -443,7 +445,10 @@ public final class Preview extends Instrumentation implements Application.Activi
                 if (!current.isFinishing()) throw new RemoteException("Activity finish rejected");
                 return false;
             }
-            if (action == -1) return false;
+            if (action == -1) {
+                if (shell != null) shell.idle();
+                return false;
+            }
             if (paired && action < -2) {
                 if (action == -3) {
                     int preferences = reply.readInt();

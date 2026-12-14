@@ -468,6 +468,67 @@ def swipe_and_hold(device):
     device.call("shell", " && ".join(instructions), timeout=12)
 
 
+def check_appearance(device, folder, report, locale):
+    """Drive the actual launcher, including gesture and accessibility names in all locales."""
+    words = {
+        "en-US": ("Home brightness", "Customize", "Clear", "Light", "Close", "Dark icons", "Control Center"),
+        "zh-CN": ("桌面亮度", "自定", "透明", "浅色", "关闭", "深色图标", "控制中心"),
+        "ja-JP": ("ホームの明るさ", "カスタマイズ", "クリア", "ライト", "閉じる", "ダークアイコン", "コントロールセンター"),
+        "ko-KR": ("홈 밝기", "사용자화", "투명", "라이트", "닫기", "다크 아이콘", "제어 센터"),
+    }
+    brightness, edit, clear, light, close, dark, center_name = words[locale]
+    print("正在核对右上角下拉、亮度、图标模式和自定面板。", flush=True)
+
+    def tap(title):
+        focus_tap(device, HOME, description=title)
+        time.sleep(.55)
+
+    def gesture(*xy):
+        if (current(device) or ("",))[0] != HOME:
+            raise ValueError("无法在桌面外操作控制中心。")
+        device.shell("input", "swipe", *xy, 391)
+        time.sleep(.65)
+
+    def control(name):
+        return locate(tree(device), HOME, active=True, description=name)
+
+    # Follow the actual handle so density and status bar changes are harmless.
+    x, y = center(control(center_name))
+    gesture(x, y, x-24, 928)
+    bar = control(brightness)
+    x, y = center(bar)
+    screen(device, folder, report, "control-center", HOME)
+    gesture(x, y+14, x, y+38)
+    screen(device, folder, report, "dimmed", HOME)
+    gesture(x, y, x, y-196)
+    if report["screens"]["dimmed"]["sha256"] == report["screens"]["control-center"]["sha256"]:
+        raise ValueError("改变桌面亮度后未观察到显示变化。")
+    tap(dark)
+    if control(dark).get("selected") != "true":
+        raise ValueError("深色外观未启用。")
+    gesture(367, 1415, 345, 601)
+    control(center_name)
+    screen(device, folder, report, "dark-icons", HOME)
+    tap(center_name)
+    tap(edit)
+    tap(clear)
+    if control(clear).get("selected") != "true":
+        raise ValueError("未选中透明图标。")
+    screen(device, folder, report, "customize", HOME)
+    tap(close)
+    control(center_name)
+    screen(device, folder, report, "clear-icons", HOME)
+    # Restore normal icons and ensure controls remain available after recreation.
+    tap(center_name)
+    tap(edit)
+    tap(light)
+    if control(light).get("selected") != "true":
+        raise ValueError("浅色图标未恢复。")
+    tap(close)
+    control(center_name)
+    report["checks"] += ["home-control-pull", "home-dimming", "icon-appearance"]
+
+
 def gestures(device, folder, report, locale):
     """Run only after the fresh-device Notes check. Every input stays in this temporary guest."""
     words = {
@@ -489,6 +550,7 @@ def gestures(device, folder, report, locale):
         device.shell("input", "swipe", 1, 766, 446, 785, 350)
         time.sleep(.85)
 
+    check_appearance(device, folder, report, locale)
     print("正在核对桌面搜索与侧滑返回。", flush=True)
     focus_tap(device, HOME, description=library)
     time.sleep(.6)

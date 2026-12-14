@@ -45,14 +45,13 @@ final class Wallpaper extends View {
     }
 
     static String asset(int index) {
-        return index == 1 ? "coast.webp" : "alpine.webp";
+        return index == PRISM ? "prism.webp" : index == 1 ? "coast.webp" : "alpine.webp";
     }
 
+    static final int PRISM = 3;
+
     static void cover(Rect crop, Bitmap bitmap, int width, int height) {
-        int w = bitmap.getWidth(), h = bitmap.getHeight();
-        int cutX = Math.max(0, (w - Math.max(1, h*width / Math.max(1, height))) / 2);
-        int cutY = Math.max(0, (h - Math.max(1, w*height / Math.max(1, width))) / 2);
-        crop.set(cutX, cutY, w-cutX, h-cutY);
+        Glass.cover(crop, bitmap, width, height);
     }
 
     void select(int index, boolean publish) {
@@ -64,7 +63,7 @@ final class Wallpaper extends View {
         }
         final Bitmap frame = selected;
         wall = frame;
-        low = Bitmap.createScaledBitmap(wall, 15, 32, true);
+        low = Glass.diffuse(wall);
         invalidate();
         if (publish) {
             Context app = home.getApplicationContext();
@@ -100,45 +99,32 @@ final class Wallpaper extends View {
         if (wall == home.customWall) c.drawColor(0x46081222);
     }
 
-    View glass() {
-        return new View(home) {
-            private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            private final Rect source = new Rect();
-            private final RectF panel = new RectF();
-            private final android.graphics.Path clip = new android.graphics.Path();
-            private LinearGradient tint;
+    private final Glass lens = new Glass();
 
-            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-                float r = home.px(29);
-                panel.set(.75f, .75f, w-.75f, h-.75f);
-                clip.reset();
-                clip.addRoundRect(panel, r, r, android.graphics.Path.Direction.CW);
-                tint = new LinearGradient(0, 0, w, h,
-                        new int[]{0x75b4c8e6,0x4761799c,0x608299be},
-                        new float[]{0, .55f, 1}, Shader.TileMode.CLAMP);
-            }
+    void drawGlass(Canvas c, RectF panel, float radius, int x, int y, int tint, int base) {
+        lens.panel(c, panel, radius, getResources().getDisplayMetrics().density, low,
+                getWidth(), getHeight(), x, y, tint, base + Math.round(home.appearance.density*1.28f));
+    }
+
+    void frost(Canvas canvas) {
+        if (low == null) return;
+        int w = getWidth(), h = getHeight();
+        cover(crop, low, w, h);
+        bounds.set(0, 0, w, h);
+        paint.setShader(null);
+        paint.setColor(Color.WHITE);
+        canvas.drawBitmap(low, crop, bounds, paint);
+    }
+
+    View glass(float radius, int tint, int base) {
+        return new View(home) {
+            private final RectF panel = new RectF();
+            private final int[] at = new int[2];
 
             @Override protected void onDraw(Canvas c) {
-                c.save();
-                c.clipPath(clip);
-                brush.setStyle(Paint.Style.FILL);
-                brush.setColor(Color.WHITE);
-                brush.setShader(null);
-                if (low != null && Wallpaper.this.getHeight() > 0) {
-                    int w = Wallpaper.this.getWidth(), h = Wallpaper.this.getHeight();
-                    int y = getTop(), x = getLeft();
-                    cover(source, low, w, h);
-                    c.drawBitmap(low, source, new Rect(-x, -y, w-x, h-y), brush);
-                }
-                c.drawColor(0x400c1834);
-                brush.setShader(tint);
-                c.drawPaint(brush);
-                c.restore();
-                brush.setShader(null);
-                brush.setColor(0x72ffffff);
-                brush.setStyle(Paint.Style.STROKE);
-                brush.setStrokeWidth(1.45f);
-                c.drawPath(clip, brush);
+                panel.set(0, 0, getWidth(), getHeight());
+                getLocationInWindow(at);
+                drawGlass(c, panel, home.px(radius), at[0], at[1], tint, base);
             }
         };
     }

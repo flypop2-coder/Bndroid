@@ -16,10 +16,15 @@ keyboard, two virtual cameras and two sample photos. The launcher can also insta
 No APK download or account is required to try the built-in apps.
 Wait for the terminal to report that the desktop is ready.
 
+Swipe down on the short line below the battery for Home controls.
+The very top edge opens Android notifications. Hold empty space for
+**Customize** and try translucent icons, the glass tint slider, large
+icons, live widgets or reduced motion. [See the controls](docs/milestones/androidbox/ANDROID_SDK.md#desktop).
+
 Swipe up on the wallpaper for the app library, or down from the middle
 to search in English, Simplified Chinese, Japanese or Korean. Long-press
 an app for its shortcuts, pinning and page order. Open Notes and save
-a draft to try **History** and **Import** from the icon. Pull down the status bar,
+a draft to try **History** and **Import** from the icon. To navigate,
 swipe in from either edge for Back, and swipe up and hold from the bottom
 for Recents. Close the emulator to **erase the temporary session**.
 
@@ -37,10 +42,10 @@ repeat both while the phone is running. `open 0` brings Notes forward,
 also work with split packages.
 
 <p>
-  <img width="23%" src="docs/assets/bndroid-sdk-reader-home.png" alt="Chinese Home with MuPDF, TextPad, Gallery and OpenCalc">
-  <img width="23%" src="docs/assets/bndroid-sdk-reader-library.png" alt="App library in Chinese with installed apps">
-  <img width="23%" src="docs/assets/bndroid-sdk-quick-search.png" alt="Find Notes in Japanese with Pinyin search">
-  <img width="23%" src="docs/assets/bndroid-sdk-second-page.png" alt="Second page with Split on the coast wallpaper">
+  <img width="23%" src="docs/assets/bndroid-sdk-prism.png" alt="Prism wallpaper with live Calendar and Clock">
+  <img width="23%" src="docs/assets/bndroid-sdk-controls.png" alt="Home control center">
+  <img width="23%" src="docs/assets/bndroid-sdk-groups.png" alt="Grouped app library">
+  <img width="23%" src="docs/assets/bndroid-sdk-clear.png" alt="Translucent app icons and widgets">
 </p>
 
 ## Choose a runtime
@@ -136,8 +141,15 @@ local tools. See the [gesture guide](docs/milestones/androidbox/APK_PREVIEW.md#p
 for controls and the [APK checks](docs/milestones/androidbox/APK_MATRIX.md#android-home)
 for reproducible examples.
 
-Swipe down from the top to change brightness, choose the mountain or
-coast wallpaper and switch the shell language. Tap the date for a
+<p>
+  <img width="23%" src="docs/assets/bndroid-glass-pair.png" alt="Notes and Counter on AndroidBox Home">
+  <img width="23%" src="docs/assets/bndroid-glass-overview.png" alt="AndroidBox recent tasks">
+  <img width="23%" src="docs/assets/bndroid-glass-shade.png" alt="AndroidBox controls with a live notification">
+  <img width="23%" src="docs/assets/bndroid-glass-rest.png" alt="Rest in Korean over the coast">
+</p>
+
+Swipe down from the top to change brightness, choose Prism, Alpine
+or Cove and switch the shell language. Tap the date for a
 calendar or the time for a stopwatch. The [wallpaper and icon notes](docs/milestones/androidbox/ANDROID_ARTWORK.md)
 describe the original artwork and how app icons reach the display.
 

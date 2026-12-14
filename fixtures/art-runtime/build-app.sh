@@ -95,6 +95,7 @@ if [[ "${1:-}" == --android-home ]]; then
   "$TOOLS/aapt2" link -o "$OUT/home/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
     -A "$SHARED/assets" -I "$ANDROID" "$OUT/home/res.zip"
   javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/home/classes" \
+    "$SHARED/Glass.java" "$SHARED/ControlGlyphs.java" "$SHARED/WidgetFace.java" \
     "$SHARED/DeskIcons.java" "$SHARED/PreviewLanguage.java" "$SHARED/CompositionBar.java" \
     "$SHARED/TouchKeyboard.java" "$SHARED/TouchKeys.java" "$SHARED/Pinyin.java" "$SHARED/PinyinData.java" \
     "$SHARED/Kana.java" "$SHARED/Hangul.java" "$SOURCE/"*.java "$OUT/Installed.java"

@@ -3,6 +3,7 @@
     package="org.bndroid.home" android:versionCode="1" android:versionName="1.0">
     <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN"/>

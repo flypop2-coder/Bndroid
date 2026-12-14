@@ -50,6 +50,64 @@ public class SearchTest {
             subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-d", tmp, source, test], check=True)
             subprocess.run(["java", "-ea", "-cp", tmp, "org.bndroid.preview.SearchTest"], check=True)
 
+    @unittest.skipUnless(shutil.which("java") and shutil.which("javac"), "requires a JDK")
+    def test_every_wall_and_brightness_round_trips_across_a_paired_task_switch(self):
+        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview/ShellPreferences.java"
+        with TemporaryDirectory() as tmp:
+            test = Path(tmp) / "PreferenceTest.java"
+            test.write_text("""package org.bndroid.preview;
+public class PreferenceTest {
+    public static void main(String[] args) {
+        boolean[] used = new boolean[4096];
+        for (int scene=0;scene<3;scene++) for (int dim=0;dim<=156;dim++)
+            for (int locale=0;locale<4;locale++) for (int v=0;v<=1;v++) {
+                int packed = new ShellPreferences(dim,locale,scene,v==1).pack();
+                assert !used[packed];
+                used[packed] = true;
+                if (scene < 2) assert packed == (dim | (locale<<8) | (v<<10) | (scene<<11));
+                ShellPreferences result = ShellPreferences.unpack(packed);
+                assert result.dim == dim && result.wallpaper == scene;
+                assert result.language == locale && result.light == (v==1);
+            }
+        for (int i=0;i<4096;i++) assert used[i] == (ShellPreferences.unpack(i) != null);
+        assert ShellPreferences.unpack(-1) == null && ShellPreferences.unpack(4096) == null;
+    }
+}""")
+            subprocess.run(["javac", "--release", "8", "-encoding", "UTF-8", "-d", tmp, source, test], check=True)
+            subprocess.run(["java", "-ea", "-cp", tmp, "org.bndroid.preview.PreferenceTest"], check=True)
+
+    @unittest.skipUnless(shutil.which("java") and shutil.which("javac"), "requires a JDK")
+    def test_bottom_gesture_ignores_render_delay_and_accounts_for_real_holds(self):
+        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview/GestureHold.java"
+        with TemporaryDirectory() as tmp:
+            test = Path(tmp) / "HoldTest.java"
+            test.write_text("""package org.bndroid.preview;
+public class HoldTest {
+    public static void main(String[] args) {
+        GestureHold hold = new GestureHold();
+        hold.reset(360,1584);
+        hold.motion(360,720);
+        // Release is already queued. A long frame is not an idle input poll.
+        assert hold.showHome(864);
+        hold.idle(3800);
+        hold.idle(3950);
+        assert hold.showHome(864);
+        hold.motion(364,713);
+        hold.idle(4060);
+        assert !hold.showHome(871);
+        hold.motion(360,520);
+        assert hold.showHome(1064);
+        assert !hold.showHome(479);
+        hold.idle(5800);
+        hold.idle(6250);
+        assert !hold.showHome(1064);
+        hold.reset(340,1588);
+        assert hold.showHome(480);
+    }
+}""")
+            subprocess.run(["javac", "--release", "8", "-d", tmp, source, test], check=True)
+            subprocess.run(["java", "-ea", "-cp", tmp, "org.bndroid.preview.HoldTest"], check=True)
+
     def test_phone_without_optional_local_apks(self):
         verify([self.bill], [])
         verify(self.examples + [self.bill], self.choices)

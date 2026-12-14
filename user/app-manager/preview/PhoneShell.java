@@ -23,7 +23,14 @@ final class PhoneShell {
     private static final String TAG = "bndroid-preview";
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private int track, startX, startY, x, y, dim;
-    private boolean shade, light, resting, coast;
+    private boolean shade, light, resting;
+    private int scene = ShellPreferences.PRISM;
+    private final Glass lens = new Glass();
+    private final ControlGlyphs symbols = new ControlGlyphs();
+    private final RectF glassBox = new RectF();
+    private final Path gestureClip = new Path();
+    private final Rect source = new Rect(), screen = new Rect(0,0,720,1600);
+    private final GestureHold hold = new GestureHold();
     private int panelMode;
     private final DeskIcons glyphs = new DeskIcons();
     private NotificationShade notices;
@@ -35,7 +42,8 @@ final class PhoneShell {
         if (notices != null && panelMode == 0) notices.refresh(true);
         Log.i(TAG, "PREVIEW_SHADE opened");
     }
-    private Bitmap wallpaper, alpine, beach, icons, thumbnail;
+    private Bitmap wallpaper, frosted, icons, thumbnail;
+    private final Bitmap[] scenes = new Bitmap[3];
     private boolean secure;
     private final RectF card = new RectF(126, 301, 594, 1341);
     private final PreviewLanguage language;
@@ -106,31 +114,49 @@ final class PhoneShell {
         }
     }
 
-    private void ensureArt() {
-        if (wallpaper == null) {
-            try (ZipFile apk = new ZipFile("/system/preview.apk");
-                 InputStream wall = apk.getInputStream(apk.getEntry("assets/alpine.webp"));
-                 InputStream atlas = apk.getInputStream(apk.getEntry("assets/launcher_icons.png"))) {
-                alpine = BitmapFactory.decodeStream(wall);
-                wallpaper = alpine;
-                icons = BitmapFactory.decodeStream(atlas);
-                if (wallpaper == null || icons == null) throw new IllegalStateException("Missing shell art");
-            } catch (java.io.IOException e) {
-                throw new IllegalStateException("Reading shell assets", e);
-            }
+    private Bitmap art(String name) {
+        try (ZipFile apk = new ZipFile("/system/preview.apk");
+             InputStream stream = apk.getInputStream(apk.getEntry("assets/" + name))) {
+            Bitmap loaded = BitmapFactory.decodeStream(stream);
+            if (loaded == null) throw new IllegalStateException("Missing shell art");
+            return loaded;
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Reading artwork", e);
         }
     }
 
-    private void ensureBeach() {
-        ensureArt();
-        if (beach != null) return;
-        try (ZipFile apk = new ZipFile("/system/preview.apk");
-             InputStream art = apk.getInputStream(apk.getEntry("assets/coast.webp"))) {
-            beach = BitmapFactory.decodeStream(art);
-            if (beach == null) throw new IllegalStateException("Missing wallpaper");
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("Reading wallpaper", e);
+    private Bitmap scene(int index) {
+        if (scenes[index] == null) {
+            String[] files = {"alpine.webp", "coast.webp", "prism.webp"};
+            scenes[index] = art(files[index]);
         }
+        return scenes[index];
+    }
+
+    private void ensureArt() {
+        if (icons == null) icons = art("launcher_icons.png");
+        if (wallpaper == null) wallpaper(scene);
+    }
+
+    private void wallpaper(int index) {
+        scene = index;
+        wallpaper = scene(index);
+        frosted = Glass.diffuse(wallpaper);
+        home.wallpaper(frosted);
+    }
+
+    private void backdrop(Canvas c, boolean diffuse) {
+        ensureArt();
+        Bitmap frame = diffuse ? frosted : wallpaper;
+        Glass.cover(source, frame, 720,1600);
+        paint.setColor(Color.WHITE);
+        c.drawBitmap(frame, source, screen, paint);
+        if (scene == ShellPreferences.COAST) c.drawColor(0x20062941);
+    }
+
+    private void glass(Canvas c, int l, int t, int r, int b, float radius, int ink, int alpha) {
+        glassBox.set(l,t,r,b);
+        lens.panel(c,glassBox,radius,2,frosted,720,1600,0,0,ink,alpha);
     }
 
     void bind(Activity activity) {
@@ -195,25 +221,19 @@ final class PhoneShell {
     // This small packed value is shared by display owners within one boot.
     // Locale changes apply to system labels, never to the APK's resource configuration.
     int preferences() {
-        return dim | (language.index() << 8) | (light ? 1024 : 0) | (coast ? 2048 : 0);
+        return new ShellPreferences(dim, language.index(), scene, light).pack();
     }
 
     void preferences(int value) {
-        if (value < 0 || value > 4095 || (value & 255) > 156) return;
-        dim = value & 255;
-        light = (value & 1024) != 0;
-        if (coast != ((value & 2048) != 0)) wallpaper((value & 2048) != 0);
-        if (((value >> 8) & 3) != language.index()) {
-            language.select((value >> 8) & 3);
+        ShellPreferences current = ShellPreferences.unpack(value);
+        if (current == null) return;
+        dim = current.dim;
+        light = current.light;
+        if (scene != current.wallpaper) wallpaper(current.wallpaper);
+        if (language.index() != current.language) {
+            language.select(current.language);
             localize();
         }
-    }
-
-    private void wallpaper(boolean shore) {
-        ensureArt();
-        if (shore) ensureBeach();
-        coast = shore;
-        wallpaper = shore ? beach : alpine;
     }
 
     private int control(boolean parked, int dy, boolean tap) {
@@ -233,7 +253,8 @@ final class PhoneShell {
             back();
         } else if (panelMode == WALL) {
             if (startY >= 274 && startY < 883 && startX >= 48 && startX < 672) {
-                wallpaper(startX >= 360);
+                wallpaper(startX < 256 ? ShellPreferences.ALPINE :
+                        startX < 464 ? ShellPreferences.PRISM : ShellPreferences.COAST);
                 back();
             }
         } else if (panelMode == LANGUAGE) {
@@ -270,11 +291,18 @@ final class PhoneShell {
         if (action == MotionEvent.ACTION_DOWN) {
             startX = x;
             startY = y;
-            track = resting ? PANEL : y < 46 && !shade ? TOP : y >= 1552 && !shade ? BOTTOM
+            hold.reset(x,y);
+            track = resting ? PANEL : (y < 46 || (parked && y < 78 && x > 545)) && !shade ? TOP
+                    : y >= 1552 && !shade ? BOTTOM
                     : (x < 30 || x >= 690) ? EDGE : shade ? PANEL
                     : parked ? (home.recents() ? CARD : DESK) : 0;
         }
         if (track == 0) return PASS;
+        if (action == MotionEvent.ACTION_CANCEL) {
+            track = 0;
+            return CONSUME;
+        }
+        if (track == BOTTOM) hold.motion(x,y);
         int dx = x - startX, dy = y - startY;
         if (resting) {
             if (action == MotionEvent.ACTION_UP) {
@@ -326,7 +354,7 @@ final class PhoneShell {
         } else if (gesture == BOTTOM && hasPeer() && Math.abs(dx) >= 176 && Math.abs(dx) > Math.abs(dy)) {
             return parked ? SWITCH : QUICK_SWITCH;
         } else if (gesture == BOTTOM && dy < -165 && -dy > Math.abs(dx)) {
-            boolean goHome = dy <= -480;
+            boolean goHome = hold.showHome(-dy);
             if (!parked) return goHome ? HOME : PARK;
             peerPage = false;
             home.show(goHome || home.recents() ? TaskHome.HOME : TaskHome.RECENTS);
@@ -353,9 +381,7 @@ final class PhoneShell {
     private void handle(Canvas c, int color) { box(c, 244, 1570, 476, 1580, 5, color); }
 
     void overview(Canvas c) {
-        paint.setColor(Color.WHITE);
-        c.drawBitmap(wallpaper, null, new Rect(0, 0, 720, 1600), paint);
-        if (coast) c.drawColor(0x21062941);
+        backdrop(c,home.recents());
         if (home.recents()) drawCard(c);
         else home.draw(c, icons, light, track == DESK ? startX : -1, track == DESK ? startY : -1);
         overlay(c, 0xff111b3a);
@@ -364,7 +390,6 @@ final class PhoneShell {
     private void drawCard(Canvas c) {
         c.drawColor(0x45060d30);
         home.status(c);
-        text(c, language.text("Recents", "最近使用", "履歴", "최근 앱"), 358, 169, 46, Color.WHITE, true);
         int slide = slide();
         taskCard(c, false, -slide);
         if (hasPeer()) {
@@ -372,11 +397,6 @@ final class PhoneShell {
             box(c, peerPage ? 353 : 334, 1379, peerPage ? 386 : 367, 1389, 5, Color.WHITE);
             box(c, peerPage ? 334 : 376, 1379, peerPage ? 344 : 386, 1389, 5, 0x80ffffff);
         }
-        String hint = peerPage ? language.text("Tap to switch  ·  Swipe right to return",
-                "轻点切换应用  ·  右滑返回", "タップで切り替え  ·  右スワイプで戻る", "탭하여 전환  ·  오른쪽으로 밀어 복귀")
-                : language.text("Tap to resume  ·  Swipe up to close", "轻点返回应用  ·  上滑卡片关闭",
-                "タップで再開  ·  上にスワイプで閉じる", "탭하여 복귀  ·  위로 밀어 닫기");
-        text(c, hint, 360, 1457, 28, 0xe6ffffff, false);
     }
 
     private void taskCard(Canvas c, boolean other, int offset) {
@@ -435,6 +455,41 @@ final class PhoneShell {
         return false;
     }
 
+    void idle() {
+        if (track == BOTTOM && startY-y > 165) hold.idle(android.os.SystemClock.uptimeMillis());
+    }
+
+    /** Transform the actual View hierarchy on the software canvas during a gesture.
+     * No copy of a live app or a protected panel is needed. */
+    boolean beginGesture(Canvas c) {
+        if (shade || resting) return false;
+        int dx = x - startX, dy = startY-y;
+        float left, top, scale, radius;
+        if (track == BOTTOM && dy > 22 && dy > Math.abs(dx)) {
+            float progress = Math.min(1,dy/480f);
+            scale = 1-.35f*progress;
+            left = (1-scale)*360 + Math.max(-122,Math.min(122,dx*.52f));
+            top = progress*301 - Math.max(0,dy-480)*.23f;
+            radius = 45 * progress;
+        } else if (track == EDGE && (startX < 30 ? dx : -dx) > 16 && Math.abs(dx) > Math.abs(dy)) {
+            float progress = Math.min(1,Math.abs(dx)/460f);
+            scale = 1-progress*.046f;
+            left = (startX < 30 ? 1 : -1)*188*progress+(1-scale)*360;
+            top = (1-scale)*800;
+            radius = 50*progress;
+        } else return false;
+        backdrop(c,true);
+        c.drawColor(0x55071328);
+        c.save();
+        c.translate(left,top);
+        c.scale(scale,scale);
+        gestureClip.reset();
+        gestureClip.addRoundRect(0,0,720,1600,radius/scale,radius/scale,Path.Direction.CW);
+        c.clipPath(gestureClip);
+        c.drawColor(Color.WHITE);
+        return true;
+    }
+
     void overlay(Canvas c, int bottomColor) {
         if (resting) {
             rest(c);
@@ -453,30 +508,23 @@ final class PhoneShell {
             box(c, cx-89, top-6, cx+89, top+113, 56, delta >= 176 ? 0xfa377aff : 0xda182549);
             home.appIcon(c, true, cx-44, top+8, 88);
             glyphs.chevron(c, cx + (x < startX ? -65 : 65), top+52, x < startX ? 9 : -9, Color.WHITE);
-        } else if (track == BOTTOM && startY - y > 24) {
-            int distance = startY - y;
-            int width = Math.min(310, 124 + distance/3);
-            int top = 1506 - Math.min(400, distance/2);
-            box(c, 360-width, top, 360+width, top+88, 44, 0xd915203b);
-            text(c, distance >= 480 ? language.text("Home", "主屏幕", "ホーム", "홈 화면") :
-                    language.text("Recents", "最近使用", "履歴", "최근 앱"), 360, top+57, 32, Color.WHITE, true);
         }
         int pull = track == TOP ? Math.max(0, y - startY) : 0;
         if (shade || pull > 24) {
             ensureArt();
-            c.drawColor(0x65111a33);
+            c.drawColor((shade ? 0x65 : Math.min(101,pull/6)) << 24);
             c.save();
             boolean extended = notices != null && panelMode == 0;
             int height = extended ? 1514 : 986;
-            if (!shade) c.translate(0, Math.min(0, pull * (extended ? 6 : 4) - height));
+            if (!shade) c.translate(0, Math.min(0, pull*1.37f-height));
+            else if (track == PANEL && startY < 508 && y < startY) c.translate(0,y-startY);
             int ink = light ? 0xff192345 : 0xfff7f9ff;
             int tile = light ? 0xfaffffff : 0xdf354666;
             Path panel = new Path();
             panel.addRoundRect(new RectF(12, -60, 708, height), 68, 68, Path.Direction.CW);
             c.clipPath(panel);
-            paint.setColor(Color.WHITE);
-            c.drawBitmap(wallpaper, null, new Rect(0, -80, 720, 1520), paint);
-            c.drawColor(light ? 0xdce6edff : 0xa3091635);
+            backdrop(c,true);
+            c.drawColor(light ? 0xadcfdfff : 0x88081430);
             home.clockShown();
             if (panelMode == WALL || panelMode == LANGUAGE) chooser(c, ink, tile);
             else controls(c, ink, tile);
@@ -492,45 +540,42 @@ final class PhoneShell {
 
     private void controls(Canvas c, int ink, int tile) {
         Date now = new Date();
-        text(c, time.format(now), 187, 161, 87, ink, true);
-        text(c, date.format(now), 184, 222, 32, ink, false);
-        text(c, language.text("Controls", "控制中心", "コントロール", "제어 센터"), 546, 156, 37, ink, true);
-        box(c, 48, 291, 346, 470, 44, tile);
-        box(c, 374, 291, 672, 470, 44, tile);
-        paint.setColor(Color.WHITE);
-        c.drawBitmap(icons, new Rect(768, 0, 896, 128), new Rect(77, 343, 153, 419), paint);
-        c.drawBitmap(icons, new Rect(512, 0, 640, 128), new Rect(398, 343, 474, 419), paint);
-        text(c, light ? language.text("Dark", "深色", "ダーク", "다크") : language.text("Light", "浅色", "ライト", "라이트"), 241, 409, 38, ink, true);
-        text(c, language.text("Theme", "外观", "外観", "화면 모드"), 241, 358, 27, ink, false);
-        text(c, language.text("Recents", "最近使用", "履歴", "최근 앱"), 568, 407, 32, ink, true);
-        text(c, language.text("Tasks", "多任务", "タスク", "작업"), 568, 356, 27, ink, false);
-        box(c, 48, 508, 672, 650, 48, tile);
-        paint.setColor(ink);
-        c.drawCircle(112, 579, 15, paint);
-        paint.setStrokeWidth(5);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        for (int n = 0; n < 8; ++n) {
-            double angle = n * Math.PI / 4;
-            float dx = (float)Math.cos(angle), dy = (float)Math.sin(angle);
-            c.drawLine(112 + dx*23, 579 + dy*23, 112 + dx*30, 579 + dy*30, paint);
+        text(c, time.format(now), 173, 158, 82, ink, true);
+        text(c, date.format(now), 192, 214, 27, ink, false);
+        text(c, language.text("Control Center","控制中心","コントロールセンター","제어 센터"),
+                512,151,30,ink,true);
+        int base = light ? 0xfffafbff : 0xff192342;
+        int alpha = light ? 185 : 145;
+        for (int i = 0; i < 2; i++) {
+            int x = 48+326*i;
+            glass(c,x,291,x+298,466,83,base,alpha);
+            boolean theme = i == 0;
+            symbols.draw(c,theme ? light ? ControlGlyphs.SUN : ControlGlyphs.MOON : ControlGlyphs.WINDOWS,
+                    x+66,380,61,theme ? light ? 0xffed8300 : 0xffc5beff : ink);
+            text(c,theme ? language.text("Appearance","外观","外観","화면 모드")
+                         : language.text("Apps","应用","アプリ","앱"), x+183,359,23,ink,false);
+            text(c,theme ? light ? language.text("Light","浅色","ライト","라이트")
+                                  : language.text("Dark","深色","ダーク","다크")
+                         : language.text("Recents","最近使用","履歴","최근 앱"),x+183,409,30,ink,true);
         }
-        box(c, 173, 562, 616, 596, 17, 0x44668899);
+        glass(c,48,508,672,650,71,base,alpha);
         int thumb = 616 - dim * 443 / 156;
-        box(c, 173, 562, thumb, 596, 17, 0xff639bff);
-        paint.setColor(light ? 0x4033476d : 0x56203046);
-        c.drawCircle(thumb, 583, 31, paint);
-        paint.setColor(light ? 0xffb2c8ea : 0xffe1ebff);
-        c.drawCircle(thumb, 579, 28, paint);
-        paint.setColor(Color.WHITE);
-        c.drawCircle(thumb, 579, 26, paint);
+        c.save();
+        gestureClip.reset();
+        gestureClip.addRoundRect(48,508,672,650,71,71,Path.Direction.CW);
+        c.clipPath(gestureClip);
+        box(c,48,508,dim == 0 ? 672 : thumb,650,0,light ? 0xff263351 : Color.WHITE);
+        c.restore();
+        symbols.draw(c,ControlGlyphs.SUN,112,579,55,light ? Color.WHITE : 0xff253355);
         String[] names = {language.text("Wallpaper","壁纸","壁紙","배경화면"),
                 language.text("Language","语言","言語","언어"),
                 language.text("Rest","息屏","休止","휴식")};
+        int[] marks = {ControlGlyphs.PHOTO,ControlGlyphs.GLOBE,ControlGlyphs.LOCK};
         for (int i = 0; i < 3; i++) {
-            int x = 144 + i * 216;
-            box(c, x-96, 688, x+96, 884, 48, tile);
-            glyphs.glyph(c, i+2, x, 758, 86, now, language, icons);
-            text(c, names[i], x, 851, 26, ink, true);
+            int x = 144 + i*216;
+            glass(c,x-73,685,x+73,831,73,base,alpha);
+            symbols.draw(c,marks[i],x,758,67,ink);
+            text(c,names[i],x,872,25,ink,false);
         }
     }
 
@@ -541,22 +586,25 @@ final class PhoneShell {
                 language.text("System UI language","系统界面语言","システム画面の言語","시스템 화면 언어"),
                 360, 139, 41, ink, true);
         if (art) {
-            ensureBeach();
-            for (int i = 0; i < 2; i++) {
-                int x = 202 + 316 * i;
-                boolean selected = coast == (i == 1);
-                box(c, x-148, 274, x+148, 874, 50, selected ? 0xff408fff : tile);
+            int[] order = {ShellPreferences.ALPINE, ShellPreferences.PRISM, ShellPreferences.COAST};
+            for (int i = 0; i < 3; i++) {
+                int x = 152 + 208 * i;
+                boolean selected = scene == order[i];
+                box(c, x-98, 299, x+98, 814, 42, selected ? 0xff2879f8 : tile);
                 c.save();
-                RectF preview = new RectF(x-135, 287, x+135, 788);
+                RectF preview = new RectF(x-91, 306, x+91, 731);
                 Path corner = new Path();
                 corner.addRoundRect(preview, 38, 38, Path.Direction.CW);
                 c.clipPath(corner);
                 paint.setColor(Color.WHITE);
-                c.drawBitmap(i == 0 ? alpine : beach, null, preview, paint);
-                text(c, time.format(new Date()), x, 386, 47, Color.WHITE, true);
+                Bitmap frame = scene(order[i]);
+                Glass.cover(source, frame, 182, 425);
+                c.drawBitmap(frame, source, preview, paint);
+                text(c,time.format(new Date()),x,394,37,Color.WHITE,true);
                 c.restore();
                 text(c, i == 0 ? language.text("Alpine","雪山","雪山","설산") :
-                        language.text("Cove","海湾","入江","해변"), x, 841, 32, selected ? Color.WHITE : ink, true);
+                        i == 1 ? language.text("Prism","棱镜","プリズム","프리즘") :
+                        language.text("Cove","海湾","入江","해변"), x,784,26,selected ? Color.WHITE : ink,true);
             }
         } else {
             for (int i = 0; i < PreviewLanguage.NAMES.length; i++) {
@@ -577,16 +625,20 @@ final class PhoneShell {
 
     private void rest(Canvas c) {
         home.clockShown();
-        paint.setColor(Color.WHITE);
-        c.drawBitmap(wallpaper, null, new Rect(0, 0, 720, 1600), paint);
-        c.drawColor(0x2e060f32);
+        backdrop(c,false);
+        c.drawColor(0x22060f32);
         Date now = new Date();
         int drag = track == PANEL ? Math.min(0, y-startY) : 0;
         c.save();
         c.translate(0, drag * .32f);
         text(c, date.format(now), 360, 214, 40, Color.WHITE, true);
-        text(c, time.format(now), 360, 384, 153, Color.WHITE, false);
-        box(c, 127, 1399, 593, 1504, 53, 0x9c101933);
+        paint.setTypeface(Typeface.create(Typeface.DEFAULT, 630, false));
+        paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(197);
+        paint.setShader(new LinearGradient(0,233,0,419,0xffffffff,0x99dceeff,Shader.TileMode.CLAMP));
+        c.drawText(time.format(now),360,407,paint);
+        paint.setShader(null);
+        glass(c,127,1399,593,1504,53,0xff101933,72);
         c.save();
         c.rotate(90, 177, 1450);
         glyphs.chevron(c, 177, 1450, 13, Color.WHITE);

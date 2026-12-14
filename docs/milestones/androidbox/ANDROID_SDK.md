@@ -195,10 +195,32 @@ uses the same application and file.
 
 ## Desktop
 
-Tap the time or the clock icon to open the system clock. If a calendar
-is installed, the date opens it. The primary row presents the available
-clock and calendar, wallpaper and language controls. Press and hold
-empty space to switch between Alpine, Cove and a local picture.
+Tap the calendar or the analog clock to open the corresponding Android app.
+Both widgets read the local time. Tap the short line below the battery
+or pull down on it to open Control Center. Ctrl+Space opens it as well.
+Swipe up on a gap to dismiss it. The Home brightness slider darkens the
+launcher alone. The other slider sets media volume in the temporary
+device. Playback keys go to Android's active media session and may have
+no player to control. Network, Bluetooth and sound controls open Android
+settings. The very top system edge still opens Android's own shade.
+
+Hold empty space on the desktop or press the plus in Control Center to
+customize Home. Try Light, Dark, Clear or Tinted, adjust glass opacity,
+resize the icons, hide the two widgets or turn on **Reduce motion**.
+Larger desktop icons omit captions but keep their accessibility labels.
+The clock and calendar return to the tools row when widgets are hidden.
+These controls affect Bndroid Home. Android owns the system bars, Recents,
+app permissions and the appearance of other apps.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-prism.png" alt="Live widgets and icons on Home">
+  <img width="23%" src="../../assets/bndroid-sdk-controls.png" alt="Media and display controls">
+  <img width="23%" src="../../assets/bndroid-sdk-customize.png" alt="Customizing the launcher">
+  <img width="23%" src="../../assets/bndroid-sdk-dark.png" alt="Dark icons">
+</p>
+
+Use **Wallpaper** on the desktop or **Change wallpaper** in Customize
+to switch between Prism, Alpine, Cove and a local picture.
 Choose a photo in Android's Files picker, inspect its crop and tap
 **Set wallpaper**. Back cancels. The image must be local, no larger
 than 12 MiB or 64 megapixels, with a maximum side of 16,384 pixels.
@@ -234,7 +256,19 @@ App labels can fall back to the resources provided by their publishers.
   <img width="23%" src="../../assets/bndroid-sdk-preview.png" alt="Local photo preview before applying">
 </p>
 
-Apps specified on the command line appear above the search button.
+Apps supplied on the command line have a row of their own on the first
+page. Additional apps have up to four positions per subsequent page.
+Swipe past the final page to open the app library. Tap a miniature
+cluster to expand its group. Tap the group caption to collapse it.
+Search includes the apps in collapsed groups.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-groups.png" alt="App groups with expandable clusters">
+  <img width="23%" src="../../assets/bndroid-sdk-clear.png" alt="Clear appearance">
+  <img width="23%" src="../../assets/bndroid-sdk-wall-picker.png" alt="The three built-in wallpapers">
+  <img width="23%" src="../../assets/bndroid-sdk-cove.png" alt="Dock and search colors sampled from Cove">
+</p>
+
 Swipe left or right to change pages. The dock holds Notes, Files when
 installed, the app library and system settings. Swipe up on the desktop
 away from the navigation handle to open the library. Swipe down in the

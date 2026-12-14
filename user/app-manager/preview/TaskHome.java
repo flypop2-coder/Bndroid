@@ -24,6 +24,11 @@ final class TaskHome {
     private final PreviewLanguage language;
     private SimpleDateFormat time, date, month;
     private final DeskIcons glyphs = new DeskIcons();
+    private final Glass glass = new Glass();
+    private final ControlGlyphs symbols = new ControlGlyphs();
+    private WidgetFace widgets;
+    private Bitmap frosted;
+    private final RectF tile = new RectF();
     private int monthShift;
     private long clockTick, start, elapsed;
     private boolean running;
@@ -48,6 +53,7 @@ final class TaskHome {
     }
 
     void localize() {
+        widgets = new WidgetFace(language);
         peerTitle = label(peer, otherTitle);
         title = label(packageName, packageTitle);
         time = new SimpleDateFormat("HH:mm", language.locale);
@@ -97,7 +103,7 @@ final class TaskHome {
         RectF rect = new RectF(x, y, x + size, y + size);
         box(c, 0x30040c25, x, y+4, x+size, y+size+4, radius);
         Path mask = new Path();
-        mask.addRoundRect(rect, radius, radius, Path.Direction.CW);
+        Glass.shape(mask, rect, radius);
         c.save();
         c.clipPath(mask);
         paint.setColor(Color.WHITE);
@@ -180,8 +186,7 @@ final class TaskHome {
             return PhoneShell.CONSUME;
         }
         if (screen == HOME) {
-            if (y >= 92 && y <= 266) show(CLOCK);
-            else if (y >= 267 && y <= 345) show(CALENDAR);
+            if (y >= 75 && y < 362) show(x < 360 ? CALENDAR : CLOCK);
             else if (y >= 377 && y <= 592) {
                 for (int i = 0; i < 4; i++) if (Math.abs(x - DOCK_X[i]) < 78) {
                     if (i == 0) show(CALENDAR);
@@ -288,7 +293,7 @@ final class TaskHome {
 
     void status(Canvas c, int ink) {
         clockShown();
-        if (screen != HOME) text(c, time.format(new Date()), 91, 54, 32, ink, true, 150);
+        text(c, time.format(new Date()), 91, 54, 32, ink, true, 150);
         power(c, ink);
     }
 
@@ -307,17 +312,19 @@ final class TaskHome {
         c.drawPath(bolt, paint);
     }
 
+    void wallpaper(Bitmap low) { frosted = low; }
+
+    private void panel(Canvas c, float l, float t, float r, float b, float radius, boolean light, int alpha) {
+        tile.set(l,t,r,b);
+        glass.panel(c, tile, radius, 2, frosted, 720,1600,0,0, light ? 0xffe4ecff : 0xff182349, alpha);
+    }
+
     private void drawDock(Canvas c, Bitmap icons, boolean light, int downX, int downY) {
-        box(c, 0x36060e25, 29, 1346, 691, 1548, 64);
-        box(c, 0x66ffffff, 24, 1338, 696, 1540, 65);
-        box(c, light ? 0xe8f3f6ff : 0xc0222c4b, 26, 1340, 694, 1538, 63);
-        String[] names = {title, language.text("Quick Calc","速算","かんたん計算","빠른 계산"),
-                language.text("Recents","最近使用","履歴","최근 앱"),
-                language.text("Controls","控制中心","コントロール","제어 센터")};
+        panel(c, 22, 1349, 698, 1530, 74, light, light ? 131 : 57);
         for (int i = 0; i < 4; i++) {
             int x = DOCK_X[i];
-            int size = downY >= 1340 && downY < 1545 && Math.abs(downX - x) < 74 ? 50 : 56;
-            Rect dst = new Rect(x - size, 1418 - size, x + size, 1418 + size);
+            int size = downY >= 1340 && downY < 1545 && Math.abs(downX - x) < 74 ? 53 : 60;
+            Rect dst = new Rect(x - size, 1439 - size, x + size, 1439 + size);
             box(c, 0x30101734, dst.left, dst.top + 5, dst.right, dst.bottom + 5, 28);
             paint.setColor(Color.WHITE);
             if (i == 0) {
@@ -326,7 +333,6 @@ final class TaskHome {
                 int start = 128 * (i == 1 ? 2 : i == 2 ? 4 : 3);
                 c.drawBitmap(icons, new Rect(start, 0, start + 128, 128), dst, paint);
             }
-            text(c, names[i], x, 1514, 23, light ? 0xff202944 : Color.WHITE, false, 148);
         }
     }
 
@@ -391,6 +397,19 @@ final class TaskHome {
         text(c, language.text("Reset", "复位", "リセット", "초기화"), 513, 1318, 36, ink, true, 265);
     }
 
+    private void widget(Canvas c, boolean clock, boolean down, Date now, boolean light) {
+        int x = clock ? 520 : 200;
+        c.save();
+        if (down) c.scale(.955f,.955f,x,208);
+        tile.set(x-125, 84, x+125,334);
+        glass.panel(c,tile,49,2,null,0,0,0,0,light ? 0xfffafbff : 0xff0d0c12,252);
+        c.translate(tile.left,tile.top);
+        c.scale(250/160f,250/160f);
+        widgets.draw(c,now,clock,light ? 0xff14141a : Color.WHITE,light ? 0xff85858d : 0xffb6b7c1,
+                light ? 0xfffa332d : 0xffff665c);
+        c.restore();
+    }
+
     void draw(Canvas c, Bitmap icons, boolean light, int downX, int downY) {
         Date now = new Date();
         if (screen == CALCULATOR) {
@@ -400,8 +419,10 @@ final class TaskHome {
         if (screen == CALENDAR) { calendar(c, now, light); return; }
         if (screen == CLOCK) { clock(c, now, light); return; }
         status(c);
-        text(c, time.format(now), 360, 239, 118, Color.WHITE, false, 604);
-        text(c, date.format(now), 360, 310, 36, Color.WHITE, false, 650);
+        boolean press = downY >= 75 && downY < 362;
+        widget(c, false, press && downX < 360, now, light);
+        widget(c, true, press && downX >= 360, now, light);
+        box(c, 0x8bffffff, 561,65,664,69,2);
         String[] labels = {language.text("Calendar","日历","カレンダー","캘린더"),
                 language.text("Clock","时钟","時計","시계"),
                 language.text("Wallpaper","壁纸","壁紙","배경화면"),
@@ -416,9 +437,7 @@ final class TaskHome {
         }
         if (peer != null && peerAvailable) {
             boolean down = downY >= 985 && downY <= 1157 && downX >= 97 && downX <= 623;
-            box(c, 0x34031430, 99, 996, 621, 1166, 52);
-            box(c, 0x77ffffff, 97, 985, 623, 1157, 54);
-            box(c, down ? 0xc03b527a : light ? 0xe4f4f7ff : 0xc41b2a4b, 99, 987, 621, 1155, 52);
+            panel(c,97,985,623,1157,56,light && !down,down ? 188 : light ? 194 : 132);
             appIcon(c, true, 131, 1017, 108);
             int ink = light && !down ? 0xff172646 : Color.WHITE;
             text(c, language.text("Switch to", "切换到", "切り替え", "앱 전환"), 393, 1054,
@@ -426,10 +445,10 @@ final class TaskHome {
             text(c, peerTitle, 393, 1106, 36, ink, true, 285);
             glyphs.chevron(c, 568, 1070, -14, ink);
         }
-        box(c, 0x5affffff, 178, 1208, 542, 1298, 45);
-        box(c, 0xb1182949, 180, 1210, 540, 1296, 43);
-        text(c, language.text("Resume","继续","再開","이어하기") + "  ·  " + title, 360, 1264, 28,
-                Color.WHITE, true, 316);
+        panel(c,199,1218,521,1291,37,false,82);
+        symbols.draw(c,ControlGlyphs.PLAY,240,1255,31,Color.WHITE);
+        text(c, language.text("Resume","继续","再開","이어하기") + "  " + title, 380,1264,26,
+                Color.WHITE,false,244);
         drawDock(c, icons, light, downX, downY);
     }
     private void drawCalculator(Canvas c, boolean light, int pressed) {

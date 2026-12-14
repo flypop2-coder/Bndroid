@@ -36,19 +36,21 @@ final class LaunchTarget {
     static final String[] CALENDAR = {"com.google.android.calendar", "com.android.calendar"};
     static final String[] FILES = {"com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
-    static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5;
+    static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5, STYLE = 6;
 
     final ComponentName component;
     final String label;
     final int kind;
     final AppSearch search;
     final boolean installedByUser;
+    final int category;
     private Bitmap icon;
 
     LaunchTarget(int kind, String label) {
         this.component = null;
         this.search = null;
         this.installedByUser = false;
+        this.category = android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED;
         this.kind = kind;
         this.label = label;
     }
@@ -73,6 +75,7 @@ final class LaunchTarget {
 
     private LaunchTarget(Context context, LauncherActivityInfo info, PreviewLanguage language) {
         component = info.getComponentName();
+        category = info.getApplicationInfo().category;
         installedByUser = (info.getApplicationInfo().flags
                 & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0;
         String name = component.getPackageName();
@@ -173,7 +176,11 @@ final class LaunchTarget {
     static final class Tile extends View {
         private final HomeActivity home;
         private final LaunchTarget target;
-        private final boolean dock;
+        private final boolean dock, desktop;
+        private final Paint layer = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int[] position = new int[2];
+        private LinearGradient rim, sheen;
+        private float previousSide;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Path mask = new Path();
         private final RectF box = new RectF();
@@ -184,7 +191,12 @@ final class LaunchTarget {
         private int lastWidth = -1;
 
         Tile(HomeActivity home, LaunchTarget target, boolean dock) {
+            this(home, target, dock, false);
+        }
+
+        Tile(HomeActivity home, LaunchTarget target, boolean dock, boolean desktop) {
             super(home);
+            this.desktop = desktop;
             this.home = home;
             this.target = target;
             this.dock = dock;
@@ -192,42 +204,58 @@ final class LaunchTarget {
             setFocusable(true);
             setOnClickListener(v -> home.open(target, v));
             if (target.component != null) setOnLongClickListener(v -> home.actions(target));
+            else if (desktop) setOnLongClickListener(v -> { home.show(STYLE, false); return true; });
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(home.px(12));
             text.setColor(Color.WHITE);
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            text.setShadowLayer(home.px(4), 0, home.px(1), 0xc000081b);
+            text.setShadowLayer(home.px(2), 0, home.px(.7f), 0xe800061e);
+        }
+
+        Rect iconBounds() {
+            if (box.isEmpty()) return new Rect(0, 0, getWidth(), getHeight());
+            Rect r = new Rect();
+            box.round(r);
+            return r;
         }
 
         @Override public CharSequence getAccessibilityClassName() { return Button.class.getName(); }
 
         @Override protected void drawableStateChanged() {
             super.drawableStateChanged();
-            float scale = isPressed() ? .88f : 1f;
-            animate().scaleX(scale).scaleY(scale).setDuration(isPressed() ? 85 : 165).start();
+            if (home != null) home.motion.press(this, isPressed());
             invalidate();
         }
 
         @Override protected void onDraw(Canvas c) {
-            float side = Math.min(home.px(dock ? 57 : 56), Math.min(getWidth() - home.px(10),
-                    getHeight() - home.px(dock ? 6 : 25)));
+            boolean large = desktop && home.appearance.large;
+            boolean label = !dock && !large;
+            float side = Math.min(home.px(large ? 69 : 59), Math.min(getWidth() - home.px(large ? 6 : 10),
+                    getHeight() - home.px(label ? 23 : 8)));
             if (side <= 1) return;
             float cx = getWidth() * .5f;
-            float y = (getHeight() - side - home.px(dock ? 0 : 19)) * .5f;
-            float radius = side * .251f;
+            float y = (getHeight() - side - home.px(label ? 19 : 0)) * .5f;
+            float radius = side * .239f;
             box.set(cx - side / 2, y, cx + side / 2, y + side);
             p.setStyle(Paint.Style.FILL);
             p.setShader(null);
-            p.setColor(0x2c0b1025);
+            Glass.shape(mask, box, radius);
+            p.setColor(0x39030b28);
             c.save();
             c.translate(0, home.px(2));
-            c.drawRoundRect(box, radius, radius, p);
+            c.drawPath(mask, p);
             c.restore();
-            mask.reset();
-            mask.addRoundRect(box, radius, radius, Path.Direction.CW);
             c.save();
             c.clipPath(mask);
             p.setColor(Color.WHITE);
+            if (home.appearance.style == Appearance.CLEAR) {
+                getLocationInWindow(position);
+                home.wall.drawGlass(c, box, radius, position[0], position[1], 0xff1d2c5a, 27);
+            }
+            if (home.appearance.style != Appearance.LIGHT) {
+                home.appearance.finish(layer);
+                c.saveLayer(box, layer);
+            }
             int slot = target.atlasSlot();
             if (slot >= 0) {
                 source.set(128*slot, 0, 128*slot+128, 128);
@@ -253,22 +281,40 @@ final class LaunchTarget {
                 p.setTypeface(Typeface.DEFAULT_BOLD);
                 c.drawText(title.substring(0, title.offsetByCodePoints(0, 1)), cx, y + side * .67f, p);
             }
+            if (home.appearance.style != Appearance.LIGHT) c.restore();
+            if (side != previousSide || rim == null) {
+                previousSide = side;
+                rim = new LinearGradient(box.left, y, box.right, y+side,
+                        new int[]{0xeaffffff, 0x59ffffff, 0x2bffffff, 0x72e7ebff, 0xb3ffffff},
+                        new float[]{0, .28f, .52f, .84f, 1}, Shader.TileMode.CLAMP);
+                sheen = new LinearGradient(cx, y, cx, y + side,
+                        new int[]{0x37ffffff, 0x09ffffff, 0x00000000, 0x08032550, 0x19ffffff},
+                        new float[]{0, .28f, .56f, .95f, 1}, Shader.TileMode.CLAMP);
+            }
+            p.setColor(Color.WHITE);
+            p.setShader(sheen);
+            c.drawRect(box, p);
             c.restore();
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(home.px(isFocused() ? 2 : .5f));
-            p.setColor(isFocused() ? Color.WHITE : 0x44ffffff);
-            c.drawRoundRect(box, radius, radius, p);
-            if (!dock) {
+            p.setStrokeWidth(Math.max(1, side*(isFocused() ? .045f : .012f)));
+            p.setShader(isFocused() ? null : rim);
+            c.drawPath(mask, p);
+            p.setShader(null);
+            if (label) {
                 if (getWidth() != lastWidth) {
                     lastWidth = getWidth();
                     float width = Math.max(1, lastWidth-home.px(4));
-                    int base = home.px(12);
+                    int base = home.px(12.5f);
                     text.setTextSize(base);
                     float full = text.measureText(target.label);
                     if (full > width) text.setTextSize(Math.max(home.px(10), base*width/full));
                     caption = TextUtils.ellipsize(target.label, text, width,
                             TextUtils.TruncateAt.END).toString();
                 }
+                // A narrow second shadow protects thin strokes over bright surf and snow.
+                text.setColor(0x59041330);
+                c.drawText(caption, cx, y + side + home.px(16.4f), text);
+                text.setColor(Color.WHITE);
                 c.drawText(caption, cx, y + side + home.px(16), text);
             }
         }

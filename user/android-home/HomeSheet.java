@@ -42,17 +42,32 @@ final class HomeSheet extends FrameLayout {
         super(owner);
         this.home = owner;
         this.kind = kind;
-        setBackgroundColor(0xa2071027);
+        setWillNotDraw(false);
         setOnClickListener(v -> home.dismiss(true));
-        sheet = column();
-        sheet.setPadding(px(14), px(15), px(14), px(15));
-        sheet.setBackground(home.surface(0xec192747, 31));
+        sheet = new LinearLayout(home) {
+            @Override protected void onDraw(Canvas c) {
+                super.onDraw(c);
+                if (kind != LaunchTarget.STYLE) return;
+                c.save();
+                c.translate(-getLeft(),-getTop());
+                home.wall.frost(c);
+                c.drawColor(0xa313203c);
+                c.restore();
+            }
+        };
+        sheet.setWillNotDraw(false);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setClipToOutline(true);
+        sheet.setPadding(px(12), px(15), px(12), px(15));
+        sheet.setBackground(home.surface(kind == LaunchTarget.STYLE ? 0xd51b2338
+                : kind == LaunchTarget.LIBRARY ? 0x30152238 : 0x9a121c39, 36));
         sheet.setClickable(true);
         boolean library = kind == LaunchTarget.LIBRARY;
         addView(sheet, new LayoutParams(-1, library ? -1 : -2, Gravity.BOTTOM));
         LinearLayout header = new LinearLayout(home);
         header.setGravity(Gravity.CENTER_VERTICAL);
         String title = library ? home.t("App Library", "应用库", "アプリ一覧", "앱 보관함")
+                : kind == LaunchTarget.STYLE ? home.t("Customize", "自定", "カスタマイズ", "사용자화")
                 : kind == LaunchTarget.WALL ? home.t("Wallpaper", "壁纸", "壁紙", "배경화면")
                 : kind == LaunchTarget.PREVIEW ? home.t("Preview", "预览", "プレビュー", "미리보기")
                 : home.t("Home language", "桌面语言", "ホームの言語", "홈 언어");
@@ -69,12 +84,16 @@ final class HomeSheet extends FrameLayout {
         header.addView(close, new LinearLayout.LayoutParams(px(42), px(42)));
         sheet.addView(header, -1, -2);
         if (library) {
+            // Keep shelves visible until the person actively enters search.
+            sheet.setFocusable(true);
+            sheet.setFocusableInTouchMode(true);
+            sheet.requestFocus();
             query = new EditText(home);
             query.setTextSize(16);
             query.setHint(home.t("Search apps", "搜索应用", "アプリを検索", "앱 검색"));
             query.setTextColor(Color.WHITE);
             query.setHintTextColor(0xffbdc9e2);
-            query.setBackground(home.surface(0x24e0ebff, 16));
+            query.setBackground(home.surface(0x39e0ebff, 24));
             query.setPadding(px(14), 0, px(43), 0);
             query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(255)});
             query.setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
@@ -91,6 +110,9 @@ final class HomeSheet extends FrameLayout {
                     return true;
                 }
                 return false;
+            });
+            query.setOnFocusChangeListener((v, focused) -> {
+                if (query.length() == 0) filter();
             });
             query.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -120,6 +142,7 @@ final class HomeSheet extends FrameLayout {
         sheet.addView(scroll, new LinearLayout.LayoutParams(-1, library ? 0 : -2, library ? 1 : 0));
         if (library) filter();
         else if (kind == LaunchTarget.WALL) wallpapers();
+        else if (kind == LaunchTarget.STYLE) new Customize(home, content);
         else if (kind == LaunchTarget.PREVIEW) preview();
         else languages();
     }
@@ -132,10 +155,46 @@ final class HomeSheet extends FrameLayout {
         return result;
     }
 
+    @Override protected void onDraw(Canvas c) {
+        if (kind != LaunchTarget.STYLE) home.wall.frost(c);
+        c.drawColor(kind == LaunchTarget.STYLE ? 0x15000921 : 0x5d08142a);
+    }
+
+    void dragBack(float progress, int direction) {
+        if (home.motion.reduced()) return;
+        sheet.animate().cancel();
+        float position = 1-(1-progress)*(1-progress);
+        sheet.setTranslationX(position * px(26) * direction);
+        sheet.setScaleX(1-.11f*position);
+        sheet.setScaleY(1-.11f*position);
+        sheet.setTranslationY(position * px(28));
+        setAlpha(1-.62f*position);
+    }
+
+    void cancelBack() {
+        animate().alpha(1).setDuration(home.motion.duration(180)).start();
+        sheet.animate().scaleX(1).scaleY(1).translationX(0).translationY(0)
+                .setInterpolator(Motion.SPRING).setDuration(home.motion.duration(380)).start();
+    }
+
+    void depart(Runnable remove) {
+        sheet.animate().cancel();
+        boolean library = kind == LaunchTarget.LIBRARY;
+        sheet.animate().translationY(home.px(library ? 27 : 149)).scaleX(.91f).scaleY(.91f)
+                .setInterpolator(Motion.EASE).setDuration(250).start();
+        animate().alpha(0).setDuration(221).withEndAction(remove).start();
+    }
+
     void appear(boolean keyboard) {
-        setAlpha(0);
-        setTranslationY(px(28));
-        animate().alpha(1).translationY(0).setDuration(220).start();
+        if (!home.motion.reduced()) {
+            setAlpha(0);
+            animate().alpha(1).setDuration(205).start();
+            float scale = kind == LaunchTarget.LIBRARY ? 1.08f : .91f;
+            sheet.setTranslationY(px(kind == LaunchTarget.LIBRARY ? -14 : 158));
+            sheet.setScaleX(scale);
+            sheet.setScaleY(scale);
+            sheet.animate().scaleX(1).scaleY(1).translationY(0).setInterpolator(Motion.SPRING).setDuration(460).start();
+        }
         if (keyboard && query != null) query.postDelayed(() -> {
             if (isAttachedToWindow() && home.panel == this && query.requestFocus())
                 home.getSystemService(InputMethodManager.class).showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
@@ -164,7 +223,9 @@ final class HomeSheet extends FrameLayout {
         results.addAll(other);
         content.removeAllViews();
         first = results.isEmpty() ? null : results.get(0);
-        if (results.isEmpty()) {
+        if (query.length() == 0 && !results.isEmpty() && !query.isFocused()) {
+            new AppGroups(home, content, results);
+        } else if (results.isEmpty()) {
             content.addView(home.text(home.t("No apps found", "未找到应用", "アプリが見つかりません",
                     "앱을 찾을 수 없습니다"), 16), -1, px(100));
         } else {
@@ -184,26 +245,30 @@ final class HomeSheet extends FrameLayout {
 
     private void wallpapers() {
         LinearLayout options = new LinearLayout(home);
-        int selected = home.prefs.getInt("wall", 0);
-        int count = home.customWall == null ? 2 : 3;
+        int selected = home.prefs.getInt("wall", Wallpaper.PRISM);
+        int[] ids = {Wallpaper.PRISM, 0, 1, PhotoWall.PHOTO};
+        int count = home.customWall == null ? 3 : 4;
         for (int i = 0; i < count; i++) {
-            final int id = i;
-            String name = id == 0 ? home.t("Alpine", "雪山", "雪山", "설산") :
+            final int id = ids[i];
+            String name = id == Wallpaper.PRISM ? home.t("Prism", "棱镜", "プリズム", "프리즘") :
+                    id == 0 ? home.t("Alpine", "雪山", "雪山", "설산") :
                     id == 1 ? home.t("Cove", "海湾", "入り江", "해변")
                             : home.t("Photo", "照片", "写真", "사진");
             LinearLayout option = column();
             option.setContentDescription(name);
-            option.setSelected(selected == i);
+            option.setSelected(selected == id);
             option.setOnClickListener(v -> home.setWall(id));
             option.setPadding(px(4), px(4), px(4), px(4));
-            option.setBackground(home.surface(selected == i ? 0xba496fea : 0x22415475, 20));
+            option.setBackground(home.surface(selected == id ? 0xba496fea : 0x22415475, 20));
             ImageView preview = new ImageView(home);
             preview.setBackground(home.surface(Color.BLACK, 17));
             preview.setClipToOutline(true);
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            preview.setImageBitmap(i == PhotoWall.PHOTO ? home.customWall : Wallpaper.image(home, Wallpaper.asset(i)));
-            option.addView(preview, -1, px(count == 3 ? 176 : 261));
-            option.addView(home.text((selected == i ? "✓  " : "") + name, 15), -1, px(43));
+            preview.setImageBitmap(id == PhotoWall.PHOTO ? home.customWall : Wallpaper.image(home, Wallpaper.asset(id)));
+            option.addView(preview, -1, px(count == 3 ? 177 : 145));
+            TextView caption = home.text(name, count == 4 ? 12 : 14);
+            caption.setSingleLine();
+            option.addView(caption, -1, px(39));
             LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(0, -2, 1);
             box.setMargins(px(5), px(15), px(5), px(5));
             options.addView(option, box);

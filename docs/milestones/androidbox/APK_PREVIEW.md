@@ -262,21 +262,21 @@ publishes a 56-pixel status inset and 48-pixel navigation inset. Edge-to-edge
 apps can still use that space. The status line shows local time and external
 power. Its corner taps reach the Android window. The shell suppresses the
 line for full-screen windows, popups and the on-screen keyboard. Open the
-[wallpaper notes](ANDROID_ARTWORK.md) for the two backgrounds and icon sources.
+[wallpaper notes](ANDROID_ARTWORK.md) for the three backgrounds and icon sources.
 
 | Action | Gesture |
 | --- | --- |
 | Open Control Center | Pull down from the top 46 pixels. Switch the panel appearance, adjust software brightness or open the task card |
 | Dismiss the panel | Tap below it, swipe upward outside the slider, or go back |
-| Choose wallpaper or system language | Tap a shortcut on Home or in Control Center. Choose Alpine or Cove, English, 简体中文, 日本語 or 한국어 |
+| Choose wallpaper or system language | Tap a shortcut on Home or in Control Center. Choose Prism, Alpine or Cove, English, 简体中文, 日本語 or 한국어 |
 | See the month | Tap Calendar, then swipe left or right, use the arrows, or tap Today |
 | Time something | Tap Clock, then Start, Pause or Reset. Elapsed time uses the monotonic clock |
 | Rest | Tap the padlock in Control Center. Swipe upward to return to the current screen. This display cover has no authentication |
 | Switch directly | In a paired session, drag at least 176 pixels horizontally along the bottom handle |
 | Browse paired apps | Swipe horizontally across the cards in Recents, then tap a card to bring that app forward |
 | Back | Drag inward from the left or right 30 pixels. Back closes the panel, keyboard or dialog first, then reaches the Activity |
-| Show Recents | From the bottom 48 pixels, swipe up 166–479 pixels |
-| Go Home | From the bottom 48 pixels, swipe up 480 pixels or more |
+| Show Recents | From the bottom 48 pixels, swipe up 166–479 pixels, or swipe farther and hold still before releasing |
+| Go Home | From the bottom 48 pixels, swipe up 480 pixels or more and release without pausing |
 | Use Home | The dock opens the current app, calculator, Recents or Control Center. The resume button also restores the app |
 | Calculate | Tap numbers and operations, then =. Copy puts the result on the Android clipboard. Swipe in from the edge to go Home, open the app and use Ctrl+V |
 | Return from a task card to Home | Tap outside the card or swipe up from the bottom handle |
