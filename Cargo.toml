@@ -7,6 +7,7 @@ members = [
     "crates/bndr-sm",
     "crates/bndr-storage",
     "crates/bndr-ui",
+    "crates/bndr-handset",
     "crates/bndr-compositor",
     "crates/bndr-appdata",
     "crates/bndr-androidbox",

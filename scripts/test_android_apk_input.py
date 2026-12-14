@@ -7,7 +7,9 @@ import unittest
 import warnings
 import zipfile
 
-from android_apk_input import inspect_archive, manifest, split_permissions
+from android_apk_input import verified_package, manifest, split_permissions
+from test_support_sdk import fixture_sdk
+import tempfile
 from android_framework_inputs import APK_INPUTS, APK_JNI_ENTRYPOINTS, apk_inputs_complete
 from unittest.mock import patch
 
@@ -34,23 +36,6 @@ def archive(extra=None):
 
 
 class PackageTests(unittest.TestCase):
-    def test_signer_rotation_uses_the_unambiguous_api_36_certificate(self):
-        from android_apk_input import current_signers
-        old, new = "1" * 64, "2" * 64
-        legacy = f"Signer (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: {old}"
-        active = f"Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: {new}"
-        stamp = f"Source Stamp Signer certificate SHA-256 digest: {old}"
-        row = f"Signer #1 certificate SHA-256 digest: {new}"
-        report = f"Number of signers: 1\n{active}\n{legacy}\n{stamp}"
-        self.assertEqual(current_signers(report), [new])
-        self.assertEqual(current_signers(row + "\n" + stamp), [new])
-        self.assertEqual(current_signers(row + "\n" + row.replace("#1", "#2").replace(new, old)), [new, old])
-        for invalid in (legacy, stamp, row + "\n" + active, row + "\n" + row, row.replace("#1", "#2"),
-                        report.replace("=32", "=36"), report.replace("=33", "=37"),
-                        report.replace("signers: 1", "signers: 2"), report.replace("=24", "=35")):
-            with self.assertRaisesRegex(ValueError, "ambiguous"):
-                current_signers(invalid)
-
     def test_manifest_is_single_numeric_and_canonical(self):
         package = manifest(BADGING)
         self.assertEqual(package["minimum"], 26)
@@ -97,6 +82,12 @@ class PackageTests(unittest.TestCase):
                 installation_sizes(first, {"x": b"abc"}, [Split("config.en", second)])
 
     def test_archive_bounds_and_native_abi(self):
+        def inspect_archive(data):
+            with tempfile.TemporaryDirectory() as temp, fixture_sdk(BADGING):
+                path = Path(temp) / "test.apk"
+                path.write_bytes(data)
+                return verified_package(path, Path(temp))[1]
+
         self.assertEqual(inspect_archive(archive()), {})
         elf = b"\x7fELF\x02\x01" + bytes(10) + b"\x03\x00\xb7\x00"
         self.assertEqual(inspect_archive(archive(("lib/arm64-v8a/libfoo.so", elf))), {"libfoo.so": elf})

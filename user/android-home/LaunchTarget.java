@@ -36,7 +36,7 @@ final class LaunchTarget {
     static final String[] CALENDAR = {"com.google.android.calendar", "com.android.calendar"};
     static final String[] FILES = {"com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
-    static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5, STYLE = 6;
+    static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5, STYLE = 6, TOOLS = 7;
 
     final ComponentName component;
     final String label;

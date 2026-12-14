@@ -1,15 +1,12 @@
 """Prepare signed input snapshots, the Home APK and Notes for the disposable SDK device."""
 from dataclasses import dataclass
-import hashlib
-import os
 from pathlib import Path
 import re
-import stat
 import subprocess
 
-from android_apk_input import current_signers
+import android_package_set as packager
+from android_expansion import Expansion
 from android_avd import clean_environment
-from android_package_set import EXTENSIONS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,54 +51,22 @@ def component(value, name):
     return value
 
 
-def metadata(badging):
-    matches = re.findall(r"^package: name='([^']+)' versionCode='([0-9]{1,20})'.*$", badging, re.M)
-    if len(matches) != 1 or re.search(r"^package: .* split='", badging, re.M):
-        raise ValueError("请选择一个完整的应用包，分包需要连同 base.apk 一起提供。")
-    name, version = matches[0]
-    if not re.fullmatch(PACKAGE, name) or len(name) > 223:
-        raise ValueError("无效的 Android 应用包名。")
-    launch = re.findall(r"^launchable-activity: name='([^']+)'", badging, re.M)
-    return name, version, component(launch[0], name) if len(launch) == 1 else ""
-
-
-def copy_single(path, dest, limit):
-    return copy_snapshot(path, dest, min(limit, ONE_APK), "需要普通 APK 文件，单包最多 1 GiB，合计最多 2 GiB。")
-
-
 def copy_snapshot(path, dest, limit, error):
-    """Copy one private, size-bounded snapshot without buffering the entire input."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as source:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-            raise ValueError(error)
-        digest = hashlib.sha256()
-        total = 0
-        with dest.open("xb") as out:
-            while chunk := source.read(1024**2):
-                total += len(chunk)
-                if total > info.st_size:
-                    raise ValueError("读取时文件已变化。")
-                out.write(chunk)
-                digest.update(chunk)
-        if total != info.st_size or os.fstat(fd).st_mtime_ns != info.st_mtime_ns:
-            raise ValueError("读取时文件已变化。")
-        return digest.hexdigest()
+    try:
+        return packager.invoke("copy", source=str(path), target=str(dest), limit=limit)["sha256"]
+    except ValueError as exc:
+        raise ValueError(error) from exc
 
 
-def signed(path, tools, *, minimum=None):
-    sdk = ["--min-sdk-version", str(minimum)] if minimum is not None else []
-    result = subprocess.run([tools / "apksigner", "verify", "--verbose", "--print-certs", *sdk, path],
-                            capture_output=True, text=True, timeout=180)
-    if result.returncode:
-        raise ValueError("APK 签名校验失败。")
-    certificates = current_signers(result.stdout)
-    if minimum is not None:
-        return certificates, None
-    listing = subprocess.run([tools / "aapt2", "dump", "badging", path], capture_output=True,
-                             text=True, errors="replace", timeout=60, check=True).stdout
-    return certificates, listing
+def package(source, folder, tools, locale, remaining):
+    folder.mkdir(mode=0o700)
+    result = packager.stage(source, folder, tools, locale, "sdk", remaining, True)
+    name = result["identity"]["package"]
+    entry = result["identity"]["launch"]
+    parts = [Path(result["base"]["path"])] + [Path(s["path"]) for s in result["parts"]]
+    obbs = tuple(Expansion(**{**item, "path": Path(item["path"])}) for item in result["expansions"])
+    return Application(name, str(result["identity"]["version"]), result["install_sha256"],
+                       result["signers"], tuple(parts), component(entry, name) if entry else "", obbs)
 
 
 def prepare(paths, root, tools, locale, *, existing=(), remaining=SESSION_BYTES):
@@ -115,39 +80,26 @@ def prepare(paths, root, tools, locale, *, existing=(), remaining=SESSION_BYTES)
         path = Path(source).expanduser().absolute()
         if path.is_symlink():
             raise ValueError("不能使用指向 APK 或目录的符号链接。")
-        folder = root / f"package-{i:02}"
-        folder.mkdir(mode=0o700)
-        base = folder / "base.apk"
-        parts = [base]
-        expansions = []
-        if path.is_dir() or path.suffix.lower() in EXTENSIONS:
-            from android_sdk_set import stage_set
-            digest, signers, badging, parts = stage_set(
-                path, folder, tools, locale, remaining, expansions=expansions)
-        elif path.suffix.lower() == ".apk":
-            digest = copy_single(path, base, remaining)
-            signers, badging = signed(base, tools)
-        else:
+        if not path.is_dir() and path.suffix.lower() not in (".apk", *packager.EXTENSIONS):
             raise ValueError("请选择已签名 APK、分包目录、APKS、XAPK 或 APKM。")
-        name, version, launch = metadata(badging)
-        app = Application(name, version, digest, signers, tuple(parts), launch, tuple(expansions))
+        app = package(path, root / f"package-{i:02}", tools, locale, remaining)
         remaining -= app.byte_size()
         if remaining < 0:
             raise ValueError("APK 和扩展包合计最多 2 GiB。")
-        if name in used:
-            raise ValueError(f"本次会话已经包含 {name}，请勿重复安装。")
-        used.add(name)
+        if app.name in used:
+            raise ValueError(f"本次会话已经包含 {app.name}，请勿重复安装。")
+        used.add(app.name)
         apps.append(app)
-        if expansions:
-            print(f"另有 {len(expansions)} 个 OBB 文件。APK 签名不覆盖扩展数据，请仅使用可信来源。", flush=True)
-        print(f"已校验  {name}  ·  {len(parts)} 个安装文件  ·  SHA-256 {digest}", flush=True)
+        if app.expansions:
+            print(f"另有 {len(app.expansions)} 个 OBB 文件。APK 签名不覆盖扩展数据，请仅使用可信来源。", flush=True)
+        print(f"已校验  {app.name}  ·  {len(app.paths)} 个安装文件  ·  SHA-256 {app.install_sha256}", flush=True)
     return apps
 
 
 def build_builtin(root, sdk, apps, *, transfer=False):
     env = dict(clean_environment(), BNDROID_ART_PROBE_DIR=str(root),
                ANDROID_HOME=str(sdk.root), ANDROID_SDK_ROOT=str(sdk.root))
-    # Only identifiers validated by metadata() can appear in this Java source.
+    # Only verified, canonical package names may appear in the launcher APK.
     if any(not re.fullmatch(PACKAGE, app.name) for app in apps):
         raise ValueError("Invalid launcher package")
     (root / "Installed.java").write_text(
@@ -163,12 +115,10 @@ def build_builtin(root, sdk, apps, *, transfer=False):
         if result.returncode:
             raise ValueError("构建临时应用失败\n" + result.stderr[-1800:])
         path = root / (stem + ".apk")
-        signers, badging = signed(path, sdk.tools)
-        actual, version, launch = metadata(badging)
-        if actual != name:
+        app = package(path, root / ("verified-" + stem), sdk.tools, "en-US", ONE_APK)
+        if app.name != name:
             raise ValueError("内置应用身份不符。")
-        packages.append(Application(name, version, hashlib.sha256(path.read_bytes()).hexdigest(),
-                                    signers, (path,), launch))
+        packages.append(app)
     return packages
 
 

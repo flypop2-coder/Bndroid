@@ -1,0 +1,267 @@
+//! ZIP admission before we pass any candidate to SDK tools. Never turn a
+//! member name into a host path. A classic ZIP footer also bounds the count
+//! before the ZIP crate can collapse duplicate names in its lookup table.
+use super::{
+    Profile,
+    snapshot::{self, Snapshot},
+};
+use anyhow::{Context, Result, bail, ensure};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{BufReader, Read, Seek, SeekFrom},
+    path::Path,
+};
+use zip::{CompressionMethod, ZipArchive};
+
+const INVALID: &str = "Unreadable APK archive";
+const MISSING: &str = "Missing DEX/manifest, duplicate entries or oversized APK";
+pub(super) const PACKED: &str = "APK exceeds the temporary rootfs budget";
+pub(super) const UNPACKED: &str = "Uncompressed APK exceeds the session budget";
+pub(super) const INSTALLED: &str = "APK and extracted libraries exceed the session budget";
+type Archive = ZipArchive<BufReader<File>>;
+
+pub(super) fn open(mut file: File, max: usize, reason: &'static str) -> Result<Archive> {
+    let length = file.seek(SeekFrom::End(0))?;
+    let count = length.min(65535 + 22) as usize;
+    ensure!(count >= 22, reason);
+    file.seek(SeekFrom::End(-(count as i64)))?;
+    let mut footer = vec![0u8; count];
+    file.read_exact(&mut footer)?;
+    let eocd = (0..=count - 22)
+        .rev()
+        .find(|&pos| {
+            footer[pos..].starts_with(b"PK\x05\x06")
+                && pos + 22 + usize::from(u16::from_le_bytes([footer[pos + 20], footer[pos + 21]]))
+                    == count
+        })
+        .context(reason)?;
+    let end = &footer[eocd..eocd + 22];
+    ensure!(end[4..8] == [0; 4] && end[8..10] == end[10..12], reason);
+    let entries = usize::from(u16::from_le_bytes([end[10], end[11]]));
+    let central_size = u64::from(u32::from_le_bytes(end[12..16].try_into()?));
+    let central_start = u64::from(u32::from_le_bytes(end[16..20].try_into()?));
+    ensure!(
+        (1..=max).contains(&entries)
+            && central_size <= 64 * 1024 * 1024
+            && central_start + central_size == length - count as u64 + eocd as u64,
+        reason
+    );
+    file.rewind()?;
+    let archive = ZipArchive::new(BufReader::with_capacity(128 * 1024, file)).context(reason)?;
+    ensure!(
+        archive.len() == entries
+            && archive.central_directory_start() == central_start
+            && archive.offset() == 0,
+        reason
+    );
+    Ok(archive)
+}
+pub(super) fn canonical(name: &str) -> bool {
+    let bare = name.strip_suffix('/').unwrap_or(name);
+    !name.contains(['\\', '\0']) && bare.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+pub(super) fn allowed(method: CompressionMethod) -> bool {
+    matches!(
+        method,
+        CompressionMethod::Stored | CompressionMethod::Deflated
+    )
+}
+
+#[derive(Debug)]
+pub(super) struct Member {
+    pub original: String,
+    pub snapshot: Snapshot,
+    pub dex: Vec<String>,
+    pub native: Vec<(String, u64)>,
+    pub unpacked: u64,
+}
+impl Member {
+    pub fn inspect(
+        original: String,
+        snapshot: Snapshot,
+        profile: Profile,
+        remaining: u64,
+    ) -> Result<Self> {
+        let mut archive = open(File::open(&snapshot.path)?, profile.entries(), INVALID)?;
+        ensure!(
+            archive.index_for_name("AndroidManifest.xml").is_some(),
+            MISSING
+        );
+        let mut dex = Vec::new();
+        let mut native = Vec::new();
+        let mut has_lib = false;
+        let mut unpacked = 0u64;
+        for index in 0..archive.len() {
+            let entry = archive.by_index_raw(index).context(INVALID)?;
+            ensure!(
+                !entry.encrypted()
+                    && allowed(entry.compression())
+                    && !entry.name_raw().contains(&0),
+                INVALID
+            );
+            let path = entry.name();
+            ensure!(canonical(path), "Noncanonical APK entry");
+            unpacked = unpacked.checked_add(entry.size()).context(UNPACKED)?;
+            ensure!(unpacked <= remaining, UNPACKED);
+            if path.to_ascii_lowercase().ends_with(".dex") {
+                dex.push(path.to_owned())
+            }
+            if profile.is_guest() && path.starts_with("lib/") && path.ends_with(".so") {
+                has_lib = true;
+                if let Some(name) = path.strip_prefix("lib/arm64-v8a/") {
+                    ensure!(
+                        name.len() > 6
+                            && name.starts_with("lib")
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b)),
+                        "Unsupported native library path"
+                    );
+                    native.push((name.to_owned(), entry.size()));
+                }
+            }
+        }
+        ensure!(
+            !has_lib || !native.is_empty(),
+            "APK does not include arm64-v8a libraries"
+        );
+        Ok(Self {
+            original,
+            snapshot,
+            dex,
+            native,
+            unpacked,
+        })
+    }
+    pub fn check_code(&self, kind: &str) -> Result<()> {
+        if kind == "base" {
+            ensure!(
+                self.dex.iter().any(|p| p == "classes.dex"),
+                "Corrupt APK or missing standard DEX"
+            );
+            return Ok(());
+        }
+        if kind != "code" {
+            ensure!(self.dex.is_empty(), "Executable split APK");
+            return Ok(());
+        }
+        let mut expected = vec![String::from("classes.dex")];
+        expected.extend((2..=self.dex.len()).map(|n| format!("classes{n}.dex")));
+        let mut actual = self.dex.clone();
+        expected.sort_unstable();
+        actual.sort_unstable();
+        ensure!(expected == actual, "Invalid feature DEX");
+        let mut apk = open(File::open(&self.snapshot.path)?, 65535, INVALID)?;
+        for path in actual {
+            let mut header = [0; 4];
+            apk.by_name(&path)
+                .context(INVALID)?
+                .read_exact(&mut header)
+                .context("Invalid feature DEX")?;
+            ensure!(&header == b"dex\n", "Invalid feature DEX");
+        }
+        Ok(())
+    }
+    /// The custom guest needs real ELF files and cannot depend on Android's
+    /// PackageInstaller to check content. Verify each CRC into a bounded sink.
+    pub fn materialize(
+        &self,
+        root: &Path,
+        base: bool,
+        libs: &mut BTreeMap<String, Snapshot>,
+    ) -> Result<()> {
+        if base {
+            self.check_code("base")?
+        }
+        let mut archive = open(File::open(&self.snapshot.path)?, 16384, INVALID)?;
+        let mut buffer = vec![0u8; 128 * 1024];
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).context(INVALID)?;
+            let path = entry.name().to_owned();
+            let mut left = entry.size();
+            if let Some(name) = path
+                .strip_prefix("lib/arm64-v8a/")
+                .filter(|n| n.ends_with(".so"))
+            {
+                ensure!(
+                    !libs.contains_key(name),
+                    "Duplicate split or native library"
+                );
+                let mut head = [0u8; 20];
+                let error = "Expected little-endian AArch64 shared library";
+                entry.read_exact(&mut head).context(error)?;
+                ensure!(
+                    &head[..6] == b"\x7fELF\x02\x01" && head[16..] == [3, 0, 183, 0],
+                    error
+                );
+                let library = snapshot::copy(
+                    head.as_slice().chain(entry),
+                    left,
+                    &root.join(format!("native-{}.bin", libs.len())),
+                )?;
+                libs.insert(name.to_owned(), library);
+                continue;
+            }
+            if base && path == "classes.dex" {
+                let mut head = [0u8; 4];
+                entry.read_exact(&mut head).context(INVALID)?;
+                ensure!(&head == b"dex\n", "Corrupt APK or missing standard DEX");
+                left = left.checked_sub(4).context(INVALID)?;
+            }
+            loop {
+                let used = entry.read(&mut buffer).context(INVALID)?;
+                if used == 0 {
+                    break;
+                }
+                left = left.checked_sub(used as u64).context(INVALID)?;
+            }
+            if left != 0 {
+                bail!(INVALID)
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+    #[test]
+    fn features_require_contiguous_numbered_dex() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (index, (dexes, ok)) in [
+            (vec![], false),
+            (vec!["classes2.dex"], false),
+            (vec!["classes.dex", "classes3.dex"], false),
+            (vec!["classes.dex", "assets/classes.dex"], false),
+            (vec!["classes.dex", "classes2.dex"], true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let path = tmp.path().join(format!("feature-{index}.apk"));
+            let mut archive = ZipWriter::new(File::create_new(&path).unwrap());
+            let options = SimpleFileOptions::default();
+            archive.start_file("AndroidManifest.xml", options).unwrap();
+            archive.write_all(b"manifest").unwrap();
+            for name in &dexes {
+                archive.start_file(*name, options).unwrap();
+                archive.write_all(b"dex\n039\0").unwrap()
+            }
+            let len = archive.finish().unwrap().metadata().unwrap().len();
+            let snapshot = Snapshot {
+                size: len,
+                path,
+                sha256: String::new(),
+            };
+            let item = Member::inspect("test.apk".into(), snapshot, Profile::Guest, 1024).unwrap();
+            assert_eq!(item.check_code("code").is_ok(), ok);
+            for kind in ["resources", "config"] {
+                assert_eq!(item.check_code(kind).is_ok(), dexes.is_empty())
+            }
+        }
+    }
+}

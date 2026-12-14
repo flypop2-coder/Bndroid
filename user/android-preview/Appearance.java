@@ -6,13 +6,20 @@ import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 
-/** Home-only preferences. Installed apps keep their own themes and artwork. */
+/** Launcher-only preferences. AndroidBox defaults to a disposable in-memory instance. */
 final class Appearance {
     static final int LIGHT = 0, DARK = 1, CLEAR = 2, TINTED = 3;
     private final SharedPreferences prefs;
     int style, density, hue;
     boolean large, reduced, widgets;
     private ColorFilter filter;
+
+    Appearance() {
+        prefs = null;
+        hue = 205;
+        density = 24;
+        widgets = true;
+    }
 
     Appearance(SharedPreferences prefs) {
         this.prefs = prefs;
@@ -27,6 +34,7 @@ final class Appearance {
 
     void save() {
         colors();
+        if (prefs == null) return;
         prefs.edit().putInt("icons", style).putInt("density", density)
                 .putBoolean("large", large).putBoolean("reduced", reduced)
                 .putBoolean("widgets", widgets).putInt("hue", hue).apply();

@@ -11,7 +11,8 @@ import zipfile
 import android_expansion as obb
 from android_device_apps import Application, install, prepare
 from android_device_console import Console
-from android_package_set import members
+import android_package_set
+from test_support_sdk import fixture_sdk
 
 PACKAGE = "org.sample.test"
 MAIN = "main.4." + PACKAGE + ".obb"
@@ -24,20 +25,24 @@ RECORDS = [dict(name=n, size=len(data), sha256=sha256(data).hexdigest()) for n, 
 class ExpansionTests(unittest.TestCase):
     @staticmethod
     def read(*entries, limit=100, indexed=False, omit=False):
-        data = io.BytesIO()
-        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as out:
-            out.writestr("base.apk", b"A")
-            for path, payload in entries:
-                out.writestr(path, payload)
-        extra = None if omit else []
-        with zipfile.ZipFile(data) as archive:
-            apks, _ = members(archive, limit, indexed, "en-US", expansions=extra)
-            return [item.filename for item in apks], [item.filename for item in extra or ()]
+        with tempfile.TemporaryDirectory() as work, fixture_sdk(
+                f"package: name='{PACKAGE}' versionCode='8'") as calls:
+            folder = Path(work)
+            base = io.BytesIO()
+            with zipfile.ZipFile(base, "w") as apk:
+                apk.writestr("AndroidManifest.xml", "base")
+            path = folder / ("sample.apks" if indexed else "sample.xapk")
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+                out.writestr("base.apk", base.getvalue())
+                for name, payload in entries:
+                    out.writestr(name, payload)
+            result = android_package_set.stage(path, folder, folder, "en-US", "sdk", limit+len(base.getvalue())-1, not omit)
+            return calls()[0][1], [item["name"] for item in result["expansions"]]
 
     def test_only_unique_bounded_paths_in_xapk(self):
         good = (DIR+MAIN, FILES[MAIN])
         second = (DIR+PATCH, FILES[PATCH])
-        self.assertEqual(self.read(good, second, limit=7), (["base.apk"], [DIR+MAIN, DIR+PATCH]))
+        self.assertEqual(self.read(good, second, limit=7), ("base", [MAIN, PATCH]))
         for bad in (dict(omit=True), dict(indexed=True), dict(limit=6)):
             with self.assertRaises(ValueError):
                 self.read(good, second, **bad)
@@ -127,8 +132,7 @@ class ExpansionTests(unittest.TestCase):
                 outer.writestr(DIR+PATCH, FILES[PATCH])
                 outer.writestr(DIR+MAIN, FILES[MAIN])
             listing = f"package: name='{PACKAGE}' versionCode='8'\nsdkVersion:'28'\n"
-            with patch("android_sdk_set.signed", return_value=(["cert"], listing)), \
-                    patch("android_sdk_set.manifest", return_value="E: manifest\n  E: application\n"):
+            with fixture_sdk(listing):
                 app, = prepare([archive], root, Path("sdk"), "en-US", remaining=len(base.getvalue())+6)
             self.assertEqual(app.byte_size(), len(base.getvalue())+6)
             self.assertEqual(app.receipt()["expansions"], RECORDS)
@@ -139,6 +143,6 @@ class ExpansionTests(unittest.TestCase):
                 (root/"too-small").mkdir()
                 prepare([archive], root/"too-small", Path("sdk"), "en-US", remaining=len(base.getvalue())+5)
             (root/"wrong").mkdir()
-            with patch("android_sdk_set.signed", return_value=(["cert"], listing.replace(PACKAGE, "org.other"))), \
+            with fixture_sdk(listing.replace(PACKAGE, "org.other")), \
                     self.assertRaisesRegex(ValueError, "expansion"):
                 prepare([archive], root/"wrong", Path("sdk"), "en-US")

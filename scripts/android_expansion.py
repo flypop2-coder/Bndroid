@@ -32,16 +32,6 @@ def parse(name):
     return kind, int(version), package
 
 
-def member(item, previous):
-    """Accept only the actual external storage layout. Never consult XAPK JSON."""
-    name = item.filename.rsplit("/", 1)[-1]
-    kind, version, owner = parse(name)
-    if (item.filename != BASE + owner + "/" + name or item.file_size <= 0
-            or any(entry.filename.rsplit("/", 1)[-1].startswith(kind + ".") for entry in previous)):
-        raise ValueError(INVALID)
-    previous.append(item)
-
-
 def validate(records, package, version, limit):
     """A reused main file may carry the version when it was first published."""
     if not isinstance(records, list) or not 1 <= len(records) <= 2:

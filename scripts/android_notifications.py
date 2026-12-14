@@ -18,7 +18,7 @@ def catalog(package, stage, text, pid):
                 and package.get("package") == "org.bndroid.notes" and package["screen"] == "capture")))
 
 
-def plan(text, *, include_timer=True):
+def plan(text, *, include_timer=True, include_tools=True):
     points = set(re.findall(r"message=PREVIEW_CONTROL id=save x=(\d+) y=(\d+)$", text, re.M))
     if len(points) != 1:
         raise ValueError("No unique save button")
@@ -27,6 +27,18 @@ def plan(text, *, include_timer=True):
         raise ValueError("Save button outside the display")
     down, back = DRAGS[1:3]
     live = (("timing", back, "HOME"), ("reopened-clock", (360, 36), "CLOCK")) if include_timer else ()
+    tools = (("quick", (623, 10, 586, 1170), "QUICK"),
+             ("quick-dim", (594, 271, 594, 497), "QUICK"), ("", (594, 258), "QUICK"),
+             ("timer", (193, 401), "TIMER"), ("timer-minute", (352, 1172), "TIMER"),
+             ("countdown", (519, 895), "TIMER"), ("countdown-home", back, "HOME"),
+             ("timer-return", (360, 36), "TIMER"), ("timer-paused", (519, 895), "TIMER"),
+             ("timer-clear", (203, 895), "TIMER"), ("world", (360, 257), "WORLD"),
+             ("london", (510, 930), "WORLD"), ("convert", (570, 257), "CONVERT"),
+             ("miles", (153, 1152), "CONVERT"), ("reverse", (367, 407), "CONVERT"),
+             ("", back, "HOME"), ("style", (598, 670), "STYLE"),
+             ("tinted", (449, 1169), "STYLE"), ("large", (585, 1300), "STYLE"),
+             ("", (585, 1300), "STYLE"), ("", (110, 1016), "STYLE"),
+             ("styled", (611, 895), "HOME")) if include_tools else ()
     # A tagged post is replaced in place. A tap delivers only the newest
     # immutable broadcast. A swipe on the subsequent post must not fire it.
     return (("", save, "NOTE_ALERT_ACTIVE revision=1 count=1"), ("first", down, "PREVIEW_SHADE opened"),
@@ -38,7 +50,7 @@ def plan(text, *, include_timer=True):
             ("month", (122, 457), "CALENDAR"), ("next", (536, 730, 159, 730), "CALENDAR"),
             ("today", (360, 1220), "CALENDAR"), ("", back, "HOME"),
             ("clock", (280, 457), "CLOCK"), ("", (202, 1310), "CLOCK"), *live,
-            ("paused", (202, 1310), "CLOCK"), ("reset", (511, 1310), "CLOCK"), ("", back, "HOME"),
+            ("paused", (202, 1310), "CLOCK"), ("reset", (511, 1310), "CLOCK"), ("", back, "HOME"), *tools,
             ("walls", (440, 457), "WALLPAPER"), ("coast", (520, 576), "HOME"),
             ("languages", (598, 457), "LANGUAGE"), ("en", (360, 341), "HOME"),
             ("", (598, 457), "LANGUAGE"), ("zh", (360, 495), "HOME"),
@@ -72,7 +84,7 @@ def play(qmp, read, grab, deadline):
             wait(start, rf"^APK_KEY_FRAME seq=\d+ events={count}$")
         if name == "paused":
             time.sleep(.75)
-        if name == "reopened-clock":
+        if name in ("reopened-clock", "timer-return"):
             time.sleep(.5)
         start = len(read())
         (tap if len(points) == 2 else drag)(qmp, *points)
@@ -89,7 +101,8 @@ def play(qmp, read, grab, deadline):
 
 def recorded_plan(text):
     # Runs recorded before the live stopwatch kept the clock in the foreground.
-    return plan(text, include_timer="PREVIEW_LIVE_TIMER" in text)
+    return plan(text, include_timer="PREVIEW_LIVE_TIMER" in text,
+                include_tools="PREVIEW_COUNTDOWN_RETURN" in text)
 
 
 def proof(text, pid, closed):
@@ -109,6 +122,11 @@ def proof(text, pid, closed):
             or re.findall(r"^APK_NOTIFICATION_(.*)$", text, re.M) != [
                 "POST update=0 active=1", "POST update=1 active=1", "REMOVE count=1 active=0",
                 "POST update=0 active=1", "REMOVE count=1 active=0"]):
+        return False
+    if "PREVIEW_COUNTDOWN" in text and (
+            text.count(prefix + "preview message=PREVIEW_COUNTDOWN_RETURN\n") != 1 or
+            re.findall(re.escape(prefix) + r"preview message=PREVIEW_COUNTDOWN phase=(\d+)$", text, re.M)
+            != ["1", "2", "0"]):
         return False
     cursor = 0
     for i, (_, _, event) in enumerate(expected, 1):
@@ -146,6 +164,15 @@ def review(folder, text):
     def timer(name):
         return area(name, 90, 1070, 630, 1184)
 
+    if "quick" in pictures and not (
+            page("quick") != page("quick-dim")
+            and area("countdown-home", 250, 12, 470, 73) != area("home", 250, 12, 470, 73)
+            and page("timer") != page("timer-minute") == page("timer-clear")
+            and page("countdown") != page("timer-return") != page("timer-paused")
+            and page("world") != page("london")
+            and len({page(n) for n in ("convert", "miles", "reverse")}) == 3
+            and len({area(n, 40, 400, 680, 795) for n in ("style", "tinted", "large")}) == 3):
+        raise ValueError("Control Center, timer, world clock, conversion or style did not update")
     if "timing" in pictures and not (
             area("timing",250,12,470,73) != area("home",250,12,470,73)
             and page("timing") != page("reopened-clock")

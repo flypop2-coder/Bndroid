@@ -2,13 +2,20 @@
 #![forbid(unsafe_code)]
 #[cfg(test)]
 mod architecture;
+pub mod avd;
+mod command;
 pub mod contract;
+pub mod packages;
 pub mod windows;
 
 pub fn digest(bytes: &[u8]) -> String {
+    hex_digest(bndr_sm::verified_manifest::sha256(bytes))
+}
+
+fn hex_digest(hash: [u8; 32]) -> String {
     use std::fmt::Write;
     let mut out = String::with_capacity(64);
-    for byte in bndr_sm::verified_manifest::sha256(bytes) {
+    for byte in hash {
         write!(out, "{byte:02x}").unwrap()
     }
     out

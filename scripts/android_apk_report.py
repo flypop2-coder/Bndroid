@@ -230,7 +230,7 @@ def inspect(folder, *, pending_summary=None):
             or "signer_sha256" not in package):
         raise ValueError("invalid temporary contacts profile")
     if "device_set" in package:
-        from android_device_apks import MAX_ITEMS
+        from android_package_set import MAX_ITEMS
         from android_splits import MAX_SPLITS
         device = package["device_set"]
         if (not isinstance(device, dict) or device.keys() != {"variant", "locale", "selected", "skipped"}

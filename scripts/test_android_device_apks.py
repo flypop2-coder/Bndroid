@@ -5,10 +5,17 @@ from unittest.mock import patch
 import zipfile
 
 from android_apk_input import include_apk, verified_package
-from android_device_apks import best_density, compatible, MAX_TOC, message, select
+from android_package_set import invoke
+from types import SimpleNamespace
 from android_inspect import inspect_apk
-from android_splits import ANDROID, Split, required_types
 import test_android_splits as configs
+
+
+MAX_TOC = 512 * 1024
+
+
+def select(data, paths, locale):
+    return SimpleNamespace(**invoke("select", data=data, locale=locale, available=sorted(paths)))
 
 
 def integer(n):
@@ -78,18 +85,6 @@ class TargetTests(unittest.TestCase):
             choice = select(index, PATHS | {"ja.apk", "ko.apk"}, tag)
             self.assertEqual(set(choice.paths.values()), {"", "config." + tag[:2]})
 
-    def test_matching_densities_and_language_fallback(self):
-        self.assertEqual(best_density([120, 160, 320, 640]), 320)
-        self.assertEqual(best_density([480, 640]), 480)
-        self.assertEqual(best_density([213, 240]), 240)
-        self.assertEqual(best_density([240, 480]), 480)
-        self.assertEqual(best_density([300, 640]), 300)
-        fallback = rule(3, [], ["de", "zh"])
-        for name, ok in (("en-US", True), ("zh-CN", False)):
-            self.assertIs(compatible(fallback, {3: "language"}, name), ok)
-        with self.assertRaisesRegex(ValueError, "index"):
-            compatible(rule(3, ["en"], ["en"]), {3: "language"}, "en-US")
-
     def test_priority_standalone_and_missing_dependencies(self):
         stand = group(field(2, field(2, "app.apk") + field(4, b"")))
         index = variant(group(MASTER), number=1) + variant(stand, number=3)
@@ -114,19 +109,6 @@ class TargetTests(unittest.TestCase):
         for item in cases:
             with self.subTest(size=len(item)), self.assertRaises(ValueError):
                 select(item, PATHS, "en-US")
-        for data in (field(1, b"") * 129, b"\x0a\x04\x00", field(1, 1), b"\x0a\xff\xff\xff\xff\x10"):
-            with self.assertRaises(ValueError):
-                message(data, blobs=(1,), repeated=(1,))
-
-    def test_mandatory_split_types_come_from_apk_manifests(self):
-        manifest = '  E: manifest (line=1)\n    A: ' + ANDROID
-        base = manifest + 'requiredSplitTypes(0x0101064e)="base__abi,base__density"'
-        density = Split("config.xhdpi", b"x", manifest=manifest + 'splitTypes(0x0101064f)="base__density"')
-        abi = Split("config.arm64_v8a", b"a", manifest=manifest + 'splitTypes(0x0101064f)="base__abi"')
-        required_types(base, [abi, density])
-        for entries in ([], [abi], [density]):
-            with self.assertRaisesRegex(ValueError, "required"):
-                required_types(base, entries)
 
 
 class IndexedArchiveTests(unittest.TestCase):
@@ -137,9 +119,9 @@ class IndexedArchiveTests(unittest.TestCase):
         self.fixtures = inputs
         inputs.write("zh.apk", b"zh")
         self.path = inputs.folder.parent / "Notebook.apks"
-        pending = patch("android_apk_input.subprocess.run", side_effect=inputs.sdk)
-        pending.start()
-        self.addCleanup(pending.stop)
+        pending = inputs.sdk()
+        pending.__enter__()
+        self.addCleanup(pending.__exit__, None, None, None)
 
     def write(self, package="org.demo", en="other.apk", toc=None):
         if toc is None:

@@ -46,6 +46,7 @@ public final class HomeActivity extends Activity {
     private ControlCenter controls;
     private boolean leavingHome;
     PreviewLanguage language;
+    DeskTools tools;
     LauncherApps launcher;
     Wallpaper wall;
     FrameLayout root;
@@ -79,6 +80,13 @@ public final class HomeActivity extends Activity {
         appearance = new Appearance(prefs);
         language = new PreviewLanguage(prefs.getString("language",
                 getResources().getConfiguration().getLocales().get(0).toLanguageTag()));
+        tools = new DeskTools(language, value -> {
+            try {
+                android.content.ClipboardManager clipboard = getSystemService(android.content.ClipboardManager.class);
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("",value));
+                return true;
+            } catch (RuntimeException failure) { return false; }
+        });
         atlas = Wallpaper.image(this, "launcher_icons.png");
         root = new FrameLayout(this);
         wall = new Wallpaper(this, worker);

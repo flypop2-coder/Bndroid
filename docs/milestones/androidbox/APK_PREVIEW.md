@@ -266,7 +266,10 @@ line for full-screen windows, popups and the on-screen keyboard. Open the
 
 | Action | Gesture |
 | --- | --- |
-| Open Control Center | Pull down from the top 46 pixels. Switch the panel appearance, adjust software brightness or open the task card |
+| Open Control Center | Pull from the top right. Drag brightness vertically. Use a shortcut, resume the current app or toggle reduced motion |
+| Open notifications | Pull from the top left or middle. Use the compact controls, adjust brightness horizontally or read available alerts |
+| Use the tools | Tap Timer for a countdown, World Clock for eight cities or Convert for ten unit pairs. Tap a running countdown at the top of Home to return to it |
+| Change icon style | Tap Customize. Choose light, dark, clear or tinted with one of nine colors. Large icons hide labels. Reduce Motion suppresses the opening animation |
 | Dismiss the panel | Tap below it, swipe upward outside the slider, or go back |
 | Choose wallpaper or system language | Tap a shortcut on Home or in Control Center. Choose Prism, Alpine or Cove, English, 简体中文, 日本語 or 한국어 |
 | See the month | Tap Calendar, then swipe left or right, use the arrows, or tap Today |

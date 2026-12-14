@@ -2,6 +2,19 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust package tools and shared launcher controls — December 15, 2026
+
+The [host workspace](tools/bndroid/README.md) now owns package staging,
+APKS selection, the three system-facing APK builds and disposable device
+lifetime. Both launchers use the same [platform-independent Rust rules](crates/bndr-handset/src).
+On the custom kernel `check.5RXF1f` completed 61 touches across notifications,
+a running stopwatch and countdown, language changes, wallpaper, brightness,
+world clocks, conversion and live icon customization. `check.ZH40ao`
+checked Korean gestures and `check.i1NvMX` checked the two-app session.
+The separate Android 16 SDK run `run.k4em95j7` recorded 51 images including
+the four input modes, desktop tools, restored task, app shortcuts and
+a split APK workflow. TextPad opened a read-only document in `run.nkv775bk`.
+
 ## Rust Android userspace — December 15, 2026
 
 The [Android userspace workspace](user/android-runtime/README.md)
@@ -843,7 +856,7 @@ Linux calls with zero unsupported calls, bad addresses or remaining file
 descriptions. All six sessions released their temporary disk images.
 Guest times include the scripted actions and cleanup.
 
-The [archive reader](scripts/android_package_set.py) accepts one preselected
+The [archive reader](tools/bndroid/src/packages/container.rs) accepts one preselected
 set of signed APKs in unencrypted APKS, XAPK or APKM containers. The host
 checked all three formats against the original bill folder and obtained
 the same install digest, entry point and three DEX files. The guest

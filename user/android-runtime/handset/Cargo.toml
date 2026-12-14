@@ -1,0 +1,13 @@
+[package]
+name = "bndroid-handset"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+bndr-handset = { path = "../../../crates/bndr-handset" }

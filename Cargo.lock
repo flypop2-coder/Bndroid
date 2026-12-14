@@ -36,6 +36,10 @@ name = "bndr-elf"
 version = "0.1.0"
 
 [[package]]
+name = "bndr-handset"
+version = "0.1.0"
+
+[[package]]
 name = "bndr-input"
 version = "0.1.0"
 dependencies = [

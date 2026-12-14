@@ -1,0 +1,53 @@
+//! Leaf JNI entry points for the two launcher APKs. No JNI calls, object
+//! ownership, pointers to Java storage, mutable globals or platform services.
+//! Only primitive values cross this boundary. Java booleans use jboolean.
+#![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
+use bndr_handset::{
+    clock::{self, Countdown},
+    gesture, motion, preferences, units,
+};
+use core::ffi::c_void;
+
+#[cfg(all(target_os = "android", panic = "abort", not(test)))]
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    // Compiled without libc or an unwinder. Do not return across a JNI
+    // boundary on an invariant violation.
+    // SAFETY: UDF is an intentional, non-returning trap with no memory access.
+    unsafe { core::arch::asm!("udf #0", options(noreturn, nomem, nostack)) }
+}
+
+type Opaque = *mut c_void;
+macro_rules! bridge {
+    ($symbol:ident($($param:ident:$type:ty),*) -> $out:ty $block:block) => {
+        // SAFETY: Name and primitive ABI correspond to the declarations in Handset.java.
+        #[unsafe(no_mangle)]
+        pub extern "system" fn $symbol(_:Opaque,_:Opaque,$($param:$type),*) -> $out $block
+    };
+}
+
+bridge!(Java_org_bndroid_preview_Handset_spring(t:f32)->f32{motion::spring(t)});
+bridge!(Java_org_bndroid_preview_Handset_ease(t:f32)->f32{motion::ease(t)});
+bridge!(Java_org_bndroid_preview_Handset_pull(distance:i32,full:i32)->f32{motion::pull(distance,full)});
+bridge!(Java_org_bndroid_preview_Handset_moved(x:i32,y:i32,ax:i32,ay:i32)->u8{u8::from(gesture::moved(x,y,ax,ay))});
+bridge!(Java_org_bndroid_preview_Handset_held(start:i64,end:i64)->u8{u8::from(gesture::held(start,end))});
+bridge!(Java_org_bndroid_preview_Handset_release(track:i32,x:i32,dx:i32,dy:i32,peer:u8,held:u8)->i32{
+    gesture::release(track,x,dx,dy,peer!=0,held!=0)
+});
+bridge!(Java_org_bndroid_preview_Handset_pack(dim:i32,locale:i32,scene:i32,light:u8)->i32{
+    preferences::pack(dim,locale,scene,light!=0).unwrap_or(-1)
+});
+bridge!(Java_org_bndroid_preview_Handset_decode(code:i32)->i32{preferences::decode(code).unwrap_or(-1)});
+bridge!(Java_org_bndroid_preview_Handset_adjust(duration:i64,action:i32)->i64{clock::adjust(duration,action)});
+bridge!(Java_org_bndroid_preview_Handset_phase(duration:i64,mark:i64,now:i64)->i32{
+    Countdown::new(duration,mark).phase(now)
+});
+bridge!(Java_org_bndroid_preview_Handset_toggle(duration:i64,mark:i64,now:i64)->i64{
+    Countdown::new(duration,mark).toggle(now)
+});
+bridge!(Java_org_bndroid_preview_Handset_remaining(duration:i64,mark:i64,now:i64)->i64{
+    Countdown::new(duration,mark).remaining(now)
+});
+bridge!(Java_org_bndroid_preview_Handset_convert(pair:i32,reverse:u8,value:f64)->f64{
+    units::convert(pair,reverse!=0,value).unwrap_or(f64::NAN)
+});

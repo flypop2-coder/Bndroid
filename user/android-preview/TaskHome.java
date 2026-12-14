@@ -15,7 +15,7 @@ import java.util.Date;
 
 /** Session launcher for resident tasks and local desk tools. */
 final class TaskHome {
-    static final int RECENTS = 0, HOME = 1, CALCULATOR = 2, CALENDAR = 3, CLOCK = 4;
+    static final int RECENTS = 0, HOME = 1, CALCULATOR = 2, CALENDAR = 3, CLOCK = 4, TOOLS = 5, STYLE = 6;
     private static final String TAG = "bndroid-preview";
     private static final String[] KEYS = {"AC","±","%","÷", "7","8","9","×", "4","5","6","−",
             "1","2","3","+", "0",".","⌫","="};
@@ -33,6 +33,9 @@ final class TaskHome {
     private long clockTick, start, elapsed, homeSecond;
     private boolean running;
     private String packageName, packageTitle;
+    final DeskTools tools;
+    final HomeStyle style;
+    private final ToolArtwork art = new ToolArtwork();
     private final PocketMath calculator = new PocketMath();
     private ClipboardManager clipboard;
     private String title;
@@ -48,6 +51,8 @@ final class TaskHome {
     TaskHome(PreviewLanguage language, String peer, String peerTitle) {
         this.peer = peer;
         this.language = language;
+        tools = new DeskTools(language,this::copy);
+        style = new HomeStyle(language);
         otherTitle = peerTitle;
         localize();
     }
@@ -148,6 +153,7 @@ final class TaskHome {
 
     void clockShown() { lastMinute = System.currentTimeMillis() / 60000; }
     boolean stale(boolean obscured) {
+        if (!obscured && screen == TOOLS && tools.stale()) return true;
         if (!obscured && screen == CLOCK && clockTick != tick()) return true;
         if (!obscured && screen == HOME && homeSecond != android.os.SystemClock.elapsedRealtime()/1000) return true;
         return lastMinute != System.currentTimeMillis() / 60000;
@@ -156,11 +162,20 @@ final class TaskHome {
     String frameName() {
         switch (screen) {
             case HOME: return "HOME";
+            case STYLE: return "STYLE";
+            case TOOLS: return tools.page()==DeskTools.TIMER?"TIMER":tools.page()==DeskTools.WORLD?"WORLD":"CONVERT";
             case CALCULATOR: return "CALCULATOR";
             case CLOCK: return "CLOCK";
             case CALENDAR: return "CALENDAR";
             default: return "OVERVIEW";
         }
+    }
+    boolean reduced() { return style.appearance.reduced; }
+    boolean onHome() { return screen==HOME; }
+    boolean content() { return screen!=HOME && screen!=RECENTS; }
+    void tool(int id) {
+        if (id==ToolArtwork.STYLE) show(STYLE);
+        else { tools.select(id); show(TOOLS); }
     }
     boolean recents() { return screen == RECENTS; }
     void show(int page) {
@@ -182,11 +197,21 @@ final class TaskHome {
     }
 
     int tap(int x, int y) {
+        if (screen==STYLE) {
+            if (y<840 || y<956 && x>548) show(HOME);
+            else style.tap(x,y);
+            return PhoneShell.CONSUME;
+        }
         if (screen != HOME && x <= 166 && y >= 76 && y < 196) {
             show(HOME);
             return PhoneShell.CONSUME;
         }
         if (screen == HOME) {
+            if (tools.active() && y < 76 && x >= 208 && x < 512) {
+                Log.i(TAG,"PREVIEW_COUNTDOWN_RETURN");
+                tool(DeskTools.TIMER);
+                return PhoneShell.CONSUME;
+            }
             if ((running || elapsed > 0) && y < 76 && x >= 236 && x < 484) {
                 Log.i(TAG, "PREVIEW_LIVE_TIMER");
                 show(CLOCK);
@@ -201,6 +226,12 @@ final class TaskHome {
                     if (i == 3) return PhoneShell.LANGUAGE;
                 }
             }
+            if (y>=593 && y<812) for(int i=0;i<4;i++) {
+                if (Math.abs(x-DOCK_X[i])<79) {
+                    tool(i);
+                    return PhoneShell.CONSUME;
+                }
+            }
             if (peer != null && peerAvailable && x >= 97 && x <= 623 && y >= 985 && y <= 1157)
                 return PhoneShell.SWITCH;
             if (y >= 1340 && y < 1545) {
@@ -212,6 +243,10 @@ final class TaskHome {
                 }
             }
             if (x >= 194 && x <= 526 && y >= 1200 && y <= 1312) return PhoneShell.RESUME;
+        } else if (screen == TOOLS) {
+            int old=tools.phase();
+            tools.activate(tools.hit(x,y-200));
+            if(old!=tools.phase()) Log.i(TAG,"PREVIEW_COUNTDOWN phase="+tools.phase());
         } else if (screen == CALENDAR) {
             if (y >= 281 && y <= 423) {
                 if (x < 173 || x > 547) shiftMonth(x < 173 ? 160 : -160, 0);
@@ -247,6 +282,11 @@ final class TaskHome {
     }
 
     void key(int scan, int meta, boolean repeat) {
+        if (screen==TOOLS) {
+            if (tools.page()==DeskTools.UNITS && (meta & 2)==0)
+                tools.enter(PocketMath.key(scan,(meta & 1)!=0));
+            return;
+        }
         if (screen != CALCULATOR) return;
         if ((meta & 2) != 0) {
             if (!repeat && scan == 46 && !calculator.failed()) copyResult();
@@ -257,14 +297,13 @@ final class TaskHome {
     }
 
     private void copyResult() {
-        copied = copy();
+        copied = copy(calculator.display());
         copyFailed = !copied;
         if (copied) Log.i(TAG, "PREVIEW_CALC_COPY verified=1");
     }
 
-    private boolean copy() {
+    private boolean copy(String value) {
         try {
-            String value = calculator.display();
             clipboard.setPrimaryClip(ClipData.newPlainText("", value));
             ClipData read = clipboard.getPrimaryClip();
             return read != null && read.getItemCount() == 1 && value.contentEquals(read.getItemAt(0).getText());
@@ -333,12 +372,14 @@ final class TaskHome {
             Rect dst = new Rect(x - size, 1439 - size, x + size, 1439 + size);
             box(c, 0x30101734, dst.left, dst.top + 5, dst.right, dst.bottom + 5, 28);
             paint.setColor(Color.WHITE);
+            style.begin(c,x,1439,size);
             if (i == 0) {
                 appIcon(c, false, dst.left, dst.top, size*2);
             } else {
                 int start = 128 * (i == 1 ? 2 : i == 2 ? 4 : 3);
                 c.drawBitmap(icons, new Rect(start, 0, start + 128, 128), dst, paint);
             }
+            style.end(c);
         }
     }
 
@@ -409,6 +450,14 @@ final class TaskHome {
 
     private void liveStatus(Canvas c, boolean pressed) {
         homeSecond = android.os.SystemClock.elapsedRealtime()/1000;
+        if (tools.active()) {
+            int ink=tools.complete()?0xff57e38b:0xffffa32b;
+            box(c,pressed?0xff26262b:0xff020204,209,12,511,73,31);
+            symbols.draw(c,tools.complete()?ControlGlyphs.CHECK:tools.running()?ControlGlyphs.TIMER:
+                    ControlGlyphs.PAUSE,256,41,35,ink);
+            text(c,tools.readout(),384,54,32,ink,true,192);
+            return;
+        }
         if (!running && elapsed == 0) return;
         int fill = pressed ? 0xff212127 : 0xff020204;
         box(c,fill,248,11,472,73,31);
@@ -434,12 +483,25 @@ final class TaskHome {
 
     void draw(Canvas c, Bitmap icons, boolean light, int downX, int downY) {
         Date now = new Date();
+        if (screen==TOOLS) {
+            subpage(c,tools.title(tools.page()),light);
+            c.save();
+            c.translate(0,200);
+            tools.draw(c,light,tools.hit(downX,downY-200));
+            c.restore();
+            return;
+        }
         if (screen == CALCULATOR) {
             drawCalculator(c, light, button(downX, downY));
             return;
         }
         if (screen == CALENDAR) { calendar(c, now, light); return; }
         if (screen == CLOCK) { clock(c, now, light); return; }
+        desktop(c,icons,light,downX,downY,screen==STYLE);
+    }
+
+    void desktop(Canvas c,Bitmap icons,boolean light,int downX,int downY,boolean custom) {
+        Date now=new Date();
         status(c);
         liveStatus(c,downX >= 236 && downX < 484 && downY < 76);
         boolean press = downY >= 75 && downY < 362;
@@ -450,13 +512,32 @@ final class TaskHome {
                 language.text("Clock","时钟","時計","시계"),
                 language.text("Wallpaper","壁纸","壁紙","배경화면"),
                 language.text("Language","语言","言語","언어")};
-        for (int i = 0; i < 4; i++) {
-            int x = DOCK_X[i];
-            boolean down = downY >= 377 && downY <= 592 && Math.abs(downX - x) < 78;
-            glyphs.glyph(c, i, x, 457, down ? 103 : 115, now, language, icons);
-            paint.setShadowLayer(7, 0, 2, 0xc000143c);
-            text(c, labels[i], x, 558, 26, Color.WHITE, true, 151);
-            paint.clearShadowLayer();
+        boolean large=style.appearance.large;
+        int normal=large?132:115;
+        for (int row=0;row<2;row++) for (int i=0;i<4;i++) {
+            int x=DOCK_X[i], y=(large?476:457)+row*213;
+            boolean down=screen==HOME && downY >= (row==0?377:593) && downY < (row==0?593:812)
+                    && Math.abs(downX-x)<78 && !reduced();
+            int side=down?normal-12:normal;
+            String label=row==0?labels[i]:i==3?style.title():tools.title(i);
+            if(style.appearance.style==Appearance.CLEAR) {
+                int r=side/2;
+                panel(c,x-r,y-r,x+r,y+r,r*.51f,false,52);
+            }
+            style.begin(c,x,y,side/2);
+            if (row==0) glyphs.glyph(c,i,x,y,side,now,language,icons);
+            else art.draw(c,i,x,y,side);
+            style.end(c);
+            if (!large) {
+                paint.setShadowLayer(7,0,2,0xdf001238);
+                text(c,label,x,y+101,26,Color.WHITE,true,151);
+                paint.clearShadowLayer();
+            }
+        }
+        if(custom) {
+            panel(c,24,824,696,1534,82,light,light?218:193);
+            style.draw(c,light);
+            return;
         }
         if (peer != null && peerAvailable) {
             boolean down = downY >= 985 && downY <= 1157 && downX >= 97 && downX <= 623;

@@ -1,5 +1,7 @@
 import argparse
 import hashlib
+import io
+import json
 import os
 from pathlib import Path
 import struct
@@ -9,9 +11,9 @@ import unittest
 from unittest import mock
 import zlib
 
-from android_avd import SDK, Device, avd_config, clean_environment, emulator_command, stop_owned
+from android_avd import Device, SDK, clean_environment, temporary_device
 from android_device import import_files, validate_options, write_report
-from android_device_apps import component, copy_single, install, metadata, Application
+from android_device_apps import component, copy_snapshot, install, Application
 from android_device_ui import (capture_issues, center, foreground, key_position, landscape, locate, notification_prompt, start,
                                swipe_and_hold, tree, verify_png, wait_focus)
 
@@ -73,88 +75,57 @@ class AndroidDeviceTests(unittest.TestCase):
         self.assertEqual(key_position(360, 1538, True), (800, 635))
         self.assertEqual(key_position(360, 1538, False), (360, 1490))
 
-    def test_all_writable_device_paths_are_disposable(self):
-        with tempfile.TemporaryDirectory() as work:
-            folder = Path(work)
-            sdk = SDK(Path("/sdk"), Path("/sdk/image"))
-            name = "Bndroid0123456789abcdef"
-            avd_config(folder, name, sdk.image)
-            ini = (folder / (name+".ini")).read_text()
-            self.assertIn("path="+str(folder / (name+".avd")), ini)
-            config = (folder / (name+".avd/config.ini")).read_text()
-            self.assertIn("image.sysdir.1=/sdk/image/", config)
-            self.assertIn("hw.lcd.height=1600", config)
-            self.assertNotIn("sdcard.path=", config)
-            self.assertNotIn("snapshot.path=", config)
-            with self.assertRaises(ValueError):
-                avd_config(folder, "../other", sdk.image)
-            args = emulator_command(sdk, name, 5584, "ko-KR", True, False)
-            self.assertEqual(args[-3:], ["-qemu", "-net", "none"])
-            for option in ("-read-only", "-no-window", "-no-audio", "-no-cache", "-no-metrics", "-no-snapshot"):
-                self.assertIn(option, args)
-            visible = emulator_command(sdk, name, 5586, "en-US", False, True)
-            self.assertNotIn("-no-window", visible)
-            self.assertNotIn("-net", visible)
-            self.assertIn("-read-only", visible)
-
-    def test_locale_is_changed_on_the_owned_device(self):
+    # The AVD, identity, locale and child ownership cases live with their
+    # implementation in tools/bndroid/src/avd. Exercise both ends of the adapter.
+    def test_ready_then_eof_even_on_interrupt(self):
+        proc = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b'{"ready":true}\n'))
+        proc.poll.return_value = None
         sdk = SDK(Path("/sdk"), Path("/sdk/image"))
-        self.assertNotIn("-change-locale", emulator_command(sdk, "temp", 5584, "zh-CN", True, False))
-        device = Device(mock.Mock(), sdk, {}, "temp", 5584)
-        device.shell = mock.Mock(side_effect=["en-US", "zh-Hans-CN\nko-KR", "", "zh-Hans-CN"])
-        device.language("zh-CN")
-        device.shell.assert_any_call("cmd", "locale", "set-device-locale", "zh-Hans-CN")
-        device.shell = mock.Mock(side_effect=["en-US", "zh-Hans-CN\nko-KR"])
+        with mock.patch("android_avd.tool", return_value="device-host"), \
+                mock.patch("android_avd.subprocess.Popen") as launch:
+            launch.return_value.__enter__.return_value = proc
+            with self.assertRaises(KeyboardInterrupt), temporary_device(sdk, "ja-JP", True) as device:
+                self.assertIs(device.process, proc)
+                self.assertEqual(json.loads(proc.stdin.getvalue()), dict(locale="ja-JP", headless=True,
+                                  online=False, camera=False, poster=None))
+                raise KeyboardInterrupt
+        self.assertTrue(launch.call_args.kwargs["start_new_session"])
+        self.assertEqual(launch.call_args.args[0], ["device-host", "serve"])
+        self.assertTrue(proc.stdin.closed and proc.stdout.closed)
+        proc.wait.assert_called_once()
+
+    def test_transport_recovers_after_timeout_and_keeps_install_diagnostic(self):
+        replies = b'{"timeout":true}\n{"code":1,"out":3,"err":2}\nbad!!{"code":0,"out":2,"err":0}\nok'
+        proc = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(replies))
+        proc.poll.return_value = None
+        device = Device(proc)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            device.shell("pm", "path", "android")
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            device.call("install", "file.apk")
+        self.assertEqual(exc.exception.stdout, b"bad")
+        self.assertEqual(exc.exception.stderr, b"!!")
+        self.assertEqual(device.shell("pm", "path", "android"), "ok")
+        proc.poll.return_value = 1
         with self.assertRaises(ValueError):
-            device.language("ja-JP")
+            device.shell("input", "keyevent", "HOME")
+        self.assertEqual(len(proc.stdin.getvalue().splitlines()), 3)
 
-    def test_adb_identity_must_match_every_time(self):
-        process = mock.Mock()
-        process.poll.return_value = None
-        sdk = SDK(Path("/sdk"), Path("/sdk/image"))
-        device = Device(process, sdk, {}, "Bndroid1", 5584)
-        with mock.patch("subprocess.run") as run:
-            def result(data):
-                return subprocess.CompletedProcess([], 0, stdout=data)
-            run.side_effect = [result(b"Bndroid1\nOK\n"), result(b"36\n"), result(b"personal_avd\nOK\n")]
-            self.assertEqual(device.shell("getprop", "ro.build.version.sdk"), "36")
+    def test_transport_rejects_partial_frames(self):
+        for reply in [b"", b"{}", b'{"code":0,"out":13,"err":0}\nhello', b'{"code":0,"out":-1,"err":0}\n']:
+            proc = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(reply))
+            proc.poll.return_value = None
             with self.assertRaises(ValueError):
-                device.shell("input", "keyevent", "HOME")
-            self.assertEqual(run.call_count, 3)
-            for record in run.call_args_list:
-                self.assertEqual(record.args[0][:3], [sdk.adb, "-s", "emulator-5584"])
-            self.assertEqual(run.call_args.args[0][3:], ["emu", "avd", "name"])
-            process.poll.return_value = 1
-            with self.assertRaises(ValueError):
-                device.call("install", "/tmp/app")
-            self.assertEqual(run.call_count, 3)
+                Device(proc).call("exec-out", "screencap", "-p", binary=True)
 
-    def test_environment_and_cleanup_never_target_other_processes(self):
+    def test_builder_environment_never_targets_other_devices(self):
         with mock.patch.dict(os.environ, {"ANDROID_SERIAL": "phone", "ANDROID_AVD_HOME": "private",
                                           "ANDROID_ADB_SERVER_PORT": "6601", "ADB_SERVER_SOCKET": "tcp:host:9",
                                           "BNDROID_APK_NOTIFICATIONS": "1", "PATH": "/somewhere"}, clear=True):
             self.assertEqual(clean_environment(), {"PATH": "/somewhere"})
-        proc = mock.Mock()
-        proc.poll.return_value = None
-        proc.wait.side_effect = [subprocess.TimeoutExpired("emulator", 18), 1]
-        stop_owned(proc)
-        proc.terminate.assert_called_once()
-        proc.kill.assert_called_once()
-        self.assertEqual(proc.wait.call_count, 2)
-        proc.reset_mock()
-        proc.poll.return_value = 0
-        stop_owned(proc)
-        proc.terminate.assert_not_called()
 
-    def test_apk_and_component_identities_are_syntax_checked(self):
-        valid = "package: name='org.trial.notes' versionCode='12' versionName='1.0'\n"
-        self.assertEqual(metadata(valid + "launchable-activity: name='.Activity$Page' label='Try'"),
-                         ("org.trial.notes", "12", "org.trial.notes.Activity$Page"))
-        self.assertEqual(metadata(valid)[-1], "")
-        for bad in (valid*2, valid.replace("org.trial", "x' + '"), valid.strip() + " split='config.en'",
-                    valid.replace("org.trial", "../test"), valid.replace("org.", "app;"), "badging"):
-            with self.assertRaises(ValueError):
-                metadata(bad)
+    def test_component_identity_is_syntax_checked(self):
+        self.assertEqual(component(".Activity$Page", "org.test"), "org.test.Activity$Page")
         for bad in ("one", "../b", "zz.Main;echo", "b.ax\n", "org/test.Activity"):
             with self.assertRaises(ValueError):
                 component(bad, "org.test")
@@ -167,11 +138,11 @@ class AndroidDeviceTests(unittest.TestCase):
             target = folder / "base.apk"
             link = folder / "redirect.apk"
             link.symlink_to(local)
-            with self.assertRaises(OSError):
-                copy_single(link, target, 128)
             with self.assertRaises(ValueError):
-                copy_single(local, target, 2)
-            digest = copy_single(local, target, 128)
+                copy_snapshot(link, target, 128, 'bad')
+            with self.assertRaises(ValueError):
+                copy_snapshot(local, target, 2, 'bad')
+            digest = copy_snapshot(local, target, 128, 'bad')
             local.write_bytes(b"changed")
             self.assertEqual(target.read_bytes(), b"input")
             self.assertEqual(digest, hashlib.sha256(b"input").hexdigest())

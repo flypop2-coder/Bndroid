@@ -1,10 +1,8 @@
-"""Signed install-time modules and their single-parent Android dependency graph."""
+"""Offline receipt checks and display metadata for previously verified Android modules."""
 from dataclasses import dataclass
 from functools import cached_property
 import hashlib
-import io
 import re
-import zipfile
 
 ANDROID = "http://schemas.android.com/apk/res/android:"
 MAX_SPLITS = 16
@@ -75,49 +73,6 @@ def isolated_base(xml):
     return value == "true"
 
 
-def split_manifest(xml, base):
-    attrs, children = manifest_root(xml)
-    name = attrs.get("split", "")
-    version = attrs.get("versionCode", "")
-    if (attrs.get("package") != base["package"] or not re.fullmatch(r"(?:0x[0-9a-fA-F]+|[0-9]+)", version)
-            or int(version, 16 if version.startswith("0x") else 10) != base["version"]
-            or attrs.get("versionCodeMajor", "0") != "0"):
-        raise ValueError("Mismatched split identity")
-    feature = attrs.get("isFeatureSplit", "false")
-    parent = attrs.get("configForSplit", "")
-    apps = [node for node in children if node[1] == "application"]
-    uses = [node for node in children if node[1] == "uses-split"]
-    if (len(apps) != 1 or len(uses) > 1 or feature not in ("true", "false")
-            or any(node[1] not in {"uses-sdk", "uses-split", "application"} for node in children)
-            or "classLoader" in apps[0][2]):
-        raise ValueError("Invalid split manifest")
-    code = apps[0][2].get("hasCode", "true")
-    if feature == "false":
-        if code != "false" or apps[0][3]:
-            raise ValueError("Executable split APK")
-        if uses or not valid_name(name, "config", parent):
-            raise ValueError("Invalid split manifest")
-        return name, "config", parent
-    if parent or code not in ("true", "false"):
-        raise ValueError("Invalid split manifest")
-    for _, tag, component, _ in apps[0][3]:
-        if tag in ("activity", "activity-alias", "meta-data"):
-            continue
-        # Android resolves these classes using ComponentInfo.splitName. Never
-        # let a feature direct a lifecycle callback to a different module.
-        if (tag not in ("provider", "service", "receiver") or code != "true"
-                or component.get("splitName", name) != name or not component.get("name")):
-            raise ValueError("Invalid split manifest")
-    if uses:
-        parent = uses[0][2].get("name")
-        if not parent or uses[0][3]:
-            raise ValueError("Invalid split dependency")
-    kind = "code" if code == "true" else "resources"
-    if not valid_name(name, kind, parent):
-        raise ValueError("Invalid split manifest")
-    return name, kind, parent
-
-
 def valid_name(name, kind, parent):
     if not isinstance(name, str) or not isinstance(parent, str):
         return False
@@ -147,24 +102,6 @@ def check_graph(records):
             current = parents[current]
 
 
-def check_dex(data, kind):
-    # The custom guest has a bounded in-memory image. The SDK device can
-    # check the same feature directly from its larger staged file.
-    with zipfile.ZipFile(io.BytesIO(data) if isinstance(data, (bytes, bytearray)) else data) as apk:
-        paths = [n for n in apk.namelist() if n.lower().endswith(".dex")]
-        if kind != "code":
-            if paths:
-                raise ValueError("Executable split APK")
-            return
-        expected = {"classes.dex"} | {f"classes{i}.dex" for i in range(2, len(paths) + 1)}
-        if set(paths) != expected:
-            raise ValueError("Invalid feature DEX")
-        for path in paths:
-            with apk.open(path) as dex:
-                if not dex.read(8).startswith(b"dex\n"):
-                    raise ValueError("Invalid feature DEX")
-
-
 def split_records(splits):
     records = [dict(name=s.name, sha256=s.sha256, kind=s.kind, parent=s.parent)
                for s in splits]
@@ -189,27 +126,7 @@ def install_digest(base_digest, records, isolated=None):
     return hashlib.sha256(manifest.encode("ascii")).hexdigest()
 
 
-def required_types(xml, splits):
-    """Check the signed Android split-type declarations, including a lone base."""
-    required, supplied = set(), set()
-    for manifest in [xml] + [s.manifest for s in splits]:
-        if not manifest:
-            continue
-        attrs, _ = manifest_root(manifest)
-        for key, result in (("requiredSplitTypes", required), ("splitTypes", supplied)):
-            raw = attrs.get(key, "")
-            if not raw:
-                continue
-            for value in raw.split(","):
-                if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}", value):
-                    raise ValueError("Invalid split manifest")
-                result.add(value)
-    if not required <= supplied:
-        raise ValueError("Missing required split types")
-
-
 def split_metadata(base_digest, xml, splits):
-    required_types(xml, splits)
     if not splits:
         return {}
     records = split_records(splits)

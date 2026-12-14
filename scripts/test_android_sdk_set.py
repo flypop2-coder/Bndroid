@@ -4,10 +4,10 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
 import zipfile
 
-from android_sdk_set import stage_set, from_folder, from_archive
+import android_package_set
+from test_support_sdk import fixture_sdk, DEFAULT_SIGNER
 from android_splits import install_digest
 from android_device_apps import ONE_APK
 
@@ -45,13 +45,13 @@ class SDKSet(unittest.TestCase):
     def folder(self):
         return Path(tempfile.mkdtemp(dir=self.root))
 
-    def stage(self, source, *, second="cert", split=PART):
-        responses = [(["cert"], LISTING), ([second], None)]
-        with mock.patch("android_sdk_set.signed", side_effect=responses) as signed, \
-                mock.patch("android_sdk_set.manifest", side_effect=[BASE, split]):
-            result = stage_set(source, self.folder(), Path("sdk"), "en-US", ONE_APK)
-        self.assertEqual(signed.call_args_list[-1].kwargs["minimum"], 28)
-        return result
+    def stage(self, source, *, second=DEFAULT_SIGNER, split=PART, limit=ONE_APK):
+        with fixture_sdk(LISTING, xml={BASE: BASE, PART: split}, signers={PART: second}) as calls:
+            info = android_package_set.stage(source, self.folder(), Path("sdk"), "en-US", "sdk", limit, True)
+            verified = [a for a in calls() if a[0] == "apksigner"]
+            self.assertEqual(verified[-1][-3:-1], ["--min-sdk-version", "28"])
+        files = [Path(item["path"]) for item in [info["base"], *info["parts"]]]
+        return info["install_sha256"], info["signers"], info, files
 
     def archive(self, path="splits/base.apk", ext=".apks"):
         file = self.root / ("sample" + ext)
@@ -66,7 +66,7 @@ class SDKSet(unittest.TestCase):
         for group in (self.src, self.archive(), self.archive(ext=".xapk"), self.archive(ext=".apkm")):
             with self.subTest(path=group):
                 identity, certs, _, files = self.stage(group)
-                self.assertEqual(certs, ["cert"])
+                self.assertEqual(certs, [DEFAULT_SIGNER])
                 self.assertEqual(digest, identity)
                 self.assertEqual([p.read_bytes() for p in files], [self.source, self.split])
                 for p in files:
@@ -77,7 +77,7 @@ class SDKSet(unittest.TestCase):
 
     def test_consistency_checks(self):
         with self.assertRaisesRegex(ValueError, "signers"):
-            self.stage(self.src, second="other")
+            self.stage(self.src, second="f"*64)
         with self.assertRaisesRegex(ValueError, "identity"):
             self.stage(self.src, split=PART.replace("org.sample", "org.unrelated"))
         with self.assertRaisesRegex(ValueError, "identity"):
@@ -89,28 +89,26 @@ class SDKSet(unittest.TestCase):
     def test_archive_and_folder_consume_the_remaining_session_budget(self):
         size = len(self.source) + len(self.split)
         with self.assertRaises(ValueError):
-            from_archive(self.archive(), self.folder(), "en-US", size-1)
+            self.stage(self.archive(), limit=size-1)
         with self.assertRaises(ValueError):
-            from_folder(self.src, self.folder(), size-1)
-        entries, selection = from_folder(self.src, self.folder(), size)
+            self.stage(self.src, limit=size-1)
+        _, _, info, entries = self.stage(self.src, limit=size)
         self.assertEqual(len(entries), 2)
-        self.assertIsNone(selection)
+        self.assertIsNone(info["selection"])
 
     def test_link_or_noncanonical_path_cannot_escape_staging(self):
         link = self.src / "part.apk"
         link.symlink_to("base.apk")
         with self.assertRaises(ValueError):
-            from_folder(self.src, self.folder(), ONE_APK)
+            self.stage(self.src)
         for filename in ("../base.apk", "splits/../../base.apk", "/base.apk", "splits/BASE.APK/../x.apk"):
             with self.subTest(path=filename), self.assertRaises(ValueError):
-                from_archive(self.archive(filename), self.folder(), "zh-CN", ONE_APK)
+                self.stage(self.archive(filename))
         self.assertFalse((self.root / "base.apk").exists())
 
     def test_archive_rejects_corrupt_and_excessive_inputs_before_sdk_tools(self):
         (self.src/"en.apk").write_bytes(b"not an apk")
-        with mock.patch("android_sdk_set.signed") as signed, self.assertRaises(ValueError):
-            self.stage_without_signing()
-        signed.assert_not_called()
-
-    def stage_without_signing(self):
-        stage_set(self.src, self.folder(), Path("sdk"), "en-US", ONE_APK)
+        with fixture_sdk(LISTING) as calls:
+            with self.assertRaises(ValueError):
+                android_package_set.stage(self.src, self.folder(), Path("sdk"), "en-US", "sdk", ONE_APK, True)
+            self.assertFalse(calls())

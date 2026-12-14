@@ -19,7 +19,9 @@ Wait for the terminal to report that the desktop is ready.
 Swipe down on the short line below the battery for Home controls.
 The very top edge opens Android notifications. Hold empty space for
 **Customize** and try translucent icons, the glass tint slider, large
-icons, live widgets or reduced motion. [See the controls](docs/milestones/androidbox/ANDROID_SDK.md#desktop).
+icons, live widgets or reduced motion. Tap **Timer** in Control Center
+to start a countdown, compare eight world clocks or convert units.
+[See the controls](docs/milestones/androidbox/ANDROID_SDK.md#desktop).
 
 Swipe up on the wallpaper for the app library, or down from the middle
 to search in English, Simplified Chinese, Japanese or Korean. Long-press
@@ -54,7 +56,11 @@ The [Android userspace guide](user/android-runtime/README.md) maps each
 process to its owners and reproducible checks. The kernel, Init, package
 preparer, application manager, display broker and runtime service are Rust.
 Android applications and instrumentation run on the installed Android
-Framework. The host still uses the local SDK, Python and shell tooling.
+Framework. The two Android launchers share [Rust rules](crates/bndr-handset/src)
+for gestures, animation, countdowns, preferences and conversions.
+The [Rust host tools](tools/bndroid/README.md) select and verify packages,
+build the launcher APKs and own the temporary Android device. Host setup,
+scenario control and reporting also use the local SDK, Python and shell.
 For the custom kernel, the pinned toolchain includes both
 `aarch64-unknown-none` and `aarch64-linux-android`.
 
@@ -142,6 +148,19 @@ Add `--capture` to either command to run a guided check without a window.
   <img width="28%" src="docs/assets/bndroid-session-home.png" alt="Android Home with the live date, clock, wallpaper and language tools">
   <img width="28%" src="docs/assets/bndroid-session-calculator.png" alt="Calculator with a product copied to the session clipboard">
   <img width="28%" src="docs/assets/bndroid-session-pasted.png" alt="The original notebook draft after pasting the result">
+</p>
+
+On AndroidBox, pull down from the right corner for Control Center.
+Pull from the left for notifications. Tap a running countdown on Home
+to return to the timer. The local tools work while the app is parked.
+Use `./Bndroid.command --demo notifications --capture --locale zh-CN`
+to record the complete sequence.
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-session-countdown-home.png" alt="Live one-minute countdown on AndroidBox Home">
+  <img width="23%" src="docs/assets/bndroid-session-tinted.png" alt="Tinted icons with the customization panel">
+  <img width="23%" src="docs/assets/bndroid-session-london.png" alt="London local time and day">
+  <img width="23%" src="docs/assets/bndroid-session-reverse.png" alt="Seven miles converted to kilometres">
 </p>
 
 In option **22**, type a draft, go Home and use the calculator.

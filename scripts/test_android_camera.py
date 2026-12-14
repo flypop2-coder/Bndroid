@@ -6,7 +6,6 @@ import unittest
 from unittest import mock
 import zlib
 
-from android_avd import SDK, avd_config, emulator_command
 from android_camera import active_lens, lenses, photo_rows, poster_size, setup, stage_poster
 from android_device import validate_options
 import android_video
@@ -21,26 +20,6 @@ def png(width=1, height=1):
 
 
 class VirtualCameraTests(unittest.TestCase):
-    def test_only_virtual_modes_and_fixed_targets(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            sdk = SDK(root, root / "image")
-            name = "Bndroid0123456789abcdef"
-            avd_config(root, name, sdk.image, camera=True)
-            config = (root / (name+".avd/config.ini")).read_text()
-            self.assertIn("hw.camera.back=virtualscene", config)
-            self.assertIn("hw.camera.front=emulated", config)
-            self.assertIn("hw.audioInput=no", config)
-            def command(**kwargs):
-                return emulator_command(sdk, name, 5574, "ja-JP", True, False, **kwargs)
-            self.assertEqual(command()[command().index("-camera-front")+1], "none")
-            staged = root / "poster.jpg"
-            self.assertIn("wall="+str(staged), command(camera=True, poster=staged))
-            for bad in (dict(camera="webcam0"), dict(poster=staged), dict(camera=True, poster=Path("poster.png")),
-                        dict(camera=True, poster=root/"private.png")):
-                with self.assertRaises(ValueError):
-                    command(**bad)
-
     def test_trusted_poster_is_a_bounded_copy_with_checked_structure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

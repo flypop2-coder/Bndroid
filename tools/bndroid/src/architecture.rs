@@ -56,6 +56,22 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn shared_ui_has_no_platform_dependencies() -> Result<()> {
+        let base = root();
+        let manifest = fs::read_to_string(base.join("crates/bndr-handset/Cargo.toml"))?;
+        ensure!(
+            !manifest.contains("dependencies"),
+            "handset rules require no SDK or runtime"
+        );
+        let src = fs::read_to_string(base.join("crates/bndr-handset/src/lib.rs"))?;
+        ensure!(
+            src.contains("#![no_std]") && src.contains("#![forbid(unsafe_code)]"),
+            "unexpected platform surface"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn system_logic_stays_in_rust() -> Result<()> {
         let base = root();
         for folder in ["kernel", "crates", "user", "tools"] {
@@ -83,7 +99,7 @@ mod tests {
         let packages = manifest["packages"]
             .as_array()
             .context("workspace packages")?;
-        let layers: [(&str, &[&str]); 6] = [
+        let layers: [(&str, &[&str]); 7] = [
             ("bndr-binder", &["bndr-abi"]),
             ("bndroid-runtime-service", &["bndr-binder"]),
             ("activitythread-client", &["bndr-abi", "bndr-binder"]),
@@ -93,6 +109,7 @@ mod tests {
             ),
             ("bndroid-stage", &["bndr-abi", "bndr-sm"]),
             ("bndroid-stage-loader", &[]),
+            ("bndroid-handset", &["bndr-handset"]),
         ];
         assert_eq!(packages.len(), layers.len());
         for (name, allowed) in layers {

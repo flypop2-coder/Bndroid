@@ -10,7 +10,7 @@ final class ControlGlyphs {
     static final int SUN = 0, SPEAKER = 1, MUTE = 2, WIFI = 3, BLUETOOTH = 4, FLIGHT = 5,
             CELL = 6, PLAY = 7, PAUSE = 8, PREVIOUS = 9, NEXT = 10, WAVE = 11, ADD = 12, CLOSE = 13,
             TIMER = 14, CAMERA = 15, CALCULATOR = 16, MEDIA = 17, MOON = 18, GLOBE = 19,
-            LOCK = 20, WINDOWS = 21, PHOTO = 22, SLIDERS = 23, ROTATE = 24, CHECK = 25, FIND = 26;
+            LOCK = 20, WINDOWS = 21, PHOTO = 22, SLIDERS = 23, ROTATE = 24, CHECK = 25, FIND = 26, REDUCE = 27;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path();
@@ -215,6 +215,15 @@ final class ControlGlyphs {
                 line(c,3,y,x-3,y); line(c,x+3,y,29,y);
                 c.drawCircle(x,y,3,p);
             }
+            break;
+        case REDUCE:
+            // Motion trails ending at a stationary dot.
+            line(c,5,10,13,10);
+            line(c,2,16,10,16);
+            line(c,5,22,13,22);
+            c.drawCircle(22,16,7,p);
+            solid();
+            c.drawCircle(22,16,2.4f,p);
             break;
         case ROTATE:
             c.drawArc(4,4,28,28,-47,286,false,p);

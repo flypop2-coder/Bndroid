@@ -3,7 +3,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
-import subprocess
+from test_support_sdk import fixture_sdk
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -113,17 +113,13 @@ class InspectionTests(unittest.TestCase):
 
     def test_inspection_uses_verified_snapshot_and_never_launches(self):
         data = self.path.read_bytes()
-        def tool(command, **_):
-            self.assertEqual(command[-1].read_bytes(), data)
-            self.assertNotEqual(command[-1], self.path)
-            if command[0].name == "apksigner":
-                self.path.write_bytes(b"changed")
-                text = f"Signer #1 certificate SHA-256 digest: {SIGNER}\n"
-            else:
-                text = BADGING if "badging" in command else BASE + ICON + OTHER
-            return subprocess.CompletedProcess(command, 0, text, "")
-        with patch("android_apk_input.subprocess.run", side_effect=tool):
+        with fixture_sdk(BADGING, fallback=BASE + ICON + OTHER, replace=self.path) as calls:
             info = inspect_apk(self.path, {})
+            stages = {row[-1] for row in calls()}
+            self.assertEqual(len(stages), 1)
+            self.assertNotIn(str(self.path), stages)
+            self.assertEqual(self.path.read_bytes(), b"changed")
+        self.path.write_bytes(data)
         self.assertEqual(info["apk_sha256"], hashlib.sha256(data).hexdigest())
         self.assertEqual(info["installed_bytes"], len(data))
         self.assertEqual(info["native_bytes"], 0)
@@ -152,15 +148,16 @@ class InspectionTests(unittest.TestCase):
 
     def test_build_rejects_replaced_apk_even_after_verification(self):
         with patch.dict(os.environ, {"BNDROID_APK": str(self.path), "BNDROID_APK_SHA256": "0" * 64}, clear=True), \
-                patch("android_apk_input.verified_apk", return_value=(b"other", {}, [SIGNER], BADGING, "")), \
+                patch("android_apk_input.verified_package", return_value=(b"other", {}, [SIGNER], BADGING, "", [])), \
                 self.assertRaisesRegex(ValueError, "changed after inspection"):
             include_apk({}, self.root, {})
 
     def test_rejections_do_not_run_sdk_on_invalid_zip_or_echo_untrusted_output(self):
         self.path.write_bytes(b"invalid")
-        with patch("android_apk_input.subprocess.run") as tool, self.assertRaisesRegex(ValueError, "损坏"):
-            inspect_apk(self.path, {})
-        tool.assert_not_called()
+        with fixture_sdk(BADGING) as calls:
+            with self.assertRaisesRegex(ValueError, "损坏"):
+                inspect_apk(self.path, {})
+            self.assertFalse(calls())
         with patch("android_inspect.verified_package", side_effect=ValueError("untrusted payload")), \
                 self.assertRaisesRegex(ValueError, "无法解析"):
             inspect_apk(self.path, {})

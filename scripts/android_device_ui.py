@@ -527,6 +527,36 @@ def check_appearance(device, folder, report, locale):
     tap(close)
     control(center_name)
     report["checks"] += ["home-control-pull", "home-dimming", "icon-appearance"]
+    timer, begin, pause, resume, cancel, world, convert = {
+        "en-US": ("Timer", "Start", "Pause", "Resume", "Cancel", "World Clock", "Convert"),
+        "zh-CN": ("计时器", "开始", "暂停", "继续", "取消", "世界时钟", "换算"),
+        "ja-JP": ("タイマー", "開始", "一時停止", "再開", "キャンセル", "世界時計", "単位換算"),
+        "ko-KR": ("타이머", "시작", "일시 정지", "계속", "취소", "세계 시계", "단위 변환"),
+    }[locale]
+    print("正在核对桌面倒计时、世界时钟与换算结果。", flush=True)
+    tap(center_name)
+    tap(timer)
+    control(begin)
+    screen(device, folder, report, "timer", HOME)
+    tap(begin)
+    tap(pause)
+    control(resume)
+    screen(device, folder, report, "timer-paused", HOME)
+    tap(cancel)
+    control(begin)
+    tap(world)
+    if control(world).get("selected") != "true":
+        raise ValueError("未切换到世界时钟。")
+    screen(device, folder, report, "world", HOME)
+    tap(convert)
+    tap("7")
+    if not any(n.get("package") == HOME and n.get("content-desc", "").endswith("  4.349598346 mi")
+               for n in tree(device)):
+        raise ValueError("7 公里未按预期换算为英里。")
+    screen(device, folder, report, "convert", HOME)
+    tap(close)
+    control(center_name)
+    report["checks"] += ["home-countdown", "home-world", "home-convert"]
 
 
 def gestures(device, folder, report, locale):

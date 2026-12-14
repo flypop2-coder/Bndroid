@@ -1,0 +1,11 @@
+//! Stateless handset rules shared by the Android launchers. The caller
+//! supplies monotonic time in milliseconds. No global state, heap, system
+//! clock, locale, Android APIs, or dependency on display services.
+#![no_std]
+#![forbid(unsafe_code)]
+
+pub mod clock;
+pub mod gesture;
+pub mod motion;
+pub mod preferences;
+pub mod units;

@@ -2,24 +2,23 @@
 import hashlib
 import io
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import struct
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
-import zlib
 
 # The archive capacity check imports this file as scripts.android_apk_input.
 if __package__:
     from . import android_expansion as expansion
-    from .android_package_set import EXTENSIONS, snapshot as read_snapshot, verify_container
-    from .android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
+    from . import android_package_set as packager
+    from .android_splits import Split, split_metadata
 else:
     import android_expansion as expansion
-    from android_package_set import EXTENSIONS, snapshot as read_snapshot, verify_container
-    from android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
+    import android_package_set as packager
+    from android_splits import Split, split_metadata
 
 
 def split_permissions(xml, defaults=None):
@@ -131,199 +130,27 @@ def installation_sizes(data, libraries, splits):
     return dict(size=packed, native_bytes=native, unpacked_bytes=unpacked, installed_bytes=packed + native)
 
 
-def check_archive(archive, *, unpacked_limit=MAX_UNPACKED, entry_limit=16384):
-    """Check paths and declared sizes before invoking SDK tools or inflating entries."""
-    names = archive.namelist()
-    if sum(item.file_size for item in archive.infolist()) > unpacked_limit:
-        raise ValueError("Uncompressed APK exceeds the session budget")
-    if len(names) > entry_limit or len(set(names)) != len(names) or "AndroidManifest.xml" not in names:
-        raise ValueError("Missing DEX/manifest, duplicate entries or oversized APK")
-    for name in names:
-        path = PurePosixPath(name)
-        if (not path.parts or path.is_absolute() or ".." in path.parts or "\\" in name
-                or str(path) != name.removesuffix("/")):
-            raise ValueError("Noncanonical APK entry")
-    if any(item.flag_bits & 1 or item.filename != item.orig_filename for item in archive.infolist()):
-        raise ValueError("Unreadable APK archive")
-
-
-def inspect_archive(data):
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        check_archive(archive)
-        return extract_libraries(archive)
-
-
-def extract_libraries(archive, split=False):
-    names = archive.namelist()
-    # Split DEX policy depends on the signed binary manifest below.
-    if archive.testzip() or (not split and
-            ("classes.dex" not in names or not archive.read("classes.dex").startswith(b"dex\n"))):
-        raise ValueError("Corrupt APK or missing standard DEX")
-    libs = [name for name in names if name.startswith("lib/") and name.endswith(".so")]
-    native = {}
-    for name in libs:
-        if name.startswith("lib/arm64-v8a/"):
-            if not re.fullmatch(r"lib/arm64-v8a/lib[A-Za-z0-9_.+-]+\.so", name):
-                raise ValueError("Unsupported native library path")
-            elf = archive.read(name)
-            if elf[:6] != b"\x7fELF\x02\x01" or elf[16:20] != b"\x03\x00\xb7\x00":
-                raise ValueError("Expected little-endian AArch64 shared library")
-            native[PurePosixPath(name).name] = elf
-    if libs and not native:
-        raise ValueError("APK does not include arm64-v8a libraries")
-    return native
-
-
-def current_signers(report):
-    """Extract only the signers that cover this API 36 guest from a verified APK.
-
-    apksigner prints SDK ranges for a v3.1 rotation and numbered entries for
-    co-signers. The source stamp and public key digests are separate records.
-    """
-    invalid = ValueError("Missing, oversized or ambiguous signer set")
-    rows = [line for line in report.splitlines()
-            if line.startswith("Signer ") and " certificate SHA-256 digest:" in line]
-    counts = re.findall(r"^Number of signers: ([0-9]{1,3})$", report, re.MULTILINE)
-    if not 1 <= len(rows) <= 16 or len(counts) > 1:
-        raise invalid
-    current, ranges = {}, []
-    for row in rows:
-        numbered = re.fullmatch(r"Signer #([1-9][0-9]?) certificate SHA-256 digest: ([0-9a-f]{64})", row)
-        if numbered:
-            index = int(numbered[1])
-            if ranges or index in current:
-                raise invalid
-            current[index] = numbered[2]
-            continue
-        interval = re.fullmatch(r"Signer \(minSdkVersion=([0-9]{1,10}), maxSdkVersion=([0-9]{1,10})\)"
-                                r" certificate SHA-256 digest: ([0-9a-f]{64})", row)
-        if not interval or current:
-            raise invalid
-        low, high = int(interval[1]), int(interval[2])
-        if (not 1 <= low <= high <= 2**31 - 1
-                or any(low <= end and start <= high for start, end, _ in ranges)):
-            raise invalid
-        ranges.append((low, high, interval[3]))
-    if ranges:
-        matches = [cert for low, high, cert in ranges if low <= 36 <= high]
-        if len(matches) != 1:
-            raise invalid
-        current[1] = matches[0]
-    if (sorted(current) != list(range(1, len(current) + 1))
-            or len(set(current.values())) != len(current)
-            or counts and int(counts[0]) != len(current)):
-        raise invalid
-    return [current[k] for k in sorted(current)]
-
-
-def verified_apk(source, tools, *, split=False, minimum=None, budget=None):
-    """Verify an immutable snapshot. Never use SDK tool output as a shell command."""
-    remaining = MAX_APK_BYTES if budget is None else budget[0]
-    data = read_snapshot(source, remaining, "APK exceeds the temporary rootfs budget")
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            check_archive(archive)
-            native = sum(entry.file_size for entry in archive.infolist()
-                         if entry.filename.startswith("lib/arm64-v8a/") and entry.filename.endswith(".so"))
-            if budget is None:
-                budget = [MAX_APK_BYTES, MAX_UNPACKED, MAX_INSTALLED]
-            budget[0] -= len(data)
-            budget[1] -= sum(item.file_size for item in archive.infolist())
-            budget[2] -= len(data) + native
-            if budget[1] < 0:
-                raise ValueError("Uncompressed APK exceeds the session budget")
-            if budget[2] < 0:
-                raise ValueError("APK and extracted libraries exceed the session budget")
-            if split or "classes.dex" in archive.namelist():
-                libraries = extract_libraries(archive, split)
-            else:
-                libraries = None
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, zlib.error) as error:
-        raise ValueError("Unreadable APK archive") from error
-    # Verify a snapshot of the exact bytes packaged below, even if the user's
-    # input path is replaced during this build.
-    with tempfile.TemporaryDirectory(prefix="bndroid-apk-") as temporary:
-        snapshot = Path(temporary) / "base.apk"
-        snapshot.write_bytes(data)
-        # A split APK may omit uses-sdk. It runs under the base
-        # APK's minimum SDK, including the required signature schemes.
-        sdk = ["--min-sdk-version", str(minimum)] if split else []
-        signature = subprocess.run([tools / "apksigner", "verify", "--verbose", "--print-certs", *sdk, snapshot],
-                                   capture_output=True, text=True, timeout=60)
-        if signature.returncode:
-            raise ValueError("APK signature verification failed")
-        badging = ""
-        if not split:
-            badging = subprocess.run([tools / "aapt2", "dump", "badging", snapshot], check=True,
-                                     capture_output=True, text=True, timeout=30).stdout
-        # A lone APK may declare mandatory resource or ABI split types.
-        xml = subprocess.run([tools / "aapt2", "dump", "xmltree", "--file", "AndroidManifest.xml", snapshot],
-                             capture_output=True, text=True, timeout=30, check=True).stdout
-    if re.search(r"^package: .* split='", badging, re.MULTILINE):
-        raise ValueError("Split APK requires the full application")
-    if libraries is None:
-        raise ValueError("Corrupt APK or missing standard DEX")
-    certificates = current_signers(signature.stdout)
-    return data, libraries, certificates, badging, xml
-
-
 def verified_package(source, tools, *, locale="en-US", selection_info=None, expansion_data=None):
-    """Read each file from the same snapshot used for its SDK signature check."""
-    if source.is_dir():
-        return verified_folder(source, tools)
-    if source.suffix.lower() in EXTENSIONS:
-        blobs = {} if selection_info is not None else None
-        result, selected, digests = verify_container(
-            source, tools, MAX_APK_BYTES, MAX_UNPACKED, verified_folder, check_archive, locale, expansion_data=blobs)
-        if blobs:
-            meta = package_metadata(result[3])
-            records = [dict(name=name, size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
-                       for name, payload in sorted(blobs.items())]
-            sizes = installation_sizes(result[0], result[1], result[-1])
-            expansion.validate(records, meta["package"], meta["version"],
-                               min(MAX_APK_BYTES - sizes["size"], MAX_INSTALLED - sizes["installed_bytes"]))
-            selection_info["expansions"] = records
-            if expansion_data is not None:
-                expansion_data.update(blobs)
-        if selected:
-            selected.verify(package_metadata(result[3])["package"], digests, result[-1])
-            if selection_info is not None:
-                selection_info.update(device_set=dict(variant=selected.variant, locale=locale,
-                                                      selected=len(selected.paths), skipped=selected.skipped))
-        return result
-    return (*verified_apk(source, tools), [])
-
-
-def verified_folder(source, tools):
-    paths = []
-    for path in source.iterdir():
-        if path.suffix.lower() != ".apk":
-            continue
-        if path.is_symlink() or not path.is_file() or len(paths) >= MAX_SPLITS + 1:
-            raise ValueError("Invalid APK member")
-        paths.append(path)
-    base_path = source / "base.apk"
-    if base_path not in paths:
-        raise ValueError("Missing base APK")
-    paths.remove(base_path)
-    budget = [MAX_APK_BYTES, MAX_UNPACKED, MAX_INSTALLED]
-    data, libs, signers, badging, xml = verified_apk(base_path, tools, budget=budget)
-    base = package_metadata(badging)
-    members = {}
-    for path in sorted(paths):
-        blob, native, certs, _, manifest_xml = verified_apk(
-            path, tools, split=True, minimum=base["minimum"], budget=budget)
-        if sorted(certs) != sorted(signers):
-            raise ValueError("Mismatched split signers")
-        name, kind, parent = split_manifest(manifest_xml, base)
-        check_dex(blob, kind)
-        if name in members or native.keys() & libs.keys():
-            raise ValueError("Duplicate split or native library")
-        members[name] = Split(name, blob, kind, parent, manifest_xml)
-        libs.update(native)
-    splits = [members[name] for name in sorted(members)]
-    split_metadata(hashlib.sha256(data).hexdigest(), xml, splits)
-    return data, libs, signers, badging, xml, splits
+    """Adapt the verified Rust installation receipt to the in-memory guest image."""
+    with tempfile.TemporaryDirectory(prefix="bndroid-apk-") as temporary:
+        receipt = packager.stage(source, temporary, tools, locale, "guest", MAX_APK_BYTES, selection_info is not None)
+        base = packager.read(receipt["base"])
+        native = {name: packager.read(item) for name, item in receipt["libraries"].items()}
+        listing = Path(receipt["listing"]).read_text()
+        xml = Path(receipt["manifest"]).read_text()
+        splits = [Split(item["name"], packager.read(item), item["kind"], item["parent"],
+                        Path(item["manifest"]).read_text()) for item in receipt["parts"]]
+        selected = receipt["selection"]
+        if selection_info is not None:
+            if selected:
+                selection_info["device_set"] = dict(variant=selected["variant"], locale=locale,
+                                                    selected=len(selected["paths"]), skipped=selected["skipped"])
+            if receipt["expansions"]:
+                selection_info["expansions"] = [{k: v for k, v in item.items() if k != "path"}
+                                                 for item in receipt["expansions"]]
+                if expansion_data is not None:
+                    expansion_data.update({item["name"]: packager.read(item) for item in receipt["expansions"]})
+        return base, native, receipt["signers"], listing, xml, splits
 
 
 def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defaults=None, environ=None, uid=10000):
@@ -618,6 +445,14 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         subprocess.run(["bash", build, "--preview", info["package"]], check=True,
                        env={**env, "BNDROID_ART_PROBE_DIR": str(work)}, timeout=120)
         files["system/preview.apk"] = (work / "preview.apk").read_bytes()
+        # Android's instrumentation shares the target's code namespace. Load
+        # only the owned APK's exact companion, never a same-named app library.
+        if info.get("system_bars"):
+            soname = "libbndrdesk.so"
+            if soname in libraries:
+                raise ValueError("Native library conflicts with the display adapter")
+            with zipfile.ZipFile(io.BytesIO(files["system/preview.apk"])) as preview:
+                files[app + "/lib/arm64/" + soname] = preview.read("lib/arm64-v8a/" + soname)
     files.update({app + "/lib/arm64/" + name: elf for name, elf in libraries.items()})
     if files.keys() & inputs.keys() or not files["system/p.dex"].startswith(b"dex\n"):
         raise ValueError("Invalid staging DEX or existing rootfs package entry")

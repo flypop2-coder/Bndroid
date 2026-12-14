@@ -3,17 +3,11 @@ package org.bndroid.preview;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.view.View;
-import android.view.animation.PathInterpolator;
 
 /** One timing model for touch release, sheets, app returns and page turns. */
 final class Motion {
-    static final TimeInterpolator EASE = new PathInterpolator(.2f, .8f, .24f, 1f);
-    static final TimeInterpolator SPRING = progress -> {
-        if (progress == 0f || progress == 1f) return progress;
-        // Unit step response of an underdamped spring with zero initial velocity.
-        double t = progress*8.5;
-        return (float)(1 - Math.exp(-.86*t)*(Math.cos(.79*t) + 1.089*Math.sin(.79*t)));
-    };
+    static final TimeInterpolator EASE = Handset::ease;
+    static final TimeInterpolator SPRING = Handset::spring;
     private final HomeActivity home;
 
     Motion(HomeActivity home) { this.home = home; }

@@ -2,15 +2,15 @@
 import hashlib
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
 from android_apk_input import include_apk, verified_package
-from android_splits import ANDROID, Split, install_digest, split_manifest, split_records
+from android_splits import ANDROID, Split, install_digest, split_records
 from android_catalog import split_proof
+from test_support_sdk import fixture_sdk
 from android_demo import local_path
 from android_inspect import inspect_apk
 
@@ -46,24 +46,13 @@ class ConfigTests(unittest.TestCase):
             if code:
                 archive.writestr("classes.dex", b"dex\n039\0")
 
-    def sdk(self, command, **kwargs):
-        with zipfile.ZipFile(command[-1]) as apk:
-            kind = apk.read("AndroidManifest.xml").decode()
-        if command[0].name == "apksigner":
-            out = "Signer #1 certificate SHA-256 digest: " + self.signers.get(kind, SIGNER)
-            if kind != "base":
-                self.assertIn("--min-sdk-version", command)
-        elif "badging" in command:
-            out = BASE
-        elif kind != "base":
-            out = CONFIG.replace("config.en", "config." + kind)
-        else:
-            out = "  E: manifest (line=2)\n      E: application (line=4)\n"
-        return subprocess.CompletedProcess(command, 0, out, "")
+    def sdk(self):
+        xml = {key: CONFIG.replace("config.en", "config." + key) for key in ("zh", "fr", "en", "xhdpi")}
+        return fixture_sdk(BASE, xml=xml, signers=self.signers)
 
     def test_set_identity_covers_all_files_and_survives_renames(self):
         self.assertEqual(local_path("'" + str(self.folder) + "' "), self.folder.resolve())
-        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+        with self.sdk():
             receipt = inspect_apk(self.folder, {})
             self.assertEqual([r["name"] for r in receipt["configuration_splits"]], ["config.en", "config.xhdpi"])
             self.assertNotEqual(receipt["install_sha256"], receipt["apk_sha256"])
@@ -76,7 +65,7 @@ class ConfigTests(unittest.TestCase):
                     include_apk({}, self.folder, {})
 
     def test_archive_installation_receipt_matches_directory(self):
-        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+        with self.sdk():
             expected = inspect_apk(self.folder, {})
             for suffix, name in (("apks", "splits/base-master.apk"), ("XAPK", "org.demo.apk"),
                                  ("apkm", "base.apk")):
@@ -103,7 +92,7 @@ class ConfigTests(unittest.TestCase):
                     outer.write(apk, apk.name)
                 if data:
                     outer.writestr(f"Android/obb/{owner}/main.3.{owner}.obb", data)
-        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+        with self.sdk():
             normal = inspect_apk(self.folder, {})
             write(b"alpine")
             info = inspect_apk(archive, {})
@@ -130,7 +119,7 @@ class ConfigTests(unittest.TestCase):
         base = (self.folder / "base.apk").read_bytes()
         link = zipfile.ZipInfo("shortcut.apk")
         link.external_attr = 0o120777 << 16
-        with patch("android_apk_input.subprocess.run") as sdk:
+        with self.sdk() as calls:
             for entry in ("../bad.apk", "/absolute.apk", "./page.apk", "a\\b.apk",
                           "b:ad.apk", "BASE.APK", "nested.zip", "file.obb", "other/variant.apk", link):
                 with zipfile.ZipFile(archive, "w") as out:
@@ -149,13 +138,13 @@ class ConfigTests(unittest.TestCase):
             archive.write_bytes(b"not a ZIP")
             with self.assertRaisesRegex(ValueError, "container"):
                 verified_package(archive, self.folder)
-            sdk.assert_not_called()
+            self.assertFalse(calls())
         self.assertFalse((self.folder.parent / "bad.apk").exists())
 
     def test_zip_set_checks_actual_content_again_before_assembly(self):
         path = self.folder.parent / "local.xapk"
         base = self.folder / "base.apk"
-        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+        with self.sdk():
             with zipfile.ZipFile(path, "w") as outer:
                 outer.write(base, "universal.apk")
             receipt = inspect_apk(path, {})
@@ -168,17 +157,8 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed after inspection"):
                     include_apk({}, self.folder, {})
 
-    def test_split_manifest_policy(self):
-        base = dict(package="org.demo", version=8)
-        self.assertEqual(split_manifest(CONFIG, base), ("config.en", "config", ""))
-        for old, new in [("org.demo", "org.other"), ("=8", "=9"), ("config.en", "../name"),
-                         ("config.en", "feature"), ("=false", "=true"), ("hasCode", "unused"),
-                         ("  E: manifest", "  E: permission")]:
-            with self.assertRaises(ValueError):
-                split_manifest(CONFIG.replace(old, new), base)
-
     def test_duplicate_signer_executable_and_unbounded_input_rejected(self):
-        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+        with self.sdk():
             self.signers["en"] = "a" * 64
             with self.assertRaisesRegex(ValueError, "signers"):
                 verified_package(self.folder, self.folder)
@@ -195,13 +175,13 @@ class ConfigTests(unittest.TestCase):
 
     def test_unreadable_directories_and_links_are_rejected_before_sdk(self):
         (self.folder / "base.apk").unlink()
-        with patch("android_apk_input.subprocess.run") as sdk:
+        with self.sdk() as calls:
             with self.assertRaisesRegex(ValueError, "Missing base"):
                 verified_package(self.folder, self.folder)
             (self.folder / "base.apk").symlink_to(self.folder / "01.apk")
             with self.assertRaisesRegex(ValueError, "Invalid APK member"):
                 verified_package(self.folder, self.folder)
-            sdk.assert_not_called()
+            self.assertFalse(calls())
 
     def test_offline_verification_rejects_extra_missing_or_changed_splits(self):
         digest = hashlib.sha256(b"base").hexdigest()

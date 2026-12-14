@@ -219,7 +219,7 @@ saves the first screen and sends no automatic taps.
 ## Indexed APKS
 
 When an unencrypted `.apks` contains a root `toc.pb`, the launcher
-[selects APKs](../../../scripts/android_device_apks.py) for Android API 36,
+[selects APKs](../../../tools/bndroid/src/packages/index.rs) for Android API 36,
 arm64-v8a, 320 dpi and one locale. This works offline with existing SDK
 tools. No additional bundletool installation or Android device is needed.
 Use the same locale for inspection, execution and any package-bound flow.
@@ -272,7 +272,7 @@ following from the repository root.
 For APKS without an index, XAPK and APKM, supply one universal APK or one already selected set with a base and
 up to 16 matching splits, all at the same directory level. Paths such as
 `splits/base-master.apk` and `splits/base-en.apk` are accepted.
-When the base has an arbitrary filename, the [reader](../../../scripts/android_package_set.py)
+When the base has an arbitrary filename, the [reader](../../../tools/bndroid/src/packages/container.rs)
 looks for a unique manifest with no split name. The regular SDK tools
 verify every APK again. Container metadata is never an authority for
 package identity, signatures, permissions, or module dependencies.
@@ -351,7 +351,7 @@ base has no launcher. To select an entry explicitly, use
 `--apk /path/to/folder --component org.example.FeatureActivity`.
 The Android guest decides whether that entry is eligible.
 
-The [host reader](../../../scripts/android_splits.py) requires a base
+The [host reader](../../../tools/bndroid/src/packages/manifest.rs) requires a base
 with standard DEX, ordinary files with matching versions and current
 signers, unique split names, and no duplicate arm64 libraries. Features
 must declare `android:isFeatureSplit="true"`. Supported feature names

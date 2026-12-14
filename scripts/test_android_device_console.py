@@ -1,6 +1,7 @@
 """A running device can admit trusted local packages without resetting apps."""
 from contextlib import redirect_stdout, redirect_stderr
 import io
+import json
 from pathlib import Path
 import shlex
 import subprocess
@@ -12,6 +13,8 @@ from android_avd import Device, SDK
 from android_device_apps import Application, MAX_PACKAGES, SESSION_BYTES, install, prepare
 from android_device_console import Console, interactive, wait_for_close
 from android_paths import apk_selection
+from test_support_sdk import fixture_sdk
+import zipfile
 
 
 class InteractiveInstall(unittest.TestCase):
@@ -35,14 +38,18 @@ class InteractiveInstall(unittest.TestCase):
         self.assertFalse(interactive(io.StringIO("apps\n")))
         child = self.device.process
         child.poll.return_value = None
-        device = Device(child, self.sdk, {}, "BndroidExample", 5586)
-        with mock.patch("android_avd.subprocess.run") as call:
-            call.return_value.stdout = b"BndroidExample\n"
-            device.shell("content", "call")
-            self.assertEqual([subprocess.DEVNULL]*2, [x.kwargs["stdin"] for x in call.call_args_list])
-            device.call("shell", "-T", "content", "write", data=b"payload", binary=True)
-            self.assertEqual(call.call_args.kwargs["input"], b"payload")
-            self.assertIsNone(call.call_args.kwargs["stdin"])
+        child.stdin = io.BytesIO()
+        child.stdout = io.BytesIO(b'{"code":0,"out":0,"err":0}\n'*2)
+        device = Device(child)
+        device.shell("content", "call", "--arg", "two words")
+        device.call("shell", "-T", "content", "write", data=b"payload", binary=True)
+        first, second, body = child.stdin.getvalue().split(b"\n")
+        self.assertEqual(json.loads(first), {"args": ["shell", "content call --arg 'two words'"],
+                                             "timeout": 12, "bytes": 0})
+        self.assertEqual(json.loads(second)["bytes"], 7)
+        self.assertEqual(body, b"payload")
+        with self.assertRaises(ValueError):
+            device.call("shell", data=b"payload", source=io.BytesIO())
         child.poll.return_value = child.wait.return_value = 0
         with mock.patch("android_device_console.sys.stdin", new=io.StringIO(str(self.files[0]))), \
                 mock.patch("android_device_console.select.select") as select:
@@ -79,15 +86,17 @@ class InteractiveInstall(unittest.TestCase):
         link.symlink_to(folder)
         with self.assertRaises(ValueError):
             apk_selection(str(link))
-        info = (["cert"], "package: name='org.test1' versionCode='1'\n")
+        with zipfile.ZipFile(self.files[1], "w") as archive:
+            archive.writestr("AndroidManifest.xml", "test")
+        info = "package: name='org.test1' versionCode='1'\n"
         self.device.shell.side_effect = ["package:android", "package:/data/app/1/base.apk"]
         self.device.call.return_value = "Success"
-        with mock.patch("android_device_apps.signed", return_value=info), \
+        with fixture_sdk(info), \
                 mock.patch.object(console, "launch") as open_app:
             console.handle(shlex.quote(str(self.files[1])))
             open_app.assert_called_once_with(console.apps[1])
             self.assertFalse(console.apps[1].paths[0].exists())
-            self.assertEqual(console.remaining, SESSION_BYTES - 8)
+            self.assertEqual(console.remaining, SESSION_BYTES - 4 - self.files[1].stat().st_size)
             with self.assertRaises(ValueError):
                 console.handle(str(self.files[1]))
             self.assertEqual(self.device.call.call_count, 1)

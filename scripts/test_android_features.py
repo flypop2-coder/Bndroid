@@ -1,11 +1,11 @@
 """Install-time feature modules, base/feature identity and guest evidence."""
 import hashlib
-import io
 import os
 import shutil
 import sys
 from pathlib import Path
 import subprocess
+from test_support_sdk import fixture_sdk
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,7 +16,7 @@ from android_apk_input import include_apk, verified_package
 from android_catalog import split_proof
 from android_flow import identity
 from android_inspect import choose, inspect_apk
-from android_splits import ANDROID, check_dex, install_digest, split_manifest
+from android_splits import ANDROID, install_digest
 from test_android_splits import BASE, CONFIG, SIGNER
 from test_android_inspect import ICON
 
@@ -103,20 +103,9 @@ class FeatureTests(unittest.TestCase):
                 apk.writestr("AndroidManifest.xml", name)
                 if name != "zh":
                     apk.writestr("classes.dex", b"dex\n039\0")
-        tools = patch("android_apk_input.subprocess.run", side_effect=self.tool)
-        tools.start()
-        self.addCleanup(tools.stop)
-
-    def tool(self, command, **kwargs):
-        with zipfile.ZipFile(command[-1]) as apk:
-            name = apk.read("AndroidManifest.xml").decode()
-        if command[0].name == "apksigner":
-            out = "Signer #1 certificate SHA-256 digest: " + self.signers.get(name, SIGNER)
-        elif "badging" in command:
-            out = BASE.split("launchable-activity:")[0]
-        else:
-            out = self.xml[name]
-        return subprocess.CompletedProcess(command, 0, out, "")
+        tools = fixture_sdk(BASE.split("launchable-activity:")[0], xml=self.xml, signers=self.signers)
+        tools.__enter__()
+        self.addCleanup(tools.__exit__, None, None, None)
 
     def test_feature_launcher_and_order_do_not_depend_on_filenames(self):
         info = inspect_apk(self.root, {})
@@ -159,35 +148,9 @@ class FeatureTests(unittest.TestCase):
                 info = inspect_apk(self.root, {})
                 self.assertEqual(info["entries"], {"org.demo.Main": True})
                 self.assertEqual(choose(info), "org.demo.Main")
-                for bad in (xml.replace("=true", "=false", 2),
-                            xml.replace("hasCode(0x0101000c)=true", "hasCode(0x0101000c)=false"),
-                            xml.replace("exported(0x01010010)=true", 'splitName(0x01010549)="bill"'),
-                            xml.replace("name(0x01010003)", "notName(0x01010003)", 1)):
-                    with self.assertRaises(ValueError):
-                        split_manifest(bad, dict(package="org.demo", version=8))
         self.xml["amount"] = FEATURE + ICON.replace("E: activity ", "E: provider ").replace(
             "exported(0x01010010)=true", 'process(0x01010011)=":remote"')
         self.assertTrue(any("独立进程" in reason for reason in inspect_apk(self.root, {})["issues"]))
-
-    def test_code_free_features_and_dex_layout(self):
-        xml = FEATURE.replace("hasCode(0x0101000c)=true", "hasCode(0x0101000c)=false")
-        self.assertEqual(split_manifest(xml, dict(package="org.demo", version=8)), ("amount", "resources", ""))
-        for paths in ([], ["classes2.dex"], ["classes.dex", "classes3.dex"],
-                      ["classes.dex", "assets/classes.dex"], ["classes.dex", "classes2.dex"]):
-            raw = io.BytesIO()
-            with zipfile.ZipFile(raw, "w") as archive:
-                for path in paths:
-                    archive.writestr(path, b"dex\n039\0")
-            if paths == ["classes.dex", "classes2.dex"]:
-                check_dex(raw.getvalue(), "code")
-            else:
-                with self.assertRaisesRegex(ValueError, "feature DEX"):
-                    check_dex(raw.getvalue(), "code")
-            if paths:
-                with self.assertRaisesRegex(ValueError, "Executable"):
-                    check_dex(raw.getvalue(), "config")
-            else:
-                check_dex(raw.getvalue(), "resources")
 
     def test_rootfs_properties_and_independent_offline_verification(self):
         info = inspect_apk(self.root, {})

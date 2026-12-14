@@ -100,8 +100,10 @@ final class ControlCenter extends ViewGroup {
         add(mode,.84f,3,1.23f,1);
         add(level = new Slider(true),2,2,1,2);
         add(volume = new Slider(false),3,2,1,2);
-        tool(0,TIMER,LaunchTarget.CLOCK, Settings.ACTION_DATE_SETTINGS,
-                home.t("Clock", "时钟", "時計", "시계"));
+        shortcut(0,4,TIMER,home.tools.title(DeskTools.TIMER),v -> {
+            home.tools.select(DeskTools.TIMER);
+            home.show(LaunchTarget.TOOLS,false);
+        });
         tool(1,CALCULATOR,new String[]{"com.darkempire78.opencalculator", "com.google.android.calculator",
                 "com.android.calculator", "org.bndroid.bill"}, null,
                 home.t("Calculator", "计算器", "計算機", "계산기"));

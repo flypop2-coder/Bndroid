@@ -32,6 +32,12 @@ the picker (`check.ak0OuQ`), TextPad writeback (`check.jamd0a`),
 MuPDF (`check.WkxEbN`), two XAPK expansions (`check.sLHEdG`) and a
 three-connection local HTTPS flow (`check.YYnlos`).
 
+The shared Rust launcher library ran in `check.5RXF1f` on this kernel.
+It exercised 61 touches, including the notification action and clear
+path, stopwatch and countdown return, unit reversal, world-clock selection
+and icon customization. A Korean gesture run (`check.ZH40ao`) and the
+two-APK transfer session (`check.i1NvMX`) used the same library.
+
 An earlier set of runs checked [Gallery](#photo-album), image delivery to
 Notes (`check.rBjcAf`), ten switches between two tasks (`check.AOekgE`),
 notification actions (`check.daag14`), the picker (`check.z1VhMc`), Korean

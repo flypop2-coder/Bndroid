@@ -70,50 +70,14 @@ if [[ "${1:-}" == --bill || "${1:-}" == --bill-expanded ]]; then
   exit 0
 fi
 
-# Optional SDK-only sharing bridge. Input bytes are transferred separately.
-if [[ "${1:-}" == --android-transfer ]]; then
-  SOURCE="$ROOT/user/android-transfer"
-  DIR="$OUT/transfer"
-  mkdir -p "$DIR/classes" "$DIR/dex" "$DIR/generated"
-  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$DIR/res.zip"
-  "$TOOLS/aapt2" link -o "$DIR/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
-    --java "$DIR/generated" -I "$ANDROID" "$DIR/res.zip"
-  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$DIR/classes" \
-    "$SOURCE/"*.java "$DIR/generated/org/bndroid/transfer/R.java"
-  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$DIR/dex" "$DIR/classes/org/bndroid/transfer/"*.class
-  sign_app "$DIR" "$OUT/transfer.apk"
-  exit 0
-fi
-
-# The disposable SDK device uses the native HOME role. Only the artwork
-# and locale tables are shared with the custom kernel's display adapter.
-if [[ "${1:-}" == --android-home ]]; then
-  SOURCE="$ROOT/user/android-home"
-  SHARED="$ROOT/user/android-preview"
-  mkdir -p "$OUT/home/classes" "$OUT/home/dex"
-  "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/home/res.zip"
-  "$TOOLS/aapt2" link -o "$OUT/home/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
-    -A "$SHARED/assets" -I "$ANDROID" "$OUT/home/res.zip"
-  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/home/classes" \
-    "$SHARED/Glass.java" "$SHARED/ControlGlyphs.java" "$SHARED/WidgetFace.java" \
-    "$SHARED/DeskIcons.java" "$SHARED/PreviewLanguage.java" "$SHARED/CompositionBar.java" \
-    "$SHARED/TouchKeyboard.java" "$SHARED/TouchKeys.java" "$SHARED/Pinyin.java" "$SHARED/PinyinData.java" \
-    "$SHARED/Kana.java" "$SHARED/Hangul.java" "$SOURCE/"*.java "$OUT/Installed.java"
-  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/home/dex" "$OUT/home/classes/org/bndroid/preview/"*.class
-  sign_app "$OUT/home" "$OUT/home.apk"
-  exit 0
-fi
-
-# Called only after admission, using the name from the verified APK snapshot.
-if [[ "${1:-}" == --preview ]]; then
-  mkdir -p "$OUT/preview/classes" "$OUT/preview/dex"
-  "$TOOLS/aapt2" link -o "$OUT/preview/unsigned.apk" --manifest "$ROOT/user/android-preview/AndroidManifest.xml" \
-    -A "$ROOT/user/android-preview/assets" -I "$ANDROID" --rename-instrumentation-target-package "$2"
-  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/preview/classes" "$ROOT/user/android-preview/"*.java
-  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/preview/dex" "$OUT/preview/classes/org/bndroid/preview/"*.class
-  sign_app "$OUT/preview" "$OUT/preview.apk"
-  exit 0
-fi
+# Build the Android UI applications with the Rust host tool.
+case "${1:-}" in
+  --android-transfer|--android-home|--preview)
+    host="$(rustc -vV | awk '/^host:/ {print $2}')"
+    export CARGO_TARGET_DIR="$ROOT/target/bndroid-tools"
+    exec cargo run --release --quiet --locked --manifest-path "$ROOT/tools/bndroid/Cargo.toml" \
+      --target "$host" --bin build-shell -- "$@" ;;
+esac
 
 # Build a separate test input with its own language, density and ABI packages.
 split=false

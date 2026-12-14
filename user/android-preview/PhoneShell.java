@@ -24,16 +24,24 @@ final class PhoneShell {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private int track, startX, startY, x, y, dim;
     private boolean shade, light, resting;
-    private int scene = ShellPreferences.PRISM;
+    private int scene = 2;
     private final Glass lens = new Glass();
     private final ControlGlyphs symbols = new ControlGlyphs();
     private final RectF glassBox = new RectF();
     private final Path gestureClip = new Path();
     private final Rect source = new Rect(), screen = new Rect(0,0,720,1600);
-    private final GestureHold hold = new GestureHold();
+    private int anchorX, anchorY;
+    private long idleAt = -1, lastPoll = -1;
+    private static final int ALPINE = 0, COAST = 1, PRISM = 2;
     private int panelMode;
     private final DeskIcons glyphs = new DeskIcons();
     private NotificationShade notices;
+    private static final int QUICK = 13;
+    private final QuickCenter quick;
+    private int pendingPage = -1;
+    private long transitionStart;
+    private float fromScale, originX, originY;
+    private boolean animating;
 
     void notifications(NotificationShade value) { notices = value; }
 
@@ -89,6 +97,7 @@ final class PhoneShell {
     PhoneShell(PreviewLanguage language, String peer, String peerTitle) {
         this.language = language;
         home = new TaskHome(language, peer, peerTitle);
+        quick = new QuickCenter(language);
         localize();
     }
 
@@ -151,7 +160,7 @@ final class PhoneShell {
         Glass.cover(source, frame, 720,1600);
         paint.setColor(Color.WHITE);
         c.drawBitmap(frame, source, screen, paint);
-        if (scene == ShellPreferences.COAST) c.drawColor(0x20062941);
+        if (scene == COAST) c.drawColor(0x20062941);
     }
 
     private void glass(Canvas c, int l, int t, int r, int b, float radius, int ink, int alpha) {
@@ -172,7 +181,10 @@ final class PhoneShell {
         ensureArt();
         peerPage = false;
         bind(activity);
-        home.show(goHome ? TaskHome.HOME : TaskHome.RECENTS);
+        if (pendingPage>=0) {
+            openDestination(pendingPage);
+            pendingPage=-1;
+        } else home.show(goHome ? TaskHome.HOME : TaskHome.RECENTS);
         secure = securePanel || (activity.getWindow().getAttributes().flags
                 & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0;
         if (thumbnail != null) thumbnail.recycle();
@@ -183,6 +195,9 @@ final class PhoneShell {
 
     void reset() {
         track = 0;
+        pendingPage = -1;
+        animating = false;
+        panelMode = 0;
         shade = false;
         if (thumbnail != null) thumbnail.recycle();
         thumbnail = null;
@@ -190,12 +205,14 @@ final class PhoneShell {
 
     boolean shadeOpen() { return shade || resting; }
     boolean clockChanged(boolean parked) {
-        return (!parked && appMinute >= 0 && appMinute != System.currentTimeMillis() / 60000)
+        return parked && animating || shade && panelMode==QUICK && quick.stale(home)
+                || (!parked && appMinute >= 0 && appMinute != System.currentTimeMillis() / 60000)
                 || (parked || shade || resting) && home.stale(shade || resting)
                 || (notices != null && shade && panelMode == 0 && track == 0 && notices.refresh(false));
     }
     String frameName() {
-        return resting ? "REST" : !shade ? home.frameName() :
+        if (!shade && animating) return "TRANSITION";
+        return resting ? "REST" : !shade ? home.frameName() : panelMode==QUICK ? "QUICK" :
                 panelMode == WALL ? "WALLPAPER" : panelMode == LANGUAGE ? "LANGUAGE" : "CONTROL";
     }
     void parkedKey(int scan, int meta, boolean repeat) {
@@ -220,23 +237,76 @@ final class PhoneShell {
 
     // This small packed value is shared by display owners within one boot.
     // Locale changes apply to system labels, never to the APK's resource configuration.
-    int preferences() {
-        return new ShellPreferences(dim, language.index(), scene, light).pack();
-    }
+    int preferences() { return Handset.pack(dim, language.index(), scene, light); }
 
     void preferences(int value) {
-        ShellPreferences current = ShellPreferences.unpack(value);
-        if (current == null) return;
-        dim = current.dim;
-        light = current.light;
-        if (scene != current.wallpaper) wallpaper(current.wallpaper);
-        if (language.index() != current.language) {
-            language.select(current.language);
+        int fields = Handset.decode(value);
+        if (fields < 0) return;
+        dim = fields & 255;
+        light = (fields & 1024) != 0;
+        int wall = fields >> 11, locale = (fields >> 8) & 3;
+        if (scene != wall) wallpaper(wall);
+        if (language.index() != locale) {
+            language.select(locale);
             localize();
         }
     }
 
+    private void anchor() {
+        anchorX = x;
+        anchorY = y;
+        idleAt = lastPoll = -1;
+    }
+
+    private void arrive(float scale) {
+        if (home.reduced() || !home.content()) return;
+        animating=true;
+        transitionStart=android.os.SystemClock.uptimeMillis();
+        originX=Math.max(48,Math.min(672,startX));
+        originY=Math.max(80,Math.min(1510,startY));
+        fromScale=scale;
+    }
+
+    private void openDestination(int page) {
+        peerPage=false;
+        if (page>=QuickCenter.TOOL && page<QuickCenter.TOOL+4) home.tool(page-QuickCenter.TOOL);
+        else if (page==QuickCenter.CALCULATOR) home.show(TaskHome.CALCULATOR);
+        else if (page==QuickCenter.CLOCK) home.show(TaskHome.CLOCK);
+        else if (page==QuickCenter.CALENDAR) home.show(TaskHome.CALENDAR);
+        else home.show(TaskHome.RECENTS);
+        arrive(.63f);
+    }
+
+    private int quickAction(boolean parked,int dy,boolean tap) {
+        if(quick.slider(startX,startY)) return CONSUME;
+        if (!tap) {
+            if (dy < -95 && -dy>Math.abs(x-startX)) back();
+            return CONSUME;
+        }
+        int action=quick.hit(startX,startY);
+        switch(action) {
+            case QuickCenter.NONE: break;
+            case QuickCenter.CLOSE: back(); break;
+            case QuickCenter.PAUSE: home.tools.toggle(); break;
+            case QuickCenter.THEME: light=!light; break;
+            case QuickCenter.REST: back(); resting=true; break;
+            case QuickCenter.REDUCE: home.style.appearance.reduced=!home.reduced(); break;
+            case QuickCenter.WALL: panelMode=WALL; break;
+            case QuickCenter.LANGUAGE: panelMode=LANGUAGE; break;
+            case QuickCenter.APP: back(); return parked?RESUME:CONSUME;
+            default:
+                back();
+                if (!parked) {
+                    pendingPage=action;
+                    return PARK;
+                }
+                openDestination(action);
+        }
+        return CONSUME;
+    }
+
     private int control(boolean parked, int dy, boolean tap) {
+        if (panelMode==QUICK) return quickAction(parked,dy,tap);
         if (panelMode == 0 && notices != null && startY >= 917 && startY <= 1440) {
             if (notices.tap(startX, startY, x - startX, dy)) {
                 back();
@@ -253,8 +323,8 @@ final class PhoneShell {
             back();
         } else if (panelMode == WALL) {
             if (startY >= 274 && startY < 883 && startX >= 48 && startX < 672) {
-                wallpaper(startX < 256 ? ShellPreferences.ALPINE :
-                        startX < 464 ? ShellPreferences.PRISM : ShellPreferences.COAST);
+                wallpaper(startX < 256 ? ALPINE :
+                        startX < 464 ? PRISM : COAST);
                 back();
             }
         } else if (panelMode == LANGUAGE) {
@@ -289,20 +359,22 @@ final class PhoneShell {
         x = px;
         y = py;
         if (action == MotionEvent.ACTION_DOWN) {
+            animating=false;
             startX = x;
             startY = y;
-            hold.reset(x,y);
+            anchor();
             track = resting ? PANEL : (y < 46 || (parked && y < 78 && x > 545)) && !shade ? TOP
                     : y >= 1552 && !shade ? BOTTOM
                     : (x < 30 || x >= 690) ? EDGE : shade ? PANEL
                     : parked ? (home.recents() ? CARD : DESK) : 0;
+            if (track==TOP) panelMode=startX>=508?QUICK:0;
         }
         if (track == 0) return PASS;
         if (action == MotionEvent.ACTION_CANCEL) {
             track = 0;
             return CONSUME;
         }
-        if (track == BOTTOM) hold.motion(x,y);
+        if (track == BOTTOM && Handset.moved(x,y,anchorX,anchorY)) anchor();
         int dx = x - startX, dy = y - startY;
         if (resting) {
             if (action == MotionEvent.ACTION_UP) {
@@ -311,6 +383,8 @@ final class PhoneShell {
             }
             return CONSUME;
         }
+        if (track==PANEL && panelMode==QUICK && quick.slider(startX,startY))
+            dim=quick.brightness(y);
         if (track == PANEL && panelMode == 0 && startY >= 508 && startY <= 650 && startX >= 48 && startX < 672)
             dim = Math.max(0, Math.min(156, (616 - x) * 156 / 443));
         if (action != MotionEvent.ACTION_UP) return CONSUME;
@@ -339,7 +413,9 @@ final class PhoneShell {
                 return CONSUME;
             }
             peerPage = false;
+            boolean before=home.onHome();
             int decision = home.tap(startX, startY);
+            if(before && home.content()) arrive(.46f);
             if (decision == SHADE || decision == WALL || decision == LANGUAGE) {
                 panelMode = decision == SHADE ? 0 : decision;
                 openShade();
@@ -348,19 +424,19 @@ final class PhoneShell {
             return decision;
         }
         if (gesture == PANEL) return control(parked, dy, tap);
-        if (gesture == TOP && parked && tap && startX >= 236 && startX < 484 && !home.recents()) {
+        int nav = Handset.release(gesture,startX,dx,dy,hasPeer(),Handset.held(idleAt,lastPoll));
+        if (gesture == TOP && parked && tap && startX >= 208 && startX < 512 && home.onHome()) {
             home.tap(startX,startY);
-        } else if (gesture == TOP && dy > 144 && dy > Math.abs(dx)) {
-            panelMode = 0;
+        } else if (nav == SHADE) {
             openShade();
-        } else if (gesture == BOTTOM && hasPeer() && Math.abs(dx) >= 176 && Math.abs(dx) > Math.abs(dy)) {
+        } else if (nav == QUICK_SWITCH) {
             return parked ? SWITCH : QUICK_SWITCH;
-        } else if (gesture == BOTTOM && dy < -165 && -dy > Math.abs(dx)) {
-            boolean goHome = hold.showHome(-dy);
-            if (!parked) return goHome ? HOME : PARK;
+        } else if (nav == HOME || nav == PARK) {
+            boolean goHome = nav == HOME;
+            if (!parked) return nav;
             peerPage = false;
             home.show(goHome || home.recents() ? TaskHome.HOME : TaskHome.RECENTS);
-        } else if (gesture == EDGE && (startX < 30 ? dx : -dx) > 132 && Math.abs(dx) > Math.abs(dy)) {
+        } else if (nav == BACK) {
             if (!parked) return BACK;
             if (!back() && !home.back()) return RESUME;
         } else if (tap && !shade && !parked) return REPLAY;
@@ -385,7 +461,47 @@ final class PhoneShell {
     void overview(Canvas c) {
         backdrop(c,home.recents());
         if (home.recents()) drawCard(c);
-        else home.draw(c, icons, light, track == DESK ? startX : -1, track == DESK ? startY : -1);
+        else {
+            float dx=x-startX, dy=startY-y;
+            boolean edge=home.content() && !shade && !home.reduced() && track==EDGE &&
+                    (startX<30?dx:-dx)>12 && Math.abs(dx)>Math.abs(dy);
+            boolean bottom=home.content() && !shade && !home.reduced() && track==BOTTOM &&
+                    dy>15 && dy>Math.abs(dx);
+            if (animating) {
+                long span=android.os.SystemClock.uptimeMillis()-transitionStart;
+                if (span>=355 || home.reduced() || shade) animating=false;
+            }
+            boolean transform=animating || edge || bottom;
+            if (transform) {
+                home.desktop(c,icons,light,-1,-1,false);
+                c.save();
+                float scale,pivotX,pivotY,offsetX,offsetY;
+                if (animating) {
+                    float step=(android.os.SystemClock.uptimeMillis()-transitionStart)/355f;
+                    float phase=Handset.spring(step);
+                    scale=fromScale+(1-fromScale)*phase;
+                    pivotX=originX; pivotY=originY;
+                    offsetX=offsetY=0;
+                } else {
+                    float delta=Handset.pull((int)(edge?Math.abs(dx):dy),edge?480:720);
+                    scale=1-(edge?.12f:.50f)*delta;
+                    pivotX=360; pivotY=800;
+                    offsetX=edge?dx*.92f:dx*.28f;
+                    offsetY=edge?0:-dy*.30f;
+                }
+                c.translate(offsetX,offsetY);
+                c.scale(scale,scale,pivotX,pivotY);
+                float radius=Math.max(0,Math.min(84,(1-scale)*570));
+                gestureClip.reset();
+                gestureClip.addRoundRect(0,0,720,1600,radius,radius,Path.Direction.CW);
+                c.clipPath(gestureClip);
+                // An opaque backing keeps text and widgets below the moving
+                // card out of the tool's translucent background.
+                c.drawColor(light?0xffe6edfb:0xff08152b);
+            }
+            home.draw(c,icons,light,track==DESK?startX:-1,track==DESK?startY:-1);
+            if(transform)c.restore();
+        }
         overlay(c, 0xff111b3a);
     }
 
@@ -458,7 +574,10 @@ final class PhoneShell {
     }
 
     void idle() {
-        if (track == BOTTOM && startY-y > 165) hold.idle(android.os.SystemClock.uptimeMillis());
+        if (track == BOTTOM && startY-y > 165) {
+            lastPoll = android.os.SystemClock.uptimeMillis();
+            if (idleAt < 0 || idleAt > lastPoll) idleAt = lastPoll;
+        }
     }
 
     /** Transform the actual View hierarchy on the software canvas during a gesture.
@@ -467,14 +586,15 @@ final class PhoneShell {
         if (shade || resting) return false;
         int dx = x - startX, dy = startY-y;
         float left, top, scale, radius;
+        if (home.reduced()) return false;
         if (track == BOTTOM && dy > 22 && dy > Math.abs(dx)) {
-            float progress = Math.min(1,dy/480f);
+            float progress = Handset.pull(dy,480);
             scale = 1-.35f*progress;
             left = (1-scale)*360 + Math.max(-122,Math.min(122,dx*.52f));
             top = progress*301 - Math.max(0,dy-480)*.23f;
             radius = 45 * progress;
         } else if (track == EDGE && (startX < 30 ? dx : -dx) > 16 && Math.abs(dx) > Math.abs(dy)) {
-            float progress = Math.min(1,Math.abs(dx)/460f);
+            float progress = Handset.pull(Math.abs(dx),460);
             scale = 1-progress*.046f;
             left = (startX < 30 ? 1 : -1)*188*progress+(1-scale)*360;
             top = (1-scale)*800;
@@ -517,9 +637,10 @@ final class PhoneShell {
             c.drawColor((shade ? 0x65 : Math.min(101,pull/6)) << 24);
             c.save();
             boolean extended = notices != null && panelMode == 0;
-            int height = extended ? 1514 : 986;
-            if (!shade) c.translate(0, Math.min(0, pull*1.37f-height));
-            else if (track == PANEL && startY < 508 && y < startY) c.translate(0,y-startY);
+            int height = extended || panelMode==QUICK ? 1514 : 986;
+            if (!shade) c.translate(0, Math.min(0, pull*(height/742f)-height));
+            else if (track == PANEL && y < startY && (panelMode==QUICK ? !quick.slider(startX,startY) :
+                    startY < 508 || startY > height-92)) c.translate(0,y-startY);
             int ink = light ? 0xff192345 : 0xfff7f9ff;
             int tile = light ? 0xfaffffff : 0xdf354666;
             Path panel = new Path();
@@ -528,11 +649,13 @@ final class PhoneShell {
             backdrop(c,true);
             c.drawColor(light ? 0xadcfdfff : 0x88081430);
             home.clockShown();
-            if (panelMode == WALL || panelMode == LANGUAGE) chooser(c, ink, tile);
+            if (panelMode==QUICK) quick.draw(c,home,frosted,icons,light,dim,
+                    track==PANEL?quick.hit(startX,startY):-1);
+            else if (panelMode == WALL || panelMode == LANGUAGE) chooser(c, ink, tile);
             else controls(c, ink, tile);
             if (extended) notices.draw(c, ink, tile, light, home, track == PANEL ? startY : -1,
                     Math.abs(x - startX) > Math.abs(y - startY) ? x - startX : 0);
-            box(c, 305, height - 48, 415, height - 40, 4, ink);
+            if (height<1500) box(c, 305, height - 48, 415, height - 40, 4, ink);
             c.restore();
         }
         int luma = Color.red(bottomColor) * 3 + Color.green(bottomColor) * 6 + Color.blue(bottomColor);
@@ -588,7 +711,7 @@ final class PhoneShell {
                 language.text("System UI language","系统界面语言","システム画面の言語","시스템 화면 언어"),
                 360, 139, 41, ink, true);
         if (art) {
-            int[] order = {ShellPreferences.ALPINE, ShellPreferences.PRISM, ShellPreferences.COAST};
+            int[] order = {ALPINE, PRISM, COAST};
             for (int i = 0; i < 3; i++) {
                 int x = 152 + 208 * i;
                 boolean selected = scene == order[i];

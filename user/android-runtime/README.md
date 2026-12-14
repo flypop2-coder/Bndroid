@@ -18,7 +18,8 @@ targets. The latter name describes the ABI the kernel implements.
 | [Application manager](manager/README.md) | Admission, app-local service directory and task control | Profile 1, UID 1001, one live launch permit |
 | [Display controller](controller/src/main.rs) | Sealed frame memory, input decoding, focus and rendering to the display | Profile 3, UID 1002, attached client only |
 | [Runtime service](service/README.md) | Boot and caller facts, supervised shutdown | Separate Framework service profiles |
-| [Host tools](../../tools/bndroid/src) | Verified DEX contract extraction, window evidence and navigation regression | Host build only, outside the guest |
+| [Handset](handset/src/lib.rs) | Primitive JNI calls into the [platform-independent handset crate](../../crates/bndr-handset/src) | Home or Preview process, no Binder handles or global state |
+| [Host tools](../../tools/bndroid/README.md) | Device supervision, APK selection, builds, DEX contract extraction and evidence | Host build only, outside the guest |
 
 In a paired boot the second lane has distinct processes and Binder
 capabilities. Only the display brokers can request ownership changes.
@@ -58,6 +59,16 @@ for the software display, [Home](../android-home/AndroidManifest.xml)
 is an Android launcher and keyboard, and [Transfer](../android-transfer/AndroidManifest.xml)
 is an optional document and share target. The application and Preview
 share a VM. Only use trusted APKs with imported files.
+
+Home and Preview include `libbndrdesk.so`. The release library has no
+standard library dependency. The SDK loads it from the installed APK.
+For AndroidBox with system bars, the image builder adds a read-only
+copy in the target's temporary native library directory. It refuses
+a name collision. The target APK bytes and signing identity stay intact.
+The Android views own touch events, accessibility and canvas drawing.
+The Rust crate owns gesture decisions, time arithmetic, motion curves,
+unit conversions and preference encoding.
+
 C and Java probes in `fixtures` exercise applications and compatibility
 interfaces. Shell and Python scripts still coordinate host setup,
 launch and evidence collection.
@@ -81,7 +92,7 @@ inputs as a regular foreground APK.
 
 ~~~sh
 host="$(rustc -vV | awk '/^host:/ {print $2}')"
-cargo test --locked --target "$host" -p bndr-sm --lib
+cargo test --locked --target "$host" -p bndr-sm -p bndr-handset --lib
 cargo test --locked --manifest-path tools/bndroid/Cargo.toml --target "$host"
 cargo test --locked --manifest-path user/android-runtime/Cargo.toml --target "$host" -p bndroid-stage -p bndr-binder
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation

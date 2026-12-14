@@ -63,10 +63,12 @@ final class HomeSheet extends FrameLayout {
                 : kind == LaunchTarget.LIBRARY ? 0x30152238 : 0x9a121c39, 36));
         sheet.setClickable(true);
         boolean library = kind == LaunchTarget.LIBRARY;
-        addView(sheet, new LayoutParams(-1, library ? -1 : -2, Gravity.BOTTOM));
+        boolean tools = kind == LaunchTarget.TOOLS;
+        addView(sheet, new LayoutParams(-1, library || tools ? -1 : -2, Gravity.BOTTOM));
         LinearLayout header = new LinearLayout(home);
         header.setGravity(Gravity.CENTER_VERTICAL);
         String title = library ? home.t("App Library", "应用库", "アプリ一覧", "앱 보관함")
+                : tools ? home.t("Tools", "工具", "ツール", "도구")
                 : kind == LaunchTarget.STYLE ? home.t("Customize", "自定", "カスタマイズ", "사용자화")
                 : kind == LaunchTarget.WALL ? home.t("Wallpaper", "壁纸", "壁紙", "배경화면")
                 : kind == LaunchTarget.PREVIEW ? home.t("Preview", "预览", "プレビュー", "미리보기")
@@ -139,6 +141,10 @@ final class HomeSheet extends FrameLayout {
         scroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
         content = column();
         scroll.addView(content, -1, -2);
+        if (tools) {
+            sheet.addView(new ToolPanel(home),new LinearLayout.LayoutParams(-1,0,1));
+            return;
+        }
         sheet.addView(scroll, new LinearLayout.LayoutParams(-1, library ? 0 : -2, library ? 1 : 0));
         if (library) filter();
         else if (kind == LaunchTarget.WALL) wallpapers();

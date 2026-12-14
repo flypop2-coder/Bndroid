@@ -13,7 +13,10 @@ this page are separate from the [custom kernel matrix](APK_MATRIX.md).
 
 Use the Android SDK on Apple Silicon with an arm64-v8a Android 16 image,
 Platform 36, Build Tools 36.1.0, the Android Emulator, platform-tools, a
-JDK and Python 3.10 or newer. The tested emulator is 36.5.10 with the
+JDK, Python 3.10 or newer and the [pinned Rust toolchain](../../../rust-toolchain.toml).
+Cargo builds the [host tools](../../../tools/bndroid/README.md) and the
+`aarch64-linux-android` launcher library with Rust's bundled linker.
+The SDK device alone needs no NDK. The tested emulator is 36.5.10 with the
 Google Play ARM64 API 36.1 image, revision 3. The SDK defaults to
 `$HOME/Library/Android/sdk`. You can set `ANDROID_SDK_ROOT` or
 `ANDROID_HOME` and optionally `BNDROID_ANDROID_IMAGE` to the matching
@@ -203,6 +206,20 @@ launcher alone. The other slider sets media volume in the temporary
 device. Playback keys go to Android's active media session and may have
 no player to control. Network, Bluetooth and sound controls open Android
 settings. The very top system edge still opens Android's own shade.
+
+Tap **Timer** to choose a countdown, use a preset or pause and resume.
+Switch to **World Clock** to compare eight cities and select a local date
+and time, or **Convert** to pick a unit pair, swap the direction and copy
+a result. The conversion pad also accepts the physical keyboard.
+These tools keep state while Home is alive. A countdown does not schedule
+a system alarm and ends when the launcher process is destroyed.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-timer.png" alt="Timer durations and presets">
+  <img width="23%" src="../../assets/bndroid-sdk-timer-paused.png" alt="Paused countdown with Resume">
+  <img width="23%" src="../../assets/bndroid-sdk-world.png" alt="Shanghai and seven more cities">
+  <img width="23%" src="../../assets/bndroid-sdk-convert.png" alt="Seven kilometres in miles">
+</p>
 
 Hold empty space on the desktop or press the plus in Control Center to
 customize Home. Try Light, Dark, Clear or Tinted, adjust glass opacity,

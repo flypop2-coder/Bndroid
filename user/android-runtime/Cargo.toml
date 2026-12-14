@@ -1,7 +1,7 @@
 # Android ABI processes link to Bionic. Keep the bare-metal kernel graph
 # independent of std, JNI, the NDK linker and the extracted Framework codes.
 [workspace]
-members = ["binder", "controller", "service", "manager", "stage", "loader"]
+members = ["binder", "controller", "service", "manager", "stage", "loader", "handset"]
 resolver = "2"
 
 [workspace.package]
