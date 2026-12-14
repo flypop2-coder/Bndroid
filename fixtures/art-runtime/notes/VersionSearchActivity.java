@@ -103,13 +103,22 @@ public final class VersionSearchActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(22), dp(BuildConfig.SDK_DEVICE ? 33 : 17), dp(22), dp(BuildConfig.SDK_DEVICE ? 28 : 12));
         page.setBackgroundColor(0xfff5f1e8);
-        text(page, getString(R.string.back_draft), 45, 16, GREEN).setOnClickListener(v -> finish());
-        text(page, getString(R.string.search_title), 52, 30, INK).setTypeface(Typeface.DEFAULT_BOLD);
-        text(page, getString(R.string.search_help), 34, 14, MUTED);
+        boolean wide = getResources().getConfiguration().orientation ==
+                android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        page.addView(controls, new LinearLayout.LayoutParams(MATCH_PARENT, dp(74)));
+        if (wide) {
+            TextView back = text(controls, getString(R.string.back_draft), 48, 16, GREEN);
+            back.setLayoutParams(new LinearLayout.LayoutParams(dp(174), dp(48)));
+            back.setOnClickListener(v -> finish());
+        } else {
+            text(page, getString(R.string.back_draft), 45, 16, GREEN).setOnClickListener(v -> finish());
+            text(page, getString(R.string.search_title), 52, 30, INK).setTypeface(Typeface.DEFAULT_BOLD);
+            text(page, getString(R.string.search_help), 34, 14, MUTED);
+        }
+        page.addView(controls, new LinearLayout.LayoutParams(MATCH_PARENT, dp(wide ? 54 : 74)));
         query = new EditText(this);
+        query.setId(R.id.search_query);
         query.setSingleLine(true);
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         query.setHint(getString(R.string.search_hint));
@@ -124,7 +133,10 @@ public final class VersionSearchActivity extends Activity {
         page.setOnApplyWindowInsetsListener((view, insets) -> {
             int type = WindowInsets.Type.ime();
             int bottom = insets.getInsets(type).bottom;
-            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), padding + bottom);
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(),
+                    wide ? Math.max(padding, bottom) : padding + bottom);
+            if (wide && status != null) status.setVisibility(bottom > 0
+                    ? android.view.View.GONE : android.view.View.VISIBLE);
             boolean visible = insets.isVisible(type);
             if (visible != keyboardVisible) {
                 keyboardVisible = visible;

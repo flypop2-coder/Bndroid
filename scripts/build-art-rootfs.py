@@ -22,7 +22,7 @@ def public_libraries(inputs, bind_apk):
     # Framework's private implementation dependencies and the probe profiles.
     names = ["libc.so", "libdl.so", "libm.so", "liblog.so", "libz.so"]
     if bind_apk:
-        for name in ("libandroid.so", "libjnigraphics.so", "libnativewindow.so", "libEGL.so",
+        for name in ("libandroid.so", "libjnigraphics.so", "libstdc++.so", "libnativewindow.so", "libEGL.so",
                      "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"):
             if "system/lib64/" + name not in inputs:
                 raise ValueError("Missing verified Android NDK library " + name)

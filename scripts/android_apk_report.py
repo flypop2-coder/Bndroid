@@ -165,6 +165,9 @@ def inspect(folder, *, pending_summary=None):
     from android_document import valid as valid_document
     if "document" in package and not valid_document(package["document"]):
         raise ValueError("invalid document receipt")
+    if "reader_demo" in package:
+        from android_reader import verify_session
+        verify_session(package)
     from android_entry import valid_receipt
     if "entry_intent" in package and not valid_receipt(package["entry_intent"]):
         raise ValueError("invalid entry receipt")
@@ -619,6 +622,10 @@ def inspect(folder, *, pending_summary=None):
                                 raise ValueError("missing toast visibility or callbacks")
                             checks.append("toast")
                             required.add("toast.png")
+            if package.get("reader_demo"):
+                from android_reader import review as review_reader
+                required.update(review_reader(folder, text, package))
+                checks.extend(["pdf-render", "pdf-pages"])
             if package.get("album_tour"):
                 from android_album import review as review_album
                 required.update(review_album(folder, text, package))
@@ -810,6 +817,7 @@ def inspect(folder, *, pending_summary=None):
                 save_to=package.get("save_to"), edit_copy=package.get("edit_copy"),
                 gestures=package.get("gestures"), home_check=package.get("home_check"), picker=package.get("picker"),
                 entry_intent=package.get("entry_intent"), document=package.get("document"),
+                reader_demo=package.get("reader_demo"),
                 media_grants=package.get("media_grants"), album=package.get("album"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),

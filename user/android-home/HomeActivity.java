@@ -17,6 +17,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.DecelerateInterpolator;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.window.OnBackInvokedDispatcher;
@@ -221,7 +223,13 @@ public final class HomeActivity extends Activity {
         if (keep) desktop.pinned.add(0, item);
         org.json.JSONArray ids = new org.json.JSONArray();
         for (LaunchTarget app : desktop.pinned) ids.put(app.id());
-        prefs.edit().putString("favorites", ids.toString()).apply();
+        // Remember every package the user has already arranged. A new app
+        // can join this row without reviving previously removed shortcuts.
+        java.util.Set<String> known = new java.util.HashSet<>(
+                prefs.getStringSet("arranged", Collections.emptySet()));
+        for (LaunchTarget app : applications) if (app.installedByUser)
+            known.add(app.component.getPackageName());
+        prefs.edit().putString("favorites", ids.toString()).putStringSet("arranged", known).apply();
         dismiss(false);
         if (keep) desktop.current = 0;
         desktop.update();
@@ -345,7 +353,11 @@ public final class HomeActivity extends Activity {
         private View time, date, glass, dock, search, tools, pages, dots;
         private int current;
         private float startX, startY;
-        private boolean swiping;
+        private static final int IDLE = 0, HORIZONTAL = 1, VERTICAL = 2;
+        private int tracking;
+        private View adjacent;
+        private int neighbor = -1;
+        private final DecelerateInterpolator decelerate = new DecelerateInterpolator(1.7f);
 
         Desktop() {
             super(HomeActivity.this);
@@ -393,6 +405,7 @@ public final class HomeActivity extends Activity {
         }
 
         void update() {
+            clearMotion();
             removeAllViews();
             time = clock("HH:mm", 58, true);
             date = clock(android.text.format.DateFormat.getBestDateTimePattern(language.locale, "MMMMEEEEd"), 16, false);
@@ -442,6 +455,16 @@ public final class HomeActivity extends Activity {
                 LaunchTarget app = LaunchTarget.find(applications, packageName);
                 if (app != null && !fixed.contains(app)) pinned.add(app);
             }
+            // A running device can receive new installs after this APK
+            // was built. Keep the command-line order, then add at most
+            // one launchable shortcut per additional user package.
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            if (customized) seen.addAll(prefs.getStringSet("arranged", Collections.emptySet()));
+            for (LaunchTarget app : pinned) seen.add(app.component.getPackageName());
+            for (LaunchTarget app : fixed) if (app.component != null) seen.add(app.component.getPackageName());
+            for (LaunchTarget app : applications) {
+                if (app.installedByUser && seen.add(app.component.getPackageName())) pinned.add(app);
+            }
             if (!customized && pinned.isEmpty()) {
                 for (String group : new String[]{"com.google.android.calculator", "com.android.calculator",
                         "com.google.android.contacts", "com.google.android.apps.photos", "com.google.android.dialer",
@@ -454,7 +477,7 @@ public final class HomeActivity extends Activity {
             current = Math.min(current, Math.max(0, (pinned.size() - 1)/4));
             tools = row(grid, false);
             addView(tools);
-            pages = currentRow();
+            pages = rowAt(current);
             addView(pages);
             dots = indicators();
             addView(dots);
@@ -481,8 +504,9 @@ public final class HomeActivity extends Activity {
             return layout;
         }
 
-        private View currentRow() {
-            return row(pinned.subList(4*current, Math.min(4*current+4, pinned.size())), false);
+        private View rowAt(int position) {
+            int start = position * 4;
+            return row(pinned.subList(start, Math.min(start+4, pinned.size())), false);
         }
 
         private View indicators() {
@@ -504,50 +528,142 @@ public final class HomeActivity extends Activity {
 
         void invalidateDock() { if (glass != null) glass.invalidate(); }
         void first() { page(-current); }
-        void page(int add) {
-            int to = Math.max(0, Math.min(current + add, Math.max(0, (pinned.size()-1)/4)));
+
+        private int clamp(int position) {
+            return Math.max(0, Math.min(position, Math.max(0, (pinned.size()-1)/4)));
+        }
+
+        private void removeNeighbor() {
+            if (adjacent != null) {
+                adjacent.animate().cancel();
+                removeView(adjacent);
+                adjacent = null;
+            }
+            neighbor = -1;
+        }
+
+        private void clearMotion() {
+            tracking = IDLE;
+            removeNeighbor();
+            if (pages != null) {
+                pages.animate().cancel();
+                pages.setTranslationX(0);
+            }
+        }
+
+        private void prepareNeighbor(int to) {
+            if (to == neighbor) return;
+            removeNeighbor();
             if (to == current || pages == null) return;
-            current = to;
-            removeView(pages);
-            removeView(dots);
-            pages = currentRow();
-            dots = indicators();
-            addView(pages);
-            addView(dots);
-            pages.setTranslationX(Math.signum(add) * px(75));
-            pages.setAlpha(0);
-            pages.animate().alpha(1f).translationX(0).setDuration(200).start();
+            neighbor = to;
+            adjacent = rowAt(to);
+            adjacent.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            ((ViewGroup)adjacent).setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+            adjacent.setTranslationX(Math.signum(to-current)*getWidth());
+            addView(adjacent);
+        }
+
+        private void pull(float dx) {
+            pages.animate().cancel();
+            int to = clamp(current + (dx > 0 ? -1 : 1));
+            prepareNeighbor(to);
+            if (to == current) {
+                // Resist an outward pull on the first or last page.
+                pages.setTranslationX(Math.copySign(Math.min(px(29), Math.abs(dx)*.18f), dx));
+            } else {
+                float distance = Math.max(-getWidth(), Math.min(getWidth(), dx));
+                pages.setTranslationX(distance);
+                adjacent.setTranslationX(distance + (to-current)*getWidth());
+            }
+        }
+
+        void page(int add) {
+            if (pages == null) return;
+            int to = clamp(current + add);
+            if (to != current) {
+                prepareNeighbor(to);
+                View previous = pages;
+                pages = adjacent;
+                adjacent = previous;
+                neighbor = current;
+                current = to;
+                pages.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                ((ViewGroup)pages).setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+                adjacent.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                ((ViewGroup)adjacent).setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+                removeView(dots);
+                dots = indicators();
+                addView(dots);
+                sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED);
+            }
+            pages.animate().translationX(0).setDuration(240).setInterpolator(decelerate).start();
+            if (adjacent != null) {
+                View outgoing = adjacent;
+                outgoing.animate().translationX(Math.signum(neighbor-current)*getWidth()).setDuration(240)
+                        .setInterpolator(decelerate).withEndAction(() -> {
+                            if (adjacent == outgoing) removeNeighbor();
+                        }).start();
+            }
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setScrollable(pinned.size() > 4);
+            if (current != 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            if (current < clamp(current+1)) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        }
+
+        @Override public boolean performAccessibilityAction(int action, Bundle arguments) {
+            int add = action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1
+                    : action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD ? -1 : 0;
+            if (add != 0 && clamp(current + add) != current) {
+                page(add);
+                return true;
+            }
+            return super.performAccessibilityAction(action, arguments);
         }
 
         private void trackSwipe(MotionEvent e) {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                clearMotion();
                 startX = e.getX();
                 startY = e.getY();
-                swiping = false;
             }
-            if (e.getActionMasked() == MotionEvent.ACTION_MOVE && startY > getPaddingTop() + px(12)
-                    && startY < getHeight() - getPaddingBottom() - px(26)) {
-                float dx = Math.abs(e.getX()-startX), dy = Math.abs(e.getY()-startY);
-                if ((pinned.size() > 4 && dx > px(18) && dx > dy * 1.8f) ||
-                        (e.getY() < startY - px(24) && dy > dx*1.8f)) swiping = true;
+            if (e.getActionMasked() != MotionEvent.ACTION_MOVE || e.getPointerCount() != 1 ||
+                    startY <= getPaddingTop() + px(12) || startY >= getHeight() - getPaddingBottom() - px(26)) return;
+            float dx = Math.abs(e.getX()-startX), dy = Math.abs(e.getY()-startY);
+            if (tracking == IDLE) {
+                if (pinned.size() > 4 && dx > px(16) && dx > dy * 1.6f) tracking = HORIZONTAL;
+                else if (dy > px(22) && dy > dx*1.65f) tracking = VERTICAL;
             }
+            if (tracking == HORIZONTAL) pull(e.getX() - startX);
         }
+
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
             trackSwipe(e);
-            return swiping;
+            return tracking != IDLE;
         }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
-            // With no child under DOWN, ViewGroup stops calling intercept.
-            // Keep watching moves that start on the wallpaper as well.
+            // ViewGroup stops calling intercept when no child took DOWN.
             trackSwipe(e);
-            if (swiping) cancelLongPress();
+            boolean swiped = tracking != IDLE;
+            if (swiped) cancelLongPress();
             boolean handled = super.onTouchEvent(e);
-            if (e.getActionMasked() == MotionEvent.ACTION_UP && panel == null && swiping) {
+            if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                clearMotion();
+            } else if (e.getActionMasked() == MotionEvent.ACTION_UP && swiped) {
                 float dx = e.getX() - startX, dy = e.getY() - startY;
-                if (Math.abs(dx) > px(38) && Math.abs(dx) > Math.abs(dy) * 1.5f) page(dx > 0 ? -1 : 1);
-                else if (dy < -px(60) && Math.abs(dy) > Math.abs(dx)*1.5f) show(LaunchTarget.LIBRARY, false);
+                int gesture = tracking;
+                tracking = IDLE;
+                if (panel == null && gesture == HORIZONTAL) {
+                    boolean change = Math.abs(dx) > px(42) && Math.abs(dx) > Math.abs(dy) * 1.3f;
+                    page(change ? (dx > 0 ? -1 : 1) : 0);
+                } else if (panel == null && Math.abs(dy) > px(60) && Math.abs(dy) > Math.abs(dx)*1.5f) {
+                    show(LaunchTarget.LIBRARY, dy > 0);
+                }
             }
-            return handled || swiping;
+            return handled || swiped;
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -560,6 +676,7 @@ public final class HomeActivity extends Activity {
             fit(date, w, px(31));
             fit(tools, w - px(24), icon);
             fit(pages, w - px(24), icon);
+            if (adjacent != null) fit(adjacent, w - px(24), icon);
             fit(search, px(96), px(32));
             fit(dots, w, px(16));
             fit(glass, w - px(22), rail);
@@ -586,6 +703,7 @@ public final class HomeActivity extends Activity {
             center(search, dock.getTop() - px(50));
             center(dots, search.getTop() - px(19));
             center(pages, dots.getTop() - px(5) - pages.getMeasuredHeight());
+            if (adjacent != null) center(adjacent, pages.getTop());
         }
     }
 }

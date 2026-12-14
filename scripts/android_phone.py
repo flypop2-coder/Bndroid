@@ -6,6 +6,7 @@ import subprocess
 import android_album
 import android_bill
 import android_documents
+import android_reader
 from android_avd import clean_environment
 from android_device_apps import ROOT, prepare
 
@@ -20,6 +21,7 @@ def samples():
         (CALC_APK, calculator["package"], calculator["install_sha256"], CALC_CERT),
         (android_documents.APK, "com.maxistar.textpad", android_documents.DIGEST, android_documents.SIGNER),
         (android_album.APK, "org.fossify.gallery", android_album.DIGEST, android_album.SIGNER),
+        (android_reader.APK, android_reader.PACKAGE, android_reader.DIGEST, android_reader.SIGNER),
     )
 
 
@@ -34,6 +36,19 @@ def verify(apps, chosen):
     if (bill.name != android_bill.PACKAGE or str(bill.version) != "2"
             or len(bill.paths) != 4 or bill.signers != [android_bill.CERT]):
         raise ValueError("分账演示的安装文件不匹配。")
+
+
+def sample_document(apps, root):
+    from android_document import load
+    for app in apps:
+        if app.name == android_reader.PACKAGE:
+            data, facts = load(android_reader.SAMPLE)
+            android_reader.verify(app.name, app.install_sha256, app.signers, facts)
+            path = root / "field-notes.pdf"
+            path.write_bytes(data)
+            print("示例 PDF 位于下载目录的 Bndroid 文件夹。", flush=True)
+            return [(path, "/sdcard/Download/Bndroid/" + path.name, facts)]
+    return []
 
 
 def prepare_phone(root: Path, sdk, locale):

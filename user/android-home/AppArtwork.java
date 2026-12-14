@@ -22,6 +22,10 @@ final class AppArtwork {
     static Bitmap forApp(String name) {
         AppArtwork art;
         switch (name) {
+            case "com.artifex.mupdf.mini.app":
+                art = new AppArtwork();
+                art.book();
+                break;
             case "com.maxistar.textpad":
                 art = new AppArtwork();
                 art.paper();
@@ -87,6 +91,32 @@ final class AppArtwork {
         shape.close();
         color(argb);
         c.drawPath(shape, p);
+    }
+
+    private void book() {
+        background(0xffff8969, 0xffe52244);
+        c.save();
+        c.rotate(-6, 64, 64);
+        color(0x490f1a51);
+        round(29, 23, 78, 94, 10);
+        shade(18, 110, 0xff783548, 0xffae2042);
+        round(24, 16, 80, 96, 11);
+        shade(84, 110, 0xfffffbec, 0xffffc4ac);
+        round(29, 81, 72, 25, 7);
+        color(0xffdf927f);
+        round(37, 99, 59, 2, 1);
+        shade(14, 94, 0xffffffff, 0xffffedd9);
+        round(25, 14, 79, 80, 9);
+        color(0x2ed6795f);
+        round(37, 14, 3, 80, 1);
+        polygon(0xfff24743, 71, 14, 90, 14, 90, 51, 81, 44, 71, 51);
+        polygon(0xffff8f66, 71, 14, 75, 14, 75, 48, 71, 51);
+        color(0xffcc3640);
+        p.setTypeface(android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD));
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(23);
+        c.drawText("PDF", 71, 79, p);
+        c.restore();
     }
 
     private void paper() {

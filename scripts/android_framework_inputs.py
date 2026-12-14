@@ -44,6 +44,7 @@ ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacryp
 # libraries. libjnigraphics is not a dependency of app_process itself.
 APK_JNI_ENTRYPOINTS = (
     "/system/lib64/libjnigraphics.so",
+    "/system/lib64/libstdc++.so",
     "/apex/com.android.os.statsd/lib64/libstats_jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
 )

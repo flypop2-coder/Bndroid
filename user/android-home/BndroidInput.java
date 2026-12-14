@@ -121,8 +121,18 @@ public final class BndroidInput extends InputMethodService implements TouchKeybo
         }
 
         private int height() { return TouchKeys.HEIGHT + (canCompose() ? composition.stripHeight()+8 : 0); }
+        // Keep enough vertical space for the app and for the candidate
+        // strip. Bottom-anchor the rows so switching modes never moves a key.
+        private boolean wide() {
+            return getResources().getConfiguration().orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        }
+        private float scaleXFor(int w) { return wide() ? w / 840f : w / 720f; }
+        private float scaleYFor(int w) { return wide() ? w * .60f / 1600f : w / 720f; }
+        private float margin(int w) { return (w - 720 * scaleXFor(w)) * .5f; }
         private int measured(int width) {
-            return Math.round(height()*width / 720f) + Math.max(Math.round(width / 15f), navPixels);
+            int navigation = Math.round(24 * getResources().getDisplayMetrics().density);
+            return Math.round(height()*scaleYFor(width)) + Math.max(navigation, navPixels);
         }
 
         void update() {
@@ -137,10 +147,13 @@ public final class BndroidInput extends InputMethodService implements TouchKeybo
 
         @Override protected void onDraw(Canvas canvas) {
             if (editor == null || keys == null) return;
-            float scale = getWidth()/720f;
+            float horizontal = scaleXFor(getWidth()), vertical = scaleYFor(getWidth());
             canvas.save();
-            canvas.scale(scale, scale);
+            canvas.translate(margin(getWidth()), 0);
+            canvas.scale(horizontal, vertical);
             canvas.translate(0, height()-1600);
+            keys.aspect(vertical / horizontal);
+            composition.aspect(vertical / horizontal);
             keys.draw(canvas, editor, composition, canCompose());
             composition.draw(canvas, 0, keys, canCompose());
             canvas.restore();
@@ -155,8 +168,8 @@ public final class BndroidInput extends InputMethodService implements TouchKeybo
             if (index < 0) return true;
             if (action == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == index)
                 action = MotionEvent.ACTION_UP;
-            int x = Math.round(e.getX(index)*720/getWidth());
-            int y = Math.round(e.getY(index)*720/getWidth()) + 1600 - height();
+            int x = Math.round((e.getX(index) - margin(getWidth())) / scaleXFor(getWidth()));
+            int y = Math.round(e.getY(index) / scaleYFor(getWidth())) + 1600 - height();
             if (action == MotionEvent.ACTION_CANCEL) {
                 x = y = -1;
                 action = MotionEvent.ACTION_UP;

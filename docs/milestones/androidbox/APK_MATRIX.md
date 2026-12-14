@@ -7,25 +7,26 @@ does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-The December 14 regression `suite.fdvh4cid` completed all eight
+The December 14 regression `suite.l3qz3aa6` completed all eight
 workflows in one invocation, with 86 screenshots. Each row below ran
 on the custom kernel, with separate temporary storage. The optional
 Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 
 | Application | Run | Checked |
 | --- | --- | --- |
-| SDK Paint | `check.4YJ11i` | Canvas, touch and stroke |
-| Notes | `check.0HnMml` | Reading and writing revisions, multilingual input and search |
-| Counter | `check.woEhGE` | Native library, nested screens and returning results |
-| SDK Clock | `check.9AU4CA` | Tab navigation and stopwatch |
-| OpenCalc | `check.51rha2` | Four steps and the visible result 42 |
-| Shared bill | `check.eLZjKa` | Feature splits, arithmetic, saving and restoring |
-| Contact card | `check.EgkM5I` | Fourteen steps with a temporary contact |
-| SDK Contacts | `check.SqlsxT` | Contacts and Organize tabs |
+| SDK Paint | `check.4PjUWB` | Canvas, touch and stroke |
+| Notes | `check.rZKoDN` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.OGtdkt` | Native library, nested screens and returning results |
+| SDK Clock | `check.Xo1uxp` | Tab navigation and stopwatch |
+| OpenCalc | `check.Stztix` | Four steps and the visible result 42 |
+| Shared bill | `check.XUErk8` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.gv3f9M` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.6O8t1S` | Contacts and Organize tabs |
 
 A second set of runs checked [Gallery](#photo-album), image delivery to
-Notes (`check.rBjcAf`), ten switches between two tasks (`check.hrVb3n`),
-notification actions (`check.PyBvcF`) and TextPad writeback (`check.Xt8viU`).
+Notes (`check.rBjcAf`), ten switches between two tasks (`check.AOekgE`),
+notification actions (`check.daag14`), the picker (`check.z1VhMc`), Korean
+gestures (`check.uSkr6T`) and TextPad writeback (`check.Xt8viU`).
 These activities are independent of the eight-workflow suite.
 
 ## Reproduce the eight workflows
@@ -186,6 +187,23 @@ directory received a four-byte file. The 109-byte source was unchanged.
 These results cover one app, one temporary volume and explicit input
 files. The Android document permissions in this session expire on exit.
 The notification run covers a local broadcast action and text only.
+
+## Native PDF reader
+
+[MuPDF mini 1.28.5a](https://f-droid.org/packages/com.artifex.mupdf.mini.app/)
+(version code 270, minimum API 21, target 36) ran on the Bndroid kernel
+in `check.udpw26`. The APK was 17,108,088 bytes and its extracted
+arm64 library was 10,840,440 bytes. The original DocumentActivity read
+a 16,496-byte PDF through the read-only provider. Its class loader loaded
+`libmupdf_java.so`. Two tablet taps showed the second page and then the
+first again. The first and last captures matched. This run recorded
+304,784 Linux ABI calls with zero unsupported calls and zero bad addresses.
+[Reproduction and limitations](APK_PREVIEW.md#native-pdf-reader).
+
+A separate [expanded APKS run](APK_BINDING.md#configuration-apks),
+`check.B1p6ye`, installed 58,791,713 bytes across four signed files.
+The 370,841,600-byte archive triggered a 640 MiB capacity and 2 GiB
+RAM. It restored the bill and three-person split after eleven steps.
 
 ## Photo album
 

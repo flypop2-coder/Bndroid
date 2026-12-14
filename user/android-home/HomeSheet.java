@@ -27,7 +27,6 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /** Search and personalization are real views, accessible by keyboard and TalkBack. */
 final class HomeSheet extends FrameLayout {
@@ -36,6 +35,7 @@ final class HomeSheet extends FrameLayout {
     private final LinearLayout sheet, content;
     private final ScrollView scroll;
     private EditText query;
+    private TextView clear;
     private LaunchTarget first;
 
     HomeSheet(HomeActivity owner, int kind) {
@@ -75,7 +75,10 @@ final class HomeSheet extends FrameLayout {
             query.setTextColor(Color.WHITE);
             query.setHintTextColor(0xffbdc9e2);
             query.setBackground(home.surface(0x24e0ebff, 16));
-            query.setPadding(px(14), 0, px(14), 0);
+            query.setPadding(px(14), 0, px(43), 0);
+            query.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(255)});
+            query.setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
+            query.setImportantForContentCapture(IMPORTANT_FOR_CONTENT_CAPTURE_NO);
             query.setCompoundDrawablesWithIntrinsicBounds(new Lens(px(18)), null, null, null);
             query.setCompoundDrawablePadding(px(10));
             query.setSingleLine();
@@ -96,7 +99,18 @@ final class HomeSheet extends FrameLayout {
             });
             LinearLayout.LayoutParams input = new LinearLayout.LayoutParams(-1, px(45));
             input.setMargins(px(2), px(12), px(2), px(14));
-            sheet.addView(query, input);
+            FrameLayout field = new FrameLayout(home);
+            field.addView(query, -1, -1);
+            clear = home.text("×", 21);
+            clear.setVisibility(GONE);
+            clear.setContentDescription(home.t("Clear search", "清除搜索", "検索をクリア", "검색어 지우기"));
+            clear.setOnClickListener(v -> {
+                query.getText().clear();
+                query.requestFocus();
+                home.getSystemService(InputMethodManager.class).showSoftInput(query, InputMethodManager.SHOW_IMPLICIT);
+            });
+            field.addView(clear, new LayoutParams(px(44), -1, Gravity.END));
+            sheet.addView(field, input);
         }
         scroll = new ScrollView(home);
         scroll.setVerticalScrollBarEnabled(false);
@@ -134,12 +148,20 @@ final class HomeSheet extends FrameLayout {
 
     void filter() {
         if (query == null || content == null) return;
-        String match = query.getText().toString().toLowerCase(Locale.ROOT).trim();
+        if (clear != null) clear.setVisibility(query.length() == 0 ? GONE : VISIBLE);
         List<LaunchTarget> results = new ArrayList<>();
+        String match = AppSearch.key(query.getText().toString());
+        List<LaunchTarget> partial = new ArrayList<>(), other = new ArrayList<>();
         for (LaunchTarget item : home.applications) {
-            if (item.label.toLowerCase(Locale.ROOT).contains(match) ||
-                    item.component.getPackageName().toLowerCase(Locale.ROOT).contains(match)) results.add(item);
+            int score = item.search.score(match);
+            if (score == 0) results.add(item);
+            else if (score == 1) partial.add(item);
+            else if (score == 2) other.add(item);
         }
+        // Retain locale collation within each group. An exact label is
+        // always ahead of package, transliteration and substring matches.
+        results.addAll(partial);
+        results.addAll(other);
         content.removeAllViews();
         first = results.isEmpty() ? null : results.get(0);
         if (results.isEmpty()) {

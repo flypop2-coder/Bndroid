@@ -583,6 +583,43 @@ optional UTF-8 BOM. It opens the text as a draft. Save creates a
 notebook revision without overwriting the original file. A temporary
 `--capture` verifies the saved text after Clear and Restore.
 
+## Native PDF reader
+
+Place the [MuPDF mini 1.28.5a build from F-Droid](https://f-droid.org/packages/com.artifex.mupdf.mini.app/)
+at `.bndroid/demos/com.artifex.mupdf.mini.app_270.apk`. The launcher
+checks both the signed APK and the fixed [sample PDF](../../../output/pdf/field-notes.pdf).
+It makes no APK download. Choose **32** in the menu or run
+
+~~~sh
+./Bndroid.command --demo reader --locale zh-CN
+./Bndroid.command --demo reader --capture
+./Bndroid.command --apk .bndroid/demos/com.artifex.mupdf.mini.app_270.apk --open-file /path/to/document.pdf
+~~~
+
+Tap right for the next page and left for the previous page.
+For the fixed demo only, `--capture` sends two taps. The report verifies
+a read-only document open, the native library load, both pointer
+sequences, new application frames, the page illustrations and the
+presence of title and body text. A single static first frame fails.
+This check covers a local two-page PDF. Passwords, form edits, printing,
+large books and multi-touch zoom have no coverage here.
+
+The APK profile includes the Android SDK image's `libstdc++.so` in
+its checked public library set. Older caches are extended from that same
+image. The application, signer and original native library stay unchanged.
+The [SDK device](ANDROID_SDK.md#one-click-demo) can also run this example.
+
+| Input | SHA-256 |
+| --- | --- |
+| APK, version code 270 | `1a8a97cc9c8e8647b60d8c0f22eb3693d2d494a8982cc881e6fbef5b45830d6a` |
+| APK signing certificate | `a886f9238d09334766adb32d161fe7ad42ae5786a34b8de6a48ea28ffa973b6e` |
+| Two-page document | `e687ceae30324b279a36224936f07c8e238d130c8daa6801bab82435e21e548d` |
+
+<p>
+  <img width="28%" src="../../assets/bndroid-reader-lake.png" alt="First PDF page in MuPDF mini">
+  <img width="28%" src="../../assets/bndroid-reader-cove.png" alt="Second PDF page after tapping the right edge">
+</p>
+
 ## Temporary photo album
 
 For option **29** download the arm64-v8a APK for

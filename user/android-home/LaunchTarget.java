@@ -41,10 +41,14 @@ final class LaunchTarget {
     final ComponentName component;
     final String label;
     final int kind;
+    final AppSearch search;
+    final boolean installedByUser;
     private Bitmap icon;
 
     LaunchTarget(int kind, String label) {
         this.component = null;
+        this.search = null;
+        this.installedByUser = false;
         this.kind = kind;
         this.label = label;
     }
@@ -69,6 +73,8 @@ final class LaunchTarget {
 
     private LaunchTarget(Context context, LauncherActivityInfo info, PreviewLanguage language) {
         component = info.getComponentName();
+        installedByUser = (info.getApplicationInfo().flags
+                & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0;
         String name = component.getPackageName();
         if (is(CLOCK)) kind = 1;
         else if (is(CALENDAR)) kind = 0;
@@ -88,6 +94,7 @@ final class LaunchTarget {
         if (is(FILES)) title = language.text("Files", "文件", "ファイル", "파일");
         if (name.equals("org.fossify.gallery")) title = language.text("Gallery", "图库", "ギャラリー", "갤러리");
         label = TextUtils.isEmpty(title) ? name : title;
+        search = new AppSearch(label, name);
         if (kind == SYSTEM && atlasSlot() < 0 && !is(NOTES)) {
             icon = AppArtwork.forApp(name);
             if (icon == null) icon = load(info);

@@ -17,7 +17,7 @@ as you change languages, switch tasks or adjust brightness.
 The [SDK desktop](../../../user/android-home/LaunchTarget.java) renders
 Android launcher activities, including adaptive icon layers. The
 [launcher drawings](../../../user/android-home/AppArtwork.java) include
-a paper and pencil, a pocket calculator, stacked photos, a folder,
+a paper and pencil, a red book with a ribbon, a pocket calculator, stacked photos, a folder,
 an address book and a camera. Each is rendered into the icon mask
 without altering the original app. The local
 [Notes](../../../fixtures/art-runtime/notes/res/drawable/notebook.xml),

@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -16,7 +15,7 @@ from android_properties import SUPPORTED_LOCALES
 from android_phone import CALC_APK, CALC_CERT, CALC_FLOW
 from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
-from android_package_set import EXTENSIONS
+from android_paths import apk_selection, dropped_path, local_path
 from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
 from art_runtime_evidence import completion_status
 
@@ -117,43 +116,6 @@ def preflight(env, sdk_demo, counter, *, relay=False):
         raise ValueError("缺少以下工具或文件\n  " + "\n  ".join(missing) +
                          "\n安装说明  " + str(ROOT / "docs/milestones/androidbox/APK_BINDING.md"))
     print("已找到所需工具和 SDK 文件。")
-
-
-def dropped_path(raw):
-    # Finder drops shell-quoted paths. Never evaluate the line as shell code.
-    if isinstance(raw, str):
-        raw = raw.strip()
-    path = Path(raw).expanduser()
-    if (not raw or not path.exists()) and isinstance(raw, str):
-        parts = shlex.split(str(raw))
-        if len(parts) != 1:
-            raise ValueError("请一次只拖入一个文件或目录。")
-        path = Path(parts[0]).expanduser()
-    return path
-
-
-def local_path(raw):
-    path = dropped_path(raw)
-    if path.is_dir() and (path / "base.apk").is_file():
-        return path.resolve()
-    if path.suffix.lower() == ".aab":
-        raise ValueError("请先导出适用于 arm64-v8a 的已签名安装包。不能直接运行 AAB。")
-    if path.is_symlink() or not path.is_file() or not os.access(path, os.R_OK) or path.suffix.lower() not in (".apk", *EXTENSIONS):
-        raise ValueError("请选择可读取的单文件 APK、含 base.apk 的目录、APKS 或单版本 XAPK、APKM。")
-    return path.resolve()
-
-
-def apk_selection(raw):
-    """Accept one literal path (including spaces) or Finder's quoted path list."""
-    raw = raw.strip()
-    if not raw:
-        return []
-    if Path(raw).expanduser().exists():
-        return [local_path(raw)]
-    parts = shlex.split(raw)
-    if not parts or not all(parts):
-        raise ValueError("请拖入至少一个可读取的 APK。")
-    return [local_path(Path(part)) for part in parts]
 
 
 def command(name, capture, apk=None, component=None):
@@ -319,6 +281,11 @@ def run(name, env, capture=False, apk=None, component=None):
             if "notification-action" not in row["checks"]:
                 raise ValueError("未核对通知点按和清除。")
             print(f"已核实通知更新、点按和横滑清除。查看下拉通知  {(folder / 'updated.png').as_uri()}")
+    if capture and env.get("BNDROID_APK_READER_DEMO"):
+        row = inspect(folder)
+        if not row or "pdf-pages" not in row["checks"]:
+            raise ValueError("未核实 MuPDF 打开示例文档、翻页和返回。")
+        print(f"已核对 MuPDF 原生渲染、翻页和返回。查看第二页  {(folder / 'cove.png').as_uri()}")
     if "BNDROID_APK_ALBUM" in env:
         row = inspect(folder)
         if not row or "album-ready" not in row["checks"]:
@@ -395,7 +362,7 @@ def run(name, env, capture=False, apk=None, component=None):
                 result = folder / f"step_{len(plan['steps']):02d}.png"
                 print(f"逐步操作和文字核对已通过，查看最终画面  {result.as_uri()}")
             elif not any(env.get(k) for k in ("BNDROID_APK_SHARE_OUT", "BNDROID_APK_HOME_CHECK", "BNDROID_APK_TEXTPAD",
-                                                "BNDROID_APK_ALBUM_DEMO")):
+                                                "BNDROID_APK_ALBUM_DEMO", "BNDROID_APK_READER_DEMO")):
                 print("已确认首屏和退出流程，请以截图内容判断是否能使用应用功能。")
     print(f"临时磁盘已释放，运行记录保留在 {folder}")
     return folder
@@ -498,6 +465,16 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             verify_seed([facts])
         picker_files = [edit_copy]
         documents = True
+    reader = name == "reader"
+    if reader:
+        from android_reader import inputs
+        if (any(v is not None for v in (apk, component, open_file, photos, flow, profile, tcp, view, search,
+                mime_type, share_text, share_out, save_to, vcard, pair_with, picker_files, send_to_notes))
+                or any((notifications, check_home, documents, temporary_media, temporary_contacts, pair_notes))):
+            raise ValueError("阅读演示使用内置的 PDF。自选文档请用 --apk 和 --open-file。")
+        apk, open_file = inputs()
+        name = "apk"
+        print("点右侧翻到第二页，点左侧返回。点页面中央显示阅读工具。", flush=True)
     album_demo = name == "album"
     if album_demo:
         from android_album import APK, SAMPLES
@@ -697,6 +674,10 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
+        if reader:
+            from android_reader import verify
+            verify(info["package"], info["install_sha256"], info["signers"], facts)
+            env["BNDROID_APK_READER_DEMO"] = "1"
         if photos is not None:
             from android_album import request, verify
             if album_demo:
@@ -848,7 +829,10 @@ Bndroid  ·  Android 应用快速上手
   ./Bndroid.command --android --apk 主应用.apk --install 第二个.apk --locale zh-CN
   仅此模式使用完整的临时 Android 16 模拟器，单独记录。默认关闭无线连接，--online 才开启网络。
   该模式关闭窗口即可结束，--photo 和 --picker-file 会把文件复制到临时 Android 共享存储。
+  启动后，可把可信 APK 拖入本终端按回车追加安装。输入 apps 列出应用，open 1 打开第一个，open 0 返回随手记。
+  输入 home 回到桌面，wide 横屏，tall 竖屏。桌面中央上下滑动可打开应用库或搜索，顶部下拉是状态栏。
   下方自研内核的访问范围、退出按键和单文件只读授权不适用于本模式。
+  选 32，用 MuPDF mini 阅读两页示例 PDF。请先将 F-Droid 的 com.artifex.mupdf.mini.app_270.apk 放到 .bndroid/demos/。
   选 29，使用原版 Fossify Gallery 1.14.3 查看示例相册。请先将 gallery-52-foss-arm64-v8a-release.apk 放到 .bndroid/demos/。
   也可用 --apk 图库.apk --photo 照片1.jpg --photo 照片2.png，仅读取明确选择的图片，保留图片元数据。
   选 28，使用原版 TextPad 1.31.4 编辑并按 Ctrl+S 保存。请先将 TextPad-v1.31.4.apk 放到 .bndroid/demos/。
@@ -1027,6 +1011,10 @@ def menu():
                         "en-US": "Try the phone · Android SDK, keyboard and demo apps",
                         "ja-JP": "スマホ体験 · Android SDK、キーボードとデモアプリ",
                         "ko-KR": "휴대전화 체험 · Android SDK, 키보드와 데모 앱"}[language])
+        print(" 32  " + {"zh-CN": "PDF 阅读        用 MuPDF mini 打开两页图文",
+                        "en-US": "Read a PDF · Two illustrated pages in MuPDF mini",
+                        "ja-JP": "PDF 閲覧 · MuPDF mini で 2 ページの冊子を読む",
+                        "ko-KR": "PDF 읽기 · MuPDF mini로 삽화가 있는 두 페이지 보기"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
         if choice in ("30", "31"):
@@ -1046,9 +1034,10 @@ def menu():
             except KeyboardInterrupt:
                 print("\n已中断本次 SDK 会话。", file=sys.stderr)
             continue
-        if choice in ("25", "26", "27", "28", "29"):
+        if choice in ("25", "26", "27", "28", "29", "32"):
             try:
-                launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad", "29": "album"}[choice],
+                launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad",
+                        "29": "album", "32": "reader"}[choice],
                        interactive=True, locale=locale)
             except ERRORS as error:
                 print(error, file=sys.stderr)
@@ -1101,7 +1090,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit", "reader"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -1110,6 +1099,7 @@ def main():
     group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至八份现有记录，不启动虚拟机")
     parser.add_argument("--android", action="store_true", help="使用单独的本机 Android 16 SDK 模拟器和临时磁盘")
     parser.add_argument("--install", action="append", type=Path, metavar="APK", help="在 --android 临时系统中另装应用，可重复")
+    parser.add_argument("--landscape", action="store_true", help="在 --android 上让支持旋转的应用优先使用横屏")
     parser.add_argument("--bndroid-keyboard", action="store_true", help="在 --android 临时设备启用 Bndroid 四语输入法")
     parser.add_argument("--online", action="store_true", help="允许 --android 临时系统联网")
     parser.add_argument("--with-opencalc", action="store_true", help="统一验收时加入原版 OpenCalc 3.2.1")
@@ -1150,7 +1140,7 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
-    if args.android or args.demo in ("android", "phone") or args.install or args.online or args.bndroid_keyboard:
+    if args.android or args.demo in ("android", "phone") or args.install or args.online or args.bndroid_keyboard or args.landscape:
         from android_device import validate_options, run
         try:
             validate_options(args)
@@ -1161,7 +1151,7 @@ def main():
                 settle=args.settle, online=args.online, flow=args.flow, photos=args.photo, files=args.picker_file,
                 keyboard=args.bndroid_keyboard, tour=args.check_home, phone=args.demo == "phone",
                 open_file=args.open_file, view=args.view, search=args.search, share_text=args.share_text,
-                mime=args.mime_type, share_out=args.share_out)
+                mime=args.mime_type, share_out=args.share_out, wide=args.landscape, reader=args.demo == "reader")
         except ERRORS as error:
             print(error, file=sys.stderr)
             return 1

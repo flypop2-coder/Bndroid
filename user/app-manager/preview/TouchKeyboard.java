@@ -36,6 +36,16 @@ final class TouchKeyboard {
     void close() { keys.close(); }
 
     private final PreviewLanguage language;
+    private float aspect = 1;
+    void aspect(float ratio) {
+        aspect = ratio;
+        paint.setTextScaleX(ratio);
+    }
+
+    String morePinyin() {
+        return language.text("Keep typing, or press Enter for letters", "继续输入拼音，按回车保留字母",
+                "入力を続けるか改行で英字を確定", "계속 입력하거나 엔터로 영문 입력");
+    }
 
     TouchKeyboard(PreviewLanguage language) {
         this.language = language;
@@ -153,7 +163,10 @@ final class TouchKeyboard {
             paint.setColor(disabled ? 0xff8ca6a0 : active ? 0xffffffff : INK);
             if (code == TouchKeys.BACKSPACE || code == TouchKeys.HIDE
                     || (code == TouchKeys.SHIFT && !keys.symbols())) {
+                canvas.save();
+                canvas.scale(aspect, 1f, x, y);
                 symbol(canvas, x, y, code);
+                canvas.restore();
                 continue;
             }
             String label;
@@ -166,7 +179,7 @@ final class TouchKeyboard {
                 case ',': case '.': label = composition.punctuation((char)code); break;
                 default: label = composition.characterLabel((char)code);
             }
-            paint.setTextSize(code <= 32 ? 29 : 39);
+            paint.setTextSize(aspect < .6f ? (code <= 32 ? 38 : 48) : (code <= 32 ? 29 : 39));
             float width = paint.measureText(label);
             if (width > k.width - 16) paint.setTextSize(paint.getTextSize() * (k.width - 16) / width);
             canvas.drawText(label, x, y - (paint.ascent() + paint.descent()) / 2, paint);

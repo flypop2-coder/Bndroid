@@ -327,6 +327,8 @@ final class CompositionBar {
         canvas.drawText(text, x, top + baseline, paint);
     }
 
+    void aspect(float ratio) { paint.setTextScaleX(ratio); }
+
     int stripHeight() { return pending() ? HEIGHT : MODE_HEIGHT; }
 
     void draw(Canvas canvas, int caret, TouchKeyboard keys, boolean canCompose) {
@@ -366,7 +368,7 @@ final class CompositionBar {
             label(canvas, "‹", 562, 51, 46, page > 0 ? INK : 0xff68837f, 41);
             label(canvas, "›", 638, 51, 46, page + 1 < pages ? INK : 0xff68837f, 41);
         } else {
-            label(canvas, "继续输入拼音，按回车保留字母", 51, 130, 28, INK, 594);
+            label(canvas, keys.morePinyin(), 51, 130, 28, INK, 594);
         }
         for (int i = 0; i < Pinyin.PAGE; ++i) {
             Pinyin.Choice item = input.choice(i);

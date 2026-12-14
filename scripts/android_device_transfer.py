@@ -92,8 +92,20 @@ def install_request(device, request):
                             PROVIDER + "/" + name, data=content, binary=True, timeout=40)
         if reply.strip():
             raise ValueError("临时设备无法接收文件。")
-        if receipt_from(device, name) != sha256(content).hexdigest():
-            raise ValueError("临时设备输入完整性检查失败。")
+        expected = sha256(content).hexdigest()
+        # Read back the private file before dispatch. A provider process may
+        # restart between a configuration change and the first receipt.
+        for attempt in range(3):
+            try:
+                actual = receipt_from(device, name)
+            except (ValueError, subprocess.CalledProcessError):
+                if attempt == 2:
+                    raise
+                time.sleep(.3)
+                continue
+            if actual != expected:
+                raise ValueError("临时设备输入完整性检查失败。")
+            break
 
 
 def dispatch(device, request, target, capture, settle, folder, report):
@@ -156,36 +168,3 @@ def receive(device, target, status):
     except (OSError, ValueError, subprocess.SubprocessError):
         print("文件已保存在 Mac，临时设备未能显示确认。请以终端中的路径为准。", flush=True)
     return path
-
-
-def wait_for_close(device, target=None):
-    """Keep an interactive device alive even after the one permitted export."""
-    if target is not None:
-        failures = 0
-        while device.process.poll() is None:
-            try:
-                device.process.wait(timeout=1.0)
-                break
-            except subprocess.TimeoutExpired:
-                pass
-            try:
-                status = receipt_from(device, "poll")
-                if status != "empty":
-                    receive(device, target, status)
-                    break
-                failures = 0
-            except (OSError, ValueError, subprocess.SubprocessError):
-                # A failed transfer must not close the user's entire session.
-                # The same private, digest-checked offer can be read again.
-                if device.process.poll() is not None:
-                    break
-                failures += 1
-                if failures == 3:
-                    print("导出暂时不可用。请检查可用空间和目录权限，本次临时设备将继续运行。", flush=True)
-                if failures >= 3:
-                    try:
-                        device.process.wait(timeout=4.0)
-                    except subprocess.TimeoutExpired:
-                        pass
-    if device.process.wait():
-        raise ValueError("Android 模拟器异常退出。")

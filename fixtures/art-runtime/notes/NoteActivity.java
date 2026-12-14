@@ -44,11 +44,14 @@ public final class NoteActivity extends Activity {
 
     @android.annotation.TargetApi(30)
     private void followKeyboard() {
-        View page = (View)body.getParent();
+        View page = findViewById(R.id.editor_page);
+        View side = findViewById(R.id.side_actions);
         final int padding = page.getPaddingBottom();
         page.setOnApplyWindowInsetsListener((view, insets) -> {
             int ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), padding + ime);
+            if (side != null) side.setVisibility(ime == 0 ? View.VISIBLE : View.GONE);
+            int bottom = BuildConfig.SDK_DEVICE ? Math.max(padding, ime) : padding + ime;
+            view.setPadding(view.getPaddingLeft(), view.getPaddingTop(), view.getPaddingRight(), bottom);
             if (BuildConfig.CAPTURE) Log.i(TAG, "NOTE_IME bottom=" + ime);
             return insets;
         });
@@ -168,6 +171,18 @@ public final class NoteActivity extends Activity {
             state.setText(R.string.cleared);
             if (BuildConfig.CAPTURE && body.length() == 0) Log.i(TAG, "NOTE_CLEARED");
         });
+        if (BuildConfig.SDK_DEVICE && saved != null) {
+            selected = saved.getLong("revision");
+            total = saved.getInt("total");
+            number = saved.getInt("number");
+            pendingNotice = saved.getInt("notice");
+            Picture picture = (Picture)getLastNonConfigurationInstance();
+            if (picture != null) {
+                previousPicture = picture.source;
+                attachment.setImageBitmap(picture.bitmap);
+                attachment.setVisibility(View.VISIBLE);
+            }
+        }
         buttons();
         body.requestFocus();
         if (BuildConfig.CAPTURE) clips = new ClipCheck(body);
@@ -195,8 +210,43 @@ public final class NoteActivity extends Activity {
         }
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putLong("revision", selected);
+        state.putInt("total", total);
+        state.putInt("number", number);
+        state.putInt("notice", pendingNotice);
+    }
+
+    // The transient preview stays in-process across rotation. Never put
+    // image bytes in the Binder transaction or persist a borrowed URI.
+    private static final class Picture {
+        final android.graphics.Bitmap bitmap;
+        final android.net.Uri source;
+        Picture(android.graphics.Bitmap bitmap, android.net.Uri source) {
+            this.bitmap = bitmap;
+            this.source = source;
+        }
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        if (attachment.getVisibility() == View.VISIBLE &&
+                attachment.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+            return new Picture(((android.graphics.drawable.BitmapDrawable)attachment.getDrawable()).getBitmap(),
+                    previousPicture);
+        }
+        return null;
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (BuildConfig.SDK_DEVICE && !busy && Intent.ACTION_VIEW.equals(intent.getAction())
+                && "text/plain".equals(intent.getType()) && "content".equals(intent.getScheme())
+                && intent.getData() != null) {
+            setIntent(intent);
+            readDocument(intent.getData(), body.length() != 0);
+            return;
+        }
         if (!Intent.ACTION_SEND.equals(intent.getAction()) || receiveFile(intent)
                 || !"text/plain".equals(intent.getType())) return;
         CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);

@@ -94,12 +94,13 @@ def signed(path, tools, *, minimum=None):
     return certificates, listing
 
 
-def prepare(paths, root, tools, locale):
-    if len(paths) > MAX_PACKAGES:
+def prepare(paths, root, tools, locale, *, existing=(), remaining=SESSION_BYTES):
+    if len(existing) + len(paths) > MAX_PACKAGES:
         raise ValueError(f"本次最多可安装 {MAX_PACKAGES} 个外部应用。")
     apps = []
-    used = {HOME, NOTES, TRANSFER}
-    remaining = SESSION_BYTES
+    used = {HOME, NOTES, TRANSFER, *existing}
+    if not 0 <= remaining <= SESSION_BYTES:
+        raise ValueError("本次安装已超出设备容量限制。")
     for i, source in enumerate(paths):
         path = Path(source).expanduser().absolute()
         if path.is_symlink():
@@ -156,13 +157,15 @@ def build_builtin(root, sdk, apps, *, transfer=False):
     return packages
 
 
-def install(device, apps):
+def install(device, apps, *, installed=None):
     packages = set(re.findall(r"^package:(\S+)$", device.shell("pm", "list", "packages", "--user", "0"), re.M))
     if not packages:
         raise ValueError("临时设备未列出任何系统包。")
     for app in apps:
         if app.name in packages:
-            raise ValueError(f"本机映像已内置 {app.name}，请从应用库打开，不能覆盖系统应用。")
+            raise ValueError(f"设备已有 {app.name}，请从应用库打开，不能覆盖现有应用。")
+        packages.add(app.name)
+    for app in apps:
         action = "install-multiple" if len(app.paths) > 1 else "install"
         try:
             reply = device.call(action, "--no-incremental", "--user", "0", *app.paths, timeout=300)
@@ -175,7 +178,8 @@ def install(device, apps):
         actual = device.shell("pm", "path", "--user", "0", app.name).splitlines()
         if len(actual) != len(app.paths) or not all(p.startswith("package:/data/app/") for p in actual):
             raise ValueError(f"Android 未能核对 {app.name} 的安装文件。")
-        packages.add(app.name)
+        if installed:
+            installed(app)
         print(f"已安装  {app.name}", flush=True)
 
 

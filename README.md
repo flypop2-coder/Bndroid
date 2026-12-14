@@ -11,12 +11,13 @@ The current system is a QEMU research prototype. General-purpose APK compatibili
 On an Apple Silicon Mac with the [required local SDK](docs/milestones/androidbox/ANDROID_SDK.md#run),
 double-click [Bndroid-Android.command](Bndroid-Android.command). This
 launches Bndroid Home on Android 16 with Notes, Split, a four-language
-keyboard and two sample photos. The launcher can also install three
+keyboard and two sample photos. The launcher can also install four
 [optional local demo APKs](docs/milestones/androidbox/ANDROID_SDK.md#one-click-demo).
 No APK download or account is required to try the built-in apps.
 Wait for the terminal to report that the desktop is ready.
 
-Open the app library with an upward swipe over the wallpaper. Long-press
+Swipe up on the wallpaper for the app library, or down from the middle
+to search in English, Simplified Chinese, Japanese or Korean. Long-press
 an app to pin it or move it to the front. Pull down the system status bar,
 swipe in from either edge for Back, and swipe up and hold from the bottom
 for Recents. Close the emulator to **erase the temporary session**.
@@ -25,6 +26,19 @@ for Recents. Close the emulator to **erase the temporary session**.
 ./Bndroid.command --demo phone --locale zh-CN
 ./Bndroid.command --android --apk /path/to/trusted.apk --locale en-US
 ~~~
+
+While the Android SDK device is running, drop more trusted APKs into
+its Terminal window and press Enter. Type `apps` to see what you can
+open. `open 0` returns to Notes, `home` shows the desktop and `wide`
+or `tall` turns the phone. [Running device controls](docs/milestones/androidbox/ANDROID_SDK.md#install-while-running)
+also work with split packages.
+
+<p>
+  <img width="23%" src="docs/assets/bndroid-sdk-reader-home.png" alt="Chinese Home with MuPDF, TextPad, Gallery and OpenCalc">
+  <img width="23%" src="docs/assets/bndroid-sdk-reader-library.png" alt="App library in Chinese with installed apps">
+  <img width="23%" src="docs/assets/bndroid-sdk-quick-search.png" alt="Find Notes in Japanese with Pinyin search">
+  <img width="23%" src="docs/assets/bndroid-sdk-second-page.png" alt="Second page with Split on the coast wallpaper">
+</p>
 
 ## Choose a runtime
 
@@ -152,6 +166,24 @@ output folder with [`--save-to`](docs/milestones/androidbox/APK_PREVIEW.md#edita
   <img width="23%" src="docs/assets/bndroid-picker-imported.png" alt="Text and picture in Notes">
   <img width="23%" src="docs/assets/bndroid-textpad-create.png" alt="Create a new file from the original TextPad editor">
   <img width="23%" src="docs/assets/bndroid-textpad-saved.png" alt="Updated file in TextPad">
+</p>
+
+## Read an illustrated PDF
+
+[Menu 32](docs/milestones/androidbox/APK_PREVIEW.md#native-pdf-reader)
+opens [Field notes](output/pdf/field-notes.pdf) in MuPDF mini. Put
+the [F-Droid build](https://f-droid.org/packages/com.artifex.mupdf.mini.app/)
+`com.artifex.mupdf.mini.app_270.apk` in `.bndroid/demos/`. Tap the
+right side to turn the page and the left side to return.
+
+~~~sh
+./Bndroid.command --demo reader
+./Bndroid-Android.command --demo reader --locale ja-JP
+~~~
+
+<p>
+  <img width="27%" src="docs/assets/bndroid-reader-lake.png" alt="MuPDF mini rendering Alpine lake on the Bndroid kernel">
+  <img width="27%" src="docs/assets/bndroid-reader-cove.png" alt="MuPDF mini on the second page, Pacific cove">
 </p>
 
 ## Browse a temporary album

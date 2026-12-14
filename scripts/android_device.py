@@ -19,10 +19,15 @@ from android_properties import SUPPORTED_LOCALES
 RUNS = ROOT / ".bndroid/android-sdk"
 OPTIONS = {"android", "apk", "install", "demo", "locale", "settle", "component", "capture", "flow",
            "online", "photo", "picker_file", "bndroid_keyboard", "check_home", "open_file", "mime_type",
-           "view", "search", "share_text", "share_out"}
+           "view", "search", "share_text", "share_out", "landscape"}
 
 
 def validate_options(args):
+    if args.demo == "reader" and args.android:
+        allowed = {"android", "demo", "locale", "capture", "bndroid_keyboard"}
+        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
+            raise ValueError("--demo reader 使用固定的本地 APK 和 PDF。自选文档请用 --android --apk 和 --open-file。")
+        return True
     if args.demo == "phone":
         allowed = {"locale", "demo", "capture", "check_home", "bndroid_keyboard"}
         if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
@@ -31,8 +36,8 @@ def validate_options(args):
             raise ValueError("--check-home 需要 --capture。")
         return True
     if not args.android and args.demo != "android":
-        if args.install or args.online or args.bndroid_keyboard:
-            raise ValueError("--install、--online 和 --bndroid-keyboard 需要 --android。")
+        if args.install or args.online or args.bndroid_keyboard or getattr(args, "landscape", False):
+            raise ValueError("--install、--online、--landscape 和 --bndroid-keyboard 需要 --android。")
         return False
     for key, value in vars(args).items():
         if key not in OPTIONS and value is not None and value is not False:
@@ -41,6 +46,8 @@ def validate_options(args):
         raise ValueError("--android 与自研内核演示分开运行。")
     if args.check_home and (args.apk or not args.capture):
         raise ValueError("桌面验收需要 --android --check-home --capture。若要同时安装应用，请用 --install。")
+    if args.check_home and getattr(args, "landscape", False):
+        raise ValueError("--check-home 使用竖屏。横屏应用验收请省略 --check-home。")
     if args.component and not args.apk:
         raise ValueError("指定应用入口时需要同时使用 --apk。")
     if args.settle is not None and (not args.capture or not math.isfinite(args.settle) or not 0 <= args.settle <= 60):
@@ -120,8 +127,9 @@ def write_report(folder, report):
     checks = " · ".join(escape(c) for c in report["checks"])
     apps = "".join("<li>" + escape(a["package"]) + " · " + escape(a["version"]) +
                    "<br><code>" + a["install_sha256"] + "</code></li>" for a in report["apps"])
-    shots = "".join('<figure><a href="' + key + '.png"><img src="' + key + '.png" alt="' + key +
-                    '"></a><figcaption>' + key + '</figcaption></figure>' for key in report["screens"])
+    shots = "".join(('<figure class="wide">' if info.get("width") == 1600 else "<figure>") +
+                    '<a href="' + key + '.png"><img src="' + key + '.png" alt="' + key +
+                    '"></a><figcaption>' + key + '</figcaption></figure>' for key, info in report["screens"].items())
     page = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bndroid · Android SDK</title>
@@ -129,6 +137,7 @@ def write_report(folder, report):
 body{{font:16px/1.55 system-ui,sans-serif;margin:auto;max-width:1060px;padding:24px;background:#10172c;color:#f6f8ff}}
 section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(182px,1fr));gap:20px}}
 img{{width:100%;border-radius:24px}}figure{{margin:0;max-width:300px}}figcaption{{text-align:center}}
+figure.wide{{max-width:none}}@media(min-width:670px){{figure.wide{{grid-column:span 3}}}}
 a,code{{color:#a5dafa}}h1{{line-height:1.2}}code,li{{overflow-wrap:anywhere}}code{{font-size:12px}}
 </style><body><header>Android SDK · API 36 · {report["locale"]} · {result}</header>
 <h1>{escape(target)}</h1><p>本机 Android 模拟器，使用一次性设备。此记录单独保留，不计入自研内核应用通过率。</p>
@@ -153,13 +162,23 @@ def linked_flow(flow, app, selected):
 
 
 def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, settle=None, online=False,
-        flow=None, photos=None, files=None, keyboard=False, tour=False, phone=False,
+        flow=None, photos=None, files=None, keyboard=False, tour=False, phone=False, wide=False, reader=False,
         open_file=None, view=None, search=None, share_text=None, mime=None, share_out=None):
-    from android_device_transfer import destination, dispatch, enable_export, prepare_request, wait_for_close
+    from android_device_transfer import destination, dispatch, enable_export, prepare_request
+    from android_device_console import wait_for_close
     from android_device_apps import NOTES
+    if reader:
+        from android_reader import inputs, verify
+        if (any((phone, tour, wide, online)) or any(v is not None for v in (open_file, view, search, share_text,
+                apk, flow, photos, files, installs, settle, entry, mime, share_out))):
+            raise ValueError("阅读演示只使用固定的本地输入。")
+        apk, open_file = inputs()
+        print("点右侧翻到第二页，点左侧返回。点页面中央显示阅读工具。", flush=True)
     content = any(v is not None for v in (open_file, view, search, share_text))
     if (capture and share_out is not None) or (content and (tour or flow)):
         raise ValueError("不能在自动验收中授权文件导出或混用多种启动请求。")
+    if wide and (tour or phone):
+        raise ValueError("一键体验和 --check-home 使用竖屏。")
     if phone:
         if any((apk, installs, entry, online, flow, photos, files, content, share_out)) or settle is not None:
             raise ValueError("一键体验仅使用固定的本地输入。")
@@ -183,15 +202,20 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
     with interruptible(), destination(share_out) as target, tempfile.TemporaryDirectory(prefix="bndroid-apks-") as work:
         root = Path(work)
         if phone:
-            from android_phone import prepare_phone
+            from android_phone import prepare_phone, sample_document
             external, photos = prepare_phone(root, sdk, locale)
         else:
             external = prepare(paths, root, sdk.tools, locale)
         items = import_files(root, photos, files)
+        if phone:
+            items += sample_document(external, root)
         selected = component(entry, external[0].name) if entry else None
         destination_app = external[0].name if apk else NOTES
         request = prepare_request(destination_app, activity=selected, open_file=open_file, view=view,
                                   search=search, share_text=share_text, mime=mime)
+        if reader:
+            app = external[0]
+            verify(app.name, app.install_sha256, app.signers, request.facts)
         if flow and (not apk or not capture):
             raise ValueError("操作脚本需要 --apk 和 --capture。")
         plan, keys = linked_flow(flow, external[0], selected or external[0].launch) if flow else (None, [])
@@ -231,12 +255,21 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                 report["checks"].append("bndroid-home")
                 if capture:
                     time.sleep(settle if settle is not None and not apk and not request else 1.5)
+                    wait_focus(device, HOME)
                     screen(device, folder, report, "home", HOME)
+                if wide:
+                    from android_device_ui import landscape
+                    landscape(device)
+                    report["checks"].append("landscape-preference")
                 if target:
                     enable_export(device)
                 if request:
                     print(f"正在传递内容  {destination_app}", flush=True)
                     dispatch(device, request, destination_app, capture, settle, folder, report)
+                    if reader and capture:
+                        from android_reader import sdk_play
+                        sdk_play(device, folder, report)
+                        print("已核实 MuPDF 打开 PDF、翻到第二页和返回第一页。", flush=True)
                     if capture:
                         back_home(device, folder, report)
                 elif apk:
@@ -270,11 +303,11 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                         gestures(device, folder, report, locale)
                         if phone:
                             from android_device_ui import phone_check
-                            phone_check(device, folder, report, locale, external[-1])
+                            phone_check(device, folder, report, locale, external[-1], len(external) > 4)
                 if not capture:
                     print("已启动。顶部下拉打开通知，边缘内滑返回，底部上滑回桌面，上滑停住看后台。"
                           "关掉本次模拟器窗口或按 Ctrl+C 结束。", flush=True)
-                    wait_for_close(device, target)
+                    wait_for_close(device, sdk, locale, external, target)
                 report["status"] = "ok"
         except subprocess.CalledProcessError as exc:
             message = (exc.stderr or exc.stdout or b"")
@@ -288,9 +321,14 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                 print("本机记录  " + (folder / "index.html").as_uri(), flush=True)
     if capture:
         if tour:
-            print("已核对应用搜索、语言、壁纸、侧滑返回、上滑后台、版本搜索与通知点按。")
+            print("已核对下滑搜索、跨语言查找、壁纸、侧滑返回、上滑后台、版本搜索与通知点按。")
         if phone and tour:
             print("已核对桌面长按、移除与重新添加快捷方式，以及分包应用计算和恢复账单。")
+        horizontal = [key for key, info in report["screens"].items() if info["width"] == 1600]
+        if wide and not horizontal:
+            print("已请求横屏，目标应用仍采用竖屏布局。")
+        if horizontal:
+            print(f"本次有 {len(horizontal)} 张横屏画面。")
         if request:
             print("已核实随手记的输入内容和返回桌面。" if request.expected else "已核实目标应用前台画面和返回桌面。")
         elif apk and not plan:

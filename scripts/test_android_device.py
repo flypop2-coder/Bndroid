@@ -12,7 +12,7 @@ import zlib
 from android_avd import SDK, Device, avd_config, clean_environment, emulator_command, stop_owned
 from android_device import import_files, validate_options, write_report
 from android_device_apps import component, copy_single, install, metadata, Application
-from android_device_ui import (capture_issues, center, foreground, locate, notification_prompt, start,
+from android_device_ui import (capture_issues, center, foreground, key_position, landscape, locate, notification_prompt, start,
                                swipe_and_hold, tree, verify_png, wait_focus)
 
 
@@ -36,6 +36,42 @@ class AndroidDeviceTests(unittest.TestCase):
                         dict(settle=61, capture=True), dict(review=[])):
             with self.subTest(choices=choices), self.assertRaises(ValueError):
                 validate_options(self.args(**choices))
+
+    def test_rotation_is_opt_in_on_the_sdk_device(self):
+        self.assertTrue(validate_options(self.args(landscape=True, capture=True)))
+        self.assertTrue(validate_options(self.args(landscape=True, apk=Path("app.apk"))))
+        for choices in (dict(android=False), dict(demo="phone"), dict(capture=True, check_home=True)):
+            with self.assertRaises(ValueError):
+                validate_options(self.args(landscape=True, **choices))
+
+    def test_rotation_needs_a_confirmed_sensor_and_unlocked_orientation(self):
+        device = mock.Mock()
+        device.call.side_effect = ["OK", "acceleration = 9.8:0:0\r\nOK"]
+        device.shell.return_value = "free"
+        landscape(device)
+        device.call.assert_any_call("emu", "sensor", "set", "acceleration", "9.8:0:0")
+        device.shell.assert_any_call("wm", "user-rotation", "free")
+        device.call.side_effect = ["KO"]
+        with self.assertRaises(ValueError):
+            landscape(device)
+        device.call.side_effect = ["OK"] + ["acceleration = 0:9.8:0\nOK"]*20
+        with mock.patch("android_device_ui.time.sleep"), self.assertRaises(ValueError):
+            landscape(device)
+
+    def test_landscape_nodes_keep_their_window_rotation(self):
+        device = mock.Mock()
+        device.shell.return_value = "UI hierarchy dumped to: /data/local/tmp/bndroid-window.xml"
+        for rotation in ("1", "3"):
+            device.call.return_value = ('<hierarchy rotation="' + rotation +
+                '"><node bounds="[1350,125][1512,195]" rotation="0"/></hierarchy>').encode()
+            self.assertEqual(center(tree(device)[0]), (1431, 160))
+            with self.assertRaises(ValueError):
+                center(dict(bounds="[0,0][480,900]", rotation=rotation))
+        device.call.return_value = b'<hierarchy rotation="47"/>'
+        with self.assertRaises(ValueError):
+            tree(device)
+        self.assertEqual(key_position(360, 1538, True), (800, 635))
+        self.assertEqual(key_position(360, 1538, False), (360, 1490))
 
     def test_all_writable_device_paths_are_disposable(self):
         with tempfile.TemporaryDirectory() as work:
@@ -275,13 +311,17 @@ class AndroidDeviceTests(unittest.TestCase):
         def chunk(key, payload):
             return (struct.pack(">I", len(payload)) + key + payload
                     + struct.pack(">I", zlib.crc32(key + payload)))
-        def png(w, pixels):
-            header = struct.pack(">IIBBBBB", w, 1600, 8, 2, 0, 0, 0)
+        def png(w, pixels, h=1600):
+            header = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
             return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels))
                     + chunk(b"IEND", b""))
         raw = bytes(2161*1600)
         valid = png(720, raw)
         self.assertEqual(verify_png(valid), hashlib.sha256(valid).hexdigest())
+        wide = png(1600, bytes(4801*720), 720)
+        self.assertEqual(verify_png(wide), hashlib.sha256(wide).hexdigest())
+        with self.assertRaises(ValueError):
+            verify_png(png(1600, bytes(4801) + b"\x05" + bytes(4801*719-1), 720))
         for bad in (valid[:-1], valid + b".", valid[:25] + b"!" + valid[26:], png(721, raw), png(720, raw[:-1])):
             with self.assertRaises(ValueError):
                 verify_png(bad)

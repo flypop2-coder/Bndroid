@@ -69,7 +69,7 @@ def wait_focus(device, package, limit=20):
     raise ValueError(f"未能确认 {package} 在前台。当前窗口为 {who}。")
 
 
-def verify_png(data):
+def _png_rows(data):
     if len(data) > 8*1024*1024 or data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("无效的 Android 截图。")
     offset = 8
@@ -82,36 +82,87 @@ def verify_png(data):
             raise ValueError("Android 截图不完整。")
         part = data[offset+8:end]
         if tag == b"IHDR":
-            if offset != 8 or size != 13 or struct.unpack_from(">IIB", part) != (720, 1600, 8) \
-                    or part[9] not in (2, 6) or any(part[10:]):
-                raise ValueError("临时设备未使用 720 × 1600 竖屏。")
+            if offset != 8 or size != 13 or part[8] != 8 or part[9] not in (2, 6) or any(part[10:]):
+                raise ValueError("临时设备的截图格式不符。")
+            width, height = struct.unpack_from(">II", part)
+            if (width, height) not in ((720, 1600), (1600, 720)):
+                raise ValueError("临时设备的分辨率不符。")
             channels = 4 if part[9] == 6 else 3
         elif tag == b"IDAT":
             image.extend(part)
         elif tag == b"IEND" and not size and end + 4 == len(data) and channels and image:
             decoder = zlib.decompressobj()
-            size = (channels*720+1)*1600
+            stride = channels*width + 1
+            size = stride*height
             try:
                 raw = decoder.decompress(image, size+1)
             except zlib.error:
                 break
-            if decoder.eof and not decoder.unused_data and len(raw) == size and max(raw[::channels*720+1]) <= 4:
-                return sha256(data).hexdigest()
+            if decoder.eof and not decoder.unused_data and len(raw) == size and max(raw[::stride]) <= 4:
+                return width, height, channels, raw
             break
         offset = end + 4
     raise ValueError("Android 截图无法解码。")
 
 
+def verify_png(data):
+    _png_rows(data)
+    return sha256(data).hexdigest()
+
+
+def screenshot_rgb(data):
+    """Unfilter an already bounded 8-bit RGB(A) Android screencap for visual checks."""
+    width, height, channels, raw = _png_rows(data)
+    stride = width * channels
+    previous = bytearray(stride)
+    result = bytearray()
+    for start in range(0, len(raw), stride + 1):
+        kind = raw[start]
+        row = bytearray(raw[start+1:start+stride+1])
+        if kind == 2:
+            row = bytearray((a+b) & 255 for a, b in zip(row, previous))
+        elif kind:
+            for i in range(stride):
+                left = row[i-channels] if i >= channels else 0
+                up = previous[i]
+                if kind == 1:
+                    pred = left
+                elif kind == 3:
+                    pred = (left + up) // 2
+                else:
+                    # PNG filter 4, with the specified tie order left, up, diagonal.
+                    diag = previous[i-channels] if i >= channels else 0
+                    a, b, c = abs(up-diag), abs(left-diag), abs(left+up-2*diag)
+                    pred = left if a <= b and a <= c else up if b <= c else diag
+                row[i] = (row[i] + pred) & 255
+        previous = row
+        if channels == 4:
+            row = row.copy()
+            del row[3::4]
+        result.extend(row)
+    return bytes(result)
+
+
 def screen(device, folder, report, name, owner=None):
-    before = current(device) if owner else None
-    if owner and (not before or before[0] != owner):
-        raise ValueError(f"截图前 {owner} 已离开前台。")
-    data = device.call("exec-out", "screencap", "-p", binary=True, timeout=20)
-    digest = verify_png(data)
-    if before and before != current(device):
-        raise ValueError("截图时前台活动已变化。")
+    # App install, rotation and system wallpaper changes may briefly clear
+    # focus. Only accept a PNG bracketed by the same focused component.
+    for attempt in range(3):
+        before = current(device) if owner else None
+        if owner and (not before or before[0] != owner):
+            if name == "stopped":
+                raise ValueError("窗口已变化。")
+            before = wait_focus(device, owner, limit=7)
+        data = device.call("exec-out", "screencap", "-p", binary=True, timeout=20)
+        digest = verify_png(data)
+        if not before or before == current(device):
+            break
+        if name == "stopped" or attempt == 2:
+            raise ValueError("截图时前台活动已变化。")
+        time.sleep(.32)
     (folder / (name + ".png")).write_bytes(data)
-    report["screens"][name] = dict(sha256=digest, focus="/".join(before) if before else None)
+    width, height = struct.unpack_from(">II", data, 16)
+    report["screens"][name] = dict(sha256=digest, focus="/".join(before) if before else None,
+                                   width=width, height=height)
 
 
 def tree(device):
@@ -133,14 +184,18 @@ def tree(device):
         root = ET.fromstring(data)
     except ET.ParseError as exc:
         raise ValueError("Android 窗口结构不完整。") from exc
-    return [node.attrib for node in root.iter("node")]
+    rotation = root.get("rotation", "0")
+    if rotation not in ("0", "1", "2", "3"):
+        raise ValueError("无法确认 Android 屏幕方向。")
+    return [dict(node.attrib, rotation=rotation) for node in root.iter("node")]
 
 
 def center(node):
     match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
     if match:
         left, top, right, bottom = map(int, match.groups())
-        if 0 <= left < right <= 720 and 0 <= top < bottom <= 1600:
+        width, height = (1600, 720) if node.get("rotation") in ("1", "3") else (720, 1600)
+        if 0 <= left < right <= width and 0 <= top < bottom <= height:
             return (left+right)//2, (top+bottom)//2
     raise ValueError("目标控件不可见。")
 
@@ -172,6 +227,27 @@ def start(device, package, activity, *, verify=True):
     # off to a permission controller. Keep the device available there.
     if verify:
         wait_focus(device, package)
+
+
+def landscape(device, wide=True):
+    # Request the user's preferred orientation only. Fixed-orientation
+    # Activities (including Home) retain their own Android manifest policy.
+    # A lock gets reset to the current orientation by SystemUI or a
+    # UIAutomator dump in the portrait launcher. Simulate turning the
+    # phone so each application makes its own orientation decision.
+    axis = "9.8:0:0" if wide else "0:9.8:0"
+    result = device.call("emu", "sensor", "set", "acceleration", axis)
+    if result.splitlines()[-1:] != ["OK"]:
+        raise ValueError("临时设备无法模拟旋转手机。")
+    device.shell("wm", "user-rotation", "free")
+    for _ in range(20):
+        if device.shell("wm", "user-rotation") == "free":
+            reading = device.call("emu", "sensor", "get", "acceleration")
+            values = re.search(r"(?m)^acceleration = ([0-9.]+):([0-9.]+):([0-9.]+)\s*$", reading)
+            if values and all(abs(float(x)-float(y)) < .01 for x, y in zip(values.groups(), axis.split(":"))):
+                return
+        time.sleep(.15)
+    raise ValueError("临时设备未接受屏幕方向偏好。")
 
 
 def select_home(device):
@@ -228,6 +304,14 @@ def enable_keyboard(device):
     device.shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
 
 
+def key_position(x, y, wide):
+    # The IME paints from the navigation inset up. Coordinates stay
+    # relative to its bottom when the candidate strip changes height.
+    if wide:
+        return round(800 + (x - 360)*1600/840), round(672 + (y - 1600)*.6)
+    return x, y - 48
+
+
 def multilingual(device, folder, report):
     from android_touch_keys import LANGUAGE_STEPS
     # The Android navigation inset reduces the keyboard's bottom by 48px.
@@ -235,10 +319,11 @@ def multilingual(device, folder, report):
     focus_tap(device, NOTES, resource="body")
     time.sleep(.9)
     screen(device, folder, report, "keyboard", NOTES)
+    wide = report["screens"]["keyboard"]["width"] == 1600
     for x, y, name in LANGUAGE_STEPS[1:]:
         if (current(device) or ("",))[0] != NOTES:
             raise ValueError("已离开随手记，停止输入。")
-        device.shell("input", "tap", x, y-48)
+        device.shell("input", "tap", *key_position(x, y, wide))
         time.sleep(.18)
         if name in ("candidates", "kana", "korean"):
             screen(device, folder, report, name, NOTES)
@@ -270,6 +355,10 @@ def notes_check(device, folder, report, locale, keyboard=False):
         raise ValueError("未能读回 Android 文本框中的草稿。")
     screen(device, folder, report, "draft", NOTES)
     report["checks"] += ["launcher-tap", "typed"]
+    if "landscape-preference" in report["checks"]:
+        if report["screens"]["draft"]["width"] != 1600:
+            raise ValueError("随手记未切换到横屏。")
+        report["checks"].append("landscape-editor")
     expected = multilingual(device, folder, report) if keyboard else "Bndroid 16"
     back_home(device, folder, report)
     focus_tap(device, HOME, description=title)
@@ -279,7 +368,8 @@ def notes_check(device, folder, report, locale, keyboard=False):
         raise ValueError("从系统任务中恢复的草稿不一致。")
     screen(device, folder, report, "resumed", NOTES)
     report["checks"].append("draft-restored")
-    device.shell("input", "swipe", 370, 2, 370, 1320, 480)
+    wide = report["screens"]["resumed"]["width"] == 1600
+    device.shell("input", "swipe", 370, 2, 370, 650 if wide else 1320, 480)
     time.sleep(1.25)
     screen(device, folder, report, "shade")
     if not any(n.get("package") == "com.android.systemui" for n in tree(device)):
@@ -416,6 +506,26 @@ def gestures(device, folder, report, locale):
         back()
     wait_focus(device, HOME)
     report["checks"].append("edge-back")
+    device.shell("input", "swipe", 375, 577, 351, 1080, 350)
+    time.sleep(.75)
+    wait_focus(device, HOME)
+    device.shell("input", "text", "suishouji")
+    time.sleep(.45)
+    nodes = tree(device)
+    field = [n for n in nodes if n.get("package") == HOME and n.get("text") == "suishouji"
+             and n.get("focused") == "true"]
+    if len(field) != 1:
+        raise ValueError("未能从桌面下滑进入搜索。")
+    locate(nodes, HOME, description=notes)
+    screen(device, folder, report, "quick-search", HOME)
+    clear = {"zh-CN": "清除搜索", "en-US": "Clear search", "ja-JP": "検索をクリア", "ko-KR": "검색어 지우기"}
+    focus_tap(device, HOME, description=clear[locale])
+    if not any(n.get("package") == HOME and n.get("text") == search for n in tree(device)):
+        raise ValueError("搜索框未清空。")
+    device.shell("input", "keyevent", "KEYCODE_HOME")
+    wait_focus(device, HOME)
+    time.sleep(.7)
+    report["checks"].append("swipe-search-clear")
     print("正在核对语言切换和壁纸。", flush=True)
     focus_tap(device, HOME, description=language)
     time.sleep(.5)
@@ -467,7 +577,7 @@ def gestures(device, folder, report, locale):
     report["checks"].append("gesture-home")
 
 
-def phone_check(device, folder, report, locale, bill):
+def phone_check(device, folder, report, locale, bill, multipage=False):
     """Remove and restore a real split app, then open it from the new tile."""
     from android_bill import plan, PACKAGE
     from android_properties import SUPPORTED_LOCALES
@@ -500,6 +610,23 @@ def phone_check(device, folder, report, locale, bill):
 
     print("正在核对桌面长按、移除、上滑搜索和重新添加。", flush=True)
     wait_focus(device, HOME)
+    if multipage:
+        def page(forward, name):
+            if (current(device) or ("",))[0] != HOME:
+                raise ValueError("滑动前桌面已离开前台。")
+            start, end = (604, 105) if forward else (105, 604)
+            device.shell("input", "swipe", start, 877, end, 877, 380)
+            time.sleep(.6)
+            visible = any(n.get("package") == HOME and n.get("content-desc") == title for n in tree(device))
+            if visible != forward:
+                raise ValueError("桌面分页未显示预期的快捷方式。")
+            if name:
+                screen(device, folder, report, name, HOME)
+
+        page(True, "second-page")
+        page(False, "first-page")
+        page(True, None)
+        report["checks"].append("home-pages")
     nodes = long_press()
     screen(device, folder, report, "actions", HOME)
     action(locate(nodes, HOME, description=remove, active=True))

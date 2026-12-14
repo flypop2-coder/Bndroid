@@ -118,6 +118,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Install additional verified applications on a running SDK device. Preserve shortcut order and check paging and cross-language search.
+- [x] Rotate the SDK editor and keyboard, retain draft and photo state and verify four-script input in landscape.
+
 - [x] Open a read-only file, link, text share or search in a chosen SDK app and export one confirmed share through Android's chooser.
 - [x] Provide a one-click SDK demo with local APK verification, stream large split sets, customize Home shortcuts and preview a photo as wallpaper.
 - [x] Add a separately selectable [Android 16 SDK device](docs/milestones/androidbox/ANDROID_SDK.md) with Bndroid Home, trusted APK installation, a multilingual keyboard and independent evidence.
@@ -158,6 +161,9 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [ ] Automate screenshot/pixel, semantic, keyboard/touch, and rotation regressions.
 
 ### P4: AndroidBox A1 through A4
+
+- [x] Load the SDK image's public C++ runtime, open a local PDF in MuPDF mini and check forward and backward page rendering.
+- [x] Select the 2 GiB RAM map for larger custom-kernel images and restore an expanded signed four-part APKS through an eleven-step bill flow.
 
 - [x] Open one user-selected, read-only file using ACTION_VIEW and ContentResolver. Verify a notebook round trip and [a third-party image viewer](docs/milestones/androidbox/APK_MATRIX.md#read-only-png-and-task-restoration).
 

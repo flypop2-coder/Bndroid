@@ -132,8 +132,10 @@ class Device:
     def _command(self, *args, timeout=12, binary=False, data=None):
         if self.process.poll() is not None:
             raise ValueError("本次临时模拟器已退出。")
+        # adb can forward a terminal line to a polling shell even with
+        # stdout captured. Only explicit provider writes have an input pipe.
         out = subprocess.run([*self.adb, *args], env=self.env, capture_output=True, timeout=timeout, check=True,
-                             input=data)
+                             stdin=subprocess.DEVNULL if data is None else None, input=data)
         if binary:
             return out.stdout
         return out.stdout.decode("utf-8", "replace").strip()
@@ -222,7 +224,7 @@ def temporary_device(sdk, locale, headless, online=False):
                    ANDROID_HOME=str(sdk.root), ANDROID_AVD_HOME=str(root))
         command = emulator_command(sdk, name, port, locale, headless, online)
         with (root / "emulator.log").open("wb") as log:
-            proc = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+            proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             try:
                 device = Device(proc, sdk, env, name, port)
                 device.boot(locale)

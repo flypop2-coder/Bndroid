@@ -1,0 +1,2 @@
+# PDF offsets and the signed fixture digest depend on the exact bytes.
+*.pdf binary

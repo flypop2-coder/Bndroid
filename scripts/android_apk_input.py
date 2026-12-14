@@ -418,6 +418,13 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             note_digest = hashlib.sha256(note_text(document, details).encode()).hexdigest()
         info["document"] = details
         props += properties
+    if "BNDROID_APK_READER_DEMO" in env:
+        from android_reader import ACTIVITY, verify
+        if not local or not info.get("screen") or not intent or info["launcher"] != ACTIVITY or members:
+            raise ValueError("Invalid reader launch")
+        verify(info["package"], install, certificates, info.get("document"))
+        if info["screen"] == "capture":
+            info["reader_demo"] = True
     if "BNDROID_APK_TEMPORARY_MEDIA" in env:
         from android_document import media_grants
         album = "BNDROID_APK_ALBUM" in env

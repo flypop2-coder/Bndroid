@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import re
 from pathlib import Path
 import struct
 import unittest
@@ -110,11 +111,11 @@ class PackageTests(unittest.TestCase):
         private = {"system/lib64/libandroid_runtime.so": b"internal", "data/app/test/lib/arm64/libandroid.so": b"fake"}
         with self.assertRaisesRegex(ValueError, "libandroid.so"):
             builder.public_libraries(private, True)
-        names = ["libandroid.so", "libjnigraphics.so", "libnativewindow.so", "libEGL.so",
+        names = ["libandroid.so", "libjnigraphics.so", "libstdc++.so", "libnativewindow.so", "libEGL.so",
                  "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"]
         inputs = {**private, **{"system/lib64/" + name: b"verified" for name in names}}
         for name in names:
-            with self.assertRaisesRegex(ValueError, name):
+            with self.assertRaisesRegex(ValueError, re.escape(name)):
                 builder.public_libraries({k: v for k, v in inputs.items() if k != "system/lib64/" + name}, True)
         normal = builder.public_libraries(inputs, False)
         self.assertNotIn(b"libandroid.so", normal)

@@ -2,6 +2,26 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Native PDF viewing, larger installs and landscape — December 14, 2026
+
+The [custom kernel regression](docs/milestones/androidbox/APK_MATRIX.md)
+completed eight workflows and 86 captures in `suite.l3qz3aa6`.
+[MuPDF mini](docs/milestones/androidbox/APK_PREVIEW.md#native-pdf-reader)
+rendered both pages and returned to the first in `check.udpw26`.
+The large archive profile (`check.B1p6ye`) restored the saved bill in
+a four-part installation exceeding the previous 48 MiB limit.
+
+The [SDK device](docs/milestones/androidbox/ANDROID_SDK.md) now supports
+adding trusted apps while running, horizontal and vertical orientation,
+four-language search, and navigation between pages of shortcuts.
+The Chinese phone tour captured 39 screens (`run.0wz_spfv`). It verified
+gesture navigation, keyboard input, draft restoration, notifications and
+the complete bill flow. The Japanese tour captured 37 screens. The
+landscape editor and OpenCalc passed on an English device and the PDF
+reader passed on a Korean device. A visible session kept the same
+113-byte draft after rotation, installing two apps, switching between
+them and exporting a confirmed copy.
+
 ## Send files to Android and save a copy — December 14, 2026
 
 The [SDK launcher](docs/milestones/androidbox/ANDROID_SDK.md#open-and-share)

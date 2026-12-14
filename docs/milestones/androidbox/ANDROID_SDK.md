@@ -65,6 +65,67 @@ Close the emulator window or press Ctrl+C in this terminal to end the session.
   <img width="23%" src="../../assets/bndroid-sdk-overview.png" alt="System recents screen">
 </p>
 
+## Install while running
+
+In a foreground Terminal window, drop trusted local APKs onto the
+**launcher terminal** and press Enter. This is available after Home starts
+and in interactive app sessions. Multiple paths on one line install as a
+batch, with the first opened once all succeed. Use Finder's normal drag and
+drop or quote paths with spaces. APKS, XAPK, APKM and split directories use
+the same SDK selection and signature checks as startup. The command
+interpreter does not evaluate shell expressions.
+
+| Terminal input | Effect on this temporary Android system |
+| --- | --- |
+| `apps` | Show the numbered apps supplied to this session and their versions |
+| `open 0` | Bring Notes to the front |
+| `open 1` | Open or resume the first supplied app. Use the number from `apps` |
+| `home` | Return to Bndroid Home |
+| `wide` or `tall` | Simulate turning the phone to landscape or portrait |
+| `?` | Print a reminder in the startup language |
+
+The 16-package and 2 GiB installation budgets cover the entire session.
+Once verified, each APK or split set goes to Android's own installer.
+A duplicate name, including a preinstalled app, is rejected before any
+package in that batch is installed. An OS-level rejection can leave earlier
+members installed. Errors after startup keep the device available.
+Closing the terminal input alone leaves Android running. The console is
+disabled for noninteractive input and `--capture`.
+
+New launchable packages appear on Home and in the app library.
+Rearranging or hiding an icon does not remove an app. The launcher
+retains the chosen order when further installations arrive. In one
+[continuous session](../../assets/bndroid-sdk-live-draft.png), Notes
+opened a 113-byte multilingual file, OpenCalc and TextPad were added,
+OpenCalc computed 42, and the restored draft exported unchanged.
+After adding a four-part APKS, returning to OpenCalc still showed 42.
+
+## Landscape apps
+
+Use `--landscape` at startup, or `wide` and `tall` while the device is
+running. The launcher simulates the accelerometer. Apps that request a
+fixed orientation keep it. Home is portrait. The emulator can capture
+both 720 × 1600 and 1600 × 720 within one session. `--check-home` and
+the fixed demos use portrait for their scripted interactions.
+
+~~~sh
+./Bndroid-Android.command --landscape --capture --locale en-US
+./Bndroid-Android.command .bndroid/demos/OpenCalc.v3.2.1.apk --landscape --capture --flow fixtures/art-runtime/opencalc.json
+~~~
+
+Notes lays out its controls alongside the editor, giving the keyboard
+the available width. Rotating retains the draft, cursor, version search
+and a loaded picture. The observed SDK runs checked mixed English, Chinese,
+Japanese and Korean in Notes (`run.yam5h2eg`) and the four arithmetic
+actions in OpenCalc (`run.efw2yxys`).
+
+<p>
+  <img width="48%" src="../../assets/bndroid-sdk-wide-input.png" alt="Horizontal keyboard with Pinyin candidates">
+  <img width="48%" src="../../assets/bndroid-sdk-wide-draft.png" alt="Restored draft in four scripts">
+  <img width="48%" src="../../assets/bndroid-sdk-wide-image.png" alt="Notes with a picture after turning the device">
+  <img width="48%" src="../../assets/bndroid-sdk-wide-calc.png" alt="OpenCalc with the result 42">
+</p>
+
 ## One-click demo
 
 Double-click [Bndroid-Android.command](../../../Bndroid-Android.command),
@@ -84,6 +145,15 @@ demo. Use `--android` for other versions or your own selection.
 | [OpenCalc 3.2.1](https://github.com/clementwzk/OpenCalc/releases/tag/v3.2.1) | `OpenCalc.v3.2.1.apk` |
 | [TextPad 1.31.4](https://github.com/maxistar/TextPad/releases/tag/v1.31.4) | `TextPad-v1.31.4.apk` |
 | [Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3) | `gallery-52-foss-arm64-v8a-release.apk` |
+| [MuPDF mini 1.28.5a](https://f-droid.org/packages/com.artifex.mupdf.mini.app/) | `com.artifex.mupdf.mini.app_270.apk` |
+
+When MuPDF mini is included, the demo copies [Field notes](../../../output/pdf/field-notes.pdf)
+to `Download/Bndroid/field-notes.pdf`. To open it immediately in a
+separate session, use `./Bndroid-Android.command --demo reader`.
+With `--capture`, the SDK driver checks the focused Activity and the
+illustrations and text on pages one, two and one again. The Korean
+device `run.t5e4krg_` passed. The [custom kernel check](APK_PREVIEW.md#native-pdf-reader)
+uses the same application and file.
 
 ~~~sh
 ./Bndroid.command --demo phone --locale zh-CN
@@ -120,9 +190,19 @@ App labels can fall back to the resources provided by their publishers.
 Apps specified on the command line appear above the search button.
 Swipe left or right to change pages. The dock holds Notes, Files when
 installed, the app library and system settings. Swipe up on the desktop
-away from the navigation handle to open the library. Search by app
-name or package. Ctrl+F focuses search, Enter opens the first match,
-and Esc dismisses the panel.
+away from the navigation handle to open the library. Swipe down in the
+middle of the wallpaper to focus search. Type an app name or package.
+Common tools have aliases across all four languages. For example, `suishouji`
+finds Notes even when its label is メモ. The search also accepts full-width
+Latin text, hiragana and katakana. Ctrl+F focuses search, Enter opens
+the first match, and Esc dismisses the panel.
+
+<p>
+  <img width="23%" src="../../assets/bndroid-sdk-japanese.png" alt="Home in Japanese">
+  <img width="23%" src="../../assets/bndroid-sdk-quick-search.png" alt="Find Notes from the middle of the desktop">
+  <img width="23%" src="../../assets/bndroid-sdk-reader-home.png" alt="First row of four apps with page indicator">
+  <img width="23%" src="../../assets/bndroid-sdk-second-page.png" alt="Second page after changing wallpaper">
+</p>
 
 Pull down from the status bar for Android's own settings and notifications.
 Swipe from either side to go back. Swipe up quickly from the bottom edge
@@ -289,7 +369,9 @@ The one-click demo with `--capture --check-home` additionally opens
 the Split shortcut menu, removes the shortcut and swipes up on the
 wallpaper. It finds the same package, adds it to the front, opens
 the four-part app and verifies [a saved and restored bill](../../assets/bndroid-sdk-bill.png).
-The Chinese run `run.y_zs1t8k` recorded 36 screens. The English desktop
+The Chinese run `run.0wz_spfv` recorded 39 screens, including both pages
+and the shortcut restored in first position. The Japanese run
+`run.a3kht41l` recorded 37 screens without the optional reader. The English desktop
 run `run.7u7k61ve` exercised Android's default keyboard. An independent
 58,792,156-byte APKS test with an extra zero-filled asset in the locally
 built resource split passed the same eleven bill steps in `run.vxmhko13`.

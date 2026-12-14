@@ -84,7 +84,7 @@ def index(rows, skipped):
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
             json.dumps(row.get("entry_intent"), sort_keys=True), json.dumps(row.get("document"), sort_keys=True),
             json.dumps(row.get("album"), sort_keys=True), json.dumps(row.get("picker"), sort_keys=True),
-            row.get("notifications"), row.get("create_document"), row.get("save_to"), row.get("edit_copy"),
+            row.get("reader_demo"), row.get("notifications"), row.get("create_document"), row.get("save_to"), row.get("edit_copy"),
             row.get("media_grants"), row.get("gestures"), row.get("home_check"), row.get("share_out"), row.get("share_action"),
             (row.get("cacerts") or {}).get("files_sha256"),
             row.get("temporary_contacts"), row.get("contacts_demo"),
@@ -129,6 +129,8 @@ def label(row):
         return "分享文字与读回" if "flow" in checks and row.get("package") == "org.bndroid.notes" else "接收分享文字"
     if "contact-card" in checks:
         return "原版通讯录直达详情"
+    if {"document-open", "pdf-pages"} <= checks:
+        return "PDF 原生渲染、翻页与返回"
     if "document-open" in checks:
         return "从文件读入并保存笔记" if "flow" in checks and row.get("package") == "org.bndroid.notes" else "打开只读文件"
     if "document-ready" in checks:
