@@ -30,7 +30,7 @@ final class TaskHome {
     private Bitmap frosted;
     private final RectF tile = new RectF();
     private int monthShift;
-    private long clockTick, start, elapsed;
+    private long clockTick, start, elapsed, homeSecond;
     private boolean running;
     private String packageName, packageTitle;
     private final PocketMath calculator = new PocketMath();
@@ -149,6 +149,7 @@ final class TaskHome {
     void clockShown() { lastMinute = System.currentTimeMillis() / 60000; }
     boolean stale(boolean obscured) {
         if (!obscured && screen == CLOCK && clockTick != tick()) return true;
+        if (!obscured && screen == HOME && homeSecond != android.os.SystemClock.elapsedRealtime()/1000) return true;
         return lastMinute != System.currentTimeMillis() / 60000;
     }
     private long tick() { return android.os.SystemClock.elapsedRealtime() / (running ? 100 : 1000); }
@@ -186,6 +187,11 @@ final class TaskHome {
             return PhoneShell.CONSUME;
         }
         if (screen == HOME) {
+            if ((running || elapsed > 0) && y < 76 && x >= 236 && x < 484) {
+                Log.i(TAG, "PREVIEW_LIVE_TIMER");
+                show(CLOCK);
+                return PhoneShell.CONSUME;
+            }
             if (y >= 75 && y < 362) show(x < 360 ? CALENDAR : CLOCK);
             else if (y >= 377 && y <= 592) {
                 for (int i = 0; i < 4; i++) if (Math.abs(x - DOCK_X[i]) < 78) {
@@ -387,7 +393,7 @@ final class TaskHome {
         text(c, date.format(now), 360, 898, 32, ink, false, 642);
         text(c, language.text("Stopwatch", "秒表", "ストップウォッチ", "스톱워치"), 360, 1040, 33,
                 light ? 0xff3d5375 : 0xffc3d9ff, true, 606);
-        long tenths = (elapsed + (running ? android.os.SystemClock.elapsedRealtime() - start : 0)) / 100;
+        long tenths = stopwatch()/100;
         String counter = String.format(language.locale, "%02d:%02d.%d", tenths / 600, tenths / 10 % 60, tenths % 10);
         text(c, counter, 360, 1169, 96, ink, false, 650);
         box(c, running ? 0xffc52d4f : 0xff007e66, 64, 1240, 349, 1370, 65);
@@ -395,6 +401,22 @@ final class TaskHome {
                 language.text("Start", "开始", "開始", "시작"), 206, 1318, 36, Color.WHITE, true, 265);
         box(c, light ? Color.WHITE : 0xff293d63, 371, 1240, 656, 1370, 65);
         text(c, language.text("Reset", "复位", "リセット", "초기화"), 513, 1318, 36, ink, true, 265);
+    }
+
+    private long stopwatch() {
+        return elapsed + (running ? android.os.SystemClock.elapsedRealtime() - start : 0);
+    }
+
+    private void liveStatus(Canvas c, boolean pressed) {
+        homeSecond = android.os.SystemClock.elapsedRealtime()/1000;
+        if (!running && elapsed == 0) return;
+        int fill = pressed ? 0xff212127 : 0xff020204;
+        box(c,fill,248,11,472,73,31);
+        int ink = running ? 0xffffa42a : 0xfff0f0f6;
+        symbols.draw(c, running ? ControlGlyphs.TIMER : ControlGlyphs.PAUSE,289,42,37,ink);
+        long seconds = stopwatch()/1000;
+        text(c,String.format(language.locale,"%02d:%02d",seconds/60,seconds%60),
+                380,54,32,ink,true,132);
     }
 
     private void widget(Canvas c, boolean clock, boolean down, Date now, boolean light) {
@@ -419,6 +441,7 @@ final class TaskHome {
         if (screen == CALENDAR) { calendar(c, now, light); return; }
         if (screen == CLOCK) { clock(c, now, light); return; }
         status(c);
+        liveStatus(c,downX >= 236 && downX < 484 && downY < 76);
         boolean press = downY >= 75 && downY < 362;
         widget(c, false, press && downX < 360, now, light);
         widget(c, true, press && downX >= 360, now, light);

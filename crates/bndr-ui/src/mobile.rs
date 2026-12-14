@@ -11495,9 +11495,9 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     alpine::glass(
         canvas,
         DRect::new(16, 148, 156, 84),
-        20,
+        30,
         model.surface_color(true),
-        212,
+        if model.high_contrast { 245 } else { 158 },
     );
     if model.is_pressed(MobilePressedTarget::Theme) {
         canvas.rounded_rect(
@@ -11521,9 +11521,9 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     alpine::glass(
         canvas,
         DRect::new(188, 148, 156, 84),
-        20,
+        30,
         model.surface_color(true),
-        212,
+        if model.high_contrast { 245 } else { 158 },
     );
     if model.is_pressed(MobilePressedTarget::Accent) {
         canvas.rounded_rect(
@@ -11551,9 +11551,9 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     alpine::glass(
         canvas,
         DRect::new(16, 244, 156, 84),
-        20,
+        30,
         model.surface_color(false),
-        212,
+        if model.high_contrast { 245 } else { 158 },
     );
     draw_setting_icon(canvas, 50, 277, COLOR_SETTINGS, Icon::Wifi);
     canvas.text_role(78, 259, "Wi-Fi", MobileTextRole::Body, text);
@@ -11562,9 +11562,9 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
     alpine::glass(
         canvas,
         DRect::new(188, 244, 156, 84),
-        20,
+        30,
         model.surface_color(false),
-        212,
+        if model.high_contrast { 245 } else { 158 },
     );
     draw_setting_icon(canvas, 222, 277, COLOR_AMBER, Icon::Airplane);
     canvas.text_role(250, 259, "Network", MobileTextRole::Body, text);
@@ -11575,7 +11575,7 @@ fn render_quick_settings(canvas: &mut Canvas<'_>, model: MobileModel, shade_reve
         DRect::new(16, 344, 328, 60),
         20,
         model.surface_color(true),
-        212,
+        if model.high_contrast { 245 } else { 158 },
     );
     if model.is_pressed(MobilePressedTarget::SoftwareDimming) {
         canvas.rounded_rect(

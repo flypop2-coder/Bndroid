@@ -105,7 +105,7 @@ public final class BndroidInput extends InputMethodService implements TouchKeybo
 
         Pad() {
             super(BndroidInput.this);
-            setBackgroundColor(0xffe0e9e4);
+            setBackgroundColor(TouchKeyboard.PAPER);
         }
 
         // Android draws gestural navigation over the bottom of the IME.

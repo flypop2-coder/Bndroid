@@ -43,7 +43,7 @@ import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 public final class VersionSearchActivity extends Activity {
     private static final String TAG = "bndroid-notes";
     private static final String TYPE = "Revision", SPACE = "notes", BODY = "body";
-    private static final int INK = 0xff223f3c, MUTED = 0xff6d695e, GREEN = 0xff175c50;
+    private static final int INK = 0xff111115, MUTED = 0xff63636b, BLUE = 0xff0667da;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Executor ui = this::runOnUiThread;
     private final List<GenericDocument> matches = new ArrayList<>();
@@ -84,7 +84,7 @@ public final class VersionSearchActivity extends Activity {
     private GradientDrawable box(int color) {
         GradientDrawable result = new GradientDrawable();
         result.setColor(color);
-        result.setCornerRadius(dp(13));
+        result.setCornerRadius(dp(21));
         return result;
     }
 
@@ -102,17 +102,17 @@ public final class VersionSearchActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(22), dp(BuildConfig.SDK_DEVICE ? 33 : 17), dp(22), dp(BuildConfig.SDK_DEVICE ? 28 : 12));
-        page.setBackgroundColor(0xfff5f1e8);
+        page.setBackgroundColor(0xfff2f2f7);
         boolean wide = getResources().getConfiguration().orientation ==
                 android.content.res.Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         if (wide) {
-            TextView back = text(controls, getString(R.string.back_draft), 48, 16, GREEN);
+            TextView back = text(controls, getString(R.string.back_draft), 48, 16, BLUE);
             back.setLayoutParams(new LinearLayout.LayoutParams(dp(174), dp(48)));
             back.setOnClickListener(v -> finish());
         } else {
-            text(page, getString(R.string.back_draft), 45, 16, GREEN).setOnClickListener(v -> finish());
+            text(page, getString(R.string.back_draft), 45, 16, BLUE).setOnClickListener(v -> finish());
             text(page, getString(R.string.search_title), 52, 30, INK).setTypeface(Typeface.DEFAULT_BOLD);
             text(page, getString(R.string.search_help), 34, 14, MUTED);
         }
@@ -125,7 +125,7 @@ public final class VersionSearchActivity extends Activity {
         query.setTextSize(15);
         query.setTextColor(INK);
         query.setHintTextColor(MUTED);
-        query.setBackground(box(0xfffffefa));
+        query.setBackground(box(0xffffffff));
         query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(96)});
         query.setPadding(dp(14), 0, dp(10), 0);
         query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -150,7 +150,7 @@ public final class VersionSearchActivity extends Activity {
         find = text(controls, getString(R.string.search_go), 50, 16, 0xffffffff);
         find.setGravity(Gravity.CENTER);
         find.setId(R.id.search_versions);
-        find.setBackground(box(GREEN));
+        find.setBackground(box(BLUE));
         LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(dp(72), dp(50));
         button.leftMargin = dp(10);
         find.setLayoutParams(button);
@@ -159,7 +159,7 @@ public final class VersionSearchActivity extends Activity {
             if (event == null || event.getAction() == android.view.KeyEvent.ACTION_UP) search();
             return true;
         });
-        status = text(page, getString(R.string.indexing), 38, 14, GREEN);
+        status = text(page, getString(R.string.indexing), 38, 14, BLUE);
         scroll = new ScrollView(this);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -313,11 +313,11 @@ public final class VersionSearchActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(16), dp(11), dp(16), dp(12));
-        row.setBackground(box(0xfffffefa));
+        row.setBackground(box(0xffffffff));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH_PARENT, dp(111));
         params.bottomMargin = dp(10);
         list.addView(row, params);
-        text(row, getString(R.string.result_number, number), 29, 14, GREEN).setTypeface(Typeface.DEFAULT_BOLD);
+        text(row, getString(R.string.result_number, number), 29, 14, BLUE).setTypeface(Typeface.DEFAULT_BOLD);
         String body = hit.getPropertyString(BODY);
         TextView preview = text(row, TextUtils.isEmpty(body) ? getString(R.string.blank) : body, 56, 17, INK);
         preview.setMaxLines(2);

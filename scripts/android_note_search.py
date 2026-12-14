@@ -1,6 +1,7 @@
 """Drive the notebook's own history search and validate the selected revision."""
 import re
 
+from android_key_colors import PALETTES
 from mobile_ui_qmp import key_press, tap
 
 INPUT = ("b", "n", "d")
@@ -24,7 +25,7 @@ def verify_search_keyboard(opened, results):
     def keys(image):
         if len(image) != 720 * 1600 * 3:
             raise ValueError("Invalid history screenshot dimensions")
-        return image[1152 * 720 * 3:].count(bytes.fromhex("fcfefd"))
+        return max(image[1152 * 720 * 3:].count(colors.key) for colors in PALETTES)
     if keys(opened) < 110000 or keys(results) > 10000:
         raise ValueError("Expected a keyboard in search and an unobstructed result list")
 

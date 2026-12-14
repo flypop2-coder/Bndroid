@@ -180,16 +180,18 @@ def verify_text(regions):
 
 
 def verify_pinyin(pixels):
-    # Teal panel, bright first candidate and dark glyphs inside its cell.
+    # A matching strip, selected candidate and contrasting text from one palette.
+    from android_key_colors import PALETTES
     if len(pixels) != 720 * 1600 * 3:
         raise ValueError("Unexpected pinyin framebuffer extent")
 
     def count(x0, y0, x1, y1, rgb):
         return sum(pixels[y*2160 + x0*3:y*2160 + x1*3].count(rgb) for y in range(y0, y1))
 
-    if (count(40, 1410, 680, 1470, bytes.fromhex("123e39")) < 28000
-            or count(40, 1484, 146, 1550, bytes.fromhex("a3f0ce")) < 4300
-            or count(70, 1496, 150, 1540, bytes.fromhex("123e39")) < 200):
+    if not any(count(40, 1410, 680, 1470, palette.strip) >= 28000
+               and count(40, 1484, 146, 1550, palette.selected) >= 4300
+               and count(70, 1496, 150, 1540, palette.selected_ink) >= 200
+               for palette in PALETTES):
         raise RuntimeError("Missing pinyin candidate bar or first candidate")
 
 

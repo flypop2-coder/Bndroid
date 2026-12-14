@@ -348,7 +348,9 @@ final class PhoneShell {
             return decision;
         }
         if (gesture == PANEL) return control(parked, dy, tap);
-        if (gesture == TOP && dy > 144 && dy > Math.abs(dx)) {
+        if (gesture == TOP && parked && tap && startX >= 236 && startX < 484 && !home.recents()) {
+            home.tap(startX,startY);
+        } else if (gesture == TOP && dy > 144 && dy > Math.abs(dx)) {
             panelMode = 0;
             openShade();
         } else if (gesture == BOTTOM && hasPeer() && Math.abs(dx) >= 176 && Math.abs(dx) > Math.abs(dy)) {

@@ -6,6 +6,11 @@ images fill the guest screen. App names, shadows, icons, the
 clock, status and home handle are drawn separately, so they keep updating
 as you change languages, switch tasks or adjust brightness.
 
+The offline Rust desktop uses [a compact RGB copy](../../../crates/bndr-ui/assets/alpine/prism.rgb)
+at 90 × 200. The renderer samples it bilinearly to stay within the 1 MiB
+launcher image budget. Change the accent under Display to see the mountain
+variant. The original full-size wallpaper remains in the Android apps.
+
 | Asset | Use |
 | --- | --- |
 | [Prism](../../../user/app-manager/preview/assets/prism.webp) | Default Android desktop wallpaper |

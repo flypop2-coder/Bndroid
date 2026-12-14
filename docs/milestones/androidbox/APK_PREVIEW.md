@@ -987,6 +987,11 @@ editing and deleting the sample.
 Account sync, aggregation, photos, device profiles, remote directories
 and general ContactsProvider compatibility remain open.
 
+In `--demo notifications` open Clock from Home and start the stopwatch.
+Return Home to see the elapsed time in the status area. Tap the time in the
+center to reopen Clock. Resetting the stopwatch clears this indicator. The
+stopwatch uses the monotonic clock and is local to this session.
+
 ## Temporary notebook and keyboard
 
     BNDROID_ART_ACCEL=hvf scripts/run-android-apk.sh --notes

@@ -103,9 +103,9 @@ its own report.
 ## Try the phone interface
 
 <p>
-  <img width="23%" src="docs/assets/bndroid-alpine-lock.png" alt="Lock screen with mountain wallpaper">
-  <img width="23%" src="docs/assets/bndroid-alpine-home.png" alt="Home with launcher shortcuts and dock">
-  <img width="23%" src="docs/assets/bndroid-alpine-library.png" alt="Home screen app library">
+  <img width="23%" src="docs/assets/bndroid-prism-lock.png" alt="Prism lock screen">
+  <img width="23%" src="docs/assets/bndroid-prism-rust.png" alt="Rust Home with launcher shortcuts and dock">
+  <img width="23%" src="docs/assets/bndroid-prism-shade.png" alt="Control center, alerts and language selection">
   <img width="23%" src="docs/assets/bndroid-android-overview.png" alt="Android task card with an unsaved note">
 </p>
 

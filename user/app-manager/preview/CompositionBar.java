@@ -32,7 +32,7 @@ final class CompositionBar {
     private static final int MODES = 10;
     private static final int LEFT = 30, CELL = 132, HEIGHT = 174, TOP = 24;
     private static final int OUTSIDE = -1, BACK = -2, NEXT = -3, EXIT = -4, INSIDE = -5;
-    private static final int PAPER = 0xff123e39, INK = 0xfff5faf5, MINT = 0xffa3f0ce;
+    private static final int PAPER = 0xffe8eaf0, INK = 0xff17181b, BLUE = 0xff007aff;
     private final Pinyin input = new Pinyin();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] location = new int[2];
@@ -340,33 +340,34 @@ final class CompositionBar {
         top = withKeys ? (keys.edge() == 0 ? TouchKeys.HEIGHT + 8 : keys.edge() - height - 8)
                 : caret > bottom - 16 ? TOP : bottom;
         if (switcher) {
-            box(canvas, 0, 0, 720, height, 0, PAPER);
+            box(canvas, 0, 0, 720, height+8, 0, PAPER);
+            box(canvas, 0, height+4, 720, height+8, 0, TouchKeyboard.PAPER);
             paint.setTextAlign(Paint.Align.CENTER);
             for (Mode item : Mode.values()) {
                 int left = 180 * item.ordinal();
                 boolean bright = mode == item || pressed == MODES + item.ordinal();
-                if (bright) box(canvas, left + 8, 7, left + 172, height - 7, 20, MINT);
+                if (bright) box(canvas, left + 8, 7, left + 172, height - 7, 29, BLUE);
                 String name = item == Mode.KANA ? "日本語" : item == Mode.HANGUL ? "한국어"
                         : item == Mode.PINYIN ? "拼音" : "ABC";
-                label(canvas, name, left + 90, 44, 28, bright ? PAPER : INK, 152);
+                label(canvas, name, left + 90, 44, 28, bright ? 0xffffffff : INK, 152);
             }
             paint.setTextAlign(Paint.Align.LEFT);
             return;
         }
         if (!pending()) {
             box(canvas, 580, 0, 700, height, 34, PAPER);
-            label(canvas, mode.label + "  F" + mode.shortcut, 603, 44, 28, MINT, 86);
+            label(canvas, mode.label + "  F" + mode.shortcut, 603, 44, 28, BLUE, 86);
             return;
         }
         box(canvas, 18, 0, 702, HEIGHT, 26, PAPER);
-        label(canvas, kana.pending() ? "あ" : "拼", 51, 51, 31, MINT, 40);
+        label(canvas, kana.pending() ? "あ" : "拼", 51, 51, 31, BLUE, 40);
         label(canvas, kana.pending() ? kana.spelling() : input.spelling(), 108, 50, 33, INK, 329);
         boolean japanese = kana.pending();
         int pages = japanese ? kana.count() : input.pages(), page = japanese ? candidate : input.page();
         if (pages > 0) {
-            label(canvas, (page + 1) + " / " + pages, 462, 49, 24, MINT, 75);
-            label(canvas, "‹", 562, 51, 46, page > 0 ? INK : 0xff68837f, 41);
-            label(canvas, "›", 638, 51, 46, page + 1 < pages ? INK : 0xff68837f, 41);
+            label(canvas, (page + 1) + " / " + pages, 462, 49, 24, BLUE, 75);
+            label(canvas, "‹", 562, 51, 46, page > 0 ? INK : 0xffa3a7b3, 41);
+            label(canvas, "›", 638, 51, 46, page + 1 < pages ? INK : 0xffa3a7b3, 41);
         } else {
             label(canvas, keys.morePinyin(), 51, 130, 28, INK, 594);
         }
@@ -377,9 +378,9 @@ final class CompositionBar {
             int span = japanese ? 660 / kana.count() : CELL;
             int left = LEFT + i * span;
             boolean bright = pressed >= 0 ? pressed == i : i == candidate;
-            box(canvas, left + 4, 74, left + span - 4, 158, 16, bright ? MINT : 0xff22554e);
-            label(canvas, Integer.toString(i + 1), left + 15, 124, 24, bright ? PAPER : MINT, 17);
-            label(canvas, value, left + 41, 129, 38, bright ? PAPER : INK, span - 54);
+            box(canvas, left + 4, 74, left + span - 4, 158, 23, bright ? BLUE : 0xfffcfcff);
+            label(canvas, Integer.toString(i + 1), left + 15, 124, 24, bright ? 0xffffffff : BLUE, 17);
+            label(canvas, value, left + 41, 129, 38, bright ? 0xffffffff : INK, span - 54);
         }
     }
 }

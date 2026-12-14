@@ -18,7 +18,8 @@ final class TouchKeyboard {
         void touchEnter();
     }
 
-    private static final int INK = 0xff173e38, PAPER = 0xffe0e9e4, TEAL = 0xff185c50;
+    private static final int INK = 0xff17181b, BLUE = 0xff007aff;
+    static final int PAPER = 0xffd4d7de;
     private final TouchKeys keys = new TouchKeys();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path icon = new Path();
@@ -157,10 +158,16 @@ final class TouchKeyboard {
                     || (code == TouchKeys.LANGUAGE && composition.active());
             boolean disabled = (code == TouchKeys.LANGUAGE && !canCompose)
                     || (code == TouchKeys.SHIFT && !composition.allowShift() && !keys.symbols());
-            paint.setColor(active ? TEAL : code < 32 ? 0xffc8d9d2 : 0xfffcfefd);
-            if (keys.pressed() == code && !disabled) paint.setColor(active ? INK : 0xff92debd);
-            canvas.drawRoundRect(k.left + 4, y - 46, k.left + k.width - 4, y + 46, 14, 14, paint);
-            paint.setColor(disabled ? 0xff8ca6a0 : active ? 0xffffffff : INK);
+            boolean pressed = keys.pressed() == code && !disabled;
+            int rise = pressed ? 2 : 0;
+            float r = code <= 32 ? 17 : 14;
+            paint.setColor(0x59071430);
+            canvas.drawRoundRect(k.left+4, y-43, k.left+k.width-4, y+48, r, r, paint);
+            paint.setColor(active ? BLUE : code < 32 ? 0xffb1b7c3 : 0xfffcfcff);
+            if (pressed) paint.setColor(active ? 0xff005cda : 0xff8cbff9);
+            canvas.drawRoundRect(k.left+4, y-46+rise, k.left+k.width-4, y+45+rise, r, r, paint);
+            y += rise;
+            paint.setColor(disabled ? 0xff626b7a : active ? 0xffffffff : INK);
             if (code == TouchKeys.BACKSPACE || code == TouchKeys.HIDE
                     || (code == TouchKeys.SHIFT && !keys.symbols())) {
                 canvas.save();
@@ -179,7 +186,7 @@ final class TouchKeyboard {
                 case ',': case '.': label = composition.punctuation((char)code); break;
                 default: label = composition.characterLabel((char)code);
             }
-            paint.setTextSize(aspect < .6f ? (code <= 32 ? 38 : 48) : (code <= 32 ? 29 : 39));
+            paint.setTextSize(aspect < .6f ? (code <= 32 ? 38 : 48) : (code <= 32 ? 29 : 42));
             float width = paint.measureText(label);
             if (width > k.width - 16) paint.setTextSize(paint.getTextSize() * (k.width - 16) / width);
             canvas.drawText(label, x, y - (paint.ascent() + paint.descent()) / 2, paint);

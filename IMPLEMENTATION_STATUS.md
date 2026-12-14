@@ -2,6 +2,17 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Desktop and editor follow-up — December 14, 2026
+
+The Rust desktop boots with a compact Prism background and interpolates
+the icon atlas in premultiplied color. The 30-frame tour (`demo.Al1lT1`)
+covered unlocking, app launch, settings, task restoration and four languages.
+AndroidBox verified live stopwatch return (`check.uuNn39`), the Korean
+gesture flow (`check.WnBN7o`), Notes in four scripts (`check.zKuETZ`)
+and Contacts search and dismissal (`check.jItfFx`). The SDK device opened
+the updated editor in Japanese landscape and Korean portrait. Color checks
+retain support for old recordings and reject missing candidates or selection.
+
 ## Desktop, gesture handling and app groups — December 14, 2026
 
 The [temporary Android 16 launcher](docs/milestones/androidbox/ANDROID_SDK.md#desktop)

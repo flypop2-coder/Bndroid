@@ -2,25 +2,38 @@
 //! stay in screen space so damage-only and full repaints sample the same art.
 use super::*;
 
-const WALL: &[u8; 180 * 400 * 3] = include_bytes!("../assets/alpine/wallpaper.rgb");
+const WALL: &[u8; 90 * 200 * 3] = include_bytes!("../assets/alpine/prism.rgb");
+const MOUNTAINS: &[u8; 180 * 400 * 3] = include_bytes!("../assets/alpine/wallpaper.rgb");
 const ICONS: &[u8; 8 * 80 * 80 * 2] = include_bytes!("../assets/alpine/icons.argb4444");
 
 #[inline(always)]
-fn texel(x: usize, y: usize) -> u32 {
-    let p = (y * 180 + x) * 3;
-    u32::from(WALL[p]) << 16 | u32::from(WALL[p + 1]) << 8 | u32::from(WALL[p + 2])
+fn texel(source: &[u8], width: usize, x: usize, y: usize) -> u32 {
+    let p = (y * width + x) * 3;
+    u32::from(source[p]) << 16 | u32::from(source[p + 1]) << 8 | u32::from(source[p + 2])
 }
 
 // Bilinear sampling without an allocator or floating-point state in EL0.
 #[inline(always)]
-fn quarter(a: u32, b: u32, f: u32) -> u32 {
-    let rb = ((a & 0xff00ff) * (4 - f) + (b & 0xff00ff) * f) >> 2;
-    let g = ((a & 0xff00) * (4 - f) + (b & 0xff00) * f) >> 2;
+fn sample<const STEP: usize>(a: u32, b: u32, f: usize) -> u32 {
+    let t = STEP - f;
+    // STEP is at most eight so neither packed red/blue lane can carry into green.
+    let rb = ((a & 0xff00ff) * t as u32 + (b & 0xff00ff) * f as u32) / STEP as u32;
+    let g = ((a & 0xff00) * t as u32 + (b & 0xff00) * f as u32) / STEP as u32;
     (rb & 0xff00ff) | (g & 0xff00)
 }
 
 pub(super) fn landscape(canvas: &mut Canvas<'_>, model: MobileModel) {
+    if model.alternate_accent {
+        wallpaper::<4>(canvas, model, MOUNTAINS);
+    } else {
+        wallpaper::<8>(canvas, model, WALL);
+    }
+}
+
+fn wallpaper<const STEP: usize>(canvas: &mut Canvas<'_>, model: MobileModel, source: &[u8]) {
     let offset = canvas.design_offset_y_px;
+    let width = WIDTH / STEP;
+    let height = HEIGHT / STEP;
     let top = (canvas.first_row as i32)
         .max(canvas.clip_top_y_px)
         .max(offset);
@@ -34,20 +47,23 @@ pub(super) fn landscape(canvas: &mut Canvas<'_>, model: MobileModel) {
     }
     for y in top..bottom {
         let sy = (y - offset) as usize;
-        let r = sy / 4;
-        let t = (r + 1).min(399);
-        let fy = (sy & 3) as u32;
+        let r = sy / STEP;
+        let t = (r + 1).min(height - 1);
+        let fy = sy % STEP;
         let index = canvas.index(left, y as usize);
         let line = &mut canvas.pixels[index..index + right - left];
-        let mut a = quarter(texel(left / 4, r), texel(left / 4, t), fy);
-        for column in left / 4..right.div_ceil(4) {
-            let next = (column + 1).min(179);
-            let b = quarter(texel(next, r), texel(next, t), fy);
-            for x in left.max(column * 4)..right.min(column * 4 + 4) {
-                let mut c = quarter(a, b, (x & 3) as u32);
-                if model.alternate_accent {
-                    c = ((c & 0xff) << 16) | (c & 0xff00) | (c >> 16);
-                }
+        let vertical = |col| {
+            sample::<STEP>(
+                texel(source, width, col, r),
+                texel(source, width, col, t),
+                fy,
+            )
+        };
+        let mut a = vertical(left / STEP);
+        for column in left / STEP..right.div_ceil(STEP) {
+            let b = vertical((column + 1).min(width - 1));
+            for x in left.max(column * STEP)..right.min(column * STEP + STEP) {
+                let mut c = sample::<STEP>(a, b, x % STEP);
                 if !model.dark_theme && sy < 128 {
                     c = blend(c, COLOR_WHITE, ((128 - sy) as u32 * 200 / 128).min(185));
                 }
@@ -77,18 +93,68 @@ pub(super) fn glass(canvas: &mut Canvas<'_>, rect: DRect, radius: i32, fill: u32
         while (r - inset) * (r - inset) + dy * dy > r * r {
             inset += 1;
         }
-        let rim = y == top || y == top + h - 1;
-        let tint = blend(fill, COLOR_WHITE, ((top + h - y) * 21 / h) as u32);
+        let depth = (y - top).min(top + h - 1 - y);
+        let sheen = ((top + h - y) * 30 / h) as u32;
+        let tint = blend(fill, COLOR_WHITE, sheen);
         for x in (left + inset).max(canvas.clip_left_x_px)
             ..(left + w - inset).min(canvas.clip_right_x_px)
         {
-            if rim || x == left + inset || x == left + w - inset - 1 {
-                canvas.blend_pixel(x, y, COLOR_WHITE, 100);
+            let edge = depth.min((x - left).min(left + w - 1 - x) - inset);
+            if edge == 0 {
+                let distance = (x - left) * 64 / w + (y - top) * 48 / h;
+                canvas.blend_pixel(x, y, COLOR_WHITE, (58 + 2 * (56 - distance).abs()) as u32);
             } else {
-                canvas.blend_pixel(x, y, tint, opacity);
+                let gloss = (5 - edge).max(0) as u32;
+                let color = if gloss == 0 {
+                    tint
+                } else {
+                    blend(tint, COLOR_WHITE, gloss * 9)
+                };
+                canvas.blend_pixel(x, y, color, opacity);
             }
         }
     }
+}
+
+// Bilinear ARGB4444 sampling in fixed point. Premultiply *before*
+// interpolation so transparent texels never create a dark outline.
+#[inline(always)]
+fn icon_pixel(index: usize, sx: usize, sy: usize) -> (u32, u32) {
+    let p = (sy * 640 + index * 80 + sx) * 2;
+    let argb = u32::from(u16::from_le_bytes([ICONS[p], ICONS[p + 1]]));
+    let a = argb >> 12;
+    let straight = (((argb & 0xf00) << 8) | ((argb & 0xf0) << 4) | (argb & 0xf)) * 17;
+    let rgb = if a == 15 {
+        straight
+    } else {
+        blend(0, straight, a * 17)
+    };
+    (rgb, a * 17)
+}
+
+#[inline(always)]
+fn sample_icon(index: usize, x: i32, y: i32) -> (u32, u32) {
+    let col = (x / 4) as usize;
+    let row = (y / 4) as usize;
+    let next = (col + 1).min(79);
+    let below = (row + 1).min(79);
+    let fx = (x & 3) as u32;
+    let fy = (y & 3) as u32;
+    let (a, aa) = icon_pixel(index, col, row);
+    let (b, ab) = icon_pixel(index, next, row);
+    let (c, ac) = icon_pixel(index, col, below);
+    let (d, ad) = icon_pixel(index, next, below);
+    let color = sample::<4>(
+        sample::<4>(a, b, fx as usize),
+        sample::<4>(c, d, fx as usize),
+        fy as usize,
+    );
+    let alpha = ((aa * (4 - fx) + ab * fx) * (4 - fy) + (ac * (4 - fx) + ad * fx) * fy) / 16;
+    if alpha == 0 || alpha == 255 {
+        return (color, alpha);
+    }
+    let channel = |shift: u32| (((color >> shift) & 255) * 255 / alpha).min(255) << shift;
+    (channel(16) | channel(8) | channel(0), alpha)
 }
 
 pub(super) fn tile(canvas: &mut Canvas<'_>, x: i32, y: i32, size: i32, icon: Icon, pressed: bool) {
@@ -110,13 +176,10 @@ pub(super) fn tile(canvas: &mut Canvas<'_>, x: i32, y: i32, size: i32, icon: Ico
             .min(canvas.last_row() as i32)
             .min(canvas.clip_bottom_y_px)
     {
-        let sy = ((py - top) * 80 + 40) / n;
+        let sy = (((py - top) * 320 + 160) / n - 2).clamp(0, 316);
         for px in left.max(canvas.clip_left_x_px)..(left + n).min(canvas.clip_right_x_px) {
-            let sx = ((px - left) * 80 + 40) / n;
-            let p = ((sy.min(79) * 640 + index * 80 + sx.min(79)) * 2) as usize;
-            let value = u32::from(u16::from_le_bytes([ICONS[p], ICONS[p + 1]]));
-            let rgb = (((value & 0xf00) << 8) | ((value & 0xf0) << 4) | (value & 0xf)) * 17;
-            let alpha = (value >> 12) * 17;
+            let sx = (((px - left) * 320 + 160) / n - 2).clamp(0, 316);
+            let (rgb, alpha) = sample_icon(index, sx, sy);
             canvas.blend_pixel(
                 px,
                 py,
@@ -151,6 +214,13 @@ pub(super) fn shortcuts(model: MobileModel) -> [MobilePressedTarget; 4] {
 pub(super) fn home(canvas: &mut Canvas<'_>, model: MobileModel) {
     landscape(canvas, model);
     let date = languages::date(model.time, model.language, false);
+    glass(
+        canvas,
+        DRect::new(30, 48, 300, 122),
+        36,
+        0x00152755,
+        if model.high_contrast { 240 } else { 68 },
+    );
     draw_time_center(
         canvas,
         180,
@@ -205,10 +275,10 @@ pub(super) fn home(canvas: &mut Canvas<'_>, model: MobileModel) {
 
     glass(
         canvas,
-        DRect::new(10, 670, 340, 94),
-        32,
-        0x00465278,
-        if model.high_contrast { 232 } else { 145 },
+        DRect::new(9, 670, 342, 94),
+        37,
+        0x001b315a,
+        if model.high_contrast { 232 } else { 107 },
     );
     for (x, icon, target, label) in [
         (52, Icon::Phone, MobilePressedTarget::Phone, "Phone"),
@@ -231,7 +301,7 @@ pub(super) fn home(canvas: &mut Canvas<'_>, model: MobileModel) {
             "Settings",
         ),
     ] {
-        tile(canvas, x, 708, 112, icon, model.is_pressed(target));
+        tile(canvas, x, 708, 114, icon, model.is_pressed(target));
         canvas.text_center_fitted(
             x,
             740,

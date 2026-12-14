@@ -18,7 +18,7 @@ def catalog(package, stage, text, pid):
                 and package.get("package") == "org.bndroid.notes" and package["screen"] == "capture")))
 
 
-def plan(text):
+def plan(text, *, include_timer=True):
     points = set(re.findall(r"message=PREVIEW_CONTROL id=save x=(\d+) y=(\d+)$", text, re.M))
     if len(points) != 1:
         raise ValueError("No unique save button")
@@ -26,6 +26,7 @@ def plan(text):
     if not (0 < save[0] < 720 and 0 < save[1] < 1600):
         raise ValueError("Save button outside the display")
     down, back = DRAGS[1:3]
+    live = (("timing", back, "HOME"), ("reopened-clock", (360, 36), "CLOCK")) if include_timer else ()
     # A tagged post is replaced in place. A tap delivers only the newest
     # immutable broadcast. A swipe on the subsequent post must not fire it.
     return (("", save, "NOTE_ALERT_ACTIVE revision=1 count=1"), ("first", down, "PREVIEW_SHADE opened"),
@@ -36,7 +37,7 @@ def plan(text):
             ("", back, "PREVIEW_SHADE closed"), ("home", HOME, "HOME"),
             ("month", (122, 457), "CALENDAR"), ("next", (536, 730, 159, 730), "CALENDAR"),
             ("today", (360, 1220), "CALENDAR"), ("", back, "HOME"),
-            ("clock", (280, 457), "CLOCK"), ("", (202, 1310), "CLOCK"),
+            ("clock", (280, 457), "CLOCK"), ("", (202, 1310), "CLOCK"), *live,
             ("paused", (202, 1310), "CLOCK"), ("reset", (511, 1310), "CLOCK"), ("", back, "HOME"),
             ("walls", (440, 457), "WALLPAPER"), ("coast", (520, 576), "HOME"),
             ("languages", (598, 457), "LANGUAGE"), ("en", (360, 341), "HOME"),
@@ -71,6 +72,8 @@ def play(qmp, read, grab, deadline):
             wait(start, rf"^APK_KEY_FRAME seq=\d+ events={count}$")
         if name == "paused":
             time.sleep(.75)
+        if name == "reopened-clock":
+            time.sleep(.5)
         start = len(read())
         (tap if len(points) == 2 else drag)(qmp, *points)
         if event.startswith(("NOTE_", "PREVIEW_")):
@@ -84,9 +87,14 @@ def play(qmp, read, grab, deadline):
             grab(name)
 
 
+def recorded_plan(text):
+    # Runs recorded before the live stopwatch kept the clock in the foreground.
+    return plan(text, include_timer="PREVIEW_LIVE_TIMER" in text)
+
+
 def proof(text, pid, closed):
     try:
-        expected = plan(text)
+        expected = recorded_plan(text)
     except ValueError:
         return False
     prefix = f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-"
@@ -124,7 +132,7 @@ def review(folder, text):
     end, closed = parse_marker(text, "APK_PROCESS_END"), parse_marker(text, "APK_SCREEN_CLOSED")
     if not end or not closed or not proof(text, end["pid"], closed):
         raise ValueError("Invalid notification or launcher receipts")
-    pictures = {name: capture_pixels(folder / (name + ".png")) for name, _, _ in plan(text) if name}
+    pictures = {name: capture_pixels(folder / (name + ".png")) for name, _, _ in recorded_plan(text) if name}
 
     def area(name, left, top, right, bottom):
         return b"".join(pictures[name][y*2160+left*3:y*2160+right*3] for y in range(top, bottom))
@@ -138,6 +146,11 @@ def review(folder, text):
     def timer(name):
         return area(name, 90, 1070, 630, 1184)
 
+    if "timing" in pictures and not (
+            area("timing",250,12,470,73) != area("home",250,12,470,73)
+            and page("timing") != page("reopened-clock")
+            and timer("reopened-clock") != timer("clock")):
+        raise ValueError("Stopwatch did not stay live across Home")
     if not (len({body(n) for n in ("first", "updated", "empty")}) == 3
             and page("today") == page("month") != page("next")
             and timer("clock") == timer("reset") != timer("paused")

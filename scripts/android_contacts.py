@@ -244,11 +244,13 @@ def keyboard_top(pixels):
     # Restrict the search exclusion to a recognizable docked preview keyboard.
     # Older captures have the entire content area available.
     bottom = pixels[1152*2160:]
-    if (bottom.count(bytes.fromhex("fcfefd")) < 110000 or bottom.count(bytes.fromhex("e0e9e4")) < 70000
-            or bottom.count(bytes.fromhex("185c50")) < 5500):
-        return 1350
-    strip = pixels[1076*2160:1144*2160]
-    return 1076 if strip.count(bytes.fromhex("123e39")) > 30000 else 1152
+    from android_key_colors import PALETTES
+    for palette in PALETTES:
+        if (bottom.count(palette.key) >= 110000 and bottom.count(palette.background) >= 70000
+                and bottom.count(palette.action) >= 5500):
+            strip = pixels[1076*2160:1144*2160]
+            return 1076 if strip.count(palette.strip) > 30000 else 1152
+    return 1350
 
 
 def search_screens(first, opened, filtered, cleared):

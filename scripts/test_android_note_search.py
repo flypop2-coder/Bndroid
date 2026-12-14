@@ -73,3 +73,44 @@ class SearchTests(unittest.TestCase):
                          ("FOUND version=1", "FOUND version=2"), ("touches=26", "touches=25")]:
             with self.subTest(old=old):
                 self.assertFalse(search_proof(self.log.replace(old, new), "42", 5))
+
+
+class CapturePalettes(unittest.TestCase):
+    def test_all_editor_controls_have_dimensions_in_both_layouts(self):
+        from pathlib import Path
+        import xml.etree.ElementTree as ET
+        folder = Path(__file__).resolve().parents[1]/"fixtures/art-runtime/notes/res"
+        ids = []
+        android = "{http://schemas.android.com/apk/res/android}"
+        for variant in ("layout", "layout-land"):
+            page = ET.parse(folder/variant/"note.xml")
+            elements = set()
+            for element in page.iter():
+                for dim in ("layout_width", "layout_height"):
+                    self.assertTrue(element.get(android + dim), (variant, element.tag, dim))
+                name = element.get(android + "id")
+                if name:
+                    elements.add(name.split("/")[-1])
+            ids.append(elements)
+        self.assertTrue({"body", "save", "restore", "clear", "share", "pick_files", "find_versions"} <= ids[0])
+        self.assertEqual(ids[0]-{"side_actions"}, ids[1]-{"side_actions"})
+
+    def test_keyboard_signals_match_both_captured_generations(self):
+        from android_contacts import keyboard_top
+        from android_key_colors import PALETTES
+        from android_notes import verify_pinyin
+        for palette in PALETTES:
+            bottom = palette.key * 160000 + palette.background * 100000 + palette.action * (448*720-260000)
+            pixels = bytes(1076*2160)+palette.strip*(68*720)+bytes(8*2160)+bottom
+            verify_search_keyboard(pixels,bytes(len(pixels)))
+            self.assertEqual(keyboard_top(pixels), 1076)
+            frame = bytearray(720*1600*3)
+            for start, end, left, right, color in ((1410,1470,40,680,palette.strip),
+                     (1484,1550,40,146,palette.selected),(1500,1538,90,113,palette.selected_ink)):
+                for y in range(start, end):
+                    frame[2160*y+left*3:2160*y+right*3] = color*(right-left)
+            verify_pinyin(frame)
+            for y in range(1500,1538):
+                frame[2160*y+270:2160*y+339] = palette.selected*23
+            with self.assertRaises(RuntimeError):
+                verify_pinyin(frame)

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@id/editor_page"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="#F5F1E8"
+    android:orientation="vertical" android:background="#F2F2F7"
     android:paddingHorizontal="22dp" android:paddingTop="28dp" android:paddingBottom="28dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
         android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/title" android:textSize="23sp" android:textStyle="bold" android:textColor="#223F3C"/>
+            android:text="@string/title" android:textSize="23sp" android:textStyle="bold" android:textColor="#111115"/>
         <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:layout_marginHorizontal="14dp" android:textSize="13sp" android:textColor="#6D695E"
+            android:layout_marginHorizontal="14dp" android:textSize="13sp" android:textColor="#64646B"
             android:maxLines="2" android:ellipsize="end" android:id="@id/session" android:text="@string/session"/>
         <ImageButton android:id="@id/pick_files" android:layout_width="48dp" android:layout_height="48dp"
             android:visibility="gone" android:background="?android:attr/selectableItemBackgroundBorderless"
@@ -16,18 +16,20 @@
         <ImageButton android:id="@id/share" android:layout_width="48dp" android:layout_height="48dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/share" android:src="@drawable/share" />
-        <Button android:id="@id/find_versions" android:layout_width="120dp" android:layout_height="48dp"
-            android:backgroundTint="#DCE7DC" android:textColor="#1A4B40" android:textSize="15sp"
-            android:text="@string/search_title" android:textAllCaps="false"/>
-        <Button android:id="@id/save" android:layout_width="94dp" android:layout_height="48dp"
-            android:layout_marginStart="6dp" android:backgroundTint="#175C50"
+        <Button android:layout_width="120dp" android:layout_height="48dp" android:id="@id/find_versions"
+            android:paddingHorizontal="5dp" android:background="@drawable/secondary" android:stateListAnimator="@null"
+            android:elevation="0dp" android:textColor="#075CC2" android:textSize="15sp"
+            android:text="@string/search_title" android:textAllCaps="false" android:layout_marginHorizontal="3dp"/>
+        <Button android:layout_width="94dp" android:layout_height="48dp" android:layout_marginStart="6dp"
+            android:id="@id/save" android:paddingHorizontal="5dp" android:background="@drawable/primary"
+            android:stateListAnimator="@null" android:elevation="0dp" android:textAllCaps="false"
             android:textColor="#FFFFFF" android:text="@string/save"/>
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:layout_marginTop="6dp" android:orientation="horizontal">
         <EditText android:id="@id/body" android:layout_width="0dp" android:layout_height="match_parent"
             android:layout_weight="1" android:gravity="top|start" android:textSize="18sp" android:lineSpacingExtra="2dp"
-            android:textColor="#253A37" android:textColorHint="#797568" android:background="@drawable/paper"
+            android:textColor="#1C1C1E" android:textColorHint="#73747A" android:background="@drawable/paper"
             android:paddingHorizontal="16dp" android:paddingVertical="10dp"
             android:inputType="textMultiLine|textNoSuggestions" android:maxLength="2000" android:hint="@string/hint"/>
         <ImageView android:id="@id/attachment" android:layout_width="130dp" android:layout_height="match_parent"
@@ -36,11 +38,11 @@
         <LinearLayout android:id="@+id/side_actions" android:layout_width="196dp" android:layout_height="match_parent"
             android:orientation="vertical" android:gravity="center_vertical" android:layout_marginStart="14dp">
             <TextView android:id="@id/state" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:gravity="center" android:textColor="#256755" android:textSize="14sp"/>
+                android:gravity="center" android:textColor="#56565C" android:textSize="14sp"/>
             <TextView android:id="@id/count" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="4dp" android:gravity="center" android:textColor="#6D695E" android:textSize="14sp"/>
+                android:layout_marginTop="4dp" android:gravity="center" android:textColor="#64646B" android:textSize="14sp"/>
             <TextView android:id="@id/version" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="12dp" android:gravity="center" android:textSize="14sp" android:textColor="#6D695E"/>
+                android:layout_marginTop="12dp" android:gravity="center" android:textSize="14sp" android:textColor="#64646B"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal">
                 <Button android:id="@id/previous" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
                     style="?android:attr/borderlessButtonStyle" android:text="@string/previous"
@@ -50,10 +52,14 @@
                     android:textColor="@color/navigation" android:textSize="15sp"/>
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="50dp" android:orientation="horizontal">
-                <Button android:id="@id/clear" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-                    android:backgroundTint="#E9DFCE" android:textColor="#5D4630" android:text="@string/clear"/>
-                <Button android:id="@id/restore" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-                    android:backgroundTint="#DCE7DC" android:textColor="#1A4B40" android:text="@string/restore"/>
+                <Button android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                    android:id="@id/clear" android:paddingHorizontal="5dp" android:background="@drawable/erase"
+                    android:stateListAnimator="@null" android:elevation="0dp" android:textAllCaps="false"
+                    android:textColor="#C82C25" android:text="@string/clear" android:layout_marginHorizontal="3dp"/>
+                <Button android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                    android:id="@id/restore" android:paddingHorizontal="5dp" android:background="@drawable/secondary"
+                    android:stateListAnimator="@null" android:elevation="0dp" android:textAllCaps="false"
+                    android:textColor="#075CC2" android:text="@string/restore" android:layout_marginHorizontal="3dp"/>
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

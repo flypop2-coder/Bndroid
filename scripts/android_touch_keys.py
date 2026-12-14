@@ -109,19 +109,22 @@ def verify_keys(images, multilingual=False):
         data = images[name]
         return b"".join(data[row*2160 + x*3:row*2160 + (x+width)*3] for row in range(y, y+height))
 
-    white = bytes.fromhex("fcfefd")
+    from android_key_colors import PALETTES
+    bottom = area("keyboard", 0, 1152, 720, 448)
+    colors = max(PALETTES, key=lambda p: bottom.count(p.key))
+    white = colors.key
     for name in ("keyboard", "symbols", "candidates"):
         if area(name, 0, 1152, 720, 448).count(white) < 110000:
             raise RuntimeError("Missing touch keyboard keys")
     if (area("keyboard", 12, 1170, 690, 80) == area("symbols", 12, 1170, 690, 80)
-            or area("candidates", 40, 1047, 105, 76).count(bytes.fromhex("a3f0ce")) < 3600
+            or area("candidates", 40, 1047, 105, 76).count(colors.selected) < 3600
             or area("mixed", 0, 1152, 720, 448).count(white) > 10000
             or area("keyboard", 240, 385, 190, 61) == area("mixed", 240, 385, 190, 61)):
         raise RuntimeError("Missing symbols, candidate, committed text or keyboard dismissal")
 
     if multilingual:
         if (area("korean", 12, 1170, 690, 80) == area("keyboard", 12, 1170, 690, 80)
-                or area("kana", 487, 1052, 176, 62).count(bytes.fromhex("22554e")) < 3200
+                or area("kana", 487, 1052, 176, 62).count(colors.candidate) < 3200
                 or area("mixed", 399, 382, 150, 63) == area("keyboard", 399, 382, 150, 63)):
             raise RuntimeError("Missing Japanese candidate, Korean keys or mixed text")
 
