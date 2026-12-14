@@ -284,7 +284,7 @@ impl Contents {
         limits: &ProfileLimits,
         expand: bool,
     ) -> Result<Self> {
-        ensure!(super::valid_locale(locale), "Invalid APK device index");
+        ensure!(crate::valid_locale(locale), "Invalid APK device index");
         let stat = fs::symlink_metadata(source)?;
         ensure!(!stat.is_symlink(), "Invalid APK member");
         ensure!(

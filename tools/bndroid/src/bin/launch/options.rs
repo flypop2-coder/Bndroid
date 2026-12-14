@@ -103,7 +103,7 @@ pub(super) struct Options {
     #[arg(long, allow_negative_numbers = true, value_name = "SECONDS")]
     pub settle: Option<f64>,
     /// 选择桌面、Android 应用和分包语言
-    #[arg(long, value_parser=["en-US","zh-CN","ja-JP","ko-KR"])]
+    #[arg(long, value_parser=bndroid_tools::LOCALES)]
     pub locale: Option<String>,
     /// 指定 APK 中匹配启动请求的公开 Activity 全名
     #[arg(long)]

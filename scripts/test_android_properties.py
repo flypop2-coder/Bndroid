@@ -4,7 +4,13 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from android_properties import BOOT_PROPERTIES, encode_properties, runtime_properties, session_locale, session_timezone
+from android_properties import (SUPPORTED_LOCALES, compile_area, encode_properties,
+                                runtime_properties, session_locale, session_timezone)
+from android_rust import boot
+
+SOURCE = {"package_properties": "AndroidVersion.ApiLevel=36.1\nPkg.Revision=3\n"}
+BOOT_PROPERTIES = {"ro.product.name": "bndroid", "ro.product.cpu.abilist": "arm64-v8a",
+                   "ro.product.cpu.abilist32": "", "ro.product.cpu.abilist64": "arm64-v8a"}
 
 
 class PropertyEncodingTests(unittest.TestCase):
@@ -21,12 +27,35 @@ class PropertyEncodingTests(unittest.TestCase):
                 session_timezone(data, zone)
         with self.assertRaises(ValueError):
             session_timezone(data[:-1])
-        for tag in ("en-US", "zh-CN", "ja-JP", "ko-KR"):
+        self.assertEqual(tuple(boot("locales")), SUPPORTED_LOCALES)
+        for tag in SUPPORTED_LOCALES:
             with patch.dict(os.environ, BNDROID_ANDROID_LOCALE=tag):
                 self.assertEqual(session_locale(), tag)
+                with patch.dict(os.environ, BNDROID_ANDROID_TIMEZONE="Asia/Shanghai",
+                                BNDROID_APK_ACTIVITY="1", BNDROID_APK_SCREEN="capture"):
+                    actual, payload = compile_area(SOURCE, "apk", data)
+                    self.assertEqual(actual["persist.sys.timezone"], "Asia/Shanghai")
+                    self.assertEqual(actual["persist.sys.locale"], tag)
+                    self.assertEqual(actual["dalvik.vm.heapsize"], "40m")
+                    self.assertEqual(actual["debug.choreographer.vsync"], "false")
+                    self.assertEqual(payload, encode_properties(actual, [k for k in actual if not k.startswith("ro.")]))
         with patch.dict(os.environ, BNDROID_ANDROID_LOCALE="xx-X"):
             with self.assertRaises(ValueError):
                 session_locale()
+
+    def test_service_profiles_only_publish_their_own_readiness_keys(self):
+        client, app = "bndroid.runtime.client_ready", "bndroid.application.ready"
+        for mode in (None, "identities", "services", "client", "bridge", "activitythread"):
+            values, data = compile_area(SOURCE, mode)
+            self.assertEqual("servicemanager.ready" in values, mode is not None)
+            self.assertEqual(client in values, mode in ("client", "bridge"))
+            self.assertEqual(app in values, mode == "activitythread")
+            self.assertNotIn("persist.sys.locale", values)
+            self.assertEqual(len(data), 128 * 1024)
+        with self.assertRaises(ValueError):
+            compile_area(SOURCE, "apk", b"invalid")
+        with self.assertRaises(ValueError):
+            compile_area(SOURCE, None, b"invalid")
 
     def test_mutable_keys_require_explicit_native_publication_and_start_empty(self):
         values = {**BOOT_PROPERTIES, "ro.property_service.version": "2", "servicemanager.ready": ""}

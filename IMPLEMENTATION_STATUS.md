@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Boot properties and independent Bionic checks — December 15, 2026
+
+The [Rust compiler](tools/bndroid/src/boot/properties.rs) builds
+the property area, validates the guest zone and shares locale selection
+with the launcher, SDK device and APK selector. Byte comparisons passed
+14 historical maps, six service and baseline configurations, 60 regional
+session combinations and 48 generated property maps. The separate
+[Rust reader](fixtures/art-runtime/native-probes/src/bin/properties-probe.rs)
+replaced the C property probe. It passed both Bionic executions in
+`check.acCffM`. Each found 13 keys, checked callback values, timed out
+waiting on a stable serial and verified the read-only mapping.
+The script regression passed 324 tests. Host Rust tests passed 87.
+
+The [APK suite](docs/milestones/androidbox/APK_MATRIX.md) after the
+singleTask change passed all eight workflows (`suite.xt96tg0r`,
+86 screens). The property compiler changed during this run. Byte
+parity and the independent property run cover that change separately.
+
 ## Reuse of an installed singleTask entry — December 15, 2026
 
 [Installer version 30](user/android-runtime/manager/README.md#same-package-navigation)

@@ -41,7 +41,7 @@ const MODES: [&str; 35] = [
     "video",
     "postcards",
 ];
-const LANGUAGES: [&str; 4] = ["en-US", "zh-CN", "ja-JP", "ko-KR"];
+use bndroid_tools::LOCALES as LANGUAGES;
 const PHONE: [&str; 4] = [
     "Drop APKs to launch the first, or press Enter for Home",
     "可拖入多个 APK，打开第一个。直接回车进入桌面",

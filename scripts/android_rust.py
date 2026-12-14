@@ -26,10 +26,14 @@ def tool(name):
     return TARGET / host / "release" / name
 
 
-def boot(operation, *, data=b"", **options):
+def boot_bytes(operation, *, data=b"", **options):
     """The host compiler accepts no filesystem paths, only values and paired table bytes."""
     header = json.dumps(dict(operation=operation, **options), separators=(",", ":")).encode("ascii")
     result = subprocess.run([tool("boot-host")], input=header+b"\n"+data, capture_output=True, timeout=30)
     if result.returncode:
         raise ValueError(result.stderr.decode("utf-8", errors="replace").strip() or "Invalid boot input")
-    return json.loads(result.stdout)
+    return result.stdout
+
+
+def boot(operation, *, data=b"", **options):
+    return json.loads(boot_bytes(operation, data=data, **options))

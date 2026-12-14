@@ -2,11 +2,11 @@
 //! policy. Paths received here are table keys, never host file names.
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, ensure};
-use bndroid_tools::boot::{self, Identity, Mode, flags, profiles};
+use bndroid_tools::boot::{self, Identity, Mode, flags, profiles, properties};
 use serde::Deserialize;
 use std::{
-    collections::BTreeSet,
-    io::{self, Read},
+    collections::{BTreeMap, BTreeSet},
+    io::{self, Read, Write},
 };
 
 #[derive(Deserialize)]
@@ -35,6 +35,21 @@ enum Request {
         heap: Option<String>,
         reusable: bool,
     },
+    Properties {
+        session: properties::Session,
+    },
+    Runtime {
+        source: String,
+    },
+    Encode {
+        values: BTreeMap<String, String>,
+        mutable: BTreeSet<String>,
+    },
+    Zone {
+        zone: Option<String>,
+        local: Option<String>,
+    },
+    Locales,
     Flags,
     Members {
         container: String,
@@ -58,9 +73,16 @@ fn main() -> Result<()> {
     );
     let request = serde_json::from_slice(&bytes[..separator])?;
     let data = &bytes[separator + 1..];
-    let out = io::stdout().lock();
+    let mut out = io::stdout().lock();
     ensure!(
-        data.is_empty() || matches!(&request, Request::Flags | Request::Members { .. }),
+        data.is_empty()
+            || matches!(
+                &request,
+                Request::Flags
+                    | Request::Members { .. }
+                    | Request::Properties { .. }
+                    | Request::Zone { .. }
+            ),
         "trailing boot data"
     );
     match request {
@@ -92,6 +114,21 @@ fn main() -> Result<()> {
                 reusable,
             )?,
         )?,
+        Request::Properties { session } => {
+            let (values, area) = session.compile(data)?;
+            serde_json::to_writer(&mut out, &values)?;
+            out.write_all(b"\n")?;
+            out.write_all(&area)?;
+        }
+        Request::Encode { values, mutable } => {
+            out.write_all(&properties::encode(&values, &mutable)?)?
+        }
+        Request::Runtime { source } => serde_json::to_writer(out, &properties::runtime(&source)?)?,
+        Request::Zone { zone, local } => serde_json::to_writer(
+            out,
+            &properties::timezone(data, zone.as_deref(), local.as_deref())?,
+        )?,
+        Request::Locales => serde_json::to_writer(out, &bndroid_tools::LOCALES)?,
         Request::Flags => serde_json::to_writer(out, &flags::prepare(data)?)?,
         Request::Members { container } => {
             serde_json::to_writer(out, &flags::one(&container, data)?)?

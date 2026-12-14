@@ -2,6 +2,7 @@
 //! Python, tar archives, or the location of the disposable guest.
 pub mod flags;
 pub mod profiles;
+pub mod properties;
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::collections::BTreeSet;

@@ -83,12 +83,11 @@ pub fn sdk_root() -> Result<PathBuf> {
         .context("missing Android SDK directory")?;
     Ok(std::path::absolute(sdk)?)
 }
-pub fn build(sdk: &Path, out: &Path, roles: &[&str]) -> Result<()> {
-    let plan = Plan::new(roles, Features::selected())?;
+fn cross(sdk: &Path, manifest: &str, target_dir: &str) -> Result<(Command, PathBuf)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()?;
-    let target = root.join("target/android-runtime");
+    let target = root.join("target").join(target_dir);
     let linker = apps::ndk(sdk)?.join("aarch64-linux-android35-clang");
     ensure!(
         linker.is_file(),
@@ -109,12 +108,35 @@ pub fn build(sdk: &Path, out: &Path, roles: &[&str]) -> Result<()> {
         .args([
             "build",
             "--manifest-path",
-            "user/android-runtime/Cargo.toml",
+            manifest,
             "--release",
             "--locked",
             "--target",
             TARGET,
         ]);
+    Ok((cmd, target.join(TARGET).join("release")))
+}
+
+/// Build the selected ABI consumer in a separate Cargo workspace.
+/// Never include its binaries in the service package list or APK profile.
+pub fn probe(sdk: &Path, out: &Path, name: &str) -> Result<()> {
+    ensure!(name == "properties-probe", "unknown native Android check");
+    let (mut cmd, release) = cross(
+        sdk,
+        "fixtures/art-runtime/native-probes/Cargo.toml",
+        "android-probes",
+    )?;
+    ensure!(
+        cmd.args(["--bin", name]).status()?.success(),
+        "Android ABI check build failed"
+    );
+    fs::copy(release.join(name), out.join(name))?;
+    Ok(())
+}
+
+pub fn build(sdk: &Path, out: &Path, roles: &[&str]) -> Result<()> {
+    let plan = Plan::new(roles, Features::selected())?;
+    let (mut cmd, release) = cross(sdk, "user/android-runtime/Cargo.toml", "android-runtime")?;
     if plan.contract {
         let codes = out.join("activitythread-contract.codes");
         ensure!(codes.is_file(), "missing verified Framework contract");
@@ -130,7 +152,6 @@ pub fn build(sdk: &Path, out: &Path, roles: &[&str]) -> Result<()> {
         cmd.status()?.success(),
         "Android ABI build failed. Check the NDK and the rustup target {TARGET}."
     );
-    let release = target.join(TARGET).join("release");
     for name in plan.outputs {
         fs::copy(release.join(name), out.join(name))?;
     }

@@ -7,33 +7,35 @@ does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-The December 15 Rust build regression `suite.cc1kjai7` completed all eight
+The December 15 Rust build regression `suite.xt96tg0r` completed all eight
 workflows in one invocation, with 86 screenshots. Each row below ran
 on the custom kernel, with separate temporary storage. The optional
 Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 
 | Application | Run | Checked |
 | --- | --- | --- |
-| SDK Paint | `check.UvWJQZ` | Canvas, touch and stroke |
-| Notes | `check.2aaDOo` | Reading and writing revisions, multilingual input and search |
-| Counter | `check.waAgJl` | Native library, nested screens and returning results |
-| SDK Clock | `check.9U61lV` | Tab navigation and stopwatch |
-| OpenCalc | `check.F9Ant9` | Four steps and the visible result 42 |
-| Shared bill | `check.wv99EZ` | Feature splits, arithmetic, saving and restoring |
-| Contact card | `check.hG56Ra` | Fourteen steps with a temporary contact |
-| SDK Contacts | `check.xrnIOK` | Contacts and Organize tabs |
+| SDK Paint | `check.WLnBAI` | Canvas, touch and stroke |
+| Notes | `check.iLC2OR` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.ed5Svp` | Native library, nested screens and returning results |
+| SDK Clock | `check.SQF3o0` | Tab navigation and stopwatch |
+| OpenCalc | `check.sh8aGC` | Four steps and the visible result 42 |
+| Shared bill | `check.g7HNLE` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.AwQvJY` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.oqjZCf` | Contacts and Organize tabs |
 
-The earlier runs `suite.yww5v1xz`, `suite.81f6vztn`, `suite.cvibg23y` and `suite.96vh_5um` also
+The earlier runs `suite.cc1kjai7`, `suite.yww5v1xz`, `suite.81f6vztn`, `suite.cvibg23y` and `suite.96vh_5um` also
 passed all eight workflows. The Rust userspace run `suite.zeym005k` produced the same eight
 successful workflows before the launcher migration. A separate MuPDF
 check (`check.IrKipo`) opened the local illustrated PDF and turned pages.
 
 The [Rust navigation test](../../../user/android-runtime/README.md#run-and-verify)
 verified thirteen steps with one reused Activity and three recreated
-standard Activities (`check.pKpIOp` and SDK `run.tvWsfl`). The
-sixteen-step reorder flow (`check.zuJdt3` and SDK `run.oZl6Na`)
+standard Activities (`check.Oe6eJ9` and SDK `run.ZA1YPk`). The
+sixteen-step reorder flow (`check.BNQo7c` and SDK `run.n8ELQZ`)
 brought three stopped windows forward, moved the root and returned to
-the original Photo. Additional Rust runs checked Gallery
+the original Photo. The 14-step singleTask run (`check.dw3n7s` and
+SDK `run.vcbIxN`) delivered six new Intents to the original Library,
+including two package actions. Additional Rust runs checked Gallery
 (`check.jECf6X`), paired clipboard and file transfer (`check.wUYMkz`),
 Korean gesture controls (`check.zEYiAV`), notifications (`check.KrJmLF`),
 the picker (`check.ak0OuQ`), TextPad writeback (`check.jamd0a`),

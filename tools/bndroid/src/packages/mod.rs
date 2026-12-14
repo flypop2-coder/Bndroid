@@ -75,9 +75,6 @@ pub fn valid_package(name: &str) -> bool {
                 && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         })
 }
-fn valid_locale(locale: &str) -> bool {
-    matches!(locale, "en-US" | "zh-CN" | "ja-JP" | "ko-KR")
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

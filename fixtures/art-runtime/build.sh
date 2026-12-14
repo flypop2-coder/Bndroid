@@ -51,10 +51,9 @@ fi
   -O2 -g -Wall -Wextra -Werror -pthread -fPIE -pie \
   -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
   "$ROOT/fixtures/art-runtime/signals.c" "$ROOT/fixtures/art-runtime/signals.S" -o "$OUT/signals-probe"
-"$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
-  -O2 -g -Wall -Wextra -Werror -fPIE -pie \
-  -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \
-  "$ROOT/fixtures/art-runtime/properties.c" -o "$OUT/properties-probe"
+if [[ "$MODE" == properties ]]; then
+  bash "$ROOT/fixtures/art-runtime/build-app.sh" --probe properties-probe
+fi
 "$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android35-clang" \
   -O2 -g -Wall -Wextra -Werror -fPIE -pie \
   -Wl,-z,max-page-size=4096 -Wl,-z,separate-loadable-segments \

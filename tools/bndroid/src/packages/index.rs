@@ -138,7 +138,7 @@ pub fn select(data: &[u8], available: &BTreeSet<String>, locale: &str) -> Result
     ensure!(
         (1..=MAX_TOC).contains(&data.len())
             && available.len() <= 128
-            && super::valid_locale(locale),
+            && crate::valid_locale(locale),
         INVALID
     );
     let root = parse(data, &[1, 2, 4, 5, 8], &[], &[1, 8])?;

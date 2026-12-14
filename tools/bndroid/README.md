@@ -75,6 +75,15 @@ and input devices. A reusable kernel gets a fixed slot in place of the
 package-specific fields. Its manifest is identical for a matching screen
 session whether the host captures frames or opens a window.
 
+The [property compiler](src/boot/properties.rs) writes a single 128 KiB
+[Bionic property area](https://raw.githubusercontent.com/aosp-mirror/platform_bionic/android16-release/libc/system_properties/include/system_properties/prop_area.h).
+It validates the API level, selects the profile's readiness keys, checks
+the selected locale and restricts the zone name to the guest tzdata
+index. The receipt and area come from the same property map. Input
+names never become host file paths. [An independent Rust process](../../fixtures/art-runtime/native-probes/src/bin/properties-probe.rs)
+reads the image through Bionic, waits for a serial change with a
+timeout and checks that the mapping stays read-only.
+
 The [factory reader](src/boot/flags.rs) takes four length-prefixed files
 per [container](src/boot/android16-flags.tsv). It checks every link in
 the package and flag maps, associates every boolean with one name and

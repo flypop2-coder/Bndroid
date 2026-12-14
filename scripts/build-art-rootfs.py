@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 import zipfile
 
-from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
+from android_properties import compile_area
 from android_apk_input import archive_capacity, include_apk
 from android_boot import compile_launch, public_libraries, service_profiles
 from android_aconfig import DESTINATIONS, install as install_flags, prepare as prepare_flags
@@ -100,36 +100,9 @@ def main():
             dex = args.dex.parent / ("framework-service.dex" if args.mode == "framework-client" else "framework.dex")
         inputs["system/framework/bndroid-probe.dex"] = dex.read_bytes()
     if framework or args.mode == "properties":
-        properties = runtime_properties(provenance["source"])
-        if service_mode:
-            properties.update({"ro.property_service.version": "2", "servicemanager.ready": ""})
-        mutable = ["servicemanager.ready"] if service_mode else []
-        if bridge:
-            properties["bndroid.runtime.client_ready"] = ""
-            mutable.append("bndroid.runtime.client_ready")
-        if activity_thread:
-            properties["bndroid.application.ready"] = ""
-            mutable.append("bndroid.application.ready")
-        if bind_apk:
-            properties["sys.use_memfd"] = "true"
-            mutable.append("sys.use_memfd")  # no process has a write grant
-            properties["ro.sf.lcd_density"] = "320"
-            properties["persist.sys.timezone"] = session_timezone(
-                inputs["apex/com.android.tzdata/etc/tz/tzdata"], os.environ.get("BNDROID_ANDROID_TIMEZONE"))
-            properties["persist.sys.locale"] = session_locale()
-            mutable.extend(["persist.sys.timezone", "persist.sys.locale"])  # no write grants
-            if os.environ.get("BNDROID_APK_ACTIVITY") == "1":
-                # This software display uses Choreographer's timed fallback
-                # before SurfaceFlinger and a VSync source are available.
-                properties["debug.choreographer.vsync"] = "false"
-                mutable.append("debug.choreographer.vsync")
-            if os.environ.get("BNDROID_APK_SCREEN"):
-                # AndroidRuntime appends its own -Xmx after the arguments from
-                # app_process. Its default of 16m otherwise wins. Both VMs
-                # share this read-only ceiling, and never run concurrently.
-                properties["dalvik.vm.heapsize"] = "40m"
-                mutable.append("dalvik.vm.heapsize")  # no write grant
-        inputs["dev/__properties__"] = encode_properties(properties, mutable=mutable)
+        profile = args.mode.removeprefix("framework-") if service_mode else None
+        tzdata = inputs["apex/com.android.tzdata/etc/tz/tzdata"] if bind_apk else b""
+        properties, inputs["dev/__properties__"] = compile_area(provenance["source"], profile, tzdata)
     if args.mode == "memfd":
         inputs["system/bin/memfd-probe"] = (args.dex.parent / "memfd-probe").read_bytes()
     if args.mode == "binder":

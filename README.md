@@ -67,7 +67,8 @@ build the launcher APKs and own the temporary Android device. The
 [SDK route](tools/bndroid/src/phone) also handles input, exports,
 gestures, capture and reports directly in Rust. It uses the SDK and JDK.
 [Rust boot tools](tools/bndroid/src/boot) select public NDK libraries,
-validate the factory flag tables and compile AndroidBox launch profiles.
+validate the factory flag tables and compile the Bionic property area
+and AndroidBox launch profiles.
 The custom guest image adapter, some scenario controls and their
 host reports still use Python and shell.
 For the custom kernel, the pinned toolchain includes both

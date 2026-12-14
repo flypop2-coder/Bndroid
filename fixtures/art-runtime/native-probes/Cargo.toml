@@ -1,0 +1,19 @@
+# Guest-only ABI checks. Keep test executables outside the Android service
+# workspace and out of every runtime application image.
+[workspace]
+
+[package]
+name = "bndroid-abi-probes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libc = "=0.2.189"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+strip = "debuginfo"
+codegen-units = 1
+lto = "thin"

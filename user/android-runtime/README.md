@@ -76,6 +76,8 @@ The Android views own touch events, accessibility and canvas drawing.
 The Rust crate owns gesture decisions, time arithmetic, motion curves,
 unit conversions and preference encoding.
 
+The independent [Rust probe workspace](../../fixtures/art-runtime/native-probes)
+checks Bionic properties and timeouts. It is absent from APK images.
 C and Java probes in `fixtures` exercise applications and compatibility
 interfaces. The [runtime build planner](../../tools/bndroid/src/runtime.rs)
 and [APK builders](../../tools/bndroid/src/apps) select the target

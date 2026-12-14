@@ -104,10 +104,7 @@ showDeviceFrame=no
             valid_name(name) && (5554..=5584).contains(&port) && port.is_multiple_of(2),
             "无效的临时设备配置。"
         );
-        ensure!(
-            matches!(self.locale.as_str(), "zh-CN" | "en-US" | "ja-JP" | "ko-KR"),
-            "不支持该系统语言。"
-        );
+        ensure!(crate::valid_locale(&self.locale), "不支持该系统语言。");
         let (rear, front) = self.cameras();
         let port = port.to_string();
         let mut args = vec![

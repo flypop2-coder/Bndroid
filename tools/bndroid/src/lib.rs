@@ -14,6 +14,13 @@ pub mod runtime;
 pub mod stopwatch;
 pub mod windows;
 
+/// Locale negotiation for the launcher, SDK device, package splits and
+/// the AndroidBox bootstrap. The order is also the interactive menu order.
+pub const LOCALES: [&str; 4] = ["en-US", "zh-CN", "ja-JP", "ko-KR"];
+pub fn valid_locale(tag: &str) -> bool {
+    LOCALES.contains(&tag)
+}
+
 pub fn digest(bytes: &[u8]) -> String {
     hex_digest(bndr_sm::verified_manifest::sha256(bytes))
 }

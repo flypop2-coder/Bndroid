@@ -58,9 +58,7 @@ impl Options {
         .filter(|v| *v)
         .count();
         ensure!(
-            self.locale
-                .as_deref()
-                .is_none_or(|s| matches!(s, "en-US" | "zh-CN" | "ja-JP" | "ko-KR")),
+            self.locale.as_deref().is_none_or(crate::valid_locale),
             "不支持此语言。"
         );
         ensure!(
