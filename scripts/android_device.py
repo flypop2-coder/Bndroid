@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from html import escape
 import json
-import math
 from pathlib import Path
 import re
 import signal
@@ -17,66 +16,6 @@ from android_device_ui import back_home, capture_issues, notes_check, play, scre
 from android_properties import SUPPORTED_LOCALES
 
 RUNS = ROOT / ".bndroid/android-sdk"
-OPTIONS = {"android", "apk", "install", "demo", "locale", "settle", "component", "capture", "flow",
-           "online", "photo", "picker_file", "bndroid_keyboard", "check_home", "open_file", "mime_type",
-           "view", "search", "share_text", "share_out", "landscape", "camera", "camera_poster"}
-
-
-def validate_options(args):
-    if args.demo in ("camera", "video"):
-        allowed = {"demo", "android", "locale", "capture", "bndroid_keyboard"}
-        if args.demo == "camera":
-            allowed |= {"camera", "camera_poster", "share_out"}
-            if getattr(args, "share_out", None) is not None and args.capture:
-                raise ValueError("分享照片需要手动确认，请省略 --capture。")
-        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
-            raise ValueError("相机和视频演示仅使用各自的本地输入与离线设置。")
-        return True
-    if args.demo == "reader" and args.android:
-        allowed = {"android", "demo", "locale", "capture", "bndroid_keyboard"}
-        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
-            raise ValueError("--demo reader 使用固定的本地 APK 和 PDF。自选文档请用 --android --apk 和 --open-file。")
-        return True
-    if args.demo == "phone":
-        allowed = {"android", "locale", "demo", "capture", "check_home", "bndroid_keyboard"}
-        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
-            raise ValueError("--demo phone 使用固定的本地应用、照片和离线设置。自选 APK 请用 --android。")
-        if args.check_home and not args.capture:
-            raise ValueError("--check-home 需要 --capture。")
-        return True
-    if not args.android and args.demo != "android":
-        if getattr(args, "camera", False) or getattr(args, "camera_poster", None) is not None:
-            raise ValueError("--camera 和 --camera-poster 需要 --android 或 --demo camera。")
-        if args.install or args.online or args.bndroid_keyboard or getattr(args, "landscape", False):
-            raise ValueError("--install、--online、--landscape 和 --bndroid-keyboard 需要 --android。")
-        return False
-    for key, value in vars(args).items():
-        if key not in OPTIONS and value is not None and value is not False:
-            raise ValueError("--android 不支持 --" + key.replace("_", "-"))
-    if args.demo not in (None, "android"):
-        raise ValueError("--android 与自研内核演示分开运行。")
-    if args.check_home and (args.apk or not args.capture):
-        raise ValueError("桌面验收需要 --android --check-home --capture。若要同时安装应用，请用 --install。")
-    if args.check_home and getattr(args, "landscape", False):
-        raise ValueError("--check-home 使用竖屏。横屏应用验收请省略 --check-home。")
-    if args.component and not args.apk:
-        raise ValueError("指定应用入口时需要同时使用 --apk。")
-    if args.settle is not None and (not args.capture or not math.isfinite(args.settle) or not 0 <= args.settle <= 60):
-        raise ValueError("--settle 需要 --capture，等待时间为 0 到 60 秒。")
-    if args.flow and (not args.apk or not args.capture):
-        raise ValueError("--flow 需要 --apk 和 --capture。")
-    content = [k for k in ("open_file", "view", "share_text", "search") if getattr(args, k, None) is not None]
-    if len(content) > 1 or (content and (args.check_home or args.flow)):
-        raise ValueError("指定打开内容的启动方式不能与其他请求、--flow 或 --check-home 同时使用。")
-    if getattr(args, "mime_type", None) and content not in (["open_file"], ["view"]):
-        raise ValueError("--mime-type 需要 --view 或 --open-file。")
-    if content in (["view"], ["search"]) and not args.apk:
-        raise ValueError("--view 和 --search 需要指定 --apk。")
-    if getattr(args, "share_out", None) is not None and args.capture:
-        raise ValueError("--share-out 需要在 Android 分享面板中手动确认，请省略 --capture。")
-    if args.photo and args.picker_file:
-        raise ValueError("请分别使用 --photo 或 --picker-file，文件会复制到本次 Android 临时共享存储。")
-    return True
 
 
 @contextmanager

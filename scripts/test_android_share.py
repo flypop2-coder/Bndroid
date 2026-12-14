@@ -99,9 +99,3 @@ class ShareTests(unittest.TestCase):
                     log.replace("kind=text", "kind=stream", 1), log + log):
             with self.assertRaises(ValueError):
                 share.proof(bad + end, pkg, state)
-
-    def test_menu_uses_chosen_language_and_ignores_blank_directory(self):
-        answers = ["23", "4", "24", "", "24", str(self.folder), "0"]
-        with patch("builtins.input", side_effect=answers), patch("builtins.print"), patch.object(demo, "launch") as run:
-            demo.menu()
-            run.assert_called_once_with("notes", interactive=True, locale="ko-KR", share_out=self.folder)

@@ -46,15 +46,34 @@ class DemoTests(unittest.TestCase):
                     demo.launch("apk", **flags)
 
     def test_guide_requires_no_sdk_or_vm(self):
-        with patch.object(demo, "environment", side_effect=AssertionError("unexpected build")), \
-                patch("sys.stdout", new=io.StringIO()) as output:
-            with patch("sys.argv", ["demo", "--guide"]):
+        launcher = demo.ROOT / "Bndroid.command"
+        for args, answers in [(["--guide"], ""), ([], "？\n0\n")]:
+            result = subprocess.run([launcher, *args], input=answers, text=True, check=True,
+                                    env=dict(os.environ, ANDROID_SDK_ROOT=str(self.root)),
+                                    capture_output=True, timeout=240)
+            self.assertIn("Android 应用快速上手", result.stdout)
+            self.assertIn("--suite --with-clock --with-opencalc", result.stdout)
+            self.assertIn("F12", result.stdout)
+
+    def test_scenario_receives_typed_paths(self):
+        with patch.object(demo, "launch") as run:
+            demo.scenario(dict(route="guest", args={"name":"apk", "apk":"input.apk", "photos":["a", "b"]}))
+            run.assert_called_once_with(name="apk", apk=Path("input.apk"), photos=[Path("a"), Path("b")])
+        with patch("android_device.run") as run:
+            demo.scenario(dict(route="android", args={"installs":["任意.apk"], "locale":"ko-KR"}))
+            run.assert_called_once_with(installs=[Path("任意.apk")], locale="ko-KR")
+
+    def test_received_descriptor_is_closed_before_launch(self):
+        with tempfile.TemporaryFile() as req:
+            req.write(b'{"route":"guest","args":{"name":"check"}}')
+            req.seek(0)
+            fd = os.dup(req.fileno())
+            def verify(**kw):
+                self.assertEqual(kw, {"name":"check"})
+                with self.assertRaises(OSError):
+                    os.fstat(fd)
+            with patch("sys.argv", ["runner", "--scenario-fd", str(fd)]), patch.object(demo, "launch", verify):
                 self.assertEqual(demo.main(), 0)
-            with patch("builtins.input", side_effect=["？", "0"]):
-                demo.menu()
-            self.assertEqual(output.getvalue().count("Android 应用快速上手"), 2)
-            self.assertIn("--suite --with-clock --with-opencalc", output.getvalue())
-            self.assertIn("F12", output.getvalue())
 
     def test_local_paths_are_always_one_argument(self):
         path = self.root / "我的 $demo; --notes.apk"

@@ -7,21 +7,25 @@ does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-The December 15 Rust userspace regression `suite.zeym005k` completed all eight
+The December 15 Rust launcher regression `suite.cvibg23y` completed all eight
 workflows in one invocation, with 86 screenshots. Each row below ran
 on the custom kernel, with separate temporary storage. The optional
 Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 
 | Application | Run | Checked |
 | --- | --- | --- |
-| SDK Paint | `check.94TMWt` | Canvas, touch and stroke |
-| Notes | `check.Ezbmck` | Reading and writing revisions, multilingual input and search |
-| Counter | `check.xQv5tT` | Native library, nested screens and returning results |
-| SDK Clock | `check.9bXdDB` | Tab navigation and stopwatch |
-| OpenCalc | `check.lJIMhD` | Four steps and the visible result 42 |
-| Shared bill | `check.SIe3ju` | Feature splits, arithmetic, saving and restoring |
-| Contact card | `check.5UP5ZK` | Fourteen steps with a temporary contact |
-| SDK Contacts | `check.NLtWqV` | Contacts and Organize tabs |
+| SDK Paint | `check.lVUjdd` | Canvas, touch and stroke |
+| Notes | `check.KxqfBj` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.pt8aok` | Native library, nested screens and returning results |
+| SDK Clock | `check.uyukne` | Tab navigation and stopwatch |
+| OpenCalc | `check.IDS9CJ` | Four steps and the visible result 42 |
+| Shared bill | `check.a2pxPc` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.IDEOGf` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.eRYsp0` | Contacts and Organize tabs |
+
+The previous Rust userspace run `suite.zeym005k` produced the same eight
+successful workflows before the launcher migration. A separate MuPDF
+check (`check.IrKipo`) opened the local illustrated PDF and turned pages.
 
 The [Rust navigation test](../../../user/android-runtime/README.md#run-and-verify)
 `check.V5C3tG` verified thirteen steps with one reused Activity and three

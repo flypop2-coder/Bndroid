@@ -56,14 +56,6 @@ class CheckpointTests(unittest.TestCase):
                     demo.launch(name, profile="test")
             run.assert_not_called()
 
-    def test_menu_selects_saved_or_temporary_mode_explicitly(self):
-        from io import StringIO
-        with patch("builtins.input", side_effect=["2", "15", "16", "/tmp/input.apk", "0"]), \
-                patch.object(demo, "launch") as launch, patch.object(demo, "local_path", side_effect=Path), \
-                patch("sys.stdout", new=StringIO()):
-            demo.menu()
-        self.assertEqual([(c.args[0], c.kwargs.get("profile")) for c in launch.call_args_list],
-                         [("notes", None), ("notes", "default"), ("apk", "default")])
 
     def test_damaged_names_and_contents_cannot_be_replayed(self):
         owner = self.owner

@@ -3,14 +3,11 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
-import argparse
-import io
 import shutil
 import subprocess
 import unittest
 
 import android_bill
-import android_demo
 import android_device
 from android_device_apps import Application
 from android_phone import prepare_phone, samples, verify
@@ -77,17 +74,5 @@ public class SearchTest {
                 prepare_phone(folder, mock.Mock(), "zh-CN")
 
     def test_demo_is_explicit_and_offline(self):
-        args = dict(android=False, demo="phone", check_home=True, capture=True, install=None, locale="ja-JP")
-        self.assertTrue(android_device.validate_options(argparse.Namespace(**args)))
-        for override in (dict(online=True), dict(install=["x.apk"]), dict(capture=False),
-                         dict(photos=["path"]), dict(profile="work"), dict(settle=0)):
-            with self.assertRaises(ValueError):
-                android_device.validate_options(argparse.Namespace(**{**args, **override}))
         with self.assertRaises(ValueError):
             android_device.run(phone=True, online=True)
-
-    def test_double_click_menu_uses_selected_language(self):
-        with mock.patch("builtins.input", side_effect=["23", "4", "31", "0"]), \
-                mock.patch("sys.stdout", new=io.StringIO()), mock.patch("android_device.run") as start:
-            android_demo.menu()
-        start.assert_called_once_with(locale="ko-KR", phone=True)

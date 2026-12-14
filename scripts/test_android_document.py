@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import android_demo as demo
+from android_paths import dropped_path
 from android_document import AUTHORITY, GUEST, LIMIT, load, note_text, prepare, proof, snapshot, valid, wire
 from android_entry import decode, notes_plan, receipt
 from android_history import index, label
@@ -26,7 +27,7 @@ class DocumentTests(unittest.TestCase):
 
     def test_drop_and_explicit_choice(self):
         from android_entry import select
-        self.assertEqual(demo.dropped_path(str(self.file).replace(" ", "\\ ")), self.file)
+        self.assertEqual(dropped_path(str(self.file).replace(" ", "\\ ")), self.file)
         filters = {name: [("view", [{"mimeType": "text/plain"}])] for name in ("a.B", "a.A")}
         with patch("builtins.input", return_value="2"):
             self.assertEqual(select(filters, wire(self.facts), interactive=True), "a.B")

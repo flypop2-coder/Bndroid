@@ -1,4 +1,3 @@
-import argparse
 from pathlib import Path
 import struct
 import tempfile
@@ -7,7 +6,6 @@ from unittest import mock
 import zlib
 
 from android_camera import active_lens, lenses, photo_rows, poster_size, setup, stage_poster
-from android_device import validate_options
 import android_video
 
 
@@ -66,16 +64,6 @@ class VirtualCameraTests(unittest.TestCase):
         self.assertEqual(photo_rows(row), {291:(95003, 960, 1280)})
         for old, new in (("jpeg","png"), ("camera2","app1"), ("95003","9500300"), ("960","0"), ("pending=0","pending=1")):
             self.assertFalse(photo_rows(row.replace(old, new)))
-
-    def test_mixed_demo_modes_are_rejected(self):
-        def validate(**kwargs):
-            return validate_options(argparse.Namespace(**{"demo":"camera", "capture":False, **kwargs}))
-        self.assertTrue(validate(share_out="/chosen", camera_poster="/poster.jpg"))
-        self.assertTrue(validate(demo="video", capture=True))
-        for wrong in (dict(share_out="/target", capture=True), dict(online=True), dict(install=["a.apk"]),
-                      dict(demo="video", open_file="test.avi"), dict(demo="video", camera=True)):
-            with self.assertRaises(ValueError):
-                validate(**wrong)
 
 
 class VideoTests(unittest.TestCase):

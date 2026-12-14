@@ -58,7 +58,8 @@ preparer, application manager, display broker and runtime service are Rust.
 Android applications and instrumentation run on the installed Android
 Framework. The two Android launchers share [Rust rules](crates/bndr-handset/src)
 for gestures, animation, countdowns, preferences and conversions.
-The [Rust host tools](tools/bndroid/README.md) select and verify packages,
+The [Rust host tools](tools/bndroid/README.md) handle both desktop
+shortcuts and the 35-option, four-language menu, select and verify packages,
 build the launcher APKs and own the temporary Android device. Host setup,
 scenario control and reporting also use the local SDK, Python and shell.
 For the custom kernel, the pinned toolchain includes both

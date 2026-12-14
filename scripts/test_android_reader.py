@@ -1,5 +1,4 @@
 """Version, control and page evidence for the local PDF workflow."""
-import argparse
 import hashlib
 from pathlib import Path
 import tempfile
@@ -7,7 +6,6 @@ import unittest
 from unittest.mock import patch
 
 import android_reader as reader
-from android_device import validate_options
 from android_device_apps import Application
 from android_device_ui import screenshot_rgb
 from android_document import load
@@ -41,14 +39,6 @@ class Reader(unittest.TestCase):
                 source, dest, facts = sample_document([app], root)[0]
             self.assertEqual((source.parent, dest), (root, "/sdcard/Download/Bndroid/field-notes.pdf"))
             self.assertEqual((source.read_bytes(), facts), (self.pdf, self.facts))
-
-    def test_sdk_does_not_mix_reader_with_another_request(self):
-        args = dict(demo="reader", android=True, capture=True)
-        self.assertTrue(validate_options(argparse.Namespace(**args)))
-        for change in (dict(online=True), dict(install=["x.apk"]), dict(landscape=True),
-                       dict(component="x.y"), dict(open_file="x"), dict(settle=0), dict(check_home=True)):
-            with self.assertRaises(ValueError):
-                validate_options(argparse.Namespace(**args, **change))
 
     def test_capture_needs_two_distinct_illustrated_pages_and_text(self):
         blank = b"\xff" * (720*1600*3)

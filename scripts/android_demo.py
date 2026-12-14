@@ -1,5 +1,4 @@
-"""Interactive launcher and serial capture suite for Bndroid's temporary APK guests."""
-import argparse
+"""Host scenario runner. The public launcher and menu are tools/bndroid/src/bin/launch."""
 import fcntl
 import json
 import os
@@ -15,7 +14,7 @@ from android_properties import SUPPORTED_LOCALES
 from android_phone import CALC_APK, CALC_CERT, CALC_FLOW
 from android_apk_report import inspect, markdown, progress_text, runtime_progress
 from android_inspect import choose, describe, inspect_apk
-from android_paths import apk_selection, dropped_path, local_path
+from android_paths import local_path
 from android_framework_inputs import apk_inputs_complete, framework_inputs_complete, service_inputs_complete
 from art_runtime_evidence import completion_status
 
@@ -833,479 +832,42 @@ def run_demo(name, env, capture):
 ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError)
 
 
-def guide():
-    print("""
-Bndroid  ·  Android 应用快速上手
-
-首次运行
-  选 31，一键打开 Android SDK 多应用演示，使用临时盘、四语键盘、两张照片和本地已校验样例。
-  选 30，独立使用本机 Android SDK 兼容模式。可直接回车打开桌面，或拖入本地 APK。
-  ./Bndroid.command --android --apk 主应用.apk --install 第二个.apk --locale zh-CN
-  仅此模式使用完整的临时 Android 16 模拟器，单独记录。默认关闭无线连接，--online 才开启网络。
-  该模式关闭窗口即可结束，--photo 和 --picker-file 会把文件复制到临时 Android 共享存储。
-  启动后，可把可信 APK 拖入本终端按回车追加安装。输入 apps 列出应用，open 1 打开第一个，open 0 返回随手记。
-  输入 home 回到桌面，wide 横屏，tall 竖屏。桌面中央上下滑动可打开应用库或搜索，顶部下拉是状态栏。
-  下方自研内核的访问范围、退出按键和单文件只读授权不适用于本模式。
-  选 35，打开明信片，体验带主扩展包和补丁包的本地应用。另可用 --android --demo postcards 进入临时 SDK 设备。
-  选 33，用系统相机切换前后虚拟镜头、拍照和回看。不会访问 Mac 的摄像头或麦克风。
-  选 34，用 Just Player 播放离线短片。需要带 drawtext 和 libx264 的 ffmpeg 以及 .bndroid/demos/com.brouken.player_2174.apk。
-  选 32，用 MuPDF mini 阅读两页示例 PDF。请先将 F-Droid 的 com.artifex.mupdf.mini.app_270.apk 放到 .bndroid/demos/。
-  选 29，使用原版 Fossify Gallery 1.14.3 查看示例相册。请先将 gallery-52-foss-arm64-v8a-release.apk 放到 .bndroid/demos/。
-  也可用 --apk 图库.apk --photo 照片1.jpg --photo 照片2.png，仅读取明确选择的图片，保留图片元数据。
-  选 28，使用原版 TextPad 1.31.4 编辑并按 Ctrl+S 保存。请先将 TextPad-v1.31.4.apk 放到 .bndroid/demos/。
-  用 --demo edit 可把示例文本打开为可编辑副本。用 --apk 编辑器.apk --edit-copy 文件路径可打开指定副本。
-  也可用 --apk 编辑器.apk --documents。默认临时保存，指定 --save-to 现有目录后，按 F12 退出可导出一个新文件。
-  选 27，随手记保存版本后，从顶部下拉查看通知，点按返回应用或横滑清除。
-  本地 APK 可用 --notifications 接收虚拟机内的通知，需要在清单中声明通知权限。
-  选 26，在随手记里点文件夹，可多选导入示例文字和图片。
-  命令行使用 --demo notes 或 --apk 应用.apk，加 --picker-file 文件路径，每个文件指定一次。
-  选 25 在同一台虚拟机中打开随手记和计数器。沿底栏横滑直接切换，短上滑浏览后台，长上滑回桌面。
-  顶部下拉可调亮度、切换壁纸或系统语言。点桌面日期看日历，点时间用秒表。F12 关闭两项任务。
-  命令行可用 --demo pair，也可用 --apk 主应用.apk --pair-with 第二个.apk。仅使用可信的不同包名。
-  选 6 检查环境。需要仓库指定的 Rust、Python 3.10+、JDK、QEMU 和本机 Android SDK。
-  SDK 使用平台 36、构建工具 36.1.0、NDK 27.1.12297006 及 API 36.1 的
-  Google Play arm64-v8a 系统镜像。首次会读取 SDK、构建系统，请等待画面显示。
-  旧版缓存会自动补齐系统开关，需要 dump.erofs 和 debugfs，并临时占用数 GB 磁盘。
-  在 Apple Silicon 上优先使用 HVF，软件模拟会更慢。一次只启动一个会话。
-
-体验应用
-  选 1 用鼠标按住并拖动绘画。选 2 点编辑框或按 F3 打开触摸键盘。
-  触摸键盘上方可选 ABC、拼音、日本語、한국어。右下角的向下箭头可收起键盘。
-  F2 拼音输入 nihao 选 1 得到你好，F4 日语输入 nihongo 选 3 得到日本語。
-  F5 韩语输入 gksrmf 得到 한글。再次按当前模式的快捷键回到英文。
-  选 2 保存两版后可点「查找版本」。输入前缀或留空搜索，选中一项会替换当前草稿。
-  选 8 打开时钟，切到秒表后可开始、暂停或清零。退出后不会触发闹钟。
-  选 10 打开本机原版 OpenCalc 3.2.1。按 6 × 7 = 可看到 42。
-  选 11 打开「一起算」，输入 100，选 3 人，再输入 .02。点「暂存」，清空金额、
-  改回 2 人，再点「取回」。仅保留本次会话中最后暂存的一份账单。
-  选 12 试用临时名片，可自行编辑或填入示例。保存后点「详情」，可复制电话和邮箱。
-  选 13 打开原版空白通讯录。选 14 查看三张虚构名片，点击搜索框，输入 ada。
-  退出搜索，点 Ada Chen 查看电话和邮箱，按 Esc 返回列表。当前无法拨号或发送消息。
-  也可以用 ./Bndroid.command --demo directory --search ada 直接打开搜索结果。
-  选 18 通过链接直达 Ada Chen 的详情。随手记接收文字可运行
-  ./Bndroid.command --demo notes --share-text '周六去图书馆'。
-  选 19 拖入 UTF-8 文本，也可直接回车使用示例。选 20 先拖入 APK，再拖入一个文件。
-  用 ./Bndroid.command --demo notes --open-file 路径.txt 打开文本，点保存写入笔记。
-  选 21 启动手机桌面。上滑解锁，点击图标，顶部下拉，左侧向右滑返回，底部短上滑看最近使用。
-  选 22 在 Android 随手记中体验手势。顶部下拉可调亮度，边缘向内滑返回，底部上滑暂停当前页面。
-  点击后台卡片恢复，上滑卡片关闭。两项均使用临时磁盘，桌面与 Android 应用分开启动。
-  本地 APK 可用 --open-file 传入一个只读文件，自研内核上限 8 MiB，SDK 第三方应用上限 1 GiB，只应交给信任的应用。
-  若图库要求照片权限，可追加 --temporary-media，仅允许读取导入的照片或视频。
-  本地 APK 可选 --share-text 文字、--search 搜索词或 --view 链接 [--mime-type 类型]。
-  使用自己的名片时运行 ./Bndroid.command --demo contacts --vcard 路径.vcf。
-  --apk 也可搭配 --vcard，只向信任的应用提供数据。默认不导入名片，不读取本机通讯录。
-  退出后清空，截图和应用日志可能包含联系人信息。
-  点击窗口使键盘生效。Esc 返回，F12 正常退出，部分键盘需同时按 Fn。
-  Esc 依次取消拼写、收起触摸键盘、返回。交互窗口最长运行约十分钟。
-
-运行自己的 APK
-  只使用可信签名应用。选 7 查看签名、大小、权限和入口，选 4 运行。
-  将单个 APK 或含 base.apk 和配套分包的文件夹拖到终端，再按回车。
-  带 toc.pb 的 APKS 可自动匹配 API 36、arm64-v8a、320 dpi 和当前语言。
-  --demo、--inspect、--apk 支持 --locale en-US、zh-CN、ja-JP、ko-KR。
-  无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。
-  XAPK 可包含 Android/obb/包名/ 下的 main 和 patch 扩展文件。请使用可信来源，APK 签名不覆盖 OBB。
-  --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
-  该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
-  默认离线。选 17 可体验本地留言板，两个临时 HTTPS 服务随演示退出而停止。
-  给自己的应用加 --tcp 10.0.2.2:8080=127.0.0.1:8080 可访问本机指定服务。
-  域名可用 --tcp api.example.com:443，启动前固定一个公网 IPv4。内网服务请用域名:端口=IP:端口。
-  可重复使用 --tcp 指定至多 16 个服务，跨域跳转也要指定目标。
-  应用需声明 INTERNET。声明 ACCESS_NETWORK_STATE 的应用可以查询虚拟网络并接收回调。
-  仅连接可信服务。虚拟网络只通往指定服务，不提供通用联网、相机、GPU 或 Google Play 服务。
-  看到首屏只表示能显示画面，需继续检查实际功能。权限不足可能导致应用主动退出。
-
-临时数据和复核
-  默认退出后清空。每个应用有 8 MiB 文件空间。选 15 继续上次保存的笔记，选 16 保存本地 APK 数据。
-  命令行加 --profile work 可重复使用同名存档。存档位于 .bndroid/app-files/，不加密。
-  仅相同签名和安装包可以读回，版本变化请使用新存档。通过 F12 正常退出后等待终端确认。
-  选 2 和 4 仍然使用临时数据。临时通讯录无法与存档同时启用。
-  使用 --apk 应用.apk --pair-notes 可把应用中的图片或纯文本分享给随手记。可加 --open-file 指定主应用打开的文件。
-  选 25，在计数器点「分享图片卡片」，再点「发送给随手记」。图片只供预览，保存笔记只会写入文字。
-  选 24，拖入已有文件夹，在随手记输入文字后点顶部的分享图标，再点「保存到 Mac」。
-  本地可信 APK 可加 --share-out 文件夹，单次最多导出一个 6 MiB 文件。按 F12 退出后查看结果。
-  按 F12 退出会清理临时磁盘。截图和日志保留在 .bndroid/art-runtime/，请避免输入敏感内容。
-  选 9 查看本机历史和未通过的原因。选 5 统一验收前三项，会依次启动三次虚拟机。
-  要连同时钟、计算器、分账应用、临时名片和原版通讯录一起验收，在项目目录运行以下命令。
-    ./Bndroid.command --suite --with-clock --with-opencalc --with-bill --with-address --with-contacts
-
-  交互窗口底部长上滑回桌面，短上滑看后台。桌面计算器可复制结果，点应用图标继续并按 Ctrl+V 粘贴。
-  命令行给 --apk 和 --capture 加 --check-home 可核对真实应用的桌面往返。
-
-  本地 APK 截图可指定 --settle 12 等待内容加载，或 --flow 文件名.json 逐步操作。
-  只查看本说明不会启动虚拟机。""")
-    print("  详细环境要求  " + str(ROOT / "docs/milestones/androidbox/APK_BINDING.md"))
-    print("  计算器路径    " + str(CALC_APK))
-    print("  脚本示例      " + str(CALC_FLOW))
-
-
-MENU_LABELS = {
-    "en-US": (
-        "Paint", "Notes", "Counter", "Open APK", "Run capture suite", "Check environment",
-        "Inspect APK", "Clock", "Compatibility history", "OpenCalc", "Split a bill", "Contact card",
-        "Contacts", "Search contacts", "Saved notes · F12 to save", "Saved APK · Local unencrypted data",
-        "Local message board", "Contact details", "Open text in Notes", "Open file in APK",
-        "Phone desktop", "Android gestures",
-    ),
-    "ja-JP": (
-        "ペイント", "メモ", "カウンター", "APK を開く", "一括検証", "環境の確認", "APK を調べる",
-        "時計", "互換性の履歴", "OpenCalc", "割り勘", "連絡先カード", "連絡先", "連絡先の検索",
-        "保存メモ · F12 で保存", "APK の保存データ · 暗号化なし", "ローカル伝言板", "連絡先の詳細",
-        "メモでテキストを開く", "APK でファイルを開く", "ホーム画面", "Android ジェスチャー",
-    ),
-    "ko-KR": (
-        "그림판", "메모", "카운터", "APK 열기", "일괄 검증", "환경 확인", "APK 검사", "시계",
-        "호환성 기록", "OpenCalc", "정산", "연락처 카드", "연락처", "연락처 검색", "저장된 메모 · F12로 저장",
-        "APK 저장 데이터 · 암호화 안 됨", "로컬 게시판", "연락처 상세", "메모에서 텍스트 열기",
-        "APK로 파일 열기", "홈 화면", "Android 제스처",
-    ),
-}
-
-
-def menu():
-    locale = None
-    options = [*DEMOS, "apk", "suite", "check", "inspect", "clock", "history", "opencalc", "bill", "address",
-               "contacts", "directory", "saved-notes", "saved-apk", "relay", "contact-card", "file-notes", "file-apk", "desktop", "gestures"]
-    while True:
-        language = locale or "zh-CN"
-        if language == "zh-CN":
-            print("\nBndroid  ·  Android 16 应用\n")
-            print("  1  原版画板        鼠标绘画")
-            print("  2  随手记          拼音输入、查找和读回历史版本")
-            print("  3  计数器          原生库、页面跳转和结果回传")
-            print("  4  本地 APK        打开 APK、分包文件夹或 APKS / XAPK / APKM")
-            print("  5  统一验收        顺序运行前三项，保存截图和报告")
-            print("  6  检查运行环境    不启动虚拟机")
-            print("  7  检查本地 APK    查看签名、权限和启动入口，不运行应用")
-            print("  8  原版时钟        本机 SDK 的时钟应用，限前台演示")
-            print("  9  兼容性记录      离线复核运行结果和接口诊断")
-            print(" 10  OpenCalc        第三方离线计算器" + ("" if CALC_APK.is_file() else "（需要本地 APK）"))
-            print(" 11  一起算          输入账单金额和人数，按分平摊")
-            print(" 12  临时名片        编辑联系人、查看详情、复制电话和邮箱")
-            print(" 13  原版通讯录      本机 SDK 的通讯录，使用独立临时数据")
-            print(" 14  通讯录搜索      用原版通讯录浏览和搜索三张虚构名片")
-            print(" 15  随手记存档      读回上次保存的笔记，F12 退出后保存在本机")
-            print(" 16  本地 APK 存档   同一安装包可继续上次进度，文件未加密")
-            print(" 17  本地留言板      向临时 HTTPS 服务发送留言并读回")
-            print(" 18  联系人详情      用链接直接打开原版通讯录中的 Ada Chen")
-            print(" 19  读入文本        用随手记打开 UTF-8 文件，原文件只读")
-            print(" 20  用 APK 打开文件  选择本机应用与文件，使用只读副本")
-            print(" 21  手机桌面        雪山壁纸、控制中心、应用列表与最近使用")
-            print(" 22  Android 手势    随手记中下拉、侧滑、上滑后台和回桌面")
-        else:
-            print("\nBndroid  ·  Android 16  ·  " + language + "\n")
-            for i, title in enumerate(MENU_LABELS[language], 1):
-                print(f" {i:2}  {title}")
-        print(" 23  Language  ·  简体中文  ·  日本語  ·  한국어")
-        print(" 24  " + {"zh-CN": "分享随手记      选择 Mac 导出目录，在应用内点分享",
-                        "en-US": "Share a note · Choose an export folder on Mac",
-                        "ja-JP": "メモを共有 · Mac の保存先を選択",
-                        "ko-KR": "메모 공유 · Mac에 저장할 폴더 선택"}[language])
-        print(" 25  " + {"zh-CN": "双应用切换      随手记与计数器同时运行",
-                        "en-US": "Two apps · Notes and Counter",
-                        "ja-JP": "アプリの切り替え · メモとカウンター",
-                        "ko-KR": "앱 전환 · 메모와 카운터"}[language])
-        print(" 26  " + {"zh-CN": "文件选择器      在随手记中选择文字和图片",
-                        "en-US": "Files · Choose text and images in Notes",
-                        "ja-JP": "ファイル · メモにテキストと画像を読み込む",
-                        "ko-KR": "파일 · 메모에서 텍스트와 이미지 선택"}[language])
-        print(" 27  " + {"zh-CN": "通知中心        保存笔记后下拉查看和点按",
-                        "en-US": "Notifications · Save a note and pull down",
-                        "ja-JP": "通知 · メモを保存して下にスワイプ",
-                        "ko-KR": "알림 · 메모 저장 후 아래로 밀기"}[language])
-        print(" 28  " + {"zh-CN": "TextPad         原版编辑器，新建临时文档",
-                        "en-US": "TextPad · Edit a temporary document",
-                        "ja-JP": "TextPad · 一時ファイルの編集",
-                        "ko-KR": "TextPad · 임시 문서 편집"}[language])
-        print(" 29  " + {"zh-CN": "相册            用原版 Gallery 浏览雪山与海湾",
-                        "en-US": "Gallery · Browse two local photos",
-                        "ja-JP": "ギャラリー · 2 枚の写真を表示",
-                        "ko-KR": "갤러리 · 로컬 사진 두 장 보기"}[language])
-        print(" 30  " + {"zh-CN": "Android SDK     临时系统桌面和本地 APK",
-                        "en-US": "Android SDK · Temporary device and local APK",
-                        "ja-JP": "Android SDK · 一時デバイスとローカル APK",
-                        "ko-KR": "Android SDK · 임시 기기와 로컬 APK"}[language])
-        print(" 31  " + {"zh-CN": "一键体验        Android SDK、四语键盘和本地演示应用",
-                        "en-US": "Try the phone · Android SDK, keyboard and demo apps",
-                        "ja-JP": "スマホ体験 · Android SDK、キーボードとデモアプリ",
-                        "ko-KR": "휴대전화 체험 · Android SDK, 키보드와 데모 앱"}[language])
-        print(" 32  " + {"zh-CN": "PDF 阅读        用 MuPDF mini 打开两页图文",
-                        "en-US": "Read a PDF · Two illustrated pages in MuPDF mini",
-                        "ja-JP": "PDF 閲覧 · MuPDF mini で 2 ページの冊子を読む",
-                        "ko-KR": "PDF 읽기 · MuPDF mini로 삽화가 있는 두 페이지 보기"}[language])
-        print(" 33  " + {"zh-CN": "系统相机        切换虚拟镜头、拍照和回看",
-                        "en-US": "Camera · Switch virtual lenses, shoot and review",
-                        "ja-JP": "カメラ · 仮想レンズの切り替え、撮影と確認",
-                        "ko-KR": "카메라 · 가상 렌즈 전환, 촬영 및 사진 확인"}[language])
-        print(" 34  " + {"zh-CN": "视频播放        用 Just Player 播放一分钟短片",
-                        "en-US": "Video · A one-minute film in Just Player",
-                        "ja-JP": "動画 · Just Player で 1 分間の映像を再生",
-                        "ko-KR": "동영상 · Just Player에서 1분 영상 재생"}[language])
-        print(" 35  " + {"zh-CN": "明信片          用本地 XAPK 打开两幅风景",
-                        "en-US": "Postcards · Two landscapes in a local XAPK",
-                        "ja-JP": "絵はがき · ローカル XAPK で 2 枚の風景を開く",
-                        "ko-KR": "엽서 · 로컬 XAPK로 풍경 두 장 감상하기"}[language])
-        print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
-        choice = input("› ").strip()
-        if choice == "35":
-            from android_postcards import launch as postcards
-            try:
-                postcards(language, False, False)
-            except ERRORS as error:
-                print(error, file=sys.stderr)
-            continue
-        if choice in ("30", "31", "33", "34"):
-            try:
-                from android_device import run
-                if choice in ("33", "34"):
-                    run(locale=language, keyboard=True, camera_demo=choice == "33", video=choice == "34")
-                    continue
-                if choice == "31":
-                    run(locale=language, phone=True)
-                    continue
-                raw = input({"zh-CN": "可拖入多个 APK，打开第一个。直接回车进入桌面",
-                             "en-US": "Drop one or more APKs to launch the first, or press Enter for Home",
-                             "ja-JP": "複数の APK を追加して先頭を開く、または Enter でホームへ",
-                             "ko-KR": "APK를 여러 개 놓으면 첫 번째 앱이 열립니다. Enter로 홈 열기"}[language] + "  › ")
-                paths = apk_selection(raw)
-                run(paths[0] if paths else None, installs=paths[1:], locale=language)
-            except ERRORS as error:
-                print(error, file=sys.stderr)
-            except KeyboardInterrupt:
-                print("\n已中断本次 SDK 会话。", file=sys.stderr)
-            continue
-        if choice in ("25", "26", "27", "28", "29", "32"):
-            try:
-                launch({"25": "pair", "26": "picker", "27": "notifications", "28": "textpad",
-                        "29": "album", "32": "reader"}[choice],
-                       interactive=True, locale=locale)
-            except ERRORS as error:
-                print(error, file=sys.stderr)
-            continue
-        if choice == "23":
-            print("  1  English    2  简体中文    3  日本語    4  한국어")
-            selected = input("› ").strip()
-            if selected in ("1", "2", "3", "4"):
-                locale = SUPPORTED_LOCALES[int(selected) - 1]
-            continue
-        if choice in ("?", "？"):
-            guide()
-            continue
-        if choice in ("0", "q", "Q"):
-            return
-        if choice == "24":
-            try:
-                folder = input({"zh-CN": "拖入已有导出目录，直接回车取消",
-                                "en-US": "Drop an existing folder or press Enter to cancel",
-                                "ja-JP": "保存先フォルダをドロップ、空欄で中止",
-                                "ko-KR": "저장할 폴더를 드래그하거나 Enter로 취소"}[language] + " › ").strip()
-                if folder:
-                    launch("notes", interactive=True, locale=locale, share_out=dropped_path(folder))
-            except ERRORS as error:
-                print(error, file=sys.stderr)
-            continue
-        if choice not in {str(i) for i in range(1, len(options) + 1)}:
-            print("0 – 26")
-            continue
-        try:
-            name = options[int(choice) - 1]
-            profile = "default" if name.startswith("saved-") else None
-            with_file = name.startswith("file-")
-            name = name.removeprefix("saved-").removeprefix("file-")
-            apk = local_path(input("APK / APKS / XAPK / APKM › ")) if name in ("apk", "inspect") else None
-            document = None
-            if with_file:
-                path = input({"zh-CN": "拖入文件，直接回车使用示例或取消", "en-US": "File, Enter for sample or cancel",
-                              "ja-JP": "ファイル、空欄で例を開くか中止", "ko-KR": "파일, 빈칸으로 예시 열기 또는 취소"}[language] + " › ").strip()
-                if not path and name == "apk":
-                    continue
-                document = dropped_path(path) if path else ROOT / "fixtures/art-runtime/notes/example.txt"
-            launch(name, apk, interactive=True, profile=profile, open_file=document,
-                   locale=None if name in ("suite", "history", "check") else locale)
-        except ERRORS as error:
-            print(f"\n{error}", file=sys.stderr)
+def scenario(plan):
+    """Bridge a Rust launch plan into a guest or SDK scenario, preserving stdin."""
+    route, args = plan["route"], plan["args"]
+    if route == "review":
+        return report([Path(s) for s in args["review"]])
+    if route == "postcards":
+        from android_postcards import launch as postcards
+        return postcards(args.get("locale"), args.get("android", False), args.get("capture", False))
+    for field in ("apk", "open_file", "pair_with", "flow", "edit_copy", "save_to", "vcard", "poster"):
+        if field in args:
+            args[field] = Path(args[field])
+    for field in ("installs", "photos", "picker_files", "files"):
+        if field in args:
+            args[field] = [Path(s) for s in args[field]]
+    if route == "guest":
+        return launch(**args)
+    if route == "android":
+        from android_device import run as device
+        return device(**args)
+    raise ValueError("无效的场景类型。")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit", "reader", "camera", "video", "postcards"], help="运行本地演示")
-    group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
-    group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
-    group.add_argument("--check", action="store_true", help="检查运行环境")
-    group.add_argument("--suite", action="store_true", help="顺序验收画板、随手记、计数器，可加入时钟、计算器、分账、临时名片和原版通讯录")
-    group.add_argument("--history", action="store_true", help="从已有记录生成本机兼容性报告，不启动虚拟机")
-    group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至八份现有记录，不启动虚拟机")
-    parser.add_argument("--android", action="store_true", help="使用单独的本机 Android 16 SDK 模拟器和临时磁盘")
-    parser.add_argument("--install", action="append", type=Path, metavar="APK", help="在 --android 临时系统中另装应用，可重复")
-    parser.add_argument("--camera", action="store_true", help="使用 SDK 虚拟后置场景与模拟前置镜头")
-    parser.add_argument("--camera-poster", type=Path, metavar="IMAGE", help="将 PNG 或 JPEG 放到 SDK 虚拟相机的墙上")
-    parser.add_argument("--landscape", action="store_true", help="在 --android 上让支持旋转的应用优先使用横屏")
-    parser.add_argument("--bndroid-keyboard", action="store_true", help="在 --android 临时设备启用 Bndroid 四语输入法")
-    parser.add_argument("--online", action="store_true", help="允许 --android 临时系统联网")
-    parser.add_argument("--with-opencalc", action="store_true", help="统一验收时加入原版 OpenCalc 3.2.1")
-    parser.add_argument("--with-contacts", action="store_true", help="统一验收时加入 SDK 原版通讯录")
-    parser.add_argument("--with-address", action="store_true", help="统一验收时加入临时名片")
-    parser.add_argument("--with-bill", action="store_true", help="统一验收时加入分包分账应用")
-    parser.add_argument("--with-clock", action="store_true", help="统一验收时加入原版时钟")
-    parser.add_argument("--tcp", action="append", metavar="HOST:PORT[=IP:PORT]",
-                        help="为本地 APK 添加一个指定 TCP 服务，可重复使用，最多 16 个")
-    parser.add_argument("--share-out", metavar="DIR", help="允许可信应用通过分享面板导出一个文件到已有目录")
-    parser.add_argument("--share-action", metavar="ID", help="截图时自动点击指定分享控件并确认导出")
-    parser.add_argument("--profile", metavar="NAME", help="正常退出时保存应用文件，下次用同名存档继续")
-    parser.add_argument("--capture", action="store_true", help="后台运行并截图")
-    peer = parser.add_mutually_exclusive_group()
-    peer.add_argument("--pair-with", type=Path, help="配合 --apk 在同一台临时虚拟机中启动第二个 APK")
-    peer.add_argument("--pair-notes", action="store_true", help="在本地 APK 旁启动随手记，接收图片和文本")
-    parser.add_argument("--send-to-notes", metavar="ID", help="截图时点指定分享控件，将 --open-file 图片发送给随手记")
-    parser.add_argument("--check-home", action="store_true", help="使用 --apk --capture 核对应用恢复，或用 --android --capture 核对系统手势")
-    parser.add_argument("--flow", type=Path, help="用 JSON 脚本输入文字、点击控件、核对结果并逐步截图")
-    parser.add_argument("--settle", type=float, metavar="SECONDS", help="本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒")
-    parser.add_argument("--locale", choices=SUPPORTED_LOCALES, help="选择桌面、Android 应用和分包语言")
-    parser.add_argument("--component", help="指定 APK 中匹配启动请求的公开 Activity 全名")
-    entry = parser.add_mutually_exclusive_group()
-    entry.add_argument("--open-file", type=Path, metavar="PATH", help="打开一个只读文件，自研内核最多 8 MiB，SDK 第三方应用最多 1 GiB")
-    entry.add_argument("--view", metavar="URI", help="将链接传给声明 VIEW 的页面")
-    entry.add_argument("--share-text", metavar="TEXT", help="向应用或随手记分享纯文本")
-    entry.add_argument("--search", metavar="QUERY", help="通过系统 SEARCH 操作传入搜索词")
-    parser.add_argument("--documents", action="store_true", help="允许 APK 在临时磁盘中新建并编辑文档")
-    parser.add_argument("--save-to", type=Path, metavar="DIR", help="退出时将新建或编辑的一个文档导出到已有目录")
-    parser.add_argument("--edit-copy", type=Path, metavar="PATH", help="打开一个可编辑副本，最多 6 MiB，保留原件")
-    parser.add_argument("--notifications", action="store_true", help="允许在客机通知中心显示当前应用的通知")
-    parser.add_argument("--photo", action="append", type=Path, metavar="PATH",
-                        help="将照片加入独立的 Android 只读相册，最多 8 张，合计 16 MiB")
-    parser.add_argument("--picker-file", action="append", type=Path, metavar="PATH",
-                        help="为应用内文件选择器添加一个只读文件，最多 8 个，合计 16 MiB")
-    parser.add_argument("--mime-type", metavar="TYPE", help="为 --view 或 --open-file 指定 MIME 类型")
-    parser.add_argument("--vcard", type=Path, metavar="FILE.vcf", help="向本次原版通讯录或受信 APK 导入临时名片")
-    parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
-    parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
-    args = parser.parse_args()
-    if args.demo == "postcards":
-        from android_postcards import launch as postcards
-        allowed = {"android", "demo", "capture", "locale"}
-        if args.android:
-            allowed.add("bndroid_keyboard")
-        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
-            parser.error("明信片演示只使用固定的本地样例，可选 --android、--capture 和 --locale。")
-        try:
-            postcards(args.locale, args.android, args.capture)
-        except ERRORS as error:
-            print(error, file=sys.stderr)
-            return 1
-        except KeyboardInterrupt:
-            print("已中断明信片演示。", file=sys.stderr)
-            return 130
-        return 0
-    if (args.android or args.demo in ("android", "phone", "camera", "video") or args.install or args.online
-            or args.bndroid_keyboard or args.landscape or args.camera or args.camera_poster is not None):
-        from android_device import validate_options, run
-        try:
-            validate_options(args)
-        except ValueError as error:
-            parser.error(str(error))
-        try:
-            run(args.apk, installs=args.install, locale=args.locale, capture=args.capture, entry=args.component,
-                settle=args.settle, online=args.online, flow=args.flow, photos=args.photo, files=args.picker_file,
-                keyboard=args.bndroid_keyboard, tour=args.check_home, phone=args.demo == "phone",
-                open_file=args.open_file, view=args.view, search=args.search, share_text=args.share_text,
-                mime=args.mime_type, share_out=args.share_out, wide=args.landscape, reader=args.demo == "reader",
-                camera=args.camera, poster=args.camera_poster, camera_demo=args.demo == "camera",
-                video=args.demo == "video")
-        except ERRORS as error:
-            print(error, file=sys.stderr)
-            return 1
-        except KeyboardInterrupt:
-            print("\n已中断本次 SDK 会话。", file=sys.stderr)
-            return 130
-        return 0
-    if (args.documents or args.save_to or args.edit_copy) and not (args.apk or args.demo in ("textpad", "edit")):
-        parser.error("--documents、--edit-copy 和 --save-to 需要 --apk、--demo textpad 或 --demo edit")
-    if args.notifications and not (args.apk or args.demo in ("notes", "notifications")):
-        parser.error("--notifications 需要 --apk 或 --demo notes")
-    if args.photo and not args.apk:
-        parser.error("--photo 需要 --apk")
-    if args.picker_file and not (args.apk or args.demo == "notes"):
-        parser.error("--picker-file 需要 --apk 或 --demo notes")
-    if args.pair_notes and not args.apk:
-        parser.error("--pair-notes 需要 --apk")
-    if args.send_to_notes is not None and not (args.pair_notes and args.capture and args.open_file):
-        parser.error("--send-to-notes 需要 --pair-notes、--open-file 和 --capture")
-    if args.pair_with is not None and not args.apk:
-        parser.error("--pair-with 需要 --apk")
-    if (args.capture and not (args.apk or args.demo)) or (args.component and not args.apk):
-        parser.error("--capture 需要 --apk 或 --demo，--component 需要 --apk")
-    if args.view is not None and not args.apk:
-        parser.error("--view 需要 --apk")
-    if args.search is not None and not (args.apk or args.demo in ("directory", "contacts")):
-        parser.error("--search 需要 --apk、--demo directory 或 --demo contacts")
-    if args.share_text is not None and not (args.apk or args.demo == "notes"):
-        parser.error("--share-text 需要 --apk 或 --demo notes")
-    if args.temporary_media and not (args.apk and args.open_file):
-        parser.error("--temporary-media 需要 --apk 和 --open-file")
-    if args.open_file is not None and not (args.apk or args.demo == "notes"):
-        parser.error("--open-file 需要 --apk 或 --demo notes")
-    if args.mime_type is not None and args.view is None and args.open_file is None:
-        parser.error("--mime-type 需要 --view 或 --open-file")
-    if args.vcard is not None and not (args.apk or args.demo == "contacts"):
-        parser.error("--vcard 需要 --apk 或 --demo contacts")
-    if args.tcp is not None and not args.apk:
-        parser.error("--tcp 需要 --apk")
-    if (args.share_out is not None or args.share_action is not None) and not (args.apk or args.demo == "notes"):
-        parser.error("--share-out 需要 --apk 或 --demo notes")
-    if args.check_home and not (args.apk and args.capture):
-        parser.error("--check-home 需要 --apk 和 --capture")
-    if args.profile is not None and not (args.apk or args.demo):
-        parser.error("--profile 需要 --apk 或 --demo")
-    if args.temporary_contacts and not args.apk:
-        parser.error("--temporary-contacts 需要 --apk")
-    if args.locale and not (args.apk or args.inspect or args.demo):
-        parser.error("--locale 需要 --demo、--inspect 或 --apk")
-    if args.flow is not None and not (args.apk and args.capture):
-        parser.error("--flow 需要 --apk 和 --capture")
-    if args.with_contacts and not args.suite:
-        parser.error("--with-contacts 需要 --suite")
-    if args.with_address and not args.suite:
-        parser.error("--with-address 需要 --suite")
-    if args.with_bill and not args.suite:
-        parser.error("--with-bill 需要 --suite")
-    if args.with_opencalc and not args.suite:
-        parser.error("--with-opencalc 需要 --suite")
-    if args.with_clock and not args.suite:
-        parser.error("--with-clock 需要 --suite")
-    if args.settle is not None and not ((args.apk or args.demo == "album") and args.capture):
-        parser.error("--settle 需要 --apk 或 --demo album 并指定 --capture")
+    if len(sys.argv) != 3 or sys.argv[1] != "--scenario-fd":
+        return subprocess.call([ROOT / "Bndroid.command", *sys.argv[1:]])
     try:
-        if args.guide:
-            guide()
-        elif args.history:
-            launch("history")
-        elif args.inspect:
-            launch("inspect", args.inspect, locale=args.locale)
-        elif args.review:
-            report(args.review)
-        elif args.check or args.suite or args.demo or args.apk:
-            name = "check" if args.check else "suite" if args.suite else "apk" if args.apk else args.demo
-            launch(name, args.apk, args.component, args.capture, settle=args.settle, with_clock=args.with_clock,
-                   flow=args.flow, with_opencalc=args.with_opencalc, with_bill=args.with_bill, locale=args.locale,
-                   temporary_contacts=args.temporary_contacts, with_address=args.with_address,
-                   with_contacts=args.with_contacts, vcard=args.vcard, profile=args.profile, tcp=args.tcp,
-                   view=args.view, search=args.search, share_text=args.share_text, mime_type=args.mime_type,
-                   open_file=args.open_file, temporary_media=args.temporary_media,
-                   share_out=args.share_out, share_action=args.share_action, check_home=args.check_home,
-                   pair_with=args.pair_with, pair_notes=args.pair_notes, send_to_notes=args.send_to_notes,
-                   picker_files=args.picker_file, notifications=args.notifications, documents=args.documents,
-                   save_to=args.save_to, photos=args.photo, edit_copy=args.edit_copy)
-        else:
-            menu()
+        with os.fdopen(int(sys.argv[2]), "rb") as request:
+            plan = json.loads(request.read(1024 * 1024))
+        scenario(plan)
     except ERRORS as error:
         print(error, file=sys.stderr)
         return 1
     except EOFError:
         return 0
     except KeyboardInterrupt:
-        print("\n演示已中断，未确认本次清理结果。", file=sys.stderr)
+        print("\n演示已中断，请检查本次清理结果。", file=sys.stderr)
         return 130
     return 0
 

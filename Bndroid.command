@@ -1,10 +1,13 @@
 #!/bin/bash
+# Finder may open Terminal without Cargo or Homebrew on PATH.
 set -eu
 ROOT="$(cd -- "$(dirname -- "$0")" && pwd)"
-# Finder may launch Terminal without Cargo or Homebrew on PATH.
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
-if ! command -v python3 >/dev/null || ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
-    echo "需要 Python 3.10 或更新版本。请参阅 docs/milestones/androidbox/APK_BINDING.md" >&2
+if ! command -v cargo >/dev/null || ! command -v rustc >/dev/null; then
+    echo "请先安装 Rust 和 rustup，详见 README.md。" >&2
     exit 1
 fi
-exec python3 "$ROOT/scripts/android_demo.py" "$@"
+target="$ROOT/target/bndroid-tools"
+host="$(cd "$ROOT" && rustc -vV | awk '/^host:/ {print $2}')"
+(cd "$ROOT" && CARGO_TARGET_DIR="$target" cargo build --quiet --release --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin launch)
+exec "$target/$host/release/launch" "$@"

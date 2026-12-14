@@ -1,4 +1,3 @@
-import argparse
 import hashlib
 import json
 import os
@@ -7,28 +6,12 @@ import tempfile
 import unittest
 from unittest import mock
 
-from android_device import validate_options
 from android_device_apps import NOTES
 from android_device_transfer import destination, enable_export, install_request, prepare_request, receive, receipt_from
 from android_share import MAX_BYTES
 
 
 class DeviceTransfer(unittest.TestCase):
-    def test_each_request_has_a_single_explicit_target(self):
-        opts = dict(android=True, demo=None, apk=None, capture=False, check_home=False, photo=None,
-                    picker_file=None, component=None, settle=None, flow=None, online=False)
-        def validate(**fields):
-            return validate_options(argparse.Namespace(**{**opts, **fields}))
-        self.assertTrue(validate(open_file=Path("a.txt")))
-        self.assertTrue(validate(share_text="こんにちは", share_out=Path("folder")))
-        self.assertTrue(validate(apk=Path("x.apk"), search="Bndroid"))
-        for invalid in (dict(view="https://example.test"), dict(search="search"), dict(mime_type="image/png"),
-                        dict(share_text="text", open_file=Path("file")), dict(check_home=True, capture=True,
-                        share_text="text"), dict(share_out=Path("export"), capture=True),
-                        dict(share_text="hi", apk="file.apk", flow="flow.json", capture=True)):
-            with self.subTest(values=invalid), self.assertRaises(ValueError):
-                validate(**invalid)
-
     def test_input_data_is_sent_to_the_private_provider_only(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "private name.txt"

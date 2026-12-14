@@ -1,0 +1,35 @@
+Paint	原版画板        鼠标绘画	ペイント	그림판
+Notes	随手记          拼音输入、查找和读回历史版本	メモ	메모
+Counter	计数器          原生库、页面跳转和结果回传	カウンター	카운터
+Open APK	本地 APK        打开 APK、分包文件夹或 APKS / XAPK / APKM	APK を開く	APK 열기
+Run capture suite	统一验收        顺序运行前三项，保存截图和报告	一括検証	일괄 검증
+Check environment	检查运行环境    不启动虚拟机	環境の確認	환경 확인
+Inspect APK	检查本地 APK    查看签名、权限和启动入口，不运行应用	APK を調べる	APK 검사
+Clock	原版时钟        本机 SDK 的时钟应用，限前台演示	時計	시계
+Compatibility history	兼容性记录      离线复核运行结果和接口诊断	互換性の履歴	호환성 기록
+OpenCalc	OpenCalc        第三方离线计算器	OpenCalc	OpenCalc
+Split a bill	一起算          输入账单金额和人数，按分平摊	割り勘	정산
+Contact card	临时名片        编辑联系人、查看详情、复制电话和邮箱	連絡先カード	연락처 카드
+Contacts	原版通讯录      本机 SDK 的通讯录，使用独立临时数据	連絡先	연락처
+Search contacts	通讯录搜索      用原版通讯录浏览和搜索三张虚构名片	連絡先の検索	연락처 검색
+Saved notes · F12 to save	随手记存档      读回上次保存的笔记，F12 退出后保存在本机	保存メモ · F12 で保存	저장된 메모 · F12로 저장
+Saved APK · Local unencrypted data	本地 APK 存档   同一安装包可继续上次进度，文件未加密	APK の保存データ · 暗号化なし	APK 저장 데이터 · 암호화 안 됨
+Local message board	本地留言板      向临时 HTTPS 服务发送留言并读回	ローカル伝言板	로컬 게시판
+Contact details	联系人详情      用链接直接打开原版通讯录中的 Ada Chen	連絡先の詳細	연락처 상세
+Open text in Notes	读入文本        用随手记打开 UTF-8 文件，原文件只读	メモでテキストを開く	메모에서 텍스트 열기
+Open file in APK	用 APK 打开文件  选择本机应用与文件，使用只读副本	APK でファイルを開く	APK로 파일 열기
+Phone desktop	手机桌面        棱镜壁纸、控制中心、应用列表与最近使用	ホーム画面	홈 화면
+Android gestures	Android 手势    随手记中下拉、侧滑、上滑后台和回桌面	Android ジェスチャー	Android 제스처
+Language  ·  简体中文  ·  日本語  ·  한국어	Language  ·  简体中文  ·  日本語  ·  한국어	Language  ·  简体中文  ·  日本語  ·  한국어	Language  ·  简体中文  ·  日本語  ·  한국어
+Share a note · Choose an export folder on Mac	分享随手记      选择 Mac 导出目录，在应用内点分享	メモを共有 · Mac の保存先を選択	메모 공유 · Mac에 저장할 폴더 선택
+Two apps · Notes and Counter	双应用切换      随手记与计数器同时运行	アプリの切り替え · メモとカウンター	앱 전환 · 메모와 카운터
+Files · Choose text and images in Notes	文件选择器      在随手记中选择文字和图片	ファイル · メモにテキストと画像を読み込む	파일 · 메모에서 텍스트와 이미지 선택
+Notifications · Save a note and pull down	通知中心        保存笔记后下拉查看和点按	通知 · メモを保存して下にスワイプ	알림 · 메모 저장 후 아래로 밀기
+TextPad · Edit a temporary document	TextPad         原版编辑器，新建临时文档	TextPad · 一時ファイルの編集	TextPad · 임시 문서 편집
+Gallery · Browse two local photos	相册            用原版 Gallery 浏览雪山与海湾	ギャラリー · 2 枚の写真を表示	갤러리 · 로컬 사진 두 장 보기
+Android SDK · Temporary device and local APK	Android SDK     临时系统桌面和本地 APK	Android SDK · 一時デバイスとローカル APK	Android SDK · 임시 기기와 로컬 APK
+Try the phone · Android SDK, keyboard and demo apps	一键体验        Android SDK、四语键盘和本地演示应用	スマホ体験 · Android SDK、キーボードとデモアプリ	휴대전화 체험 · Android SDK, 키보드와 데모 앱
+Read a PDF · Two illustrated pages in MuPDF mini	PDF 阅读        用 MuPDF mini 打开两页图文	PDF 閲覧 · MuPDF mini で 2 ページの冊子を読む	PDF 읽기 · MuPDF mini로 삽화가 있는 두 페이지 보기
+Camera · Switch virtual lenses, shoot and review	系统相机        切换虚拟镜头、拍照和回看	カメラ · 仮想レンズの切り替え、撮影と確認	카메라 · 가상 렌즈 전환, 촬영 및 사진 확인
+Video · A one-minute film in Just Player	视频播放        用 Just Player 播放一分钟短片	動画 · Just Player で 1 分間の映像を再生	동영상 · Just Player에서 1분 영상 재생
+Postcards · Two landscapes in a local XAPK	明信片          用本地 XAPK 打开两幅风景	絵はがき · ローカル XAPK で 2 枚の風景を開く	엽서 · 로컬 XAPK로 풍경 두 장 감상하기

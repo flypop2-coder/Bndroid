@@ -2,6 +2,16 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust command launcher — December 15, 2026
+
+Both desktop shortcuts use the [Rust launcher](tools/bndroid/src/bin/launch/main.rs).
+Its option groups, mode checks and Finder path parsing share the same
+[menu](tools/bndroid/src/bin/launch/menu.rs) in four languages.
+The [application suite](docs/milestones/androidbox/APK_MATRIX.md)
+completed eight workflows and 86 screenshots in `suite.cvibg23y`.
+The host ran 40 Rust tests and 370 script checks. Tests for retired
+Python parsers moved beside the replacement Rust implementation.
+
 ## Rust package tools and shared launcher controls — December 15, 2026
 
 The [host workspace](tools/bndroid/README.md) now owns package staging,

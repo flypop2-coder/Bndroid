@@ -1,4 +1,3 @@
-import argparse
 import hashlib
 import io
 import json
@@ -12,40 +11,13 @@ from unittest import mock
 import zlib
 
 from android_avd import Device, SDK, clean_environment, temporary_device
-from android_device import import_files, validate_options, write_report
+from android_device import import_files, write_report
 from android_device_apps import component, copy_snapshot, install, Application
 from android_device_ui import (capture_issues, center, foreground, key_position, landscape, locate, notification_prompt, start,
                                swipe_and_hold, tree, verify_png, wait_focus)
 
 
 class AndroidDeviceTests(unittest.TestCase):
-    @staticmethod
-    def args(**values):
-        flags = dict(android=True, demo=None, install=None, online=False, capture=False,
-                     check_home=False, bndroid_keyboard=False,
-                     component=None, apk=None, flow=None, settle=None, photo=None, picker_file=None)
-        return argparse.Namespace(**{**flags, **values})
-
-    def test_modes_are_disjoint(self):
-        self.assertTrue(validate_options(self.args()))
-        self.assertTrue(validate_options(self.args(android=False, demo="android")))
-        self.assertTrue(validate_options(self.args(apk=Path("example.apk"), capture=True, settle=0)))
-        self.assertFalse(validate_options(self.args(android=False, demo="notes")))
-        for choices in (dict(android=False, install=["a"]), dict(android=False, online=True), dict(check_home=True),
-                        dict(demo="pair"), dict(profile="work"), dict(flow=Path("automatic.json")),
-                        dict(component="pkg.Main"), dict(temporary_contacts=True), dict(notifications=True),
-                        dict(photo=["1"], picker_file=["2"]), dict(settle=0), dict(settle=float("nan"), capture=True),
-                        dict(settle=61, capture=True), dict(review=[])):
-            with self.subTest(choices=choices), self.assertRaises(ValueError):
-                validate_options(self.args(**choices))
-
-    def test_rotation_is_opt_in_on_the_sdk_device(self):
-        self.assertTrue(validate_options(self.args(landscape=True, capture=True)))
-        self.assertTrue(validate_options(self.args(landscape=True, apk=Path("app.apk"))))
-        for choices in (dict(android=False), dict(demo="phone"), dict(capture=True, check_home=True)):
-            with self.assertRaises(ValueError):
-                validate_options(self.args(landscape=True, **choices))
-
     def test_rotation_needs_a_confirmed_sensor_and_unlocked_orientation(self):
         device = mock.Mock()
         device.call.side_effect = ["OK", "acceleration = 9.8:0:0\r\nOK"]
@@ -247,7 +219,7 @@ class AndroidDeviceTests(unittest.TestCase):
             start(device, "org.test", "org.test.Activity", verify=False)
 
     def test_drop_multiple_installers_also_accepts_an_unquoted_path_with_spaces(self):
-        from android_demo import apk_selection
+        from android_paths import apk_selection
         with tempfile.TemporaryDirectory() as work:
             first = Path(work) / "Example App.apk"
             first.write_bytes(b"a")

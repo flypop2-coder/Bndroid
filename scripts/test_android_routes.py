@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import android_demo
 import android_relay as relay
 import android_tcp as tcp
 from test_android_tcp import read_exact
@@ -27,12 +26,6 @@ def frame(channel):
 
 
 class RoutesTests(unittest.TestCase):
-    def test_repeated_cli_mapping_preserves_order(self):
-        argv = ["Bndroid.command", "--apk", "local.apk", "--tcp", SPECS[0], "--tcp", SPECS[1]]
-        with patch("sys.argv", argv), patch.object(android_demo, "launch") as launch:
-            self.assertEqual(android_demo.main(), 0)
-            self.assertEqual(launch.call_args.kwargs["tcp"], SPECS)
-
     def test_stable_addresses_and_shared_name_across_ports(self):
         with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("1.1.1.1", 80))]) as resolve:
             table = tcp.mappings(["api.test:80", "API.test:443", "10.0.2.2:443=127.0.0.1:7000",

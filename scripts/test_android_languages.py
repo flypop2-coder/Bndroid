@@ -1,15 +1,12 @@
 """Check resource completeness and that captured text comes from the selected language."""
 import hashlib
-import io
 from pathlib import Path
 import re
 import unittest
-from unittest.mock import patch
 from xml.etree import ElementTree
 
 import android_address
 import android_bill
-import android_demo
 import android_entry
 import android_relay
 from android_properties import SUPPORTED_LOCALES
@@ -26,15 +23,6 @@ def strings(app, tag):
 
 
 class Languages(unittest.TestCase):
-    def test_menu_carries_language_until_exit(self):
-        with patch("builtins.input", side_effect=["23", "3", "21", "22", "23", "4", "2", "0"]), \
-                patch("sys.stdout", new=io.StringIO()) as out, patch.object(android_demo, "launch") as start:
-            android_demo.menu()
-        self.assertEqual([(item.args[0], item.kwargs["locale"]) for item in start.call_args_list],
-                         [("desktop", "ja-JP"), ("gestures", "ja-JP"), ("notes", "ko-KR")])
-        self.assertIn("ホーム画面", out.getvalue())
-        self.assertIn("홈 화면", out.getvalue())
-
     def test_translated_resources_keep_all_keys_and_format_arguments(self):
         def signature(table):
             return {key: sorted(re.findall(r"%\d+\$[sd]", value)) for key, value in table.items()}

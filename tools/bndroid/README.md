@@ -15,6 +15,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 
 | Binary | Responsibility | Platform boundary |
 | --- | --- | --- |
+| [launch](src/bin/launch/main.rs) | Parse the public CLI, Finder drops and four-language menu | Resolves one typed operation before a guest starts |
 | [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
 | [device-host](src/bin/device-host.rs) | Discover the SDK or own one temporary device until the client closes | Private stdin and stdout. No public listening socket |
 | [build-shell](src/bin/build-shell.rs) | Rebuild the Home, Preview and Transfer APKs from source | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
@@ -26,6 +27,20 @@ The [architecture tests](src/architecture.rs) check component direction and
 keep host and SDK dependencies out of the platform-independent Rust crates.
 Built-in Android apps live in their own packages under `user`.
 Host scenario scripts invoke these tools and assemble the reports.
+
+## Front door
+
+Both `.command` files call the same Rust executable. The second shortcut adds
+the Android SDK selection and keyboard when opening dropped files. The
+[argument grammar](src/bin/launch/options.rs) and [routing rules](src/bin/launch/route.rs)
+are shared by both shortcuts. All 35 menus use the same operation table
+and a [label catalog](src/bin/launch/labels.tsv) with four columns.
+
+The adapter receives a single JSON plan through an unlinked descriptor.
+The descriptor closes before the adapter starts any guest process.
+This keeps the original standard input available for interactive choices
+and keeps the plan out of the adapter's argument list. Command history
+and the original command line can still contain the user's input.
 
 ## Package staging
 
