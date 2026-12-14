@@ -6,13 +6,9 @@ pub const PAGE: u64 = 4096;
 // shared kernel arenas, within the existing private level-one table.
 pub const ARENA_START: u64 = 0x8_0000_0000;
 pub const ARENA_END: u64 = 0x80_0000_0000;
-// ART compressed references need low addresses. Paired guests extend the
-// privileged identity map through L1 slot 2. Slot 3 remains private to ART.
-pub const LOW_START: u64 = if cfg!(feature = "apk-pair") {
-    0xc000_0000
-} else {
-    0x8000_0000
-};
+// The low ART window starts immediately after the privileged RAM map.
+// The 2 GiB profiles use L1 slot 2 for RAM. Slot 3 remains private to ART.
+pub const LOW_START: u64 = 0x4000_0000 + crate::memory::MANAGED_BYTES as u64;
 pub const LOW_END: u64 = 0x1_0000_0000;
 pub const MAX_REGIONS: usize = if cfg!(feature = "framework-runtime") {
     4096

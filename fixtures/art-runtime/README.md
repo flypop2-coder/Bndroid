@@ -153,10 +153,11 @@ Framework entry, not an Activity, system-service loop or full-app acceptance.
 [Framework Looper-0](../../docs/milestones/androidbox/FRAMEWORK_LOOPER_0.md)
 records the evidence and remaining scope.
 
-APK sessions can use the `apk-large-rootfs` kernel feature when the packed
-archive exceeds 320 MiB. It bounds the read-only archive at 352 MiB and
-leaves the APK resident allocation cap at 608 MiB. The host and guest both
-record the selected capacity. The profile is chosen automatically.
+APK sessions select `apk-large-rootfs` when the actual archive exceeds
+320 MiB and fits 352 MiB. Larger archives select `apk-expanded-rootfs`
+with a 640 MiB limit and a 2 GiB guest. The latter shares only the RAM
+geometry with the paired configuration. The single-app resident allocation
+cap remains 608 MiB. The host and guest both record the selected capacity.
 
 Framework modes select `framework-runtime`: one CPU, 1 GiB guest RAM, a 320 MiB immutable archive / 512-entry catalog, 512 file descriptors, 4,096 mapping regions, a combined 512 MiB physical budget for private pages and memfd backing, and 512 page-table pages. Shared aliases do not allocate a second physical copy. The ART-only bounds remain unchanged. The Framework guest/host timeouts are 300/360 seconds because loading and reclaiming hundreds of libraries exceeds the earlier two-launch bound. The source boot and compiler boot classpaths are supplied through the startup environment. No alternate Java/Framework implementation or global library search override is supplied.
 

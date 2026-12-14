@@ -155,11 +155,21 @@ a bundle or download missing resources.
 ./Bndroid.command --apk /absolute/path/to/folder
 ```
 
-The total APK input limit is 48 MiB and the declared uncompressed limit
-is 128 MiB. APKs and extracted native libraries together must fit in 52 MiB.
-The final immutable archive includes runtime files and padding. It selects
-the 320 MiB profile if it fits or the 352 MiB profile for larger APK sessions.
-Both profiles keep the same guest RAM and application page limits. The host
+Per application, the total APK input limit is 128 MiB and the declared
+uncompressed limit is 384 MiB. APKs and extracted native libraries together
+must fit in 160 MiB. The final read-only archive includes runtime files,
+installations, input files and padding. The host chooses the smallest
+capacity that fits and verifies the guest's receipt.
+
+| Actual archive | Capacity | RAM for one app | RAM for two apps |
+| --- | --- | --- | --- |
+| Up to 320 MiB | 320 MiB | 1 GiB | 2 GiB |
+| Above 320 through 352 MiB | 352 MiB | 1 GiB | 2 GiB |
+| Above 352 through 640 MiB | 640 MiB | 2 GiB | 2 GiB |
+
+The largest configuration shares the paired profile's RAM map. Only
+a paired launch enables the second application and cross-task services.
+The single-application resident page cap remains 608 MiB. The host
 checks matching package names, versions, signer sets and unique split
 names. Base configurations use the `config.*` prefix. The host rejects DEX
 files and extra components in configuration APKs, duplicate libraries
@@ -173,6 +183,14 @@ paths, order and absence of executable DEX flags on configuration APKs.
 ActivityThread receives the split resource paths. The app sees the original resource qualifiers and the
 guest uses the verified arm64 library directory. The offline report
 checks the base, split records and guest's computed installation digest.
+
+Run `python3 scripts/check-android-expanded.py` for a repeatable
+large-archive check. The builder adds a 56 MiB uncompressed asset to
+the local Chinese resource split **before signing it**. It creates a
+temporary four-part APKS, starts the custom kernel and checks all eleven
+bill steps, including draft restoration, together with the capacity
+receipt. No expanded package or extra payload ships in the repository.
+The normal bill demo uses the small fixture.
 
 To build a reproducible example, run the following from the project root.
 
@@ -250,8 +268,8 @@ looks for a unique manifest with no split name. The regular SDK tools
 verify every APK again. Container metadata is never an authority for
 package identity, signatures, permissions, or module dependencies.
 
-The reader limits the outer file to 52 MiB and 128 entries. Only stored
-and deflated entries are accepted. The 48 MiB APK and 128 MiB inner data
+The reader limits the outer file to 132 MiB and 128 entries. Only stored
+and deflated entries are accepted. The 128 MiB APK and 384 MiB inner data
 limits still apply. Ignored JSON, XML, text, PB, ID signature and image
 files may total at most 4 MiB. Members with unsafe paths, symlinks, case
 collisions, encryption or additional payloads such as OBBs are rejected.

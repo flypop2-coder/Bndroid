@@ -36,7 +36,7 @@ ZH = CONFIG.replace("config.en", "bill.config.zh").replace(
 class IntegrationTests(unittest.TestCase):
     def test_capacity_import_from_repository_root(self):
         # check-art-runtime.sh runs this import in a Python stdin script.
-        subprocess.run([sys.executable, "-c", "from scripts.android_apk_input import LARGE_ROOTFS, archive_capacity"],
+        subprocess.run([sys.executable, "-c", "from scripts.android_apk_input import EXPANDED_ROOTFS, LARGE_ROOTFS, archive_capacity"],
                        cwd=Path(__file__).resolve().parents[1], check=True)
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires Java")

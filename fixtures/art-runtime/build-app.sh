@@ -65,7 +65,7 @@ if [[ "${1:-}" == --address || "${1:-}" == --relay ]]; then
   exit 0
 fi
 
-if [[ "${1:-}" == --bill ]]; then
+if [[ "${1:-}" == --bill || "${1:-}" == --bill-expanded ]]; then
   source "$ROOT/fixtures/art-runtime/bill/build.sh"
   exit 0
 fi

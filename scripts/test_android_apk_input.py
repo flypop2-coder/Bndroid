@@ -73,9 +73,11 @@ class PackageTests(unittest.TestCase):
 
     def test_archive_capacity_only_enlarges_oversize_apk_sessions(self):
         from android_apk_input import MIB, archive_capacity
-        for size, expected in ((96, 320), (320, 320), (321, 352), (352, 352)):
+        for size, expected in ((96, 320), (320, 320), (321, 352), (352, 352), (353, 640), (640, 640)):
             self.assertEqual(archive_capacity(size * MIB, framework=True, apk=True), expected * MIB)
-        for limit, framework, apk in ((96, False, False), (320, True, False), (352, True, True)):
+        for size, expected in ((320, 352), (352, 640)):
+            self.assertEqual(archive_capacity(size * MIB + 1, framework=True, apk=True), expected * MIB)
+        for limit, framework, apk in ((96, False, False), (320, True, False), (640, True, True)):
             with self.assertRaises(ValueError):
                 archive_capacity(limit * MIB + 1, framework=framework, apk=apk)
             self.assertEqual(archive_capacity(limit * MIB, framework=framework, apk=apk), limit * MIB)

@@ -100,15 +100,16 @@ def verify(row, summary, text):
         row["checks"].extend(["feature-service", "feature-receiver", "feature-provider", "draft-restore"])
 
 
-def launch(root, env, capture, run):
+def launch(root, env, capture, run, *, expanded=False):
     with tempfile.TemporaryDirectory(prefix="bndroid-bill-") as work:
         build = root / "fixtures/art-runtime/build-app.sh"
-        subprocess.run(["bash", build, "--bill"], check=True, timeout=180,
+        subprocess.run(["bash", build, "--bill-expanded" if expanded else "--bill"], check=True, timeout=180,
                        env=dict(env, BNDROID_ART_PROBE_DIR=work))
         folder = Path(work) / "packages"
         # Exercise the same single-device container path exposed by the launcher.
         package_set = Path(work) / "bill.apks"
-        with zipfile.ZipFile(package_set, "w", zipfile.ZIP_DEFLATED) as archive:
+        method = zipfile.ZIP_STORED if expanded else zipfile.ZIP_DEFLATED
+        with zipfile.ZipFile(package_set, "w", method) as archive:
             for path in sorted(folder.glob("*.apk")):
                 name = "base-master.apk" if path.name == "base.apk" else path.name
                 archive.write(path, "splits/" + name)

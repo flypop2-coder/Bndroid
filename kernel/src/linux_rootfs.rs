@@ -14,7 +14,9 @@ use core::{
 };
 
 use bndroid_kernel::linux_fs::{Archive, Kind, Node, Path};
-const ROOTFS_BYTES: usize = if cfg!(feature = "apk-large-rootfs") {
+const ROOTFS_BYTES: usize = if cfg!(feature = "apk-expanded-rootfs") {
+    640 * 1024 * 1024
+} else if cfg!(feature = "apk-large-rootfs") {
     352 * 1024 * 1024
 } else if cfg!(feature = "framework-runtime") {
     320 * 1024 * 1024

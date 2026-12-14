@@ -72,6 +72,20 @@ class ReportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "device selection"):
                 self.read()
 
+    def test_expanded_guest_cannot_reuse_the_smaller_kernel_receipt(self):
+        mib = 1048576
+        size = 425 * mib
+        self.root.update(bytes=size, rootfs_capacity=640 * mib)
+        self.package.update(size=110*mib, unpacked_bytes=161*mib, native_bytes=0, installed_bytes=110*mib)
+        serial = self.folder / "serial.log"
+        for capacity in (352, 640):
+            serial.write_text(f"LINUX_ROOTFS_OK files=528 bytes={size} writable=0 capacity={capacity*mib}\n")
+            if capacity == 640:
+                self.assertEqual(self.read()["storage"]["installed_bytes"], 110*mib)
+            else:
+                with self.assertRaises(ValueError):
+                    self.read()
+
     def test_large_guest_capacity_and_installed_size_must_agree(self):
         size = 331 * 1048576
         limit = 352 * 1048576

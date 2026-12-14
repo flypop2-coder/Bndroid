@@ -85,20 +85,27 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
 import json
 from pathlib import Path
 import sys
-from scripts.android_apk_input import LARGE_ROOTFS, archive_capacity
+from scripts.android_apk_input import EXPANDED_ROOTFS, LARGE_ROOTFS, archive_capacity
 path = Path(sys.argv[1])
 size = path.with_suffix(".tar").stat().st_size
 receipt = json.loads(path.read_text())
 capacity = archive_capacity(size, framework=True, apk=True)
 if receipt["bytes"] != size or receipt["rootfs_capacity"] != capacity:
     raise SystemExit("Rootfs size changed after assembly")
-if capacity == LARGE_ROOTFS:
+if capacity == EXPANDED_ROOTFS:
+    print("apk-expanded-rootfs")
+elif capacity == LARGE_ROOTFS:
     print("apk-large-rootfs")
 PY
 )"
   if [[ -n "$ROOTFS_FEATURE" ]]; then
     FEATURES+=",$ROOTFS_FEATURE"
-    echo "本次会话启用 352 MiB 只读系统镜像。"
+    if [[ "$ROOTFS_FEATURE" == apk-expanded-rootfs ]]; then
+      MEMORY=2G
+      echo "本次会话启用 640 MiB 只读系统镜像和 2 GiB 临时内存。"
+    else
+      echo "本次会话启用 352 MiB 只读系统镜像。"
+    fi
   fi
   if [[ -n "${BNDROID_APK_SCREEN:-}" ]]; then
     FEATURES+=,apk-display

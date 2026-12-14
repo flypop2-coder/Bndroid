@@ -6,8 +6,12 @@ use core::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use crate::fdt::{MAX_RESERVED_REGIONS, MemoryRegion};
 
 pub const PAGE_SIZE: usize = 4096;
-const MAX_MANAGED_BYTES: usize = (if cfg!(feature = "apk-pair") { 2 } else { 1 }) << 30;
-const MAX_MANAGED_FRAMES: usize = MAX_MANAGED_BYTES / PAGE_SIZE;
+pub const MANAGED_BYTES: usize = if cfg!(feature = "apk-ram-2g") {
+    2 << 30
+} else {
+    1 << 30
+};
+const MAX_MANAGED_FRAMES: usize = MANAGED_BYTES / PAGE_SIZE;
 const FRAME_STATE_BITS: usize = 2;
 const FRAMES_PER_STATE_WORD: usize = u64::BITS as usize / FRAME_STATE_BITS;
 const STATE_WORD_COUNT: usize = MAX_MANAGED_FRAMES / FRAMES_PER_STATE_WORD;
@@ -748,7 +752,7 @@ mod tests {
             allocator.init(
                 MemoryRegion {
                     start: 0x4000_0000,
-                    size: super::MAX_MANAGED_BYTES + 4096,
+                    size: super::MANAGED_BYTES + 4096,
                 },
                 0x4000_0000..0x4000_1000,
                 0..0,
@@ -856,7 +860,7 @@ mod tests {
 
     #[test]
     fn bitmap_capacity_matches_guest_ram() {
-        let gib = if cfg!(feature = "apk-pair") { 2 } else { 1 };
+        let gib = if cfg!(feature = "apk-ram-2g") { 2 } else { 1 };
         assert_eq!(STATE_WORD_COUNT * 32 * 4096, gib * 1024 * 1024 * 1024);
     }
 

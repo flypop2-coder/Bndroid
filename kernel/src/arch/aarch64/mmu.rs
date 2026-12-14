@@ -31,11 +31,7 @@ const ENTRY_COUNT: usize = 512;
 const LEVEL_1_BLOCK_SIZE: usize = 1024 * 1024 * 1024;
 const LEVEL_2_BLOCK_SIZE: usize = 2 * 1024 * 1024;
 pub const EARLY_RAM_START: usize = 0x4000_0000;
-pub const EARLY_RAM_END: usize = if cfg!(feature = "apk-pair") {
-    0xc000_0000
-} else {
-    0x8000_0000
-};
+pub const EARLY_RAM_END: usize = EARLY_RAM_START + memory::MANAGED_BYTES;
 pub const DYNAMIC_MAP_START: usize = 0x0000_0001_0000_0000;
 pub const DYNAMIC_MAP_END: usize = 0x0000_0002_0000_0000;
 pub const INIT_USER_WINDOW_START: usize = DYNAMIC_MAP_END;
@@ -789,8 +785,8 @@ impl UnmapError {
 
 /// Creates the early EL1 translation regime and enables the MMU.
 ///
-/// The low gigabyte is Device-nGnRE for QEMU MMIO. RAM from 0x4000_0000 to
-/// 0x8000_0000 is normal memory. Kernel text is read-only/executable, rodata is
+/// The low gigabyte is Device-nGnRE for QEMU MMIO. The next one or two
+/// gigabytes are normal RAM. Kernel text is read-only/executable, rodata is
 /// read-only/non-executable, and every writable mapping is non-executable. The
 /// 4--8 GiB dynamic arena is rooted in four permanent shared L2 tables so a
 /// future address-space root can reuse the exact kernel mapping hierarchy.
@@ -843,8 +839,8 @@ pub unsafe fn init_identity_map() -> Result<(), MmuError> {
         | PRIVILEGED_EXECUTE_NEVER
         | UNPRIVILEGED_EXECUTE_NEVER;
     level_1.0[1] = table_descriptor(level_2);
-    // Paired ART heaps use the contiguous second GiB as kernel-only data.
-    #[cfg(feature = "apk-pair")]
+    // Larger APK profiles use the contiguous second GiB as kernel-only data.
+    #[cfg(feature = "apk-ram-2g")]
     {
         level_1.0[2] = 0x8000_0000
             | DESCRIPTOR_BLOCK
@@ -2164,7 +2160,7 @@ unsafe fn initialize_user_hierarchy(
         );
         ptr::write_volatile((*level_1).0.as_mut_ptr(), mmio);
         ptr::write_volatile((*level_1).0.as_mut_ptr().add(1), ram);
-        #[cfg(feature = "apk-pair")]
+        #[cfg(feature = "apk-ram-2g")]
         ptr::write_volatile((*level_1).0.as_mut_ptr().add(2), boot_level_1.0[2]);
         for offset in 0..DYNAMIC_LEVEL_1_COUNT {
             let descriptor =

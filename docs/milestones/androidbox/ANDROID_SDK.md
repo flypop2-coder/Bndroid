@@ -48,7 +48,7 @@ Close the emulator window or press Ctrl+C in this terminal to end the session.
   up to 1 GiB of APKs per set, with up to 4 MiB of container overhead.
   It checks the signatures, module graph and a 3 GiB combined declared
   uncompressed size for the selected base and at most 16 splits. The
-  AndroidBox guest retains its own 48 MiB APK limit. Indexed sets use
+  AndroidBox guest has a separate 128 MiB APK limit. Indexed sets use
   API 36, arm64-v8a, 320 dpi and the chosen locale.
 - `--locale` accepts `en-US`, `zh-CN`, `ja-JP` or `ko-KR`. The launcher sets
   and reads back the actual Android locale. The Google Play image uses

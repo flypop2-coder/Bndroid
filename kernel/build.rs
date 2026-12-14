@@ -127,7 +127,11 @@ fn main() {
         "cargo:rustc-link-arg-bin=bndroid-kernel=-T{}",
         linker_script.display()
     );
-    let kernel_bss_limit = if env::var_os("CARGO_FEATURE_APK_LARGE_ROOTFS").is_some() {
+    let kernel_bss_limit = if env::var_os("CARGO_FEATURE_APK_EXPANDED_ROOTFS").is_some() {
+        // The 640 MiB image adds the same 32 MiB of ELF and BSS headroom.
+        // 2 GiB RAM leaves 1376 MiB for DTB, page tables, heap and apps.
+        "0x6a000000"
+    } else if env::var_os("CARGO_FEATURE_APK_LARGE_ROOTFS").is_some() {
         // Only APK sessions whose actual archive exceeds 320 MiB use a
         // 352 MiB catalog. The image plus DTB must leave space in 1 GiB
         // for 608 MiB of process pages, the heap, page tables and devices.

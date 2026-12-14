@@ -57,12 +57,13 @@ without compiling the system, booting a guest or executing app code. It
 shows the package, version, SDK levels, code and library counts, signer
 and APK hashes, permissions, public MAIN candidates and supported request types. Inspection
 checks the archive and signature. Only the guest can verify runtime
-compatibility. APK files may total 48 MiB. Declared uncompressed entries
-may total 128 MiB. The APKs plus extracted arm64 libraries may total 52 MiB.
+compatibility. APK files may total 128 MiB. Declared uncompressed entries
+may total 384 MiB. The APKs plus extracted arm64 libraries may total 160 MiB.
 Inspection prints all three measurements. The builder sizes the read-only
-guest archive after adding runtime files and USTAR padding. It selects a
-352 MiB archive only when the standard 320 MiB capacity is insufficient.
-Both configurations use 1 GiB RAM and the same resident-page limit.
+guest archive after adding runtime files and USTAR padding. In a single-app
+session the 320 and 352 MiB archives use 1 GiB of RAM. An archive above
+352 MiB uses a 640 MiB capacity and 2 GiB of RAM. Application page limits
+remain the same across these sizes.
 
 Option 4 runs the same inspection before launch. If aapt2 omits the desktop
 icon in its summary, inspection can select a unique public MAIN + LAUNCHER
@@ -126,7 +127,7 @@ commands below.
 
 Option **25** launches the bundled notebook and JNI Counter in a single
 2 GiB AArch64 guest. Use trusted offline APKs with different package names.
-Both installations and the Framework files must fit the same 352 MiB
+Both installations and the Framework files must fit the same 640 MiB
 archive limit. The normal single-app configuration uses 1 GiB.
 
 ```sh

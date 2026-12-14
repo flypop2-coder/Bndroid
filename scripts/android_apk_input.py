@@ -52,12 +52,13 @@ def split_permissions(xml, defaults=None):
 
 
 MIB = 1024 * 1024
-MAX_APK_BYTES = 48 * MIB
-MAX_UNPACKED = 128 * MIB
+MAX_APK_BYTES = 128 * MIB
+MAX_UNPACKED = 384 * MIB
 # Count both copies of libraries when the APK contains an uncompressed ELF.
-MAX_INSTALLED = 52 * MIB
+MAX_INSTALLED = 160 * MIB
 STANDARD_ROOTFS = 320 * MIB
 LARGE_ROOTFS = 352 * MIB
+EXPANDED_ROOTFS = 640 * MIB
 COMPONENT = r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+"
 
 
@@ -104,7 +105,7 @@ def archive_capacity(size, *, framework, apk):
         raise ValueError("Invalid runtime archive size")
     limit = STANDARD_ROOTFS if framework else 96 * MIB
     if apk and size > limit:
-        limit = LARGE_ROOTFS
+        limit = LARGE_ROOTFS if size <= LARGE_ROOTFS else EXPANDED_ROOTFS
     if size > limit:
         raise ValueError("Rootfs exceeds the selected runtime profile's capacity")
     return limit
