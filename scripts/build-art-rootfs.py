@@ -268,6 +268,15 @@ def main():
         del inputs["system/framework/bndroid-probe.dex"]
     directories = ["data", "data/dalvik-cache", "system/etc", "apex/com.android.tzdata"]
     if bind_apk:
+        # The staging library is a private Rust boot input, outside the
+        # app's native library policy. Only parser profiles can open it.
+        stage_path = "system/lib64/libbndroid_stage.so"
+        stage = (args.dex.parent / "libbndroid_stage.so").read_bytes()
+        if (stage_path in inputs or not stage.startswith(b"\x7fELF\x02\x01")
+                or stage[16:20] != b"\x03\x00\xb7\x00"):
+            raise ValueError("Missing or invalid AArch64 package stage")
+        inputs[stage_path] = stage
+        owned_inputs["/" + stage_path] = hashlib.sha256(stage).hexdigest()
         factory = prepare_flags(inputs)
         package = include_apk(inputs, args.dex.parent, contract, properties["persist.sys.timezone"],
                               properties["persist.sys.locale"], defaults=factory.defaults)

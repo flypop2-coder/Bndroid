@@ -347,6 +347,9 @@ pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
 // by looking up the staging path directly or enumerating its directory.
 #[cfg(feature = "apk-runtime")]
 fn candidate_visible(path: &str) -> bool {
+    if matches!(path, "system/p.dex" | "system/lib64/libbndroid_stage.so") {
+        return matches!(crate::process::linux_security_profile(None), Some(4 | 9));
+    }
     if path.starts_with("system/etc/bndroid-obb-") {
         return false;
     }

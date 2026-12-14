@@ -8,7 +8,7 @@ from android_picker import MAX_FILES, MAX_TOTAL, PREFIX, prepare, stage
 DIRECTORY = "storage/emulated/0/Pictures/Bndroid"
 TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 ROOT = Path(__file__).resolve().parents[1]
-SAMPLES = tuple(ROOT / "user/app-manager/preview/assets" / (name + ".webp") for name in ("alpine", "coast"))
+SAMPLES = tuple(ROOT / "user/android-preview/assets" / (name + ".webp") for name in ("alpine", "coast"))
 APK = ROOT / ".bndroid/demos/gallery-52-foss-arm64-v8a-release.apk"
 DIGEST = "9fd3e3ba6843825728872cc9e7ca236450fb207c69fe7423b7aeb83dca42da67"
 SIGNER = "affdb124d3f4720c2f98dbca9eacba0514fba4306e20a2786c861c3c0d6ff292"

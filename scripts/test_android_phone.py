@@ -52,7 +52,7 @@ public class SearchTest {
 
     @unittest.skipUnless(shutil.which("java") and shutil.which("javac"), "requires a JDK")
     def test_every_wall_and_brightness_round_trips_across_a_paired_task_switch(self):
-        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview/ShellPreferences.java"
+        source = Path(__file__).resolve().parents[1] / "user/android-preview/ShellPreferences.java"
         with TemporaryDirectory() as tmp:
             test = Path(tmp) / "PreferenceTest.java"
             test.write_text("""package org.bndroid.preview;
@@ -78,7 +78,7 @@ public class PreferenceTest {
 
     @unittest.skipUnless(shutil.which("java") and shutil.which("javac"), "requires a JDK")
     def test_bottom_gesture_ignores_render_delay_and_accounts_for_real_holds(self):
-        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview/GestureHold.java"
+        source = Path(__file__).resolve().parents[1] / "user/android-preview/GestureHold.java"
         with TemporaryDirectory() as tmp:
             test = Path(tmp) / "HoldTest.java"
             test.write_text("""package org.bndroid.preview;

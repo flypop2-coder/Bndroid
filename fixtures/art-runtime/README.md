@@ -125,7 +125,7 @@ the original `android.app.ActivityThread`, registers its application thread with
 the native application manager, verifies the original main-handler callback and
 reclaims the supervised process after Binder death. It requires the additional
 verified Conscrypt inputs described in [ActivityThread startup](../../docs/milestones/androidbox/ACTIVITY_THREAD_0.md)
-and [the manager guide](../../user/app-manager/README.md). There is no owned Java
+and [the manager guide](../../user/android-runtime/manager/README.md). There is no owned Java
 entry or application DEX in this mode. This does not bind an APK or create an
 Activity window; `full_android_apps` remains false.
 

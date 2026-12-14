@@ -2,6 +2,20 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust Android userspace — December 15, 2026
+
+The [Android userspace workspace](user/android-runtime/README.md)
+replaces the C application and runtime services, C display controller
+and Java package preparer. Rust owns Binder handles, app lifecycle,
+package verification policy, capabilities and the staging protocol.
+The SDK supplies the original Android libraries. The generated entry DEX
+was 1,072 bytes. All 360 AIDL codes and all four input digests matched
+the previous extractor. The [eight-app run](docs/milestones/androidbox/APK_MATRIX.md)
+produced 86 captures. The independent navigation check (`check.V5C3tG`)
+covered repeated root and child recreation as well as instance reuse.
+The two extra checks distinguish a missing window from an in-place
+replacement and a stopped ancestor from final root teardown.
+
 ## Desktop and editor follow-up — December 14, 2026
 
 The Rust desktop boots with a compact Prism background and interpolates
@@ -432,7 +446,7 @@ recipient, attached window and caller state survive both callbacks.
 The [Rust lifecycle owner](crates/bndr-sm/src/application_lifecycle.rs)
 checks the peer, launch sequence, task depth, token and ordered
 acknowledgements. Its tests cover the root and all seven nested levels.
-The [package handoff](user/app-manager/README.md#package-lifecycle)
+The [package handoff](user/android-runtime/manager/README.md#package-lifecycle)
 now uses version 23 and allows parts to end between complete Activity
 records. A request for a result from the same resumed instance, a
 different task and arbitrary flag combinations remain unsupported.
@@ -472,7 +486,7 @@ checkpoint feature enabled and 221 Python tests.
 
 ## Android role and spelling lookups — December 13, 2026
 
-The [offline services](user/app-manager/README.md#roles-and-spelling)
+The [offline services](user/android-runtime/manager/README.md#roles-and-spelling)
 now support user-zero role availability and ownership queries, SMS
 package lookup and the empty spell checker catalog. The build extracts
 the service methods from four verified jars. Display launches use
@@ -569,7 +583,7 @@ capacities. Host checks passed for 496 kernel tests with apk-runtime,
 
 Opening a record in the SDK Google Contacts app originally crashed when
 the detail fragment tried to create a session on a missing AppSearchManager.
-The [local Android 16 service](user/app-manager/README.md#temporary-appsearch)
+The [local Android 16 service](user/android-runtime/manager/README.md#temporary-appsearch)
 now handles schema, document, query and result callbacks for the foreground
 app. Its in-memory data expires with the process. It cannot search other
 apps, persist across boots or run advanced Icing queries.
@@ -672,7 +686,7 @@ and released its temporary disk. The editor, import, ringtones and sync
 in this app have no verified workflow. The default permission profile
 still does not grant contacts access.
 
-The [temporary provider](user/app-manager/README.md#temporary-contact-permissions)
+The [temporary provider](user/android-runtime/manager/README.md#temporary-contact-permissions)
 uses the app's process and an in-memory Android SQLite database. Without an import,
 each launch starts empty. The package parser checks READ_CONTACTS,
 WRITE_CONTACTS and GET_ACCOUNTS independently against signed declarations
@@ -716,7 +730,7 @@ This covers the listed workflows on one SDK image. A4 through A6 remain open.
 
 ## Package-directed Activity starts — December 13, 2026
 
-The [version 21 handoff](user/app-manager/README.md#same-package-navigation)
+The [version 21 handoff](user/android-runtime/manager/README.md#same-package-navigation)
 links unique DEFAULT action matches to the existing same-package task
 catalog. The platform parser supplies separate query, start and resolved
 delivery templates. The manager validates the Android caller, component
@@ -1046,7 +1060,7 @@ Neither SDK APK was changed or redistributed.
 
 ## Offline profile and component settings — December 13, 2026
 
-The [manager](user/app-manager/README.md#empty-user-profile-and-component-overrides)
+The [manager](user/android-runtime/manager/README.md#empty-user-profile-and-component-overrides)
 answers Android account and cross-profile queries for the empty local user.
 The account feature query uses an asynchronous Binder response. Sync reads
 respect the two normal read permissions. Component settings are scoped to
@@ -1091,7 +1105,7 @@ processes and left no live pages, tables or files.
 
 ## Immutable PendingIntent broadcasts — December 13, 2026
 
-[Session tokens](user/app-manager/senders.c) support immutable local
+[Session tokens](user/android-runtime/manager/src/events/senders.rs) support immutable local
 broadcasts and one inexact non-wakeup deadline per token. Original
 Android PendingIntent and AlarmManager clients use the attached
 manager's verified Binder contract. No receiver, deadline or sender
@@ -1108,7 +1122,7 @@ check.RNzYKl, check.115II2 and check.Wj1aJv from earlier revisions.
 
 ## Android broadcasts within one application — December 13, 2026
 
-The [manager](user/app-manager/receivers.c) can send plain and
+The [manager](user/android-runtime/manager/src/events/receivers.rs) can send plain and
 package-scoped broadcasts through the original Android 16
 scheduleRegisteredReceiver transaction. [Action matching](crates/bndr-sm/src/android_broadcast.rs)
 is scoped to the attached package. The confirmed subset excludes manifest
@@ -1124,7 +1138,7 @@ taps and ten keys with all 24 threads reaped. The service crate passed
 
 ## Offline Mandarin input in Android editors — December 13, 2026
 
-The [preview keyboard](user/app-manager/preview/Keyboard.java) offers
+The [preview keyboard](user/android-preview/Keyboard.java) offers
 [full Pinyin](docs/milestones/androidbox/APK_PREVIEW.md#typing-chinese)
 on a physical US keyboard. Its bounded candidate strip works locally on
 the software display. A system IME and touch keyboard remain open.
@@ -1167,7 +1181,7 @@ batch and verified all 33 images again.
 The [private volume](kernel/src/linux_private.rs) also backs user 0's
 package-specific external files, cache, media and OBB directories. The
 kernel prevents mutation of shared ancestors and cross-root moves. The
-[Framework bridge](user/app-manager/offline.c) returns the primary volume
+[Framework bridge](user/android-runtime/manager/src/system/mod.rs) returns the primary volume
 and a fixed external power source. There is no battery telemetry.
 
 JNI Counter v15 wrote a file, moved it from cache into Documents, read it
@@ -1199,7 +1213,7 @@ layout and 362 links. Historical failures remain in that report.
 
 ## Local Android started and bound services — December 13, 2026
 
-The [application manager](user/app-manager/services.c) schedules
+The [application manager](user/android-runtime/manager/src/services.rs) schedules
 Service creation, start commands, binding, publication, rebind, unbind
 and destruction on the original Android application thread. A separate
 [Rust lifecycle](crates/bndr-sm/src/android_service.rs) guards each
@@ -1225,7 +1239,7 @@ two runs with the existing Paint and Notes captures (33 images).
 
 ## Android application panels and local time — December 13, 2026
 
-The [software panel host](user/app-manager/preview/PanelHost.java) supports
+The [software panel host](user/android-preview/PanelHost.java) supports
 up to eight additional application windows. Each gets its own decor
 attachment, layout, input target and drawing callbacks. A focused popup
 can consume Back without closing its Activity. A paused Activity can
@@ -1282,8 +1296,8 @@ invalid addresses. The remaining host artifacts contain local diagnostics.
 
 ## Android content, power and time — December 13, 2026
 
-The application manager now routes [local content changes](user/app-manager/content.c)
-and [one-shot listener alarms](user/app-manager/alarms.c) through the original
+The application manager now routes [local content changes](user/android-runtime/manager/src/system/content.rs)
+and [one-shot listener alarms](user/android-runtime/manager/src/events/alarms.rs) through the original
 Framework. It admits same-process exported provider declarations without
 publishing their handles to other applications. Only the app's own
 authorities can originate changes. Android's foreground HandlerThread can
@@ -1333,7 +1347,7 @@ run with the existing Paint and notebook captures verified 23 images and
 
 ## Android text toasts — December 13, 2026
 
-The [notification endpoint](user/app-manager/notification.c) accepts
+The [notification endpoint](user/android-runtime/manager/src/system/notifications.rs) accepts
 plain-text Android Toast requests from the admitted app. The software
 preview acknowledges showing and clearing the message before callbacks
 reach the app. Notification posting, channels and custom windows remain
@@ -1368,7 +1382,7 @@ selection and automatic downloads remain outside this implementation.
 
 ## Window metrics and keyboard focus — December 13, 2026
 
-The [software window](user/app-manager/preview/SoftwareWindow.java) now
+The [software window](user/android-preview/SoftwareWindow.java) now
 shares the guest's full-screen geometry with Android WindowMetrics and
 the attached view hierarchy. The window service reports the display frame
 and its empty insets. Focus navigation uses the real ViewRootImpl touch
@@ -1386,7 +1400,7 @@ passed. This remains a single software display without a compositor.
 
 ## Session clipboard and editor shortcuts — December 13, 2026
 
-The native [clipboard](user/app-manager/clipboard.c) retains one plain-text
+The native [clipboard](user/android-runtime/manager/src/system/clipboard.rs) retains one plain-text
 item for the supervised app. The original Android ClipboardManager handles
 get, set, clear and change listeners. TextView handles shortcut dispatch and
 the undo stack. The host clipboard stays separate. A rejected HTML write
@@ -1418,7 +1432,7 @@ address and reclaimed 20 threads. All 80 host script tests passed.
 
 ## Offline connectivity and AppOps — December 13, 2026
 
-The [offline service adapter](user/app-manager/offline.c) resolves the
+The [offline service adapter](user/android-runtime/manager/src/system/mod.rs) resolves the
 missing services observed during the previous APK runs. Android's proxy
 initialization needed the original NetworkUtils JNI library from the same
 tethering APEX. The package builder now imports and verifies it as part

@@ -1,0 +1,114 @@
+//! Private process requests. Keep the variadic Bionic ABI here and expose
+//! typed, bounded operations to Android domain services.
+use bndr_abi::android;
+use bndr_binder::{FAILED, Result};
+fn call(op: u64, a: u64, b: u64, c: u64, d: u64) -> Result<i32> {
+    let n = unsafe { libc::prctl(op as i32, a, b, c, d) };
+    if n < 0 {
+        Err(-std::io::Error::last_os_error()
+            .raw_os_error()
+            .unwrap_or(libc::EIO))
+    } else {
+        Ok(n)
+    }
+}
+pub fn enable_loopback(pid: u32, enabled: bool) -> Result {
+    if call(android::SET_APP_LOOPBACK, pid.into(), enabled.into(), 0, 0)? != 0 {
+        Err(FAILED)
+    } else {
+        Ok(())
+    }
+}
+pub fn traffic() -> Result<[i64; 2]> {
+    let mut counts = [0i64; 2];
+    if call(
+        android::GET_APP_TRAFFIC,
+        counts.as_mut_ptr() as u64,
+        0,
+        0,
+        0,
+    )? != 0
+    {
+        Err(FAILED)
+    } else {
+        Ok(counts)
+    }
+}
+
+#[cfg(feature = "paired")]
+pub mod clip {
+    use super::*;
+    use android::clipboard::*;
+    pub fn version() -> Result<i32> {
+        call(TRANSFER, VERSION, 0, 0, 0)
+    }
+    pub fn read(version: i32) -> Result<Vec<u8>> {
+        let mut bytes = vec![0u8; bndr_sm::android_clip::MAX_BYTES];
+        let len = call(
+            TRANSFER,
+            READ,
+            bytes.as_mut_ptr() as u64,
+            bytes.len() as u64,
+            version as u64,
+        )? as usize;
+        if len > bytes.len() {
+            return Err(FAILED);
+        }
+        bytes.truncate(len);
+        Ok(bytes)
+    }
+    pub fn write(bytes: &[u8]) -> Result<i32> {
+        let address = if bytes.is_empty() {
+            0
+        } else {
+            bytes.as_ptr() as u64
+        };
+        call(TRANSFER, WRITE, address, bytes.len() as u64, 0)
+    }
+}
+#[cfg(feature = "paired")]
+pub mod share {
+    use super::*;
+    use android::share::*;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    pub fn register(types: i32) -> Result {
+        call(TRANSFER, REGISTER, types as u64, 0, 0).map(drop)
+    }
+    pub fn targets() -> i32 {
+        call(TRANSFER, QUERY, 0, 0, 0).unwrap_or(0)
+    }
+    pub fn cancel() {
+        let _ = call(TRANSFER, CANCEL, 0, 0, 0);
+    }
+    pub fn send_file(fd: &OwnedFd, kind: i32) -> bool {
+        call(TRANSFER, SEND_FILE, fd.as_raw_fd() as u64, kind as u64, 0) == Ok(0)
+    }
+    pub fn send(bytes: &[u8]) -> bool {
+        call(TRANSFER, SEND, bytes.as_ptr() as u64, bytes.len() as u64, 0) == Ok(0)
+    }
+    pub fn kind() -> Result<i32> {
+        call(TRANSFER, RECEIVE_FILE, 0, 0, 0)
+    }
+    pub fn size() -> i32 {
+        call(TRANSFER, FILE_SIZE, 0, 0, 0).unwrap_or(-1)
+    }
+    pub fn open() -> Result<OwnedFd> {
+        let fd = call(TRANSFER, OPEN_FILE, 0, 0, 0)?;
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+    pub fn receive() -> Result<Vec<u8>> {
+        let mut bytes = vec![0u8; 16384];
+        let n = call(
+            TRANSFER,
+            RECEIVE,
+            bytes.as_mut_ptr() as u64,
+            bytes.len() as u64,
+            0,
+        )? as usize;
+        if n > bytes.len() {
+            return Err(FAILED);
+        }
+        bytes.truncate(n);
+        Ok(bytes)
+    }
+}

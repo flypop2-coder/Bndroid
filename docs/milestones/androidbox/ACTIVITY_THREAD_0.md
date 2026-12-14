@@ -14,8 +14,7 @@ open. The integration packages no repository-owned Java entry or DEX.
 
 The allocation-free application lifecycle in `crates/bndr-sm` owns the launch
 permit, authenticated UID/native profile, start sequence and retained endpoint.
-The same Rust implementation is linked into `user/app-manager` through an
-internal FFI adapter. Binder exposes this state without maintaining a separate
+`user/android-runtime/manager` depends directly on this Rust crate. Binder exposes this state without maintaining a separate
 permission or process database. Only Init holds native process creation and
 termination authority.
 

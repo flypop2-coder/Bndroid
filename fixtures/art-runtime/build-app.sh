@@ -45,7 +45,7 @@ if [[ "${1:-}" == --permissions ]]; then
   exit 0
 fi
 
-if [[ "${1:-}" == --address || "${1:-}" == --relay || "${1:-}" == --expansion ]]; then
+if [[ "${1:-}" == --address || "${1:-}" == --relay || "${1:-}" == --expansion || "${1:-}" == --navigation ]]; then
   sample="${1#--}"
   SOURCE="$ROOT/fixtures/art-runtime/$sample"
   mkdir -p "$OUT/generated" "$OUT/classes" "$OUT/dex"
@@ -89,7 +89,7 @@ fi
 # and locale tables are shared with the custom kernel's display adapter.
 if [[ "${1:-}" == --android-home ]]; then
   SOURCE="$ROOT/user/android-home"
-  SHARED="$ROOT/user/app-manager/preview"
+  SHARED="$ROOT/user/android-preview"
   mkdir -p "$OUT/home/classes" "$OUT/home/dex"
   "$TOOLS/aapt2" compile --dir "$SOURCE/res" -o "$OUT/home/res.zip"
   "$TOOLS/aapt2" link -o "$OUT/home/unsigned.apk" --manifest "$SOURCE/AndroidManifest.xml" \
@@ -107,9 +107,9 @@ fi
 # Called only after admission, using the name from the verified APK snapshot.
 if [[ "${1:-}" == --preview ]]; then
   mkdir -p "$OUT/preview/classes" "$OUT/preview/dex"
-  "$TOOLS/aapt2" link -o "$OUT/preview/unsigned.apk" --manifest "$ROOT/user/app-manager/preview/AndroidManifest.xml" \
-    -A "$ROOT/user/app-manager/preview/assets" -I "$ANDROID" --rename-instrumentation-target-package "$2"
-  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/preview/classes" "$ROOT/user/app-manager/preview/"*.java
+  "$TOOLS/aapt2" link -o "$OUT/preview/unsigned.apk" --manifest "$ROOT/user/android-preview/AndroidManifest.xml" \
+    -A "$ROOT/user/android-preview/assets" -I "$ANDROID" --rename-instrumentation-target-package "$2"
+  javac --release 8 -encoding UTF-8 -classpath "$ANDROID" -d "$OUT/preview/classes" "$ROOT/user/android-preview/"*.java
   "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/preview/dex" "$OUT/preview/classes/org/bndroid/preview/"*.class
   sign_app "$OUT/preview" "$OUT/preview.apk"
   exit 0
@@ -129,8 +129,13 @@ if [[ "${1:-}" == --android-notes ]]; then
   export BNDROID_APK_NOTES=1 BNDROID_APK_PICKER=1
 else
   mkdir -p "$OUT/stage/classes" "$OUT/stage/dex"
-  javac --release 8 -classpath "$ANDROID" -d "$OUT/stage/classes" "$ROOT/user/app-manager/java/"*.java
-  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/"*.class
+  # app_process needs a DEX entry class. Only the Binder declarations and
+  # System.load bridge are emitted here. The implementation is Rust.
+  host="$(rustc -vV | awk '/^host:/ {print $2}')"
+  CARGO_TARGET_DIR="$ROOT/target/android-runtime" cargo run --quiet --locked \
+    --manifest-path "$ROOT/user/android-runtime/Cargo.toml" --target "$host" \
+    -p bndroid-stage-loader -- "$OUT/stage/classes/PackageStage.class"
+  "$TOOLS/d8" --min-api 35 --lib "$ANDROID" --output "$OUT/stage/dex" "$OUT/stage/classes/PackageStage.class"
 fi
 if [[ "${BNDROID_APK_NOTES:-}" == 1 ]]; then
   SOURCE="$ROOT/fixtures/art-runtime/notes"

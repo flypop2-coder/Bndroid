@@ -19,4 +19,4 @@ for (let i = 0; i < rgba.length; i += 4) {
     raw.writeUInt16LE((Math.round(a / 17) << 12) | channel(0) << 8 | channel(1) << 4 | channel(2), i / 2)
 }
 fs.writeFileSync(path.join(dir, "icons.argb4444"), raw)
-fs.writeFileSync(path.join(root, "user/app-manager/preview/assets/launcher_icons.png"), render(1024).asPng())
+fs.writeFileSync(path.join(root, "user/android-preview/assets/launcher_icons.png"), render(1024).asPng())

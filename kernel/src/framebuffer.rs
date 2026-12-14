@@ -3,11 +3,11 @@
 #[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
 pub const WIDTH: usize = 320;
 #[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
-pub const WIDTH: usize = 720;
+pub const WIDTH: usize = bndr_abi::android::display::WIDTH as usize;
 #[cfg(not(any(feature = "mobile-ui-runtime", feature = "apk-display")))]
 pub const HEIGHT: usize = 480;
 #[cfg(any(feature = "mobile-ui-runtime", feature = "apk-display"))]
-pub const HEIGHT: usize = 1_600;
+pub const HEIGHT: usize = bndr_abi::android::display::HEIGHT as usize;
 pub const BYTES_PER_PIXEL: usize = 4;
 pub const STRIDE: usize = WIDTH * BYTES_PER_PIXEL;
 pub const PIXEL_COUNT: usize = WIDTH * HEIGHT;

@@ -1,29 +1,38 @@
 # Android APK compatibility matrix
 
-December 14, 2026 · Android 16 · ARM64 · one Framework build
+December 15, 2026 · Android 16 · ARM64 · one Framework build
 
 Each row describes an observed workflow. A successful first frame by itself
 does not establish that a workflow works. The SDK columns are the manifest's
 minimum and target API levels. All rows used the same Android 16 Framework.
 They do not establish support for four different Android releases.
 
-The December 14 regression `suite.l3qz3aa6` completed all eight
+The December 15 Rust userspace regression `suite.zeym005k` completed all eight
 workflows in one invocation, with 86 screenshots. Each row below ran
 on the custom kernel, with separate temporary storage. The optional
 Android SDK device is tracked in a [separate report](ANDROID_SDK.md).
 
 | Application | Run | Checked |
 | --- | --- | --- |
-| SDK Paint | `check.4PjUWB` | Canvas, touch and stroke |
-| Notes | `check.rZKoDN` | Reading and writing revisions, multilingual input and search |
-| Counter | `check.OGtdkt` | Native library, nested screens and returning results |
-| SDK Clock | `check.Xo1uxp` | Tab navigation and stopwatch |
-| OpenCalc | `check.Stztix` | Four steps and the visible result 42 |
-| Shared bill | `check.XUErk8` | Feature splits, arithmetic, saving and restoring |
-| Contact card | `check.gv3f9M` | Fourteen steps with a temporary contact |
-| SDK Contacts | `check.6O8t1S` | Contacts and Organize tabs |
+| SDK Paint | `check.94TMWt` | Canvas, touch and stroke |
+| Notes | `check.Ezbmck` | Reading and writing revisions, multilingual input and search |
+| Counter | `check.xQv5tT` | Native library, nested screens and returning results |
+| SDK Clock | `check.9bXdDB` | Tab navigation and stopwatch |
+| OpenCalc | `check.lJIMhD` | Four steps and the visible result 42 |
+| Shared bill | `check.SIe3ju` | Feature splits, arithmetic, saving and restoring |
+| Contact card | `check.5UP5ZK` | Fourteen steps with a temporary contact |
+| SDK Contacts | `check.NLtWqV` | Contacts and Organize tabs |
 
-A second set of runs checked [Gallery](#photo-album), image delivery to
+The [Rust navigation test](../../../user/android-runtime/README.md#run-and-verify)
+`check.V5C3tG` verified thirteen steps with one reused Activity and three
+recreated standard Activities. Additional Rust runs checked Gallery
+(`check.jECf6X`), paired clipboard and file transfer (`check.wUYMkz`),
+Korean gesture controls (`check.zEYiAV`), notifications (`check.KrJmLF`),
+the picker (`check.ak0OuQ`), TextPad writeback (`check.jamd0a`),
+MuPDF (`check.WkxEbN`), two XAPK expansions (`check.sLHEdG`) and a
+three-connection local HTTPS flow (`check.YYnlos`).
+
+An earlier set of runs checked [Gallery](#photo-album), image delivery to
 Notes (`check.rBjcAf`), ten switches between two tasks (`check.AOekgE`),
 notification actions (`check.daag14`), the picker (`check.z1VhMc`), Korean
 gestures (`check.uSkr6T`) and TextPad writeback (`check.Xt8viU`).
@@ -153,7 +162,7 @@ frame 53. The script opened the contact, returned to the original list
 and closed the session after 80 frames. Only the three fictional records
 in [contacts.vcf](../../../fixtures/art-runtime/contacts.vcf) were supplied.
 
-Both workflows use the [local input bridge](../../../user/app-manager/preview/WindowInput.java)
+Both workflows use the [local input bridge](../../../user/android-preview/WindowInput.java)
 on the pinned Android 16 framework. These results do not cover externally
 installed IMEs, custom editors on other threads or other Android releases.
 
@@ -485,7 +494,7 @@ calls or bad addresses. The phone image still lacks the XR factory flags.
 
 ## Role and spelling checks
 
-Two additional boots checked the [role and spelling services](../../../user/app-manager/README.md#roles-and-spelling).
+Two additional boots checked the [role and spelling services](../../../user/android-runtime/manager/README.md#roles-and-spelling).
 Both retained the same SDK, Framework and factory flags as the captures
 above. The new launch policy SHA-256 is
 `691f909e1741bd25395bc745185b975f48b3036f4fcc288898617efedab666d3`.

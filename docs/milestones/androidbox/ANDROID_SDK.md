@@ -543,8 +543,8 @@ APKs have already been placed in `.bndroid/demos/`.
   --apk .bndroid/demos/gallery-52-foss-arm64-v8a-release.apk \
   --install .bndroid/demos/OpenCalc.v3.2.1.apk \
   --install .bndroid/demos/TextPad-v1.31.4.apk \
-  --photo user/app-manager/preview/assets/coast.webp \
-  --photo user/app-manager/preview/assets/alpine.webp
+  --photo user/android-preview/assets/coast.webp \
+  --photo user/android-preview/assets/alpine.webp
 ```
 
 1. Android indexed both images under Pictures. With selected-photo

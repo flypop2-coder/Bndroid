@@ -1,0 +1,13 @@
+[package]
+name = "activitythread-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+bndr-abi.workspace = true
+bndr-binder = { workspace = true, features = ["framework"] }
+
+[features]
+capture-pointers = []

@@ -7,6 +7,14 @@ The mobile UI demo uses a separate AndroidBox path.
 
 ## Running the profile
 
+The [Rust userspace workspace](../../../user/android-runtime/README.md)
+links the manager, controller and package stage against the Android ABI.
+Rustup installs `aarch64-unknown-none` and `aarch64-linux-android` through
+`rust-toolchain.toml`. To repair an existing toolchain use
+`rustup target add aarch64-unknown-none aarch64-linux-android`.
+The host reads the SDK's Binder interfaces directly from verified DEX files.
+The kernel workspace has no JNI dependency.
+
 The command uses existing SDK files on the host. It needs the repository's
 Rust toolchain, QEMU AArch64, Python 3.10+, a JDK, Android platform 36,
 build-tools 36.1.0, NDK 27.1.12297006, the arm64 API 36.1 Play Store system
@@ -90,7 +98,7 @@ The host checks container names, types, lengths, offsets, record chains,
 package references, flag indices and boolean encodings. It selects both
 enabled and disabled values where available in each container, including
 the Conscrypt and profiling packages previously absent during startup.
-The [package parser](../../../user/app-manager/java/PackageStage.java)
+The [package parser](../../../user/android-runtime/stage/src/lib.rs)
 reads each sample through Android's `AconfigPackage` before parsing the
 APK. It supplies the opposite fallback value so a missing flag cannot
 pass. For this SDK, 26 enabled and 19 disabled samples must agree with
@@ -359,7 +367,7 @@ these callbacks to a different split. The guest validates the installed
 split name, APK paths, code flag and UID for each enabled callback with
 a split owner. The usual process, permission and entry rules still apply.
 
-[SplitStage](../../../user/app-manager/java/SplitStage.java) compares
+[SplitStage](../../../user/android-runtime/stage/src/splits.rs) compares
 Android's PackageLite dependencies, parsed package, DEX flags, installed
 paths and module digests before binding. The installation digest for
 feature sets includes each name, hash, type and parent and the base's
@@ -501,7 +509,7 @@ rejects a supplied boot record.
 ### Large package handoff
 
 For a package whose component metadata, provider records and task
-templates exceed 512 KiB, the [parser](../../../user/app-manager/java/PackageStage.java)
+templates exceed 512 KiB, the [parser](../../../user/android-runtime/stage/src/lib.rs)
 splits the handoff between complete records. The manager checks the
 parser identity, offset, total extent and launch state before joining
 each part. Only a complete, validated handoff installs the package.
@@ -722,7 +730,7 @@ ports. There is no default IP route, proxy or system DNS server. The
 network claims neither INTERNET nor VALIDATED. Apps that require those
 capabilities or a particular radio type can still stay offline.
 
-The [package stage](../../../user/app-manager/java/NetworkStage.java)
+The [package stage](../../../user/android-runtime/stage/src/network.rs)
 uses the installed Android classes to encode the active network,
 NetworkInfo, NetworkCapabilities and LinkProperties. Current and legacy
 queries read the same snapshot. Null, unknown or mismatched network

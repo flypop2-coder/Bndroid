@@ -10,7 +10,7 @@ import android_flow as flow
 from android_touch_keys import LANGUAGE_STEPS
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "user/app-manager/preview"
+SOURCE = Path(__file__).resolve().parents[1] / "user/android-preview"
 
 
 class InputTests(unittest.TestCase):

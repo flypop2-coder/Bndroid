@@ -6,10 +6,8 @@ use alloc::vec::Vec;
 use bndr_sm::android_clip;
 use core::cell::UnsafeCell;
 
-pub(crate) const TRANSFER: u64 = 0x424e434c;
-const VERSION: u64 = 0;
-const READ: u64 = 1;
-const WRITE: u64 = 2;
+pub(crate) use bndr_abi::android::clipboard::TRANSFER;
+use bndr_abi::android::clipboard::{READ, VERSION, WRITE};
 
 struct Snapshot {
     version: u32,

@@ -624,6 +624,12 @@ LINUX_PROCESS_EXIT pid=4294967301""")
             with self.subTest(field=old):
                 self.assertNotEqual(completion_status(preview.replace(old, new), "framework-apk", screen), success)
 
+        removed = ("ANDROID_LOG pid=8589934596 buffer=0 priority=4 tag=bndroid-preview "
+                   "message=PREVIEW_STOPPED_REMOVED depth=1\n")
+        retired = preview.replace("APK_ACTIVITY_FINISH ", removed + "APK_ACTIVITY_FINISH ")
+        self.assertEqual(completion_status(retired, "framework-apk", screen), success)
+        missing = retired.replace("PREVIEW_STOPPED\n", "PREVIEW_OTHER\n")
+        self.assertEqual(completion_status(missing, "framework-apk", screen), "missing-activity-finish")
         out_of_order = preview.replace("PREVIEW_PAUSED", "SWAP").replace(
             "PREVIEW_STOPPED", "PREVIEW_PAUSED").replace("SWAP", "PREVIEW_STOPPED")
         self.assertEqual(completion_status(out_of_order, "framework-apk", screen), "invalid-apk-order")

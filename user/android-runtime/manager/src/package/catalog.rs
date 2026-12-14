@@ -1,0 +1,369 @@
+//! Read the parser's bounded catalog into owned values. References between
+//! records are checked indices or shared immutable objects, never offsets
+//! into the parser's address space.
+use super::*;
+
+pub struct Named {
+    pub name: String,
+    pub info: Frame,
+}
+fn named(p: &Parcel, limit: i32) -> Result<Vec<Named>> {
+    (0..bounded(p, 0, limit)?)
+        .map(|_| {
+            Ok(Named {
+                name: p.name()?,
+                info: item(p)?,
+            })
+        })
+        .collect()
+}
+pub struct Component {
+    pub name: String,
+    pub state: Cell<i32>,
+}
+pub struct Widget {
+    pub component: usize,
+    pub keys: Vec<String>,
+    pub selected: Cell<usize>,
+}
+pub struct LocalService {
+    pub installed: usize,
+    pub filter: Filter,
+}
+pub struct Receiver {
+    pub component: usize,
+    pub info: Frame,
+    pub filter: Filter,
+    pub compatibility: Rc<Frame>,
+}
+pub struct Message {
+    pub body: Frame,
+    pub at: i32,
+}
+pub struct VirtualNetwork {
+    pub network: Frame,
+    pub info: Frame,
+    pub capabilities: Frame,
+    pub links: Frame,
+    pub available: Message,
+}
+pub struct Network {
+    pub track_default: i32,
+    pub request: Message,
+    pub connection: Option<VirtualNetwork>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Kind {
+    Activity,
+    Service,
+    Receiver,
+    Provider,
+}
+pub enum Query {
+    Explicit(Frame),
+    Action(Box<Route>),
+}
+pub struct Route {
+    pub query: Filter,
+    pub launch: Filter,
+    pub delivery: Filter,
+}
+pub struct Resolution {
+    pub kind: Kind,
+    pub component: usize,
+    pub default: bool,
+    pub query: Query,
+    pub single: Option<Frame>,
+    pub list: Frame,
+}
+pub struct Signer {
+    pub raw: Vec<u8>,
+    pub digest: Vec<u8>,
+}
+pub struct Grants {
+    pub sync_settings: bool,
+    pub sync_stats: bool,
+    pub loopback: bool,
+    pub notifications: bool,
+    pub media: i32,
+    pub contacts: i32,
+    pub wake_lock: bool,
+}
+pub struct Catalog {
+    pub storage: Frame,
+    pub volume: Frame,
+    pub battery: Frame,
+    pub broadcast: [Filter; 2],
+    pub empty_accounts: Frame,
+    pub grants: Grants,
+    pub contacts: Option<Frame>,
+    pub components: Vec<Component>,
+    pub widgets: Vec<Widget>,
+    pub services: Vec<Named>,
+    pub local: Vec<LocalService>,
+    pub compatibility: Option<Frame>,
+    pub receivers: Vec<Rc<Receiver>>,
+    pub network: Option<Network>,
+    pub resolutions: Vec<Resolution>,
+    pub packages: Frame,
+    pub applications: Frame,
+    pub source: Frame,
+    pub features: Frame,
+    pub feature_versions: Vec<(String, i32)>,
+    pub signers: Vec<Signer>,
+    pub permissions: Vec<Named>,
+}
+
+fn network_item(p: &Parcel) -> Result<Frame> {
+    let frame = item(p)?;
+    check(frame.size() <= 4096)?;
+    frame.seek(0)?;
+    frame.expect(1)?;
+    Ok(frame)
+}
+impl Message {
+    fn read(p: &Parcel) -> Result<Self> {
+        let at = bounded(p, 4, 4092)?;
+        let body = network_item(p)?;
+        check(at % 4 == 0 && at <= body.size() - 4)?;
+        body.seek(at)?;
+        body.expect(1)?;
+        Ok(Self { body, at })
+    }
+    pub fn encode(&self, id: i32) -> Result<Frame> {
+        let mut msg = Frame::new()?;
+        msg.append(&self.body, 0, self.at)?;
+        msg.put_int(id)?;
+        msg.append(&self.body, self.at + 4, self.body.size() - self.at - 4)?;
+        Ok(msg)
+    }
+}
+impl Network {
+    fn read(p: &Parcel, screen: bool, grants: &Grants) -> Result<Self> {
+        let track_default = bounded(p, 1, i32::MAX)?;
+        let request = Message::read(p)?;
+        let connection = match p.int()? {
+            0 => None,
+            100 if screen && grants.loopback && grants.contacts == 0 && grants.media == 0 => {
+                p.expect(18)?;
+                let network = network_item(p)?;
+                network.expect(100)?;
+                network.expect(0)?;
+                network.finish()?;
+                Some(VirtualNetwork {
+                    network,
+                    info: network_item(p)?,
+                    capabilities: network_item(p)?,
+                    links: network_item(p)?,
+                    available: Message::read(p)?,
+                })
+            }
+            _ => return Err(BAD_VALUE),
+        };
+        Ok(Self {
+            track_default,
+            request,
+            connection,
+        })
+    }
+}
+fn index(components: &[Component], name: &str) -> Result<usize> {
+    components
+        .iter()
+        .position(|c| c.name == name)
+        .ok_or(BAD_VALUE)
+}
+fn read_components(p: &Parcel) -> Result<Vec<Component>> {
+    let mut components = Vec::new();
+    for _ in 0..bounded(p, 1, 512)? {
+        let name = p.name()?;
+        check(index(&components, &name).is_err())?;
+        components.push(Component {
+            name,
+            state: Cell::new(0),
+        });
+    }
+    Ok(components)
+}
+fn widgets(p: &Parcel, components: &[Component], screen: bool) -> Result<Vec<Widget>> {
+    let mut widgets = Vec::<Widget>::new();
+    for _ in 0..bounded(p, 0, if screen { 64 } else { 0 })? {
+        let component = index(components, &p.name()?)?;
+        check(widgets.iter().all(|w| w.component != component))?;
+        let mut keys = Vec::new();
+        for k in 0..bounded(p, 1, 32)? {
+            let name = p.name()?;
+            check((k != 0 || name == "android.appwidget.provider") && !keys.contains(&name))?;
+            keys.push(name);
+        }
+        widgets.push(Widget {
+            component,
+            keys,
+            selected: Cell::new(0),
+        })
+    }
+    Ok(widgets)
+}
+fn receivers(p: &Parcel, components: &[Component], screen: bool) -> Result<Vec<Rc<Receiver>>> {
+    let count = bounded(p, 0, if screen { 64 } else { 0 })?;
+    let mut receivers = Vec::<Rc<Receiver>>::new();
+    if count > 0 {
+        let compatibility = Rc::new(item(p)?);
+        for _ in 0..count {
+            let component = index(components, &p.name()?)?;
+            check(receivers.iter().all(|r| r.component != component))?;
+            receivers.push(Rc::new(Receiver {
+                component,
+                info: item(p)?,
+                filter: Filter::read(p)?,
+                compatibility: compatibility.clone(),
+            }))
+        }
+    }
+    Ok(receivers)
+}
+fn resolutions(p: &Parcel, components: &[Component]) -> Result<Vec<Resolution>> {
+    let mut routes = 0;
+    let mut entries = Vec::new();
+    for _ in 0..bounded(p, 1, 24 + 5 + 3 * 16 + 16)? {
+        let raw = p.int()?;
+        let kind = match raw {
+            0 | 4 => Kind::Activity,
+            1 => Kind::Service,
+            2 => Kind::Receiver,
+            3 => Kind::Provider,
+            _ => return Err(BAD_VALUE),
+        };
+        let component = index(components, &p.name()?)?;
+        let default = bit(p)?;
+        let one = || {
+            matches!(kind, Kind::Activity | Kind::Service)
+                .then(|| item(p))
+                .transpose()
+        };
+        let (query, single, list) = if raw == 4 {
+            routes += 1;
+            check(default && routes <= 16)?;
+            let query = Filter::read(p)?;
+            let single = one()?;
+            let list = item(p)?;
+            (
+                Query::Action(Box::new(Route {
+                    query,
+                    launch: Filter::read(p)?,
+                    delivery: Filter::read(p)?,
+                })),
+                single,
+                list,
+            )
+        } else {
+            (Query::Explicit(item(p)?), one()?, item(p)?)
+        };
+        entries.push(Resolution {
+            kind,
+            component,
+            default,
+            query,
+            single,
+            list,
+        })
+    }
+    Ok(entries)
+}
+impl Catalog {
+    pub fn read(p: &Parcel, screen: bool) -> Result<Self> {
+        let (storage, volume, battery) = (item(p)?, item(p)?, item(p)?);
+        let broadcast = [Filter::read(p)?, Filter::read(p)?];
+        let empty_accounts = item(p)?;
+        let mut grants = Grants {
+            sync_settings: p.boolean()?,
+            sync_stats: p.boolean()?,
+            loopback: p.boolean()?,
+            notifications: p.boolean()?,
+            media: bounded(p, 0, 7)?,
+            contacts: bounded(p, 0, 7)?,
+            wake_lock: false,
+        };
+        check(screen || (!grants.notifications && grants.media == 0 && grants.contacts == 0))?;
+        check(grants.media & 4 == 0 || grants.media & 1 != 0)?;
+        check(grants.contacts == 0 || grants.contacts & 1 != 0)?;
+        let contacts = (grants.contacts != 0).then(|| item(p)).transpose()?;
+        let components = read_components(p)?;
+        let widgets = widgets(p, &components, screen)?;
+        grants.wake_lock = p.boolean()?;
+        let services = named(p, 64)?;
+        let n = bounded(p, 0, if screen { services.len() as i32 } else { 0 })?;
+        let compatibility = (n != 0).then(|| item(p)).transpose()?;
+        let mut local = Vec::new();
+        let mut previous = -1;
+        for _ in 0..n {
+            let i = bounded(p, previous + 1, services.len() as i32 - 1)?;
+            local.push(LocalService {
+                installed: i as usize,
+                filter: Filter::read(p)?,
+            });
+            previous = i;
+        }
+        let receivers = receivers(p, &components, screen)?;
+        let network = bit(p)?
+            .then(|| Network::read(p, screen, &grants))
+            .transpose()?;
+        let resolutions = resolutions(p, &components)?;
+        let (packages, applications, source, features) = (item(p)?, item(p)?, item(p)?, item(p)?);
+        let mut feature_versions = Vec::new();
+        for _ in 0..bounded(p, screen as i32, if screen { 16 } else { 0 })? {
+            let name = p.name()?;
+            check(name.len() < 128)?;
+            feature_versions.push((name, bounded(p, 0, i32::MAX)?))
+        }
+        let mut signers = Vec::new();
+        for _ in 0..bounded(p, 1, 16)? {
+            let raw = p.bytes(16384)?.filter(|v| !v.is_empty()).ok_or(BAD_VALUE)?;
+            let digest = p.bytes(32)?.filter(|v| v.len() == 32).ok_or(BAD_VALUE)?;
+            signers.push(Signer { raw, digest })
+        }
+        let permissions = named(p, 128)?;
+        Ok(Self {
+            storage,
+            volume,
+            battery,
+            broadcast,
+            empty_accounts,
+            grants,
+            contacts,
+            components,
+            widgets,
+            services,
+            local,
+            compatibility,
+            receivers,
+            network,
+            resolutions,
+            packages,
+            applications,
+            source,
+            features,
+            feature_versions,
+            signers,
+            permissions,
+        })
+    }
+    pub fn component(&self, name: &str) -> Option<&Component> {
+        self.components.iter().find(|c| c.name == name)
+    }
+    pub fn disabled(&self, name: &str) -> bool {
+        self.component(name).is_some_and(|c| c.state.get() == 2)
+    }
+    pub fn service(&self, p: &Parcel, stopping: bool) -> Result<(usize, Frame)> {
+        for target in &self.local {
+            let installed = &self.services[target.installed];
+            if (stopping || !self.disabled(&installed.name))
+                && let Ok(intent) = target.filter.parse(p)
+            {
+                return Ok((target.installed, intent));
+            }
+        }
+        Err(BAD_VALUE)
+    }
+}

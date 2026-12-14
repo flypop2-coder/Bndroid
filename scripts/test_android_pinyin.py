@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-SOURCE = Path(__file__).resolve().parents[1] / "user/app-manager/preview"
+SOURCE = Path(__file__).resolve().parents[1] / "user/android-preview"
 
 CHECKS = r"""
 package org.bndroid.preview;

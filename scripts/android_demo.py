@@ -82,7 +82,13 @@ def preflight(env, sdk_demo, counter, *, relay=False):
     toolchain = "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"
     tools = ("cargo", "rustc", "qemu-system-aarch64", "java", "javac")
     missing = [name for name in tools if not shutil.which(name, path=env["PATH"])]
-    sdk_tools = [sdk / "build-tools/36.1.0" / tool for tool in ("aapt2", "apksigner", "d8", "dexdump", "zipalign")]
+    if "rustc" not in missing:
+        target = "aarch64-linux-android"
+        libs = subprocess.run(["rustc", "--target", target, "--print", "target-libdir"], env=env,
+                              check=False, capture_output=True, text=True)
+        if libs.returncode or not list(Path(libs.stdout.strip()).glob("libstd-*.rlib")):
+            missing.append("Rust Android 标准库，请运行 rustup target add " + target)
+    sdk_tools = [sdk / "build-tools/36.1.0" / tool for tool in ("aapt2", "apksigner", "d8", "zipalign")]
     for api in ((28, 35) if counter else (35,)):
         sdk_tools.append(ndk / "toolchains/llvm/prebuilt" / toolchain / f"bin/aarch64-linux-android{api}-clang")
     required = [sdk / "platforms/android-36/android.jar"]

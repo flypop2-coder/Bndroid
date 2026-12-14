@@ -1,0 +1,133 @@
+//! AIDL process state and attribution. Only the original Binder identity
+//! can read the admitted application's grants.
+use super::*;
+pub fn app_ops(Query { code, p, out, pkg }: Query<'_>) -> Result {
+    if code == OPS_COLLECT {
+        p.int()?;
+        p.finish()?;
+        return answer(out, 0);
+    }
+    let note = matches!(code, OPS_NOTE | OPS_NOTE_DEVICE);
+    let device = matches!(code, OPS_DEVICE | OPS_RAW_DEVICE | OPS_NOTE_DEVICE);
+    if !matches!(code, OPS_PACKAGE | OPS_CHECK | OPS_RAW | OPS_AUDIO) && !note && !device {
+        return Err(UNKNOWN);
+    }
+    let operation = if code == OPS_PACKAGE {
+        -1
+    } else {
+        let n = p.int()?;
+        if n < 0 {
+            return out.status(IllegalArgument);
+        }
+        n
+    };
+    if code == OPS_AUDIO {
+        p.int()?;
+    }
+    let uid = p.int()?;
+    let name = p.name()?;
+    let tag = if device || code == OPS_RAW || note {
+        p.optional()?
+    } else {
+        None
+    };
+    let device = if device { p.int()? } else { 0 };
+    if note {
+        p.boolean()?;
+        p.optional()?;
+        p.boolean()?;
+    }
+    p.finish()?;
+    let own = uid == calling_uid() as i32 && name == pkg.id.name;
+    if code == OPS_PACKAGE {
+        return answer(out, if own { 0 } else { 2 });
+    }
+    let grants = &pkg.data()?.catalog.grants;
+    let allowed = match operation {
+        40 => grants.wake_lock,
+        4 => grants.contacts & 1 != 0,
+        5 => grants.contacts & 2 != 0,
+        62 => grants.contacts & 4 != 0,
+        _ => false,
+    };
+    let mode = if !own || device != 0 {
+        2
+    } else if allowed {
+        0
+    } else {
+        1
+    };
+    if !note {
+        return answer(out, mode);
+    }
+    answer(out, 1)?;
+    out.put_byte(if tag.is_some() { 12 } else { 8 })?;
+    out.put_int(mode)?;
+    out.put_int(operation)?;
+    if let Some(tag) = tag {
+        out.put_name(&tag)?
+    }
+    out.put_name(&name)
+}
+pub fn legacy(Query { code, p, out, .. }: Query<'_>) -> Result {
+    if !matches!(code, LEGACY_PHONE | LEGACY_IDENTIFIER) {
+        return Err(UNKNOWN);
+    }
+    p.optional()?;
+    p.optional()?;
+    p.optional()?;
+    p.int()?;
+    p.int()?;
+    p.finish()?;
+    answer(out, -1)
+}
+pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64) -> Result {
+    let name = &pkg.id.name;
+    if code == ACTIVITY_HISTORY {
+        if !p.optional().is_ok_and(|n| n.is_none_or(|n| &n == name))
+            || !matches!(p.int(), Ok(0..))
+            || !matches!(p.int(), Ok(0..))
+            || p.int() != Ok(0)
+            || !p.end()
+        {
+            return out.status(Security);
+        }
+        return empty(out);
+    }
+    if !p.end() {
+        return out.status(IllegalArgument);
+    }
+    out.success()?;
+    if code == ACTIVITY_PROCESSES {
+        out.put_int(1)?
+    }
+    out.put_int(1)?;
+    let at = out.pos();
+    out.put_int(0)?;
+    out.put_name(name)?;
+    out.put_int(calling_pid())?;
+    out.put_int(calling_uid() as i32)?;
+    out.put_int(1)?;
+    out.put_name(name)?;
+    let screen = pkg.id.screen;
+    for n in [
+        -1,
+        0,
+        0,
+        if screen { 100 } else { 400 },
+        0,
+        0,
+        0,
+        -1,
+        0,
+        if screen { 2 } else { 14 },
+        resumed.into(),
+    ] {
+        out.put_int(n)?
+    }
+    out.put_long(started)?;
+    let end = out.pos();
+    out.seek(at)?;
+    out.put_int(end - at)?;
+    out.seek(end)
+}

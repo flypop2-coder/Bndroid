@@ -13,12 +13,12 @@ variant. The original full-size wallpaper remains in the Android apps.
 
 | Asset | Use |
 | --- | --- |
-| [Prism](../../../user/app-manager/preview/assets/prism.webp) | Default Android desktop wallpaper |
-| [Alpine](../../../user/app-manager/preview/assets/alpine.webp) | Mountain wallpaper |
-| [Coast](../../../user/app-manager/preview/assets/coast.webp) | Second wallpaper, encoded as WebP |
-| [Icon atlas](../../../user/app-manager/preview/assets/launcher_icons.png) | Dock tools and controls |
-| [DeskIcons.java](../../../user/app-manager/preview/DeskIcons.java) | Live clock hands and date, language globe, lock and controls |
-| [TaskHome.java](../../../user/app-manager/preview/TaskHome.java) | APK drawables and fallback artwork |
+| [Prism](../../../user/android-preview/assets/prism.webp) | Default Android desktop wallpaper |
+| [Alpine](../../../user/android-preview/assets/alpine.webp) | Mountain wallpaper |
+| [Coast](../../../user/android-preview/assets/coast.webp) | Second wallpaper, encoded as WebP |
+| [Icon atlas](../../../user/android-preview/assets/launcher_icons.png) | Dock tools and controls |
+| [DeskIcons.java](../../../user/android-preview/DeskIcons.java) | Live clock hands and date, language globe, lock and controls |
+| [TaskHome.java](../../../user/android-preview/TaskHome.java) | APK drawables and fallback artwork |
 
 The [SDK desktop](../../../user/android-home/LaunchTarget.java) renders
 Android launcher activities, including adaptive icon layers. The
@@ -41,9 +41,9 @@ The appearance controls take inspiration from Apple's public
 and [Control Center guide](https://support.apple.com/guide/iphone/use-and-customize-control-center-iph59095ec58/27/ios/27).
 Bndroid implements the visual effects with its own Canvas paths,
 wallpaper sampling, icon treatments and animations. The two Android
-launchers share [glass rendering](../../../user/app-manager/preview/Glass.java),
-[control symbols](../../../user/app-manager/preview/ControlGlyphs.java)
-and [widget faces](../../../user/app-manager/preview/WidgetFace.java).
+launchers share [glass rendering](../../../user/android-preview/Glass.java),
+[control symbols](../../../user/android-preview/ControlGlyphs.java)
+and [widget faces](../../../user/android-preview/WidgetFace.java).
 No Apple graphics, typefaces or system binaries are required.
 
 The custom kernel gallery uses the pixels of QEMU's software display. The

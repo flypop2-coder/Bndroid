@@ -17,7 +17,7 @@ grant calculation; the Android adapter projects those decisions into the
 permit at most 40 service grants and 16 property grants, reject duplicates and
 unknown rights, and cannot grant writes to `ro.*` boot properties.
 The December 13 APK profile raised the service limit from 32 for the
-[role and text service queries](../../../user/app-manager/README.md#roles-and-spelling).
+[role and text service queries](../../../user/android-runtime/manager/README.md#roles-and-spelling).
 The display session assigns 34 service grants to the application manager
 and 32 to the app. Each service still needs an explicit entry.
 

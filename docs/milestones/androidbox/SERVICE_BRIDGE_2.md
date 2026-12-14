@@ -9,8 +9,8 @@ client rediscovery. A1–A6 and general Android applications remain incomplete.
 
 ## Provider and authority
 
-The implementation lives in `user/runtime-service`; its
-[protocol and launch instructions](../../../user/runtime-service/README.md)
+The implementation lives in `user/android-runtime/service`; its
+[protocol and launch instructions](../../../user/android-runtime/service/README.md)
 describe the versioned interface. Requests reject missing/unsupported versions and
 trailing data. The provider requests kernel-authenticated Binder security contexts
 and checks an explicit FIND grant on every service operation. STOP additionally

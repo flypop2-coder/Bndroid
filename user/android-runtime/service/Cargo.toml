@@ -1,0 +1,17 @@
+[package]
+name = "bndroid-runtime-service"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc.workspace = true
+bndr-binder.workspace = true
+
+[[bin]]
+name = "bndroid-runtime-service"
+path = "src/main.rs"
+
+[[bin]]
+name = "service-bridge-client"
+path = "src/client.rs"

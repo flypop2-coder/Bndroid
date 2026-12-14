@@ -5,13 +5,10 @@ use crate::framebuffer::{PIXEL_COUNT, WIDTH};
 use alloc::vec::Vec;
 
 pub const ICON_BYTES: usize = 128 * 128 * 4;
-const CARD_WIDTH: usize = 468;
-const CARD_HEIGHT: usize = 1040;
-const TOP: usize = 301;
-const RADIUS: usize = 45;
+use bndr_abi::android::display::overview::{CARD_HEIGHT, CARD_WIDTH, RADIUS, TOP, placement};
+#[cfg(test)]
+use bndr_abi::android::display::overview::{LEFT, PEEK};
 const CARD_BYTES: usize = CARD_WIDTH * CARD_HEIGHT * 4;
-const LEFT: usize = 126;
-const PEEK: usize = 628;
 
 #[derive(Default)]
 pub struct Snapshot {
@@ -119,15 +116,8 @@ pub struct Placement {
 
 impl Placement {
     pub fn decode(arg: u64) -> Result<Self, i64> {
-        let slide = (arg & 1023).checked_sub(1).ok_or(22)?;
-        let dim = arg >> 10;
-        if slide > (PEEK - LEFT) as u64 || dim > 156 {
-            return Err(22);
-        }
-        Ok(Self {
-            left: PEEK - slide as usize,
-            gain: 255 - dim as u32,
-        })
+        let (left, gain) = placement(arg).ok_or(22)?;
+        Ok(Self { left, gain })
     }
 }
 

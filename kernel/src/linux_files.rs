@@ -333,7 +333,11 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             _ => Err(25),
         }),
         #[cfg(feature = "apk-display")]
-        29 if matches!(r[1], 0xb740..=0xb743) => {
+        29 if matches!(
+            r[1],
+            bndr_abi::android::display::PRESENT..=bndr_abi::android::display::TASK
+        ) =>
+        {
             file(r[0]).and_then(|file| crate::linux_display::ioctl(&file, r[1], r[2]))
         }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.

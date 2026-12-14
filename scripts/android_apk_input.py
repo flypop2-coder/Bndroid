@@ -476,7 +476,8 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
             props += "contact_search=1\n"
     if intent and contact_data:
         from android_contacts import card_capture
-        if card_capture(info) and not members and "BNDROID_APK_FLOW" not in env:
+        if (card_capture(info) and not members and not info.get("contact_search")
+                and "BNDROID_APK_FLOW" not in env):
             props += "contact_search=1\n"
     if members:
         info.update(metadata)

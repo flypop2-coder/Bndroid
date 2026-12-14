@@ -1,0 +1,89 @@
+package org.bndroid.navigation;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.util.Log;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** Three ordinary Activities. Only the existing instance knows its visit number. */
+public class Library extends Activity {
+    public static final class Album extends Library {}
+    public static final class Photo extends Library {}
+
+    private static int libraries, albums, photos;
+    private int number;
+    private LinearLayout column;
+    private TextView status;
+
+    private String title() {
+        return getClass().getSimpleName() + " " + number;
+    }
+
+    private void action(int id, String title, Class<?> target, int flags) {
+        Button button = new Button(this);
+        button.setId(id);
+        button.setAllCaps(false);
+        button.setText(title);
+        button.setTextColor(0xffffffff);
+        button.setTextSize(17);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xff086bea);
+        background.setCornerRadius(58);
+        button.setBackground(background);
+        button.setOnClickListener(v -> {
+            if (target == null) finish();
+            else startActivity(new Intent(this, target).addFlags(flags).putExtra("page", "North"));
+        });
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, 110);
+        size.topMargin = 24;
+        column.addView(button, size);
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        number = this instanceof Album ? ++albums : this instanceof Photo ? ++photos : ++libraries;
+        column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(55, 192, 55, 80);
+        column.setBackgroundColor(0xfff3f5fc);
+        status = new TextView(this);
+        status.setId(R.id.status);
+        status.setTextSize(31);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setTextColor(0xff101622);
+        status.setText(title());
+        status.setPadding(0, 0, 0, 56);
+        column.addView(status);
+        int clear = Intent.FLAG_ACTIVITY_CLEAR_TOP;
+        if (this instanceof Photo) {
+            action(R.id.restore_library, "Return to library", Library.class, clear | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            action(R.id.refresh_album, "Refresh album", Album.class, clear);
+        } else if (this instanceof Album) {
+            action(R.id.open_photo, "Open photo", Photo.class, 0);
+            action(R.id.close_album, "Close album", null, 0);
+        } else {
+            action(R.id.open_album, "Open album", Album.class, 0);
+        }
+        action(R.id.refresh_library, "Refresh library", Library.class, clear);
+        setContentView(column);
+        Log.i("bndroid-navigation", "CREATE " + title());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String text = title() + " / " + intent.getStringExtra("page");
+        status.setText(text);
+        Log.i("bndroid-navigation", "REUSE " + text);
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        Log.i("bndroid-navigation", "DESTROY " + title());
+    }
+}

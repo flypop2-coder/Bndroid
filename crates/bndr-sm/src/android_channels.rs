@@ -14,6 +14,18 @@ pub struct Record {
     bypass: u32,
 }
 
+impl Record {
+    /// Return just the channel body and clear its privileged DND bypass bit.
+    /// Offsets are relative to the original inline list.
+    pub fn normalized<'a>(&self, bytes: &'a mut [u8]) -> Option<&'a [u8]> {
+        let body = bytes
+            .get_mut(self.offset as usize..)?
+            .get_mut(..self.size as usize)?;
+        body.get_mut(self.bypass as usize..)?.get_mut(..4)?.fill(0);
+        Some(body)
+    }
+}
+
 fn flag(c: &mut Cursor<'_>) -> Option<bool> {
     match c.word()? {
         0 => Some(false),

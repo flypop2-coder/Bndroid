@@ -1,0 +1,213 @@
+//! Session services. Each handler receives only its own persistent state,
+//! the validated package and the current request, never the manager.
+mod channels;
+mod clipboard;
+mod content;
+mod network;
+mod notifications;
+mod power;
+mod process;
+mod registry;
+mod storage;
+mod users;
+use crate::package::{Package, bit, bounded, check};
+use bndr_binder::{codes::*, *};
+pub use process::state as process_state;
+use std::ffi::CStr;
+
+pub struct Query<'a> {
+    pub code: u32,
+    pub p: &'a Parcel,
+    pub out: &'a mut Parcel,
+    pub pkg: &'a Package,
+}
+fn owner(p: &Parcel, pkg: &Package) -> bool {
+    p.name().as_deref() == Ok(pkg.id.name.as_str())
+}
+fn answer(out: &mut Parcel, n: i32) -> Result {
+    out.success()?;
+    out.put_int(n)
+}
+fn empty(out: &mut Parcel) -> Result {
+    answer(out, 1)?;
+    out.put_int(0)
+}
+#[derive(Clone, Copy, Debug)]
+pub enum Service {
+    User,
+    Content,
+    Notification,
+    Clipboard,
+    Jobs,
+    Shortcuts,
+    Accounts,
+    Profiles,
+    Restrictions,
+    UiMode,
+    Roles,
+    Text,
+    Uri,
+    Widgets,
+    Volumes,
+    Battery,
+    Properties,
+    Thermal,
+    Power,
+    Ops,
+    Legacy,
+    Statistics,
+    Network,
+}
+use Service::*;
+pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
+    (c"user", c"android.os.IUserManager", User),
+    (c"content", c"android.content.IContentService", Content),
+    (
+        c"notification",
+        c"android.app.INotificationManager",
+        Notification,
+    ),
+    (c"clipboard", c"android.content.IClipboard", Clipboard),
+    (c"jobscheduler", c"android.app.job.IJobScheduler", Jobs),
+    (
+        c"shortcut",
+        c"android.content.pm.IShortcutService",
+        Shortcuts,
+    ),
+    (c"account", c"android.accounts.IAccountManager", Accounts),
+    (
+        c"crossprofileapps",
+        c"android.content.pm.ICrossProfileApps",
+        Profiles,
+    ),
+    (
+        c"restrictions",
+        c"android.content.IRestrictionsManager",
+        Restrictions,
+    ),
+    (c"uimode", c"android.app.IUiModeManager", UiMode),
+    (c"role", c"android.app.role.IRoleManager", Roles),
+    (
+        c"textservices",
+        c"com.android.internal.textservice.ITextServicesManager",
+        Text,
+    ),
+    (c"uri_grants", c"android.app.IUriGrantsManager", Uri),
+    (
+        c"appwidget",
+        c"com.android.internal.appwidget.IAppWidgetService",
+        Widgets,
+    ),
+    (c"mount", c"android.os.storage.IStorageManager", Volumes),
+    (
+        c"batterystats",
+        c"com.android.internal.app.IBatteryStats",
+        Battery,
+    ),
+    (
+        c"batteryproperties",
+        c"android.os.IBatteryPropertiesRegistrar",
+        Properties,
+    ),
+    (c"thermalservice", c"android.os.IThermalService", Thermal),
+    (c"power", c"android.os.IPowerManager", Power),
+    (c"appops", c"com.android.internal.app.IAppOpsService", Ops),
+    (
+        c"legacy_permission",
+        c"android.permission.ILegacyPermissionManager",
+        Legacy,
+    ),
+    (c"netstats", c"android.net.INetworkStatsService", Statistics),
+    (
+        c"connectivity",
+        c"android.net.IConnectivityManager",
+        Network,
+    ),
+];
+
+pub struct System {
+    response: Class,
+    power: power::Power,
+    network: network::Connectivity,
+    content: content::Content,
+    pub notifications: notifications::Notifications,
+    pub clipboard: clipboard::Clipboard,
+}
+impl System {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            response: Class::define(c"android.accounts.IAccountManagerResponse")?,
+            power: power::Power::new()?,
+            network: network::Connectivity::new()?,
+            content: content::Content::new()?,
+            notifications: notifications::Notifications::new()?,
+            clipboard: clipboard::Clipboard::new()?,
+        })
+    }
+    pub fn query(&mut self, service: Service, q: Query<'_>) -> Result {
+        let code = q.code;
+        let result = match service {
+            User => users::user(q),
+            Accounts => users::accounts(q, self.response),
+            Profiles => users::profiles(q),
+            Restrictions => users::restrictions(q),
+            UiMode => users::ui(q),
+            Roles => users::roles(q),
+            Text => users::spell(q),
+            Content => self.content.query(q.pkg, code, q.p, q.out),
+            Notification => self.notifications.query(
+                &q.pkg.id.name,
+                q.pkg.id.screen,
+                q.pkg.data()?.catalog.grants.notifications,
+                code,
+                q.p,
+                q.out,
+            ),
+            Clipboard => self.clipboard.query(&q.pkg.id.name, code, q.p, q.out),
+            Uri => storage::uri(q),
+            Volumes => storage::volumes(q),
+            Widgets => registry::widgets(q),
+            Jobs => registry::jobs(q),
+            Shortcuts => registry::shortcuts(q),
+            Ops => process::app_ops(q),
+            Legacy => process::legacy(q),
+            Battery | Properties => power::battery(q, matches!(service, Properties)),
+            Thermal => self.power.thermal(q),
+            Power => self.power.query(q),
+            Statistics => network::statistics(q),
+            Network => self.network.query(q),
+        };
+        if result == Err(UNKNOWN) {
+            eprintln!("APK_{}_UNSUPPORTED code={code}", service.label())
+        }
+        result
+    }
+}
+impl Service {
+    fn label(self) -> &'static str {
+        match self {
+            User => "USER",
+            Accounts => "ACCOUNT",
+            Profiles => "PROFILES",
+            Restrictions => "RESTRICTIONS",
+            UiMode => "UI_MODE",
+            Roles => "ROLE",
+            Text => "SPELL",
+            Uri => "URI_GRANTS",
+            Widgets => "WIDGET",
+            Ops => "APP_OPS",
+            Jobs => "JOB",
+            Shortcuts => "SHORTCUT",
+            Volumes => "STORAGE",
+            Battery | Properties => "BATTERY",
+            Thermal => "THERMAL",
+            Power => "POWER",
+            Legacy => "LEGACY_PERMISSION",
+            Statistics => "NETSTATS",
+            Network => "CONNECTIVITY",
+            Content => "CONTENT",
+            Notification => "NOTIFICATION",
+            Clipboard => "CLIPBOARD",
+        }
+    }
+}

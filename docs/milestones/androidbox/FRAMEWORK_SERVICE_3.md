@@ -9,7 +9,7 @@ unfinished.
 
 ## Interface and lifecycle
 
-`user/runtime-service/java/org/bndroid/runtime/PlatformRuntime.java` accepts a
+`fixtures/art-runtime/framework-client/PlatformRuntime.java` accepts a
 discovered `IBinder`, validates its descriptor and decodes the versioned native
 snapshot protocol through public Framework Parcel APIs. It rejects malformed
 replies and recycles every request/reply parcel, including exception paths.

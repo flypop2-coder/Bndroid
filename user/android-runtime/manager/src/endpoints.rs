@@ -1,0 +1,135 @@
+//! Binder service registration is the composition root. Endpoint closures
+//! hold weak references. A reentrant callback cannot alias manager state.
+use super::*;
+use std::{
+    cell::RefCell,
+    ffi::CStr,
+    rc::{Rc, Weak},
+};
+pub type State = Rc<RefCell<Option<Manager>>>;
+#[derive(Clone, Copy, Debug)]
+pub enum Route {
+    Activity,
+    Control,
+    Callback,
+    Package,
+    Permission,
+    UserService(system::Service),
+    Alarm,
+    Complete,
+    Tasks,
+    Client,
+    Display,
+    Window,
+    Settings,
+    Input,
+    Ime,
+    Grant,
+}
+
+struct Builder {
+    owner: Weak<RefCell<Option<Manager>>>,
+    api: Platform,
+    registered: Vec<Handle>,
+}
+impl Builder {
+    fn local(&self, descriptor: &'static CStr, route: Route) -> Result<Handle> {
+        let weak = self.owner.clone();
+        let handle = Class::define(descriptor)?.endpoint(move |id, code, input, out| {
+            let owner = weak.upgrade().ok_or(DEAD)?;
+            let mut state = owner.try_borrow_mut().map_err(|_| INVALID_OPERATION)?;
+            let manager = state.as_mut().ok_or(INVALID_OPERATION)?;
+            let result = manager.dispatch(route, id, code, input, out);
+            if result == Err(FAILED) {
+                manager.failed = true
+            }
+            result
+        })?;
+        self.api.require_sid(&handle);
+        Ok(handle)
+    }
+    fn add(&mut self, name: &'static CStr, descriptor: &'static CStr, route: Route) -> Result {
+        let handle = self.local(descriptor, route)?;
+        self.api.register(&handle, name)?;
+        self.registered.push(handle);
+        Ok(())
+    }
+}
+pub struct Endpoints {
+    pub thread: Class,
+    pub callback: Handle,
+    pub started: Handle,
+    pub redirect: Handle,
+    pub completion: Handle,
+    pub client: Handle,
+    pub settings: Handle,
+    pub grant: Handle,
+    pub fd: i32,
+    _published: Vec<Handle>,
+}
+impl Endpoints {
+    pub fn register(
+        state: &State,
+        api: Platform,
+        package: Option<&package::Package>,
+    ) -> Result<Self> {
+        use Route::*;
+        let mut b = Builder {
+            owner: Rc::downgrade(state),
+            api,
+            registered: Vec::new(),
+        };
+        let thread = Class::define(THREAD_DESCRIPTOR)?;
+        let callback = b.local(c"android.os.IRemoteCallback", Callback)?;
+        let started = b.local(c"android.os.IRemoteCallback", Callback)?;
+        let redirect = b.local(c"android.os.IRemoteCallback", Callback)?;
+        let completion = b.local(c"android.app.IAlarmCompleteListener", Complete)?;
+        let client = b.local(c"android.app.IActivityClientController", Client)?;
+        let settings = b.local(c"android.content.IContentProvider", Settings)?;
+        let grant = b.local(c"org.bndroid.preview.IGrant", Grant)?;
+        let fd = api.start_poll()?;
+        b.add(c"activity", ACTIVITY_DESCRIPTOR, Activity)?;
+        b.add(CONTROL_SERVICE, CONTROL_DESCRIPTOR, Control)?;
+        if let Some(pkg) = package {
+            b.add(c"package", c"android.content.pm.IPackageManager", Package)?;
+            b.add(
+                c"permissionmgr",
+                c"android.permission.IPermissionManager",
+                Permission,
+            )?;
+            b.add(c"alarm", c"android.app.IAlarmManager", Alarm)?;
+            for &(name, descriptor, kind) in system::DIRECTORY {
+                b.add(name, descriptor, UserService(kind))?
+            }
+            if pkg.id.screen {
+                b.add(c"input", c"android.hardware.input.IInputManager", Input)?;
+                b.add(c"activity_task", c"android.app.IActivityTaskManager", Tasks)?;
+                b.add(
+                    c"input_method",
+                    c"com.android.internal.view.IInputMethodManager",
+                    Ime,
+                )?;
+            }
+            if pkg.id.activity {
+                b.add(
+                    c"display",
+                    c"android.hardware.display.IDisplayManager",
+                    Display,
+                )?;
+                b.add(c"window", c"android.view.IWindowManager", Window)?;
+            }
+        }
+        Ok(Self {
+            thread,
+            callback,
+            started,
+            redirect,
+            completion,
+            client,
+            settings,
+            grant,
+            fd,
+            _published: b.registered,
+        })
+    }
+}

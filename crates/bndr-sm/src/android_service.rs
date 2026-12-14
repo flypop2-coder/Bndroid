@@ -30,9 +30,6 @@ pub struct Service {
     binding: Binding,
 }
 
-// Keep in sync with service_state and service_action in services.h.
-const _: () = assert!(core::mem::size_of::<Service>() == 7 * 4);
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
 pub enum Action {

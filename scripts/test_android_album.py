@@ -102,7 +102,7 @@ final class TestAlbum {
             src = Path(temp) / "TestAlbum.java"
             src.write_text(harness)
             subprocess.run(["javac", "--release", "8", "-d", temp,
-                            album.ROOT / "user/app-manager/preview/AlbumFilter.java", src],
+                            album.ROOT / "user/android-preview/AlbumFilter.java", src],
                            check=True, capture_output=True)
             subprocess.run(["java", "-cp", temp, "org.bndroid.preview.TestAlbum"], check=True, capture_output=True)
 

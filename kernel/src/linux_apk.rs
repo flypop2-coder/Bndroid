@@ -17,10 +17,10 @@ const PREFIX: [&[u8]; 6] = [
 
 /// Private activation request from the verified application manager. Only
 /// a live application description table can receive the one-shot decision.
-pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
+pub use bndr_abi::android::SET_APP_LOOPBACK;
 
 /// Manager-only snapshot of this boot's application stream counters.
-pub const GET_APP_TRAFFIC: u64 = 0x424e5453;
+pub use bndr_abi::android::GET_APP_TRAFFIC;
 
 pub fn is_manager(caller: (usize, Credentials)) -> bool {
     let (index, credentials) = caller;

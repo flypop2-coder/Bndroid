@@ -283,13 +283,13 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Run a JNI/native-library APK with W^X, RELRO, randomized library mapping and process-level failure isolation checks on fresh guests.
 - [ ] Bridge packages, permissions, windows/input, storage, networking, and media in order.
 - [x] Build a local API-gap index from verified package receipts and guest behavior. Group diagnostics by target API and keep failures alongside successful attempts.
-- [x] Serve [role and spell checker queries](user/app-manager/README.md#roles-and-spelling) for the single offline user. Check dialer availability and membership, enabled checkers, current checker and subtype.
+- [x] Serve [role and spell checker queries](user/android-runtime/manager/README.md#roles-and-spelling) for the single offline user. Check dialer availability and membership, enabled checkers, current checker and subtype.
 - [x] Add an [opt-in temporary address book](docs/milestones/androidbox/APK_PREVIEW.md#temporary-address-book) with manifest-based permission checks, transactional provider operations and observer delivery.
 - [x] Split large verified installation records across bounded Binder transactions and validate a three-part handoff for the original SDK Google Contacts APK.
 - [x] Run [original SDK Contacts](docs/milestones/androidbox/APK_PREVIEW.md#original-sdk-contacts) with an empty temporary provider. Exercise the main list and Organize tab through the QEMU tablet.
 - [x] Import [temporary vCards](docs/milestones/androidbox/APK_PREVIEW.md#import-selected-vcards) transactionally and check search and clear in SDK Contacts with Android keyboard input.
 - [x] Open a sample contact in the original SDK app, verify the name, phone and email are rendered, and use Back to return to the list.
-- [x] Provide [temporary AppSearch](user/app-manager/README.md#temporary-appsearch) and exercise prefix search, paging, ID lookup and selection of an older [notebook revision](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version).
+- [x] Provide [temporary AppSearch](user/android-runtime/manager/README.md#temporary-appsearch) and exercise prefix search, paging, ID lookup and selection of an older [notebook revision](docs/milestones/androidbox/APK_PREVIEW.md#find-a-saved-version).
 - [x] Check PhoneLookup aggregate IDs and removal of stale normalized numbers after edits and deletion.
 - [x] Record [eight Android 16 workflows](docs/milestones/androidbox/APK_MATRIX.md) with the same Framework and launch policy, two kernel archive capacities, package versions, target SDKs, tested actions and remaining blockers.
 - [ ] Expand the versioned compatibility matrix with additional unmodified APKs and reproduce the remaining gaps across device builds.

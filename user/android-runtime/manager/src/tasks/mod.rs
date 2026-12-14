@@ -1,0 +1,297 @@
+//! Ownership of Activity records and references. Authorization lives in
+//! bndr-sm. A pending operation is a single state, never independent flags.
+mod client;
+pub use client::oneway;
+mod overview;
+mod transitions;
+use crate::{
+    package::{self, Call, Package, bit, check},
+    services,
+};
+use bndr_binder::{codes::*, *};
+use bndr_sm::application_lifecycle::{
+    Application, FinishEvent, MAX_VISITS, Peer, Phase, TaskEvent,
+};
+
+#[derive(Default)]
+struct Preferences {
+    show_locked: bool,
+    turn_on: bool,
+}
+struct Visit {
+    token: Handle,
+    call: Call,
+    number: u32,
+    on_top: bool,
+    display: Preferences,
+}
+#[derive(Default)]
+enum Pending {
+    #[default]
+    Idle,
+    Entry {
+        call: Call,
+        peer: Peer,
+    },
+    Redirect {
+        call: Call,
+        token: Handle,
+        destroying: bool,
+    },
+    Intent(Call),
+    Clear {
+        call: Call,
+        depth: usize,
+    },
+    Recreated,
+    Retiring,
+    Promoting,
+}
+#[derive(Default, PartialEq, Eq)]
+enum Overview {
+    #[default]
+    Active,
+    Pausing,
+    Stopping,
+    Parked,
+    Resuming,
+}
+
+pub struct Stack {
+    class: Class,
+    finish_class: Class,
+    pub template: Handle,
+    root: Option<(Handle, String)>,
+    root_display: Preferences,
+    visits: Vec<Visit>,
+    serial: u32,
+    pending: Pending,
+    pub resumed: bool,
+    pub draining: bool,
+    overview: Overview,
+    home_ready: bool,
+    #[cfg(feature = "paired")]
+    generation: i32,
+    #[cfg(feature = "paired")]
+    inbox_kind: i32,
+    description: Option<Frame>,
+    sizes: Option<Frame>,
+}
+pub struct Context<'a> {
+    pub app: &'a Handle,
+    pub pkg: &'a mut Package,
+    pub owner: &'a mut Application,
+    pub seq: u64,
+    pub peer: Peer,
+    pub redirect: &'a Handle,
+}
+
+impl Context<'_> {
+    fn started(&self) -> bool {
+        self.owner.snapshot().0 == Phase::Started
+    }
+    fn event(&mut self, caller: &Handle, child: &Handle, event: TaskEvent) -> Result {
+        self.owner
+            .task_event(self.peer, self.seq, caller.id(), child.id(), event)
+            .map_err(|_| INVALID_OPERATION)
+    }
+}
+
+impl Stack {
+    pub fn new() -> Result<Self> {
+        let class = Class::define(c"org.bndroid.core.IActivityToken")?;
+        Ok(Self {
+            class,
+            finish_class: Class::define(c"android.app.IRequestFinishCallback")?,
+            template: class.token()?,
+            root: None,
+            root_display: Preferences::default(),
+            visits: Vec::new(),
+            serial: 0,
+            pending: Pending::Idle,
+            resumed: false,
+            draining: false,
+            overview: Overview::Active,
+            home_ready: false,
+            #[cfg(feature = "paired")]
+            generation: 0,
+            #[cfg(feature = "paired")]
+            inbox_kind: 0,
+            description: None,
+            sizes: None,
+        })
+    }
+    pub fn root(&self) -> &Handle {
+        self.root.as_ref().map_or(&self.template, |r| &r.0)
+    }
+    pub fn redirected(&self) -> bool {
+        self.root.is_some()
+    }
+    pub fn tokens(&self) -> Vec<&Handle> {
+        std::iter::once(self.root())
+            .chain(self.visits.iter().map(|v| &v.token))
+            .collect()
+    }
+    fn index(&self) -> usize {
+        self.visits.len() - usize::from(self.visits.last().is_some_and(|v| !v.on_top))
+    }
+    fn token(&self, depth: usize) -> &Handle {
+        if depth == 0 {
+            self.root()
+        } else {
+            &self.visits[depth - 1].token
+        }
+    }
+    fn top(&self) -> &Handle {
+        self.token(self.index())
+    }
+    fn name<'a>(&'a self, pkg: &'a Package, depth: usize) -> &'a str {
+        if depth == 0 {
+            self.root.as_ref().map_or(&pkg.id.launcher, |r| &r.1)
+        } else {
+            &self.visits[depth - 1].call.target.name
+        }
+    }
+    fn service_context<'a>(&'a self, cx: &'a Context<'_>) -> services::Context<'a> {
+        services::Context {
+            pkg: cx.pkg,
+            app: cx.app,
+            tokens: self.tokens(),
+        }
+    }
+    fn visit_event(&self, cx: &mut Context, event: TaskEvent) -> Result {
+        cx.event(
+            self.top(),
+            &self.visits.last().ok_or(INVALID_OPERATION)?.token,
+            event,
+        )
+    }
+    pub fn start(&mut self, cx: &mut Context, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
+        if code != TASK_START {
+            eprintln!("APK_TASK_UNSUPPORTED code={code}");
+            return Err(UNKNOWN);
+        }
+        let starting = !self.resumed
+            && self.visits.is_empty()
+            && self.root.is_none()
+            && matches!(self.pending, Pending::Idle)
+            && cx.pkg.id.screen
+            && cx.owner.snapshot().0 == Phase::StartingActivity;
+        let seq = cx.seq;
+        let reject = |out: &mut Parcel| -> Result {
+            if starting {
+                println!(
+                    "APK_ENTRY_REJECTED seq={seq} targets={}",
+                    cx.pkg.data()?.tasks()?.targets.len()
+                )
+            }
+            println!("APK_TASK_REJECTED seq={seq}");
+            out.success()?;
+            out.put_int(-92)
+        };
+        if !matches!(self.pending, Pending::Idle) || !starting && !self.resumed {
+            return reject(out);
+        }
+        let Ok(call) = cx.pkg.destination(cx.app, self.top(), p, starting) else {
+            return reject(out);
+        };
+        let depth = self.visits.len();
+        let same = self.name(cx.pkg, depth) == call.target.name;
+        if same && !starting && call.reuse && call.request == -1 {
+            return self.reuse(cx, call, out);
+        }
+        if same && (starting || call.reuse) {
+            return reject(out);
+        }
+        if call.clear
+            && !starting
+            && let Some(target) = (0..=depth)
+                .rev()
+                .find(|&i| self.name(cx.pkg, i) == call.target.name)
+        {
+            // A result belongs to the original caller. Do not discard it
+            // when removing children or replacing a standard target.
+            let first = target.saturating_sub(usize::from(!call.reuse));
+            if self.visits[first..].iter().any(|v| v.call.request >= 0) {
+                return reject(out);
+            }
+            return self.begin_clear(cx, call, target, out);
+        }
+        if depth >= MAX_VISITS || self.serial == u32::MAX {
+            return reject(out);
+        }
+        if starting {
+            if cx.peer.pid == 0 {
+                return out.status(Security);
+            }
+            println!(
+                "APK_ENTRY_QUEUED seq={seq} nested={} result={}",
+                u8::from(call.nested),
+                u8::from(call.request >= 0)
+            );
+            self.pending = Pending::Entry {
+                call,
+                peer: cx.peer,
+            };
+        } else if let Err(e) = self.push(cx, call, cx.peer) {
+            if e == FAILED {
+                return Err(e);
+            }
+            return out.status(IllegalState);
+        }
+        out.success()?;
+        out.put_int(0)
+    }
+    fn push(&mut self, cx: &mut Context, call: Call, peer: Peer) -> Result {
+        check(self.resumed && self.visits.len() < MAX_VISITS && self.serial < u32::MAX)?;
+        let child = self.class.token()?;
+        cx.owner
+            .task_event(peer, cx.seq, self.top().id(), child.id(), TaskEvent::Open)
+            .map_err(|_| PERMISSION_DENIED)?;
+        self.serial += 1;
+        self.visits.push(Visit {
+            token: child,
+            call,
+            number: self.serial,
+            on_top: false,
+            display: Preferences::default(),
+        });
+        self.resumed = false;
+        println!("APK_TASK_OPEN seq={} visit={}", cx.seq, self.serial);
+        cx.pkg
+            .data()?
+            .tasks()?
+            .cover
+            .lifecycle(cx.app, &self.template, self.top())
+            .map_err(|_| FAILED)
+    }
+    pub fn after_start(&mut self, cx: &mut Context) -> Result {
+        if let Pending::Entry { call, peer } = std::mem::take(&mut self.pending) {
+            self.push(cx, call, peer)?
+        }
+        Ok(())
+    }
+    pub fn early_exit(&self) -> bool {
+        matches!(self.pending, Pending::Redirect { .. })
+    }
+    pub fn destroy_entry(&mut self, cx: &Context) -> Result {
+        let Pending::Redirect { destroying, .. } = &mut self.pending else {
+            return Err(INVALID_OPERATION);
+        };
+        check(
+            !*destroying
+                && self.root.is_none()
+                && !self.resumed
+                && cx.peer.pid == 0
+                && cx.owner.snapshot().0 == Phase::StartingActivity,
+        )?;
+        *destroying = true;
+        cx.pkg.data()?.tasks()?.children()?.destroy.lifecycle(
+            cx.app,
+            &self.template,
+            &self.template,
+        )?;
+        println!("APK_ENTRY_DESTROY_REQUEST seq={}", cx.seq);
+        Ok(())
+    }
+}

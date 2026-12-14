@@ -15,6 +15,7 @@ pub struct LaunchPermit {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
 pub enum Phase {
     Vacant,
     AwaitingAttach,
@@ -42,8 +43,9 @@ pub enum FinishEvent {
 /// Only the foreground Activity can cover itself or finish. One transition
 /// at a time is allowed, including while the caller is being restored.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
 pub enum TaskEvent {
-    Open,
+    Open = 1,
     ParentPaused,
     ParentStopped,
     ChildResumed,
@@ -60,9 +62,22 @@ pub enum TaskEvent {
     ReplacingStopped,
     ReplacingDestroyed,
     ReplacementResumed,
+    ClearTop,
+    ClearPaused,
+    ClearStopped,
+    ClearDestroyed,
+    ClearResumed,
+    RecreateTop,
+    ClearRecreated,
 }
 
-// The C adapter retains a matching number of live Binder tokens. The root
+#[derive(Clone, Copy)]
+struct Clearance {
+    target: u64,
+    recreate: bool,
+}
+
+// The manager retains a matching number of live Binder tokens. The root
 // occupies the first screen in the task, outside this array of visits.
 pub const MAX_VISITS: usize = 7;
 
@@ -90,6 +105,7 @@ pub struct Application {
     visits: [u64; MAX_VISITS],
     depth: usize,
     expected: TaskEvent,
+    clearance: Option<Clearance>,
 }
 
 impl Default for Application {
@@ -109,6 +125,7 @@ impl Application {
             visits: [0; MAX_VISITS],
             depth: 0,
             expected: TaskEvent::Open,
+            clearance: None,
         }
     }
 
@@ -133,6 +150,7 @@ impl Application {
         self.visits.fill(0);
         self.depth = 0;
         self.expected = TaskEvent::Open;
+        self.clearance = None;
         self.phase = Phase::AwaitingAttach;
         Ok(())
     }
@@ -338,6 +356,10 @@ impl Application {
                 | ReplacingStopped
                 | ReplacingDestroyed
                 | ReplacementResumed
+                | ClearStopped
+                | ClearDestroyed
+                | ClearResumed
+                | ClearRecreated
         );
         if peer.uid != binding.peer.uid
             || peer.profile != binding.peer.profile
@@ -346,6 +368,95 @@ impl Application {
             return Err(Error::PermissionDenied);
         }
         let live = &self.visits[..self.depth];
+        // CLEAR_TOP first drops stopped ancestors in reverse order. A
+        // standard target is destroyed too and must acquire a distinct,
+        // supervisor-issued token before it can resume in its original slot.
+        if matches!(
+            event,
+            ClearTop
+                | RecreateTop
+                | ClearPaused
+                | ClearStopped
+                | ClearDestroyed
+                | ClearRecreated
+                | ClearResumed
+        ) {
+            if caller != live.last().copied().unwrap_or(root) {
+                return Err(Error::Stale);
+            }
+            if matches!(event, ClearTop | RecreateTop) {
+                if !matches!(self.expected, Open | Close) || self.clearance.is_some() {
+                    return Err(Error::InvalidState);
+                }
+                if (event == ClearTop && caller == child)
+                    || (child != root && !live.contains(&child))
+                {
+                    return Err(Error::Stale);
+                }
+                self.clearance = Some(Clearance {
+                    target: child,
+                    recreate: event == RecreateTop,
+                });
+                self.expected = ClearPaused;
+                return Ok(());
+            }
+            if self.expected != event {
+                return Err(Error::InvalidState);
+            }
+            let active = self.clearance.ok_or(Error::InvalidState)?;
+            if event == ClearRecreated {
+                if !active.recreate
+                    || caller != active.target
+                    || child == 0
+                    || child == root
+                    || live.contains(&child)
+                {
+                    return Err(Error::Stale);
+                }
+                if self.depth == 0 {
+                    self.activity.as_mut().ok_or(Error::InvalidState)?.0 = child;
+                } else {
+                    self.visits[self.depth - 1] = child;
+                }
+                self.clearance = Some(Clearance {
+                    target: child,
+                    recreate: false,
+                });
+                self.expected = ClearResumed;
+                return Ok(());
+            }
+            if active.target != child {
+                return Err(Error::Stale);
+            }
+            self.expected = match event {
+                ClearPaused => ClearStopped,
+                ClearStopped if caller == child && active.recreate => ClearRecreated,
+                ClearStopped => ClearDestroyed,
+                ClearDestroyed => {
+                    if live.is_empty() || caller == child {
+                        return Err(Error::InvalidState);
+                    }
+                    self.depth -= 1;
+                    self.visits[self.depth] = 0;
+                    if self.visits[..self.depth].last().copied().unwrap_or(root) != child {
+                        ClearDestroyed
+                    } else if active.recreate {
+                        ClearRecreated
+                    } else {
+                        ClearResumed
+                    }
+                }
+                ClearResumed => {
+                    if caller != child {
+                        return Err(Error::Stale);
+                    }
+                    self.clearance = None;
+                    if live.is_empty() { Open } else { Close }
+                }
+                _ => unreachable!(),
+            };
+            return Ok(());
+        }
         // A new Intent consumes no stack slot. Keep the exact foreground token
         // throughout pause, delivery and resume, including at the depth limit.
         if matches!(event, NewIntent | IntentPaused | IntentResumed) {
@@ -421,7 +532,8 @@ impl Application {
         }
         self.expected = match event {
             Open | NewIntent | IntentPaused | IntentResumed | ReplaceParent
-            | ReplacementResumed => unreachable!(),
+            | ReplacementResumed | ClearTop | ClearPaused | ClearStopped | ClearDestroyed
+            | ClearResumed | RecreateTop | ClearRecreated => unreachable!(),
             ReplacingPaused => ReplacingStopped,
             ReplacingStopped => ReplacingDestroyed,
             ReplacingDestroyed => {
@@ -765,6 +877,141 @@ mod tests {
         app.task_event(one_way, 7, 502, 601, ParentResumed).unwrap();
         app.finish_activity(APP, 7, 502, FinishEvent::Request)
             .unwrap();
+    }
+
+    #[test]
+    fn clear_top_checks_each_departing_token_and_retains_the_target() {
+        use TaskEvent::*;
+        let asynchronous = Peer { pid: 0, ..APP };
+        for depth in 0..MAX_VISITS {
+            let mut app = started_application();
+            for i in 0..MAX_VISITS {
+                let top = 301 + i as u64;
+                for event in [Open, ParentPaused, ParentStopped] {
+                    app.task_event(APP, 7, top, top + 1, event).unwrap();
+                }
+                app.task_event(asynchronous, 7, top + 1, top + 1, ChildResumed)
+                    .unwrap();
+            }
+            let current = 301 + MAX_VISITS as u64;
+            let target = 301 + depth as u64;
+            for invalid in [0, current, current + 1] {
+                assert_eq!(
+                    app.task_event(APP, 7, current, invalid, ClearTop),
+                    Err(Error::Stale)
+                );
+            }
+            assert_eq!(
+                app.task_event(asynchronous, 7, current, target, ClearTop),
+                Err(Error::PermissionDenied)
+            );
+            app.task_event(APP, 7, current, target, ClearTop).unwrap();
+            assert_eq!(
+                app.task_event(APP, 7, current, target, ClearTop),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, current, target, ClearDestroyed),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, current, current, NewIntent),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 7, current, current, Close),
+                Err(Error::InvalidState)
+            );
+            assert_eq!(
+                app.task_event(APP, 8, current, target, ClearPaused),
+                Err(Error::Stale)
+            );
+            app.task_event(APP, 7, current, target, ClearPaused)
+                .unwrap();
+            app.task_event(asynchronous, 7, current, target, ClearStopped)
+                .unwrap();
+            for token in (target + 1..=current).rev() {
+                assert_eq!(
+                    app.task_event(asynchronous, 7, token, target + 1, ClearDestroyed),
+                    Err(Error::Stale)
+                );
+                app.task_event(asynchronous, 7, token, target, ClearDestroyed)
+                    .unwrap();
+                assert_eq!(
+                    app.task_event(asynchronous, 7, token, target, ClearDestroyed),
+                    Err(Error::Stale)
+                );
+            }
+            assert_eq!(
+                app.finish_activity(APP, 7, 301, FinishEvent::Request),
+                Err(Error::InvalidState)
+            );
+            app.task_event(asynchronous, 7, target, target, ClearResumed)
+                .unwrap();
+            assert_eq!(app.depth, depth);
+            assert!(app.clearance.is_none());
+            app.task_event(APP, 7, target, target, NewIntent).unwrap();
+        }
+    }
+
+    #[test]
+    fn clear_top_recreates_standard_targets_even_at_root_or_top() {
+        use TaskEvent::*;
+        let asynchronous = Peer { pid: 0, ..APP };
+        for count in 0..=MAX_VISITS {
+            for depth in 0..=count {
+                let mut app = started_application();
+                for i in 0..count {
+                    let top = 301 + i as u64;
+                    for event in [Open, ParentPaused, ParentStopped] {
+                        app.task_event(APP, 7, top, top + 1, event).unwrap();
+                    }
+                    app.task_event(asynchronous, 7, top + 1, top + 1, ChildResumed)
+                        .unwrap();
+                }
+                let current = 301 + count as u64;
+                let target = 301 + depth as u64;
+                app.task_event(APP, 7, current, target, RecreateTop)
+                    .unwrap();
+                app.task_event(APP, 7, current, target, ClearPaused)
+                    .unwrap();
+                app.task_event(asynchronous, 7, current, target, ClearStopped)
+                    .unwrap();
+                for id in (target + 1..=current).rev() {
+                    app.task_event(asynchronous, 7, id, target, ClearDestroyed)
+                        .unwrap();
+                }
+                assert_eq!(
+                    app.task_event(asynchronous, 7, target, target, ClearResumed),
+                    Err(Error::InvalidState)
+                );
+                for old in [0, 301, target] {
+                    assert_eq!(
+                        app.task_event(asynchronous, 7, target, old, ClearRecreated),
+                        Err(Error::Stale)
+                    );
+                }
+                app.task_event(asynchronous, 7, target, 901, ClearRecreated)
+                    .unwrap();
+                assert_eq!(
+                    app.task_event(asynchronous, 7, target, target, ClearResumed),
+                    Err(Error::Stale)
+                );
+                app.task_event(asynchronous, 7, 901, 901, ClearResumed)
+                    .unwrap();
+                assert_eq!(app.depth, depth);
+                if depth == 0 {
+                    assert_eq!(
+                        app.finish_activity(APP, 7, target, FinishEvent::Request),
+                        Err(Error::Stale)
+                    );
+                    app.finish_activity(APP, 7, 901, FinishEvent::Request)
+                        .unwrap();
+                } else {
+                    app.task_event(APP, 7, 901, 901, Close).unwrap();
+                }
+            }
+        }
     }
 
     #[test]

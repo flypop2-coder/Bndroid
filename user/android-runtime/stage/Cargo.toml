@@ -1,0 +1,16 @@
+[package]
+name = "bndroid-stage"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bndr-abi.workspace = true
+libc.workspace = true
+jni.workspace = true
+anyhow = "1.0.103"
+base64 = "0.22.1"
+bndr-sm.workspace = true
+
+[lib]
+crate-type = ["cdylib"]

@@ -1,0 +1,96 @@
+# Android userspace on the Bndroid kernel
+
+The supervisor, package preparer, application manager, display controller
+and runtime service are Rust. The kernel and Init build for
+`aarch64-unknown-none`. Android ABI processes build for
+`aarch64-linux-android` with the NDK linker. The toolchain selects both
+targets. The latter name describes the ABI the kernel implements.
+
+## Ownership
+
+| Component | Responsibility | Inputs and lifetime |
+| --- | --- | --- |
+| [Init](../init/src) | Creates permitted processes and reaps them | Launch record, one boot |
+| [Domain logic](../../crates/bndr-sm/src) | Lifecycle, registration, payload checks and service policy | Rust values and bounded buffers, no Binder dependency |
+| [Private ABI](../../crates/bndr-abi/src/android.rs) | Installer messages, display geometry, clipboard and transfer operations | Shared by kernel and userspace, no SDK or allocation dependency |
+| [Binder](binder/src/lib.rs) | Strong references, parcels, death callbacks and authenticated identity | A polling thread owns each endpoint and its handles |
+| [Package preparer](stage/src/lib.rs) | Manifest, signatures, split graph, permissions, device description and Android parcel encoding | Profile 4, UID 1003, one verified package per process |
+| [Application manager](manager/README.md) | Admission, app-local service directory and task control | Profile 1, UID 1001, one live launch permit |
+| [Display controller](controller/src/main.rs) | Sealed frame memory, input decoding, focus and rendering to the display | Profile 3, UID 1002, attached client only |
+| [Runtime service](service/README.md) | Boot and caller facts, supervised shutdown | Separate Framework service profiles |
+| [Host tools](../../tools/bndroid/src) | Verified DEX contract extraction, window evidence and navigation regression | Host build only, outside the guest |
+
+In a paired boot the second lane has distinct processes and Binder
+capabilities. Only the display brokers can request ownership changes.
+A second card is composited by the kernel without exporting its pixels
+to the other APK. A failed parser cannot publish a partial installation.
+Before the target starts, Init must observe a successful parser exit.
+The manager clears its readiness property after the application dies.
+The current profile ends the session after teardown. It has no automatic
+application restart or physical phone support.
+
+## Android boundary
+
+The host [contract reader](../../tools/bndroid/src/contract/mod.rs)
+checks four SDK JARs against the extracted manifest. It reads DEX class
+definitions, including v041 containers, and matches 360 declared methods
+and their transaction fields against [Android 16](../../tools/bndroid/src/contract/android16.tsv).
+The Binder build imports only validated numeric transaction IDs.
+A changed interface requires reviewing the corresponding decoder.
+
+Android's `app_process` needs a DEX entry point. The [Rust loader](loader/src/main.rs)
+emits a class with a Binder constructor, two native declarations and
+a `main` that loads `libbndroid_stage.so` and calls the preparation function.
+D8 produces the small DEX. The preparer uses JNI to invoke the installed
+Framework parser, verifier and typed parcel writers. Only the parser
+profiles can open the bootstrap and the staging library. The
+[application manager](manager/src/main.rs) holds no JVM reference.
+Only its [kernel adapter](manager/src/kernel.rs) permits unsafe Rust.
+
+The SDK supplies the original ART, Framework, Bionic, libbinder and
+ServiceManager binaries from local, verified inputs. The separate
+[Android SDK device](../../docs/milestones/androidbox/ANDROID_SDK.md)
+boots Google's Android image and uses its system services.
+
+The three Java source trees under `user` each build an actual Android APK.
+[Preview](../android-preview/AndroidManifest.xml) is test instrumentation
+for the software display, [Home](../android-home/AndroidManifest.xml)
+is an Android launcher and keyboard, and [Transfer](../android-transfer/AndroidManifest.xml)
+is an optional document and share target. The application and Preview
+share a VM. Only use trusted APKs with imported files.
+C and Java probes in `fixtures` exercise applications and compatibility
+interfaces. Shell and Python scripts still coordinate host setup,
+launch and evidence collection.
+
+## Run and verify
+
+Use the [SDK and NDK setup](../../docs/milestones/androidbox/APK_BINDING.md#running-the-profile)
+and run these commands from the repository root.
+
+~~~sh
+./Bndroid.command --check
+./Bndroid.command --demo gestures --locale zh-CN --capture
+./Bndroid.command --demo pair --locale ja-JP --capture
+./Bndroid.command --apk /path/to/trusted.apk
+~~~
+
+The host and Android workspaces have independent lockfiles. The Android
+manager and controller require the contract from an installed SDK.
+The host checks below need no SDK. The navigation run needs the same
+inputs as a regular foreground APK.
+
+~~~sh
+host="$(rustc -vV | awk '/^host:/ {print $2}')"
+cargo test --locked --target "$host" -p bndr-sm --lib
+cargo test --locked --manifest-path tools/bndroid/Cargo.toml --target "$host"
+cargo test --locked --manifest-path user/android-runtime/Cargo.toml --target "$host" -p bndroid-stage -p bndr-binder
+cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation
+~~~
+
+The [navigation APK](../../fixtures/art-runtime/navigation/Library.java)
+visits a library, album and photo. It returns to an existing library,
+recreates an album, returns a second time, then replaces the root both
+from a child and from the root itself. The check compares thirteen
+rendered text values, Android callbacks, manager depths, window removal
+and final shutdown. The original application suite and its inputs are
+listed in the [compatibility matrix](../../docs/milestones/androidbox/APK_MATRIX.md).

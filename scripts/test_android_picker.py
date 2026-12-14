@@ -95,7 +95,7 @@ class Picker(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "No host JDK")
     def test_mime_limits_stable_order_and_create_label(self):
-        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview"
+        source = Path(__file__).resolve().parents[1] / "user/android-preview"
         with tempfile.TemporaryDirectory() as tmp:
             probe = Path(tmp) / "Probe.java"
             probe.write_text(r'''package org.bndroid.preview;

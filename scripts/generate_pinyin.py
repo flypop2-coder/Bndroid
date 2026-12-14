@@ -10,7 +10,7 @@ import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
-OUTPUT = Path(__file__).resolve().parents[1] / "user/app-manager/preview/PinyinData.java"
+OUTPUT = Path(__file__).resolve().parents[1] / "user/android-preview/PinyinData.java"
 
 FIRST = """
 a啊阿 ai爱哎矮 an安按案暗 ang昂 ao奥熬傲 ba吧八把爸巴 bai白百败摆 ban办半班版板

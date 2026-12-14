@@ -1,0 +1,429 @@
+//! Immutable lifecycle transactions. The manager owns the actual stack,
+//! tokens, routing policy and any permitted extras or result substitutions.
+use super::*;
+use bndr_abi::android::installer::ENDPOINTS;
+
+const LAUNCH: &str = concat!(
+    "(Landroid/os/IBinder;Landroid/content/Intent;ILandroid/content/pm/ActivityInfo;",
+    "Landroid/content/res/Configuration;Landroid/content/res/Configuration;ILjava/lang/String;",
+    "Lcom/android/internal/app/IVoiceInteractor;ILandroid/os/Bundle;Landroid/os/PersistableBundle;",
+    "Ljava/util/List;Ljava/util/List;Landroid/app/ActivityOptions$SceneTransitionInfo;ZLandroid/app/ProfilerInfo;",
+    "Landroid/os/IBinder;Landroid/app/IActivityClientController;Landroid/os/IBinder;ZLandroid/os/IBinder;",
+    "Landroid/os/IBinder;Landroid/window/ActivityWindowInfo;I)V"
+);
+
+pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
+    let mut out = Vec::new();
+    let root = &pkg.launcher;
+    let name = vm.label(root, "packageName")?;
+    let process = vm.label(root, "processName")?;
+    let uid = vm.num(&pkg.app, "uid")?;
+    for info in &pkg.activities {
+        if !vm.flag(info, "enabled")?
+            || vm.maybe(info, "targetActivity")?.is_some()
+            || vm.maybe(info, "permission")?.is_some()
+            || !matches!(vm.num(info, "launchMode")?, 0 | 1)
+            || name != vm.label(info, "packageName")?
+            || process != vm.label(info, "processName")?
+            || vm.num(
+                &vm.field(
+                    info,
+                    "applicationInfo",
+                    "Landroid/content/pm/ApplicationInfo;",
+                )?,
+                "uid",
+            )? != uid
+            || vm.label(info, "name")?.encode_utf16().count() > 255
+        {
+            continue;
+        }
+        out.push(info.clone());
+        if out.len() == 24 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+fn software(vm: &Vm, info: &Obj) -> Result<Obj> {
+    let class = "android/content/pm/ActivityInfo";
+    let copy = vm.construct(class, "(Landroid/content/pm/ActivityInfo;)V", &[o(info)])?;
+    vm.set_num(
+        &copy,
+        "flags",
+        vm.num(info, "flags")? & !vm.constant(class, "FLAG_HARDWARE_ACCELERATED")?,
+    )?;
+    Ok(copy)
+}
+fn size(vm: &Vm, items: &[&Obj]) -> Result<i32> {
+    let data = Wire::new(vm)?;
+    for item in items {
+        data.typed(item)?
+    }
+    data.size()
+}
+fn item(vm: &Vm, kind: &str, sig: &str, args: &[Arg]) -> Result<Obj> {
+    vm.construct(
+        &format!("android/app/servertransaction/{kind}Item"),
+        sig,
+        args,
+    )
+}
+
+struct Task<'a, 'b, 'j> {
+    target: &'a Wire<'b, 'j>,
+    token: Obj,
+    client: Obj,
+    code: i32,
+    spec: &'a Spec,
+}
+impl Task<'_, '_, '_> {
+    fn launch(&self, info: &Obj, intent: &Obj, ident: i32) -> Result<Obj> {
+        let vm = self.target.vm;
+        let info = software(vm, info)?;
+        let config = display::configuration(vm, self.spec)?;
+        let bounds = display::bounds(vm)?;
+        let window = vm.field(
+            &config,
+            "windowConfiguration",
+            "Landroid/app/WindowConfiguration;",
+        )?;
+        for method in ["setBounds", "setAppBounds", "setMaxBounds"] {
+            vm.void(&window, method, "(Landroid/graphics/Rect;)V", &[o(&bounds)])?
+        }
+        vm.void(&window, "setWindowingMode", "(I)V", &[n(1)])?;
+        let details = vm.empty("android/window/ActivityWindowInfo")?;
+        vm.void(
+            &details,
+            "set",
+            "(ZLandroid/graphics/Rect;Landroid/graphics/Rect;)V",
+            &[z(false), o(&bounds), o(&bounds)],
+        )?;
+        let caller = (ident != 1)
+            .then(|| vm.field(&info, "packageName", "Ljava/lang/String;"))
+            .transpose()?;
+        item(
+            vm,
+            "LaunchActivity",
+            LAUNCH,
+            &[
+                o(&self.token),
+                o(intent),
+                n(ident),
+                o(&info),
+                o(&config),
+                o(&vm.empty(display::CONFIG)?),
+                n(0),
+                opt(caller.as_ref()),
+                nil(),
+                n(2),
+                nil(),
+                nil(),
+                nil(),
+                nil(),
+                nil(),
+                z(true),
+                nil(),
+                nil(),
+                o(&self.client),
+                nil(),
+                z(false),
+                nil(),
+                nil(),
+                o(&details),
+                n(0),
+            ],
+        )
+    }
+    fn pause(&self, finishing: bool) -> Result<Obj> {
+        item(
+            self.target.vm,
+            "PauseActivity",
+            "(Landroid/os/IBinder;ZZZZ)V",
+            &[o(&self.token), z(finishing), z(false), z(false), z(false)],
+        )
+    }
+    fn transaction(&self, tail: i32, items: &[&Obj]) -> Result<()> {
+        let target = self.target;
+        let vm = target.vm;
+        let layout = Wire::new(vm)?;
+        layout.int(1)?;
+        layout.count(items.len())?;
+        let mut patch = -1;
+        for (i, record) in items.iter().enumerate() {
+            layout.string(&vm.class_name(record)?)?;
+            target.int(layout.pos()?)?;
+            vm.void(
+                record,
+                "writeToParcel",
+                "(Landroid/os/Parcel;I)V",
+                &[o(&layout.obj), n(0)],
+            )?;
+            if i == 0 {
+                patch = layout.pos()? - tail
+            }
+        }
+        if tail > 0 {
+            ensure!(patch >= 0, "invalid patch offset");
+            target.int(patch)?
+        }
+        let before = target.pos()?;
+        thread::schedule(target, self.code, items)?;
+        ensure!(
+            target.pos()? - before == layout.size()? + 4,
+            "unexpected task parcel layout"
+        );
+        Ok(())
+    }
+
+    fn result(&self, resume: &Obj) -> Result<()> {
+        let vm = self.target.vm;
+        let record = vm.construct(
+            "android/app/ResultInfo",
+            "(Ljava/lang/String;IILandroid/content/Intent;)V",
+            &[nil(), n(0x12567a34), n(0x234589ab), nil()],
+        )?;
+        let delivery = item(
+            vm,
+            "ActivityResult",
+            "(Landroid/os/IBinder;Ljava/util/List;)V",
+            &[o(&self.token), o(&vm.list(std::slice::from_ref(&record))?)],
+        )?;
+        self.transaction(size(vm, &[&record])? - 8, &[&delivery, resume])?;
+        filter(self.target, &vm.empty(INTENT)?, Some(true))
+    }
+    fn new_intent(&self, caller: &str, resume: &Obj) -> Result<()> {
+        let vm = self.target.vm;
+        let plain = vm.empty(INTENT)?;
+        let record = vm.construct(
+            "com/android/internal/content/ReferrerIntent",
+            "(Landroid/content/Intent;Ljava/lang/String;)V",
+            &[o(&plain), o(&vm.string(caller)?)],
+        )?;
+        let delivery = item(
+            vm,
+            "NewIntent",
+            "(Landroid/os/IBinder;Ljava/util/List;Z)V",
+            &[
+                o(&self.token),
+                o(&vm.list(std::slice::from_ref(&record))?),
+                z(false),
+            ],
+        )?;
+        self.target.item(&plain)?;
+        self.transaction(size(vm, &[&record])?, &[&delivery, resume])
+    }
+    fn share(&self, root: &Obj, resume: &Obj, preview: &Preview) -> Result<()> {
+        let vm = self.target.vm;
+        self.target.int(preview.receive)?;
+        if preview.receive == 0 {
+            return Ok(());
+        }
+        self.new_intent(self.spec.get("peer")?, resume)?;
+        for (i, mime) in SHARE_TYPES.iter().enumerate() {
+            if preview.receive & (1 << i) == 0 {
+                continue;
+            }
+            let send = action(vm, SEND)?;
+            set_type(vm, &send, mime)?;
+            set_component(vm, &send, &component_for(vm, root)?)?;
+            add_flags(vm, &send, 0x30000000)?;
+            if i == 0 {
+                let sample = clone_intent(vm, &send)?;
+                put_text(vm, &sample, "android.intent.extra.TEXT", "text")?;
+                filters::encode(self.target, &send, &sample)?;
+            } else {
+                let path = format!(
+                    "{}00000000.{}",
+                    preview.inbox.as_ref().context("no inbox")?,
+                    EXTENSIONS[i]
+                );
+                let uri = vm.factory(
+                    "android/net/Uri",
+                    "parse",
+                    "(Ljava/lang/String;)Landroid/net/Uri;",
+                    &[o(&vm.string(&path)?)],
+                )?;
+                add_flags(vm, &send, 1)?;
+                vm.object(
+                    &send,
+                    "putExtra",
+                    "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
+                    &[o(&vm.string("android.intent.extra.STREAM")?), o(&uri)],
+                )?;
+                let entry = vm.construct(
+                    "android/content/ClipData$Item",
+                    "(Landroid/net/Uri;)V",
+                    &[o(&uri)],
+                )?;
+                let clip = vm.construct(
+                    "android/content/ClipData",
+                    "(Ljava/lang/CharSequence;[Ljava/lang/String;Landroid/content/ClipData$Item;)V",
+                    &[nil(), o(&vm.strings(&[mime])?), o(&entry)],
+                )?;
+                vm.void(
+                    &send,
+                    "setClipData",
+                    "(Landroid/content/ClipData;)V",
+                    &[o(&clip)],
+                )?;
+                self.target.item(&send)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn lifecycle(
+        &self,
+        pkg: &Installed,
+        preview: &Preview,
+        entry: &Obj,
+        start: &Obj,
+        resume: &Obj,
+        boundaries: &mut Vec<i32>,
+    ) -> Result<()> {
+        let target = self.target;
+        let vm = target.vm;
+        let pause = self.pause(true)?;
+        let stop = item(
+            vm,
+            "StopActivity",
+            "(Landroid/os/IBinder;)V",
+            &[o(&self.token)],
+        )?;
+        let destroy = item(
+            vm,
+            "DestroyActivity",
+            "(Landroid/os/IBinder;Z)V",
+            &[o(&self.token), z(true)],
+        )?;
+        for step in [&pause, &stop, &destroy] {
+            thread::schedule(target, self.code, &[step])?
+        }
+        let destinations = destinations(vm, pkg)?;
+        target.count(destinations.len())?;
+        for step in [&self.pause(false)?, &stop, resume] {
+            self.transaction(0, &[step])?
+        }
+        if destinations.is_empty() {
+            return Ok(());
+        }
+        for step in [&pause, &stop, &destroy] {
+            self.transaction(0, &[step])?
+        }
+        self.result(resume)?;
+        self.new_intent(self.spec.get("package")?, resume)?;
+        self.share(&pkg.launcher, resume, preview)?;
+        let forwarded = clone_intent(vm, entry)?;
+        vm.object(
+            &forwarded,
+            "replaceExtras",
+            "(Landroid/os/Bundle;)Landroid/content/Intent;",
+            &[nil()],
+        )?;
+        filter(target, &forwarded, Some(false))?;
+        let clear = vm.constant(INTENT, "FLAG_ACTIVITY_CLEAR_TOP")?;
+        let single = vm.constant(INTENT, "FLAG_ACTIVITY_SINGLE_TOP")?;
+        for info in destinations {
+            boundaries.push(target.pos()?);
+            let intent = vm.empty(INTENT)?;
+            set_component(vm, &intent, &component_for(vm, &info)?)?;
+            target.string(&vm.label(&info, "name")?)?;
+            target.int(vm.num(&info, "launchMode")?)?;
+            target.item(&info)?;
+            for flags in [clear | single, clear, single] {
+                let variant = clone_intent(vm, &intent)?;
+                add_flags(vm, &variant, flags)?;
+                filter(target, &variant, Some(false))?;
+            }
+            filter(target, &intent, Some(false))?;
+            let launch = self.launch(&info, &intent, 2)?;
+            self.transaction(
+                size(vm, &[&intent, &software(vm, &info)?])?,
+                &[&launch, start, resume],
+            )?;
+        }
+        Ok(())
+    }
+}
+fn initial(vm: &Vm, spec: &Spec, pkg: &Installed) -> Result<Obj> {
+    let component = component_for(vm, &pkg.launcher)?;
+    let new_task = vm.constant(INTENT, "FLAG_ACTIVITY_NEW_TASK")?;
+    let intent = if let Some(entry) = &pkg.entry {
+        let intent = clone_intent(vm, entry)?;
+        set_component(vm, &intent, &component)?;
+        add_flags(vm, &intent, new_task)?;
+        intent
+    } else {
+        let intent = if spec.is("explicit_main") {
+            let i = action(vm, MAIN)?;
+            set_component(vm, &i, &component)?;
+            i
+        } else {
+            vm.factory(
+                INTENT,
+                "makeMainActivity",
+                "(Landroid/content/ComponentName;)Landroid/content/Intent;",
+                &[o(&component)],
+            )?
+        };
+        add_flags(
+            vm,
+            &intent,
+            new_task | vm.constant(INTENT, "FLAG_ACTIVITY_RESET_TASK_IF_NEEDED")?,
+        )?;
+        intent
+    };
+    Ok(intent)
+}
+
+pub fn write(
+    target: &Wire,
+    manager: &Obj,
+    spec: &Spec,
+    pkg: &Installed,
+    preview: &Preview,
+    boundaries: &mut Vec<i32>,
+) -> Result<()> {
+    let vm = target.vm;
+    // All capabilities belong to the manager, which outlives this process.
+    let reply = Wire::request(vm, manager)?.transact(manager, ENDPOINTS)?;
+    let token = reply.binder()?;
+    let controller = reply.binder()?;
+    let provider = reply.binder()?;
+    reply.end()?;
+    let client = vm.factory(
+        "android/app/IActivityClientController$Stub",
+        "asInterface",
+        "(Landroid/os/IBinder;)Landroid/app/IActivityClientController;",
+        &[o(&controller)],
+    )?;
+    let task = Task {
+        target,
+        token,
+        client,
+        code: spec.num("transaction")?,
+        spec,
+    };
+    let intent = initial(vm, spec, pkg)?;
+    let launch = task.launch(&pkg.launcher, &intent, 1)?;
+    let start = item(
+        vm,
+        "StartActivity",
+        "(Landroid/os/IBinder;Landroid/app/ActivityOptions$SceneTransitionInfo;)V",
+        &[o(&task.token), nil()],
+    )?;
+    display::write(target, spec, &pkg.app, &provider)?;
+    if preview.bundle.is_some() {
+        let resume = item(
+            vm,
+            "ResumeActivity",
+            "(Landroid/os/IBinder;ZZ)V",
+            &[o(&task.token), z(true), z(false)],
+        )?;
+        thread::schedule(target, task.code, &[&launch, &start, &resume])?;
+        task.lifecycle(pkg, preview, &intent, &start, &resume, boundaries)
+    } else {
+        thread::schedule(target, task.code, &[&launch, &start])
+    }
+}

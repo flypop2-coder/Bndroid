@@ -1,0 +1,9 @@
+<resources>
+    <item type="id" name="status"/>
+    <item type="id" name="open_album"/>
+    <item type="id" name="open_photo"/>
+    <item type="id" name="restore_library"/>
+    <item type="id" name="refresh_album"/>
+    <item type="id" name="refresh_library"/>
+    <item type="id" name="close_album"/>
+</resources>

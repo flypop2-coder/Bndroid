@@ -1,7 +1,9 @@
 """Verify Android window bounds and keyboard focus from guest callbacks."""
 import re
+import subprocess
 import time
 
+from android_rust import tool
 from mobile_ui_qmp import key_press
 
 METRICS = "PREVIEW_METRICS width=720 height=1600 density=320 insets=0 child="
@@ -15,40 +17,13 @@ def prefix(pid, tag):
 
 
 def window_proof(text, pid, bars=0):
-    # Every newly attached window must agree with both WindowMetrics queries.
-    # A parked parent retains its existing ViewRootImpl.
-    log = prefix(pid, "preview")
-    if type(bars) is not int or bars not in (0, 1):
+    if type(bars) is not int or bars not in (0, 1) or not str(pid).isdecimal():
         return False
-    metrics = METRICS if not bars else METRICS.replace("insets=0", "insets=56,48")
-    expected = [log + metrics + "0", log + "PREVIEW_ATTACHED display=0 focus=1"]
-    child = [log + metrics + "1", log + "PREVIEW_CHILD_ATTACHED"]
-    # A root can be retired after startActivity and before the new
-    # window attaches. Its successor uses the existing display session.
-    pending = {}
-    for seq, visit, depth in re.findall(r"^APK_TASK_REPLACE seq=(\d+) visit=(\d+) depth=([1-7])$", text, re.M):
-        if (seq, visit) in pending:
-            return False
-        pending[seq, visit] = int(depth)
-    for seq, visit in re.findall(r"^APK_TASK_OPEN seq=(\d+) visit=(\d+)$", text, re.M):
-        token = f"seq={seq} visit={visit}"
-        expected.append(f"APK_TASK_OPEN {token}")
-        depth = pending.pop((seq, visit), None)
-        if depth:
-            expected.append(f"APK_TASK_REPLACE {token} depth={depth}")
-            for event, tag in enumerate(("RETIRING_PAUSED", "RETIRING_STOPPED", "RETIRED"), 14):
-                expected += [log + "PREVIEW_" + tag, f"APK_TASK_STEP {token} step={event}"]
-            expected.append(f"APK_TASK_REPLACED seq={seq} depth={depth-1}")
-        expected += [log + metrics + "0", log + "PREVIEW_ROOT_REPLACED"] if depth == 1 else child
-    if pending:
-        return False
-    relevant = re.compile(
-        r"^APK_TASK_(?:OPEN |REPLACE|STEP .* step=1[456](?: |$))|"
-        r"^ANDROID_LOG pid=\d+ .*? tag=bndroid-preview message=PREVIEW_"
-        r"(?:METRICS|ATTACHED|CHILD_ATTACHED|ROOT_REPLACED|RETIRING|RETIRED)")
-    rows = [row for row in text.splitlines() if relevant.match(row)]
-    return (rows == expected
-            and 0 <= text.find(expected[1]) < text.find("\nAPK_FRAME seq=1 touches=0\n"))
+    # A receipt includes Android window events and authenticated manager
+    # callbacks. Use the same Rust validator for live and archived runs.
+    check = subprocess.run([tool("check-windows"), str(pid), str(bars)], input=text,
+                           text=True, stderr=subprocess.PIPE, timeout=20)
+    return check.returncode == 0
 
 
 def focus_proof(text, pid):

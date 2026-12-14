@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod android;
+
 #[cfg(all(
     feature = "linux-abi-runtime",
     any(

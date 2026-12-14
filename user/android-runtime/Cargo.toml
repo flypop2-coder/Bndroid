@@ -1,0 +1,24 @@
+# Android ABI processes link to Bionic. Keep the bare-metal kernel graph
+# independent of std, JNI, the NDK linker and the extracted Framework codes.
+[workspace]
+members = ["binder", "controller", "service", "manager", "stage", "loader"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+bndr-abi = { path = "../../crates/bndr-abi" }
+bndr-sm = { path = "../../crates/bndr-sm" }
+bndr-binder = { path = "binder" }
+libc = "0.2.189"
+jni = "0.21.1"
+
+[profile.release]
+panic = "abort"
+strip = "debuginfo"
+opt-level = "s"
+codegen-units = 1
+lto = "thin"

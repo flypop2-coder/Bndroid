@@ -7,16 +7,10 @@ use bndr_sm::android_extras;
 use bndroid_kernel::linux_attachment::{Attachment, MASK, TEXT};
 use core::cell::UnsafeCell;
 
-pub(crate) const TRANSFER: u64 = 0x424e5348;
-const REGISTER: u64 = 0;
-const QUERY: u64 = 1;
-const SEND: u64 = 2;
-const RECEIVE: u64 = 3;
-const CANCEL: u64 = 4;
-const SEND_FILE: u64 = 5;
-const RECEIVE_FILE: u64 = 6;
-const OPEN_FILE: u64 = 7;
-const FILE_SIZE: u64 = 8;
+pub(crate) use bndr_abi::android::share::TRANSFER;
+use bndr_abi::android::share::{
+    CANCEL, FILE_SIZE, OPEN_FILE, QUERY, RECEIVE, RECEIVE_FILE, REGISTER, SEND, SEND_FILE,
+};
 
 struct Handoff {
     accepts: [u64; 2],

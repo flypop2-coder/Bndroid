@@ -28,14 +28,13 @@ fn action_words(name: &[u8]) -> bool {
 
 // One length byte per action, zero marks the end. Store the full name
 // so that similar actions and hash collisions cannot alias a subscription.
-#[repr(C)]
+#[derive(Clone)]
 pub struct Actions {
     bytes: [u8; CAPACITY],
 }
 
 impl Actions {
-    #[cfg(test)]
-    const fn empty() -> Self {
+    pub const fn empty() -> Self {
         Self {
             bytes: [0; CAPACITY],
         }

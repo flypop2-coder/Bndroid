@@ -1,0 +1,123 @@
+//! Enforce source ownership and allowed crate dependencies independently
+//! of the SDK. The kernel must build without JNI, Bionic or host tooling.
+#[cfg(test)]
+mod tests {
+    use anyhow::{Context, Result, ensure};
+    use std::{
+        collections::BTreeSet,
+        fs,
+        path::{Path, PathBuf},
+        process::Command,
+    };
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap()
+    }
+    fn inspect(base: &Path, path: &Path) -> Result<()> {
+        for item in fs::read_dir(path)? {
+            let item = item?;
+            let file = item.path();
+            if item.file_type()?.is_dir() {
+                if item.file_name() != "target" {
+                    inspect(base, &file)?
+                }
+                continue;
+            }
+            let extension = file
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            let relative = file.strip_prefix(base)?;
+            match extension {
+                "java" | "kt" => {
+                    let app = [
+                        "user/android-home",
+                        "user/android-preview",
+                        "user/android-transfer",
+                    ]
+                    .into_iter()
+                    .find(|app| relative.starts_with(app))
+                    .context("non-APK Java source")?;
+                    ensure!(
+                        base.join(app).join("AndroidManifest.xml").is_file(),
+                        "unpackaged Java source"
+                    );
+                }
+                "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "m" | "mm" | "swift" | "class"
+                | "dex" | "so" => anyhow::bail!(
+                    "non-Rust system source or precompiled body {}",
+                    relative.display()
+                ),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    fn system_logic_stays_in_rust() -> Result<()> {
+        let base = root();
+        for folder in ["kernel", "crates", "user", "tools"] {
+            inspect(&base, &base.join(folder))?
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_dependencies_point_in_one_direction() -> Result<()> {
+        let work = root().join("user/android-runtime");
+        let output = Command::new(env!("CARGO"))
+            .current_dir(&work)
+            .args([
+                "metadata",
+                "--offline",
+                "--locked",
+                "--no-deps",
+                "--format-version",
+                "1",
+            ])
+            .output()?;
+        ensure!(output.status.success(), "cargo metadata failed");
+        let manifest: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        let packages = manifest["packages"]
+            .as_array()
+            .context("workspace packages")?;
+        let layers: [(&str, &[&str]); 6] = [
+            ("bndr-binder", &["bndr-abi"]),
+            ("bndroid-runtime-service", &["bndr-binder"]),
+            ("activitythread-client", &["bndr-abi", "bndr-binder"]),
+            (
+                "bndroid-app-manager",
+                &["bndr-abi", "bndr-binder", "bndr-sm"],
+            ),
+            ("bndroid-stage", &["bndr-abi", "bndr-sm"]),
+            ("bndroid-stage-loader", &[]),
+        ];
+        assert_eq!(packages.len(), layers.len());
+        for (name, allowed) in layers {
+            let package = packages
+                .iter()
+                .find(|p| p["name"] == name)
+                .context("missing component")?;
+            let deps = package["dependencies"]
+                .as_array()
+                .context("missing dependencies")?;
+            let local = deps
+                .iter()
+                .filter(|d| d.get("path").is_some())
+                .map(|d| d["name"].as_str().unwrap())
+                .collect::<BTreeSet<_>>();
+            assert_eq!(
+                local,
+                allowed.iter().copied().collect::<BTreeSet<_>>(),
+                "{name}"
+            );
+            assert_eq!(
+                deps.iter().any(|d| d["name"] == "jni"),
+                name == "bndroid-stage"
+            );
+        }
+        Ok(())
+    }
+}

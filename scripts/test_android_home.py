@@ -52,7 +52,7 @@ class Home(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "No host JDK")
     def test_calculator_decimal_and_error_handling(self):
-        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview/PocketMath.java"
+        source = Path(__file__).resolve().parents[1] / "user/android-preview/PocketMath.java"
         with tempfile.TemporaryDirectory() as d:
             probe = Path(d) / "Probe.java"
             probe.write_text("""package org.bndroid.preview;

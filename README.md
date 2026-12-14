@@ -48,6 +48,16 @@ also work with split packages.
   <img width="23%" src="docs/assets/bndroid-sdk-clear.png" alt="Translucent app icons and widgets">
 </p>
 
+## Rust system components
+
+The [Android userspace guide](user/android-runtime/README.md) maps each
+process to its owners and reproducible checks. The kernel, Init, package
+preparer, application manager, display broker and runtime service are Rust.
+Android applications and instrumentation run on the installed Android
+Framework. The host still uses the local SDK, Python and shell tooling.
+For the custom kernel, the pinned toolchain includes both
+`aarch64-unknown-none` and `aarch64-linux-android`.
+
 ## Choose a runtime
 
 | Launch | Runtime | Best for |

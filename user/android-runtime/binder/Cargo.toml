@@ -1,0 +1,13 @@
+[package]
+name = "bndr-binder"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bndr-abi.workspace = true
+libc.workspace = true
+
+
+[features]
+framework = []

@@ -12,7 +12,7 @@ from android_touch_keys import LANGUAGE_MATCH, LANGUAGE_STEPS, MATCH, TOUCH_STEP
 class TouchKeyboardTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires Java")
     def test_gesture_capture_and_fixed_tablet_positions(self):
-        source = Path(__file__).resolve().parents[1] / "user/app-manager/preview/TouchKeys.java"
+        source = Path(__file__).resolve().parents[1] / "user/android-preview/TouchKeys.java"
         with tempfile.TemporaryDirectory() as tmp:
             test = Path(tmp) / "TouchChecks.java"
             test.write_text("""package org.bndroid.preview;

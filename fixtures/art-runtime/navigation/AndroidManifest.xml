@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.bndroid.navigation" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:hardwareAccelerated="false" android:allowBackup="false" android:label="Library">
+        <activity android:name=".Library$Album" android:exported="false"/>
+        <activity android:name=".Library$Photo" android:exported="false"/>
+        <activity android:name=".Library" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -2,6 +2,7 @@
 //! broker. Device authority belongs to a native launch grant, never the
 //! application that happens to hold a copy of the shared frame descriptor.
 use crate::{display, input, linux_runtime, process, userboot};
+use bndr_abi::android::display as wire;
 use bndroid_kernel::{
     framebuffer::BYTE_COUNT,
     linux_fd::{FileRef, Target},
@@ -67,11 +68,15 @@ fn pair(
     let mut state = STATE.load(Ordering::Relaxed);
     let active = state & 1 == lane;
     let enabled = (state & (4 << other)) != 0;
-    if code != 0xb743 {
+    if code != wire::TASK {
         if !active {
-            return if code == 0xb740 { Ok(Some(0)) } else { Err(11) };
+            return if code == wire::PRESENT {
+                Ok(Some(0))
+            } else {
+                Err(11)
+            };
         }
-        if code == 0xb740 && arg != 0 {
+        if code == wire::PRESENT && arg != 0 {
             let place = Placement::decode(arg)?;
             // A task might have closed between an input poll and the next
             // present. Fall back to the redacted card in the base surface.
@@ -173,11 +178,11 @@ pub fn ioctl(file: &FileRef, code: u64, arg: u64) -> Result<u64, i64> {
         .ok_or(13)?
         .device_grants;
     let needed = match code {
-        0xb740 => SCANOUT,
+        wire::PRESENT => SCANOUT,
         #[cfg(feature = "apk-pair")]
-        0xb743 => SCANOUT,
-        0xb741 => POINTER,
-        0xb742 => KEYBOARD,
+        wire::TASK => SCANOUT,
+        wire::TOUCH => POINTER,
+        wire::KEY => KEYBOARD,
         _ => return Err(25),
     };
     if grants & needed == 0 {

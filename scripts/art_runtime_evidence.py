@@ -336,7 +336,9 @@ def apk_status(text, package, attached, client, exits):
         if (any(complete_lines(text, line) != 1 for line in lifecycle) or "APK_FINISH_DENIED" in text
                 or not text.index(disconnected) < text.index("APK_SCREEN_CLOSED ") < text.index(lifecycle[-2])):
             return "missing-activity-finish"
-        ordered.extend(lifecycle)
+        # These records were checked as complete lines. Keep the same
+        # boundary for ordering, e.g. STOPPED_REMOVED is a different event.
+        ordered.extend("\n" + line + "\n" for line in lifecycle)
     positions = [text.index(marker) for marker in ordered]
     if positions != sorted(positions):
         return "invalid-apk-order"

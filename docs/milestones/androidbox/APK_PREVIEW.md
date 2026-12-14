@@ -804,7 +804,7 @@ with data and returning a URI in an Activity result are still unsupported.
 
 ## Application panels
 
-The [panel host](../../../user/app-manager/preview/PanelHost.java) presents
+The [panel host](../../../user/android-preview/PanelHost.java) presents
 up to eight additional application decor trees on display 0. The adapter
 installs a process-local WindowManager facade for Activity and application
 contexts. It delegates ordinary queries, checks the owning Activity token
@@ -860,7 +860,7 @@ content for this APK and display size. With an explicit `--vcard`,
 capture runs only the two tab checks and skips sample interactions.
 
 The app queries role membership and the default SMS package. Both
-[queries](../../../user/app-manager/README.md#roles-and-spelling) use
+[queries](../../../user/android-runtime/manager/README.md#roles-and-spelling) use
 the offline user. The app still logs a missing Play Store. The Google editor,
 settings, in-app file picker, ringtones, login and sync have no passing workflow.
 Use option 12 to create, edit, find and delete a contact in the separate
@@ -883,7 +883,7 @@ photos and notes. It does not fetch URLs. Binary, quoted-printable,
 non-UTF-8 and malformed selected fields fail the import. The normalized
 payload must fit 96 KiB, 256 cards and 2,048 data rows.
 
-The guest rechecks the payload digest and [imports all rows](../../../user/app-manager/preview/ContactImport.java)
+The guest rechecks the payload digest and [imports all rows](../../../user/android-preview/ContactImport.java)
 in a SQLite transaction before the provider becomes available to the
 app. The launcher records counts and a SHA-256 digest. Temporary images
 are removed on exit. Screenshots and application logs can retain visible
@@ -952,7 +952,7 @@ the editor. Unsaved changes remain in the editor. 删除 asks for
 confirmation. 取消删除 preserves the entry. The UI edits one card
 and the provider can hold more.
 
-Version 3 also checks [roles and spelling](../../../user/app-manager/README.md#roles-and-spelling)
+Version 3 also checks [roles and spelling](../../../user/android-runtime/manager/README.md#roles-and-spelling)
 through Android's public services before showing the first frame. This
 profile has no default dialer and no spelling provider. Name and email
 fields can query the active spelling subtype as the editor gains focus.
@@ -972,7 +972,7 @@ entries or internet connections. The guest discards all contacts when
 the process exits. Logs and screenshots remain on the host. Use fictional
 values for demonstrations.
 
-The [provider](../../../user/app-manager/preview/LocalContacts.java)
+The [provider](../../../user/android-preview/LocalContacts.java)
 uses Android ContentResolver, ContactsContract, SQLite and registered
 content observers. A RawContact maps to one aggregate. Local data rows
 can hold names, phone numbers and email addresses. Up to 256 contacts
@@ -1059,7 +1059,7 @@ from the current SQLite history and asks for one hit per page. Selecting
 a hit fetches its document by ID, checks its contents and returns just the
 revision ID to the editor. The editor reopens SQLite to read the text.
 A search error leaves the stored revisions intact. The
-[temporary service](../../../user/app-manager/README.md#temporary-appsearch)
+[temporary service](../../../user/android-runtime/manager/README.md#temporary-appsearch)
 is limited to this app and process. Its simple word splitting does not
 provide language-specific segmentation.
 
@@ -1092,7 +1092,7 @@ and then resumes normal Back behavior.
 | Backspace | Erase spelling, selected text or one preceding Unicode code point |
 | Enter | Accept the current Japanese choice, commit Pinyin spelling, add a line or request the editor's action |
 
-The [keyboard](../../../user/app-manager/preview/TouchKeyboard.java)
+The [keyboard](../../../user/android-preview/TouchKeyboard.java)
 occupies the edge opposite the insertion point on the 720 × 1600
 display. An open keyboard can cover app controls. Close it to reach
 them. Password fields are excluded. Numeric and phone fields start on
@@ -1164,7 +1164,7 @@ InputConnection only on selection. Pending spelling stays in the preview
 and is visible in screenshots. The preview logs mode changes and selection
 events without the text.
 
-The [dictionary](../../../user/app-manager/preview/PinyinData.java) includes
+The [dictionary](../../../user/android-preview/PinyinData.java) includes
 6,763 GB2312 characters and a short phrase list. It accepts up to 24
 letters and separators, without tones, adaptive ranking or network lookup.
 For uncommon words, select one syllable at a time. Normal builds consume
@@ -1198,7 +1198,7 @@ including its TextUtils fields. The overlay shows up to two lines without
 changing focus. Custom toast windows are unavailable. This default
 notebook session has no notification grant.
 
-Apps can create, query and delete [session notification channels](../../../user/app-manager/README.md#session-notification-channels).
+Apps can create, query and delete [session notification channels](../../../user/android-runtime/manager/README.md#session-notification-channels).
 These metadata records are limited to 16 ungrouped channels and 48 KiB
 per app. They cannot bypass Do Not Disturb or enable notification posting.
 To try an immutable broadcast action, use the [notification demo](#notifications).
@@ -1276,7 +1276,7 @@ widgets are unsupported.
 PackageManager can change a declared component's enabled setting for this
 session. Counter checks that disabling a secondary Activity excludes it from
 regular resolution, MATCH_DISABLED_COMPONENTS finds it, and clearing the
-override restores normal navigation. See the [manager limits](../../../user/app-manager/README.md#empty-user-profile-and-component-overrides)
+override restores normal navigation. See the [manager limits](../../../user/android-runtime/manager/README.md#empty-user-profile-and-component-overrides)
 for installation and process restrictions.
 
 ## Local Android services
@@ -1529,9 +1529,9 @@ and builds, so review it before sharing.
   default scale values. The launcher uses a copy of ActivityInfo with
   GPU acceleration disabled. Installed metadata retains the manifest flags.
 * Only the two display modes load the separate, locally signed
-  [Instrumentation APK](../../../user/app-manager/preview). Its target comes
+  [Instrumentation APK](../../../user/android-preview). Its target comes
   from the verified package snapshot. The app's ActivityThread runs the
-  Activity on its main Looper. The [software window](../../../user/app-manager/preview/SoftwareWindow.java)
+  Activity on its main Looper. The [software window](../../../user/android-preview/SoftwareWindow.java)
   constructs an Android 16 ViewRootImpl and dispatches decor attachment,
   focus, window insets, global layout, pre-draw and detachment. Current
   and maximum WindowMetrics use the full portrait display. At startup,
@@ -1581,7 +1581,7 @@ and builds, so review it before sharing.
   and finish before it has a window. This one-time handoff allows a copy
   of the original MAIN Intent with scalar extras. The manager confirms
   the original Activity's destruction before starting the new root.
-  The [task policy](../../../user/app-manager/README.md#same-package-navigation)
+  The [task policy](../../../user/android-runtime/manager/README.md#same-package-navigation)
   keeps subsequent starts and result recipients tied to live tokens.
 * System WindowManager registration, SurfaceFlinger, GPU surfaces, native
   input channels, multitouch, system IME, multiple tasks,
@@ -1838,7 +1838,7 @@ Linux calls, zero unknown calls, zero bad addresses and 36 reaped
 threads. Eight screenshots and the final lifecycle callbacks were recorded.
 This run did not set a timer or an alarm. Clock reported missing Play Store,
 AppSearch and battery statistics services. A later run with
-[temporary AppSearch](../../../user/app-manager/README.md#temporary-appsearch)
+[temporary AppSearch](../../../user/android-runtime/manager/README.md#temporary-appsearch)
 repeated these actions in `check.n45OBi`. Clock opened three sessions
 and submitted document batches without its earlier connection errors.
 

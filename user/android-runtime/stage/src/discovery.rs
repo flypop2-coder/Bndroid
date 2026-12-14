@@ -1,0 +1,317 @@
+//! Package visibility is intentionally separate from service and broadcast
+//! execution rights. Optional query records share a bounded byte budget.
+use super::*;
+
+#[derive(Clone, Copy, PartialEq)]
+#[repr(i32)]
+enum Kind {
+    Activity,
+    Service,
+    Receiver,
+    Provider,
+    Action,
+}
+use Kind::*;
+
+pub fn list(target: &Wire, items: &[Obj]) -> Result<()> {
+    let vm = target.vm;
+    let slice = vm.construct(
+        "android/content/pm/ParceledListSlice",
+        "(Ljava/util/List;)V",
+        &[o(&vm.list(items)?)],
+    )?;
+    // An almost-full outer Parcel could otherwise force a continuation
+    // Binder owned by the soon-to-exit preparer.
+    let body = Wire::new(vm)?;
+    body.typed(&slice)?;
+    let len = body.size()?;
+    target.int(len)?;
+    target.append(&body, 0, len)
+}
+fn resolution(
+    data: &Wire,
+    query: &Obj,
+    kind: Kind,
+    component: &Obj,
+    matching: Option<&Obj>,
+) -> Result<()> {
+    let vm = data.vm;
+    let info = vm.empty("android/content/pm/ResolveInfo")?;
+    let (key, ty) = match kind {
+        Provider => ("providerInfo", "Landroid/content/pm/ProviderInfo;"),
+        Service => ("serviceInfo", "Landroid/content/pm/ServiceInfo;"),
+        _ => ("activityInfo", "Landroid/content/pm/ActivityInfo;"),
+    };
+    vm.set(&info, key, ty, o(component))?;
+    let class = "android/content/IntentFilter";
+    vm.set_num(
+        &info,
+        "match",
+        vm.constant(class, "MATCH_CATEGORY_EMPTY")?
+            + vm.constant(class, "MATCH_ADJUSTMENT_NORMAL")?,
+    )?;
+    let mut default = true;
+    if let Some(f) = matching {
+        default = category(vm, f, DEFAULT)?;
+        vm.set_num(&info, "priority", vm.int(f, "getPriority", "()I", &[])?)?;
+        vm.set_flag(&info, "isDefault", default)?;
+        vm.set(&info, "filter", "Landroid/content/IntentFilter;", o(f))?;
+    }
+    data.int(kind as i32)?;
+    data.string(&vm.label(component, "name")?)?;
+    data.int(i32::from(default))?;
+    if kind == Action {
+        filter(data, query, None)?
+    } else {
+        data.item(query)?
+    }
+    if matches!(kind, Activity | Service | Action) {
+        data.item(&info)?
+    }
+    list(data, &[info])
+}
+fn explicit(vm: &Vm, info: &Obj) -> Result<Obj> {
+    let query = vm.empty(INTENT)?;
+    set_component(vm, &query, &component_for(vm, info)?)?;
+    Ok(query)
+}
+fn directed(data: &Wire, pkg: &Installed, visible: &[Obj]) -> Result<i32> {
+    let vm = data.vm;
+    let start = data.pos()?;
+    let mut count = 0;
+    for (key, route) in &pkg.routes.matches {
+        let Some(route) = route else { continue };
+        for info in visible {
+            if vm.label(info, "name")? != route.name {
+                continue;
+            }
+            let query = action(vm, key)?;
+            intent_text(vm, &query, "setPackage", &vm.label(info, "packageName")?)?;
+            let row = Wire::new(vm)?;
+            resolution(
+                &row,
+                &query,
+                Action,
+                info,
+                Some(&copy_filter(vm, &route.filter)?),
+            )?;
+            filter(&row, &clone_intent(vm, &query)?, Some(false))?;
+            let delivered = clone_intent(vm, &query)?;
+            set_component(vm, &delivered, &component_for(vm, info)?)?;
+            filter(&row, &delivered, Some(false))?;
+            let size = row.size()?;
+            if size + data.pos()? - start > 65536 {
+                continue;
+            }
+            data.append(&row, 0, size)?;
+            count += 1;
+            if count == 16 {
+                return Ok(count);
+            }
+        }
+    }
+    Ok(count)
+}
+fn local(vm: &Vm, pkg: &Installed, info: &Obj) -> Result<bool> {
+    Ok(vm.flag(info, "enabled")?
+        && vm.label(&pkg.pkg, "packageName")? == vm.label(info, "packageName")?
+        && vm.label(&pkg.app, "processName")? == vm.label(info, "processName")?
+        && vm.num(
+            &vm.field(
+                info,
+                "applicationInfo",
+                "Landroid/content/pm/ApplicationInfo;",
+            )?,
+            "uid",
+        )? == vm.num(&pkg.app, "uid")?)
+}
+pub fn write(data: &Wire, pkg: &Installed) -> Result<()> {
+    let vm = data.vm;
+    let at = data.pos()?;
+    data.int(0)?;
+    let mut visible = tasks::destinations(vm, pkg)?;
+    let mut count = directed(data, pkg, &visible)?;
+    let launcher = vm.label(&pkg.launcher, "name")?;
+    let mut found = false;
+    for item in &visible {
+        found |= vm.label(item, "name")? == launcher
+    }
+    if !found {
+        visible.push(pkg.launcher.clone())
+    }
+    for info in visible {
+        resolution(data, &explicit(vm, &info)?, Activity, &info, None)?;
+        count += 1;
+    }
+    for name in ["android.intent.category.INFO", LAUNCHER] {
+        let query = action(vm, MAIN)?;
+        intent_text(vm, &query, "addCategory", name)?;
+        for f in &pkg.routes.main {
+            if !accepts(vm, f, &query)? {
+                continue;
+            }
+            resolution(data, &query, Activity, &pkg.launcher, Some(f))?;
+            let directed = clone_intent(vm, &query)?;
+            intent_text(
+                vm,
+                &directed,
+                "setPackage",
+                &vm.label(&pkg.pkg, "packageName")?,
+            )?;
+            resolution(data, &directed, Activity, &pkg.launcher, Some(f))?;
+            count += 2;
+            break;
+        }
+    }
+    let start = data.pos()?;
+    for (kind, items) in [
+        (Provider, &pkg.providers),
+        (Service, &pkg.services),
+        (Receiver, &pkg.receivers),
+    ] {
+        let mut accepted = 0;
+        for info in items {
+            if accepted == 16 || data.pos()? - start >= 98304 {
+                break;
+            }
+            if !local(vm, pkg, info)? {
+                continue;
+            }
+            let sample = Wire::new(vm)?;
+            resolution(&sample, &explicit(vm, info)?, kind, info, None)?;
+            let len = sample.size()?;
+            if len + data.pos()? - start > 98304 {
+                continue;
+            }
+            data.append(&sample, 0, len)?;
+            accepted += 1;
+            count += 1;
+        }
+    }
+    data.patch(at, count)
+}
+pub fn callbacks(data: &Wire, spec: &Spec, pkg: &Installed) -> Result<()> {
+    let vm = data.vm;
+    for (kind, items) in [(Service, &pkg.services), (Receiver, &pkg.receivers)] {
+        let mut eligible = Vec::new();
+        if spec.has("screen") {
+            for (index, item) in items.iter().enumerate() {
+                if !local(vm, pkg, item)?
+                    || vm.maybe(item, "permission")?.is_some()
+                    || vm.label(item, "name")?.encode_utf16().count() > 255
+                {
+                    continue;
+                }
+                let flags = vm.num(item, "flags")?;
+                if kind == Service {
+                    if flags
+                        & !vm.constant("android/content/pm/ServiceInfo", "FLAG_STOP_WITH_TASK")?
+                        != 0
+                    {
+                        continue;
+                    }
+                } else if vm.maybe(item, "targetActivity")?.is_some() || flags & 0x60000000 != 0 {
+                    continue;
+                }
+                eligible.push((index, item));
+                ensure!(eligible.len() <= 64, "too many eligible callbacks");
+            }
+        }
+        data.count(eligible.len())?;
+        if eligible.is_empty() {
+            continue;
+        }
+        data.item(&display::compatibility(
+            vm,
+            &pkg.app,
+            &display::configuration(vm, spec)?,
+        )?)?;
+        for (index, item) in eligible {
+            if kind == Service {
+                data.count(index)?
+            } else {
+                data.string(&vm.label(item, "name")?)?;
+                data.item(item)?
+            }
+            filter(data, &explicit(vm, item)?, Some(false))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn widgets(data: &Wire, spec: &Spec, pkg: &Installed) -> Result<()> {
+    const BASE: &str = "android.appwidget.provider";
+    let vm = data.vm;
+    let start = data.pos()?;
+    data.int(0)?;
+    if !spec.has("screen") {
+        return Ok(());
+    }
+    let mut count = 0;
+    for info in &pkg.receivers {
+        if !vm.flag(info, "enabled")? {
+            continue;
+        }
+        let metadata = vm.field(info, "metaData", "Landroid/os/Bundle;")?;
+        if metadata.is_null() {
+            continue;
+        }
+        let id = vm.int(
+            &metadata,
+            "getInt",
+            "(Ljava/lang/String;I)I",
+            &[o(&vm.string(BASE)?), n(0)],
+        )?;
+        let name = vm.label(info, "name")?;
+        if id == 0
+            || vm.label(info, "packageName")? != spec.get("package")?
+            || !pkg.declared.contains(&name)
+            || vm.num(
+                &vm.field(
+                    info,
+                    "applicationInfo",
+                    "Landroid/content/pm/ApplicationInfo;",
+                )?,
+                "uid",
+            )? != spec.num("uid")?
+        {
+            continue;
+        }
+        count += 1;
+        ensure!(count <= 64, "too many widget providers");
+        data.string(&name)?;
+        let kind = (id as u32) >> 16;
+        let set = vm.object(&metadata, "keySet", "()Ljava/util/Set;", &[])?;
+        let mut keys = vec![vm.string(BASE)?];
+        for key in vm.objects(&vm.object(&set, "toArray", "()[Ljava/lang/Object;", &[])?)? {
+            if key.is_null() {
+                continue;
+            }
+            let label = vm.text(&key)?;
+            if label == BASE || label.is_empty() || label.encode_utf16().count() > 127 {
+                continue;
+            }
+            let item = vm.object(
+                &metadata,
+                "get",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[o(&key)],
+            )?;
+            if !item.is_null()
+                && vm.class_name(&item)? == "java.lang.Integer"
+                && kind != 0
+                && (vm.int(&item, "intValue", "()I", &[])? as u32) >> 16 == kind
+            {
+                keys.push(key)
+            }
+        }
+        ensure!(keys.len() <= 32, "too many widget metadata keys");
+        vm.void(
+            &data.obj,
+            "writeStringList",
+            "(Ljava/util/List;)V",
+            &[o(&vm.list(&keys)?)],
+        )?;
+    }
+    data.patch(start, count)
+}
