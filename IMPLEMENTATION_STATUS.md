@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## AndroidBox builds in Rust — December 15, 2026
+
+The [runtime planner](tools/bndroid/src/runtime.rs) and [app builders](tools/bndroid/src/apps)
+now produce the Android ABI services, bootstrap DEX, signed examples and
+the Counter ABI split. The system uses the original SDK tools for resource
+compilation, DEX, alignment and signatures. The [8-app run](docs/milestones/androidbox/APK_MATRIX.md)
+`suite.81f6vztn` passed with 86 screenshots. The preceding
+`suite.96vh_5um` reached the same eight outcomes before the build migration.
+
+Separate runs verified the three Counter splits (`check.nPowMN`),
+three TLS 1.3 connections to the local board (`check.6MTl5u`),
+permission behavior for targets 32 and 36 (`check.Hazlpp` and
+`check.Q4xO4G`), paired clipboard and file sharing (`check.j75OEV`),
+picker cancellation and multiple selections (`check.3jyd8O`),
+and 13 navigation steps (`check.yVTNdQ`). The host tools passed 75
+tests, the Android userspace libraries passed 14 and the scripts passed
+323 checks. Clippy passed for the host and Android targets.
+
 ## Rust SDK sessions and attachment sharing — December 15, 2026
 
 The [Android SDK coordinator](tools/bndroid/src/phone/mod.rs) now owns the

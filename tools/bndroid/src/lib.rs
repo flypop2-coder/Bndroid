@@ -9,6 +9,7 @@ pub mod contract;
 pub mod finder;
 pub mod packages;
 pub mod phone;
+pub mod runtime;
 pub mod windows;
 
 pub fn digest(bytes: &[u8]) -> String {

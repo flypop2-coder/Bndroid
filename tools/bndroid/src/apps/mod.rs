@@ -9,7 +9,14 @@ use std::{
     process::{Command, Stdio},
 };
 mod bill;
+mod counter;
+mod guest;
+mod relay;
+mod selection;
 pub use bill::bill;
+pub use guest::{application, permissions};
+pub use relay::relay_material;
+pub use selection::{Counter, Fixture, Notes};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const SHARED: &[&str] = &[
@@ -83,11 +90,16 @@ fn handset() -> Result<Vec<u8>> {
         "aarch64-linux-android/release/libbndroid_handset.so",
     ))?)
 }
+#[derive(Clone, Copy)]
+enum Library<'a> {
+    Handset(&'a [u8]),
+    Counter(&'a [u8]),
+}
 fn assemble(
     resources: &Path,
     file: &Path,
     dex: Option<&Path>,
-    library: Option<&[u8]>,
+    library: Option<Library<'_>>,
     expanded: bool,
 ) -> Result<()> {
     // Recreate both local and central headers together. Editing only the
@@ -109,8 +121,12 @@ fn assemble(
             zip.write_all(&block)?
         }
     }
-    if let Some(bytes) = library {
-        zip.start_file("lib/arm64-v8a/libbndrdesk.so", method)?;
+    if let Some(lib) = library {
+        let (path, bytes) = match lib {
+            Library::Handset(data) => ("lib/arm64-v8a/libbndrdesk.so", data),
+            Library::Counter(data) => ("lib/arm64-v8a/libcounter.so", data),
+        };
+        zip.start_file(path, method)?;
         zip.write_all(bytes)?;
     }
     zip.finish()?;
@@ -118,7 +134,12 @@ fn assemble(
 }
 
 /// Only declared Android applications can enter the SDK build pipeline.
+#[derive(Clone, Copy)]
 pub enum App<'a> {
+    GuestNotes(Notes),
+    Relay,
+    Address,
+    Navigation,
     Home(Option<&'a [String]>),
     Transfer,
     Preview(&'a str),
@@ -129,7 +150,10 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
     let (name, package, names) = match app {
         App::Home(names) => ("home", None, names),
         App::Transfer => ("transfer", None, None),
-        App::Notes => ("notes", None, None),
+        App::Notes | App::GuestNotes(_) => ("notes", None, None),
+        App::Relay => ("relay", None, None),
+        App::Address => ("address", None, None),
+        App::Navigation => ("navigation", None, None),
         App::Postcards => ("expansion", None, None),
         App::Preview(target) => {
             ensure!(crate::packages::valid_package(target), "Invalid target");
@@ -137,7 +161,7 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
         }
     };
     let repo = root();
-    let source = if matches!(name, "notes" | "expansion") {
+    let source = if !matches!(name, "home" | "transfer" | "preview") {
         repo.join("fixtures/art-runtime").join(name)
     } else {
         repo.join(format!("user/android-{name}"))
@@ -147,12 +171,8 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
     let android = sdk.join("platforms/android-36/android.jar");
     let work = tempfile::Builder::new().prefix(name).tempdir_in(out)?;
     let dir = work.path();
-    let classes = dir.join("classes");
-    let dex = dir.join("dex");
     let generated = dir.join("generated");
-    for path in [&classes, &dex, &generated] {
-        fs::create_dir(path)?
-    }
+    fs::create_dir(&generated)?;
     let unsigned = dir.join("unsigned.apk");
     let res = dir.join("res.zip");
     let mut link = Command::new(tools.join("aapt2"));
@@ -174,10 +194,14 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
             .arg(source.join("res"))
             .arg("-o")
             .arg(&res))?;
-        if matches!(name, "transfer" | "notes" | "expansion") {
+        if !matches!(name, "preview" | "home") {
             link.arg("--java").arg(&generated);
         }
         link.arg(res);
+        if name == "relay" {
+            relay_material(out)?;
+            link.arg(guest::relay_resources(&tools, out, dir)?);
+        }
     }
     run(&mut link)?;
     let mut sources = files(&source, "java")?;
@@ -209,48 +233,87 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
                 .iter()
                 .map(|name| shared.join(format!("{name}.java"))),
         )
-    } else if matches!(name, "transfer" | "notes" | "expansion") {
+    } else if !matches!(name, "preview" | "home") {
         sources.push(generated.join(format!("org/bndroid/{name}/R.java")));
         if name == "notes" {
             let config = generated.join("BuildConfig.java");
-            fs::write(
-                &config,
-                concat!(
-                    "package org.bndroid.notes; final class BuildConfig { ",
-                    "static final boolean CAPTURE = false, PERSISTENT = false, INBOX_CHECK = false, ",
-                    "PICKER = true, PICKER_CHECK = false, NOTICES = false, SDK_DEVICE = true; }\n"
-                ),
-            )?;
+            let flags = if let App::GuestNotes(flags) = app {
+                flags
+            } else {
+                Notes::SDK
+            };
+            fs::write(&config, flags.source())?;
             sources.push(config);
         }
     }
+    let api = match name {
+        "notes" => "28",
+        "expansion" | "relay" | "address" | "navigation" => "30",
+        _ => "35",
+    };
+    let code_package = if name == "home" { "preview" } else { name };
+    let dex = compile(sdk, dir, code_package, api, &sources)?;
+    let rust = matches!(name, "home" | "preview")
+        .then(handset)
+        .transpose()?;
+    let assembled = dir.join("assembled.apk");
+    assemble(
+        &unsigned,
+        &assembled,
+        Some(&dex),
+        rust.as_deref().map(Library::Handset),
+        false,
+    )?;
+    sign(&tools, dir, &out.join(format!("{name}.apk")))
+}
+fn compile(
+    sdk: &Path,
+    dir: &Path,
+    package: &str,
+    api: &str,
+    sources: &[PathBuf],
+) -> Result<PathBuf> {
+    let android = sdk.join("platforms/android-36/android.jar");
+    let classes = dir.join("classes");
+    let dex = dir.join("dex");
+    fs::create_dir(&classes)?;
+    fs::create_dir(&dex)?;
     run(Command::new("javac")
-        .args(["--release", "8", "-encoding", "UTF-8", "-classpath"])
+        .args([
+            "--release",
+            "8",
+            "-encoding",
+            "UTF-8",
+            "-Xlint:-options",
+            "-classpath",
+        ])
         .arg(&android)
         .arg("-d")
         .arg(&classes)
         .args(sources))?;
-    let bytecode = classes.join(format!(
-        "org/bndroid/{}",
-        if name == "home" { "preview" } else { name }
-    ));
-    let api = match name {
-        "notes" => "28",
-        "expansion" => "30",
-        _ => "35",
-    };
-    run(Command::new(tools.join("d8"))
+    let bytecode = classes.join("org/bndroid").join(package);
+    run(Command::new(sdk.join("build-tools/36.1.0/d8"))
         .args(["--min-api", api, "--lib"])
         .arg(android)
         .arg("--output")
         .arg(&dex)
         .args(files(&bytecode, "class")?))?;
-    let rust = matches!(name, "home" | "preview")
-        .then(handset)
-        .transpose()?;
-    let assembled = dir.join("assembled.apk");
-    assemble(&unsigned, &assembled, Some(&dex), rust.as_deref(), false)?;
-    sign(&tools, dir, &out.join(format!("{name}.apk")))
+    Ok(dex)
+}
+pub(crate) fn ndk(sdk: &Path) -> Result<PathBuf> {
+    let tag = match std::env::consts::OS {
+        "macos" => "darwin-x86_64",
+        "linux" => "linux-x86_64",
+        _ => anyhow::bail!("unsupported NDK host"),
+    };
+    let base = std::env::var_os("BNDROID_NDK_ROOT")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| sdk.join("ndk/27.1.12297006"));
+    Ok(std::path::absolute(base)?
+        .join("toolchains/llvm/prebuilt")
+        .join(tag)
+        .join("bin"))
 }
 fn sign(tools: &Path, dir: &Path, destination: &Path) -> Result<()> {
     let repo = root();

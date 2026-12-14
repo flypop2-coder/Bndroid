@@ -53,11 +53,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bndroid-stage-loader"
+version = "0.1.0"
+
+[[package]]
 name = "bndroid-tools"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "bndr-sm",
+ "bndroid-stage-loader",
  "clap",
  "crc32fast",
  "getrandom",

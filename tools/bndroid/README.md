@@ -17,7 +17,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | --- | --- | --- |
 | [launch](src/bin/launch/main.rs) | Parse the public CLI, Finder drops and four-language menu | Resolves one typed operation before a guest starts |
 | [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
-| [build-shell](src/bin/build-shell.rs) | Rebuild Home, Preview, Notes, Transfer, Split and Postcards from source | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
+| [build-shell](src/bin/build-shell.rs) | Build the AndroidBox processes, DEX entry point and Android example APKs | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
 | [check-windows](src/bin/check-windows.rs) | Validate ordering and ownership of window changes | Reads receipts from an AndroidBox run |
 | [check-navigation](src/bin/check-navigation.rs) | Exercise the actual three-activity navigation APK on the custom kernel | Checks callbacks, depths, frame content and teardown |
@@ -42,6 +42,26 @@ The descriptor closes before the adapter starts any guest process.
 This keeps the original standard input available for interactive choices
 and keeps the plan out of the adapter's argument list. Command history
 and the original command line can still contain the user's input.
+
+## AndroidBox builds
+
+The [host entry](host.sh) resolves the native Rust toolchain once.
+[build-shell](src/bin/build-shell.rs) maps the existing Android build
+arguments to typed requests. The [APK builders](src/apps) compile, align,
+sign and verify each example against the local SDK. A [small selector](src/apps/selection.rs)
+separates guest scenario flags from the SDK's Notes configuration.
+The Rust [class writer](../../user/android-runtime/loader/src/lib.rs)
+produces the declaration-only entry point directly. The SDK's D8 compiles
+those declarations into DEX. No precompiled bootstrap is stored here.
+
+The [runtime planner](src/runtime.rs) selects only the requested Android
+ABI packages, enables pairing or pointer capture only for matching roles,
+and supplies the verified Framework codes to Cargo. The Android workspace
+keeps its own cross-compilation settings. The handset library for the
+SDK-only route still uses the Rust linker and requires no NDK.
+Java and C example applications and ABI probes continue to exercise
+the underlying Android APIs and the NDK. Custom guest image setup,
+scenario drivers and host evidence checks still use Python and shell.
 
 ## Package staging
 

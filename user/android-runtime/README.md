@@ -39,7 +39,7 @@ and their transaction fields against [Android 16](../../tools/bndroid/src/contra
 The Binder build imports only validated numeric transaction IDs.
 A changed interface requires reviewing the corresponding decoder.
 
-Android's `app_process` needs a DEX entry point. The [Rust loader](loader/src/main.rs)
+Android's `app_process` needs a DEX entry point. The [Rust loader](loader/src/lib.rs)
 emits a class with a Binder constructor, two native declarations and
 a `main` that loads `libbndroid_stage.so` and calls the preparation function.
 D8 produces the small DEX. The preparer uses JNI to invoke the installed
@@ -70,8 +70,11 @@ The Rust crate owns gesture decisions, time arithmetic, motion curves,
 unit conversions and preference encoding.
 
 C and Java probes in `fixtures` exercise applications and compatibility
-interfaces. Shell and Python scripts still coordinate host setup,
-launch and evidence collection.
+interfaces. The [runtime build planner](../../tools/bndroid/src/runtime.rs)
+and [APK builders](../../tools/bndroid/src/apps) select the target
+toolchains, generate application configurations, compile the DEX entry
+point and publish the needed Android ABI artifacts. Shell and Python
+still coordinate custom image setup, launch and evidence collection.
 
 ## Run and verify
 

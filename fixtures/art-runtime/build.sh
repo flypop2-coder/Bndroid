@@ -14,19 +14,10 @@ case "$(uname -s)" in
   Linux) HOST_TAG=linux-x86_64 ;;
   *) exit 2 ;;
 esac
-if [[ "$MODE" == framework-apk ]]; then
-  bash "$ROOT/fixtures/art-runtime/build-app.sh"
-fi
-if [[ "$MODE" == framework-activitythread || "$MODE" == framework-apk ]]; then
-  host="$(rustc -vV | awk '/^host:/ {print $2}')"
-  CARGO_TARGET_DIR="$ROOT/target/bndroid-tools" cargo run --release --quiet --locked \
-    --manifest-path "$ROOT/tools/bndroid/Cargo.toml" --target "$host" --bin framework-contract -- \
-    "${BNDROID_ART_RUNTIME_DIR:-$ROOT/.bndroid/runtime-inputs/framework}" "$OUT/activitythread-contract.codes"
-  runtime=(manager controller)
-  if [[ "$MODE" == framework-apk ]]; then runtime+=(stage); fi
-  bash "$ROOT/user/android-runtime/build.sh" "${runtime[@]}"
-  printf 'ACTIVITY_THREAD_BUILD_OK path=%s\n' "$OUT/bndroid-app-manager"
-  exit 0
+if [[ "$MODE" == framework-apk || "$MODE" == framework-activitythread ]]; then
+  route=--framework
+  if [[ "$MODE" == framework-apk ]]; then route=--framework-apk; fi
+  exec bash "$ROOT/fixtures/art-runtime/build-app.sh" "$route"
 fi
 mkdir -p "$OUT/classes" "$OUT/dex"
 javac --release 8 -d "$OUT/classes" "$ROOT/fixtures/art-runtime/Main.java"

@@ -1,35 +1,44 @@
-//! Entry for existing fixture builders. The same functions are used in-process by SDK Home.
+//! Compatibility entry point for the guest build scripts. SDK Home uses
+//! the same application builders directly, without starting this tool.
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, bail};
-use bndroid_tools::apps::{self, App};
+use bndroid_tools::{
+    apps::{self, App, Counter, Fixture},
+    runtime,
+};
 use std::{env, path::PathBuf};
 
 fn main() -> Result<()> {
-    let sdk = match env::var_os("ANDROID_SDK_ROOT")
-        .or_else(|| env::var_os("ANDROID_HOME"))
-        .filter(|path| !path.is_empty())
-    {
-        Some(path) => PathBuf::from(path),
-        None => {
-            PathBuf::from(env::var_os("HOME").context("Missing HOME")?).join("Library/Android/sdk")
-        }
-    };
+    let sdk = runtime::sdk_root()?;
     let out =
         PathBuf::from(env::var_os("BNDROID_ART_PROBE_DIR").context("Missing session directory")?)
             .canonicalize()?;
     let args = env::args().skip(1).collect::<Vec<_>>();
-    let app = match args.as_slice() {
-        [kind] if kind == "--android-home" => App::Home(None),
-        [kind] if kind == "--android-transfer" => App::Transfer,
-        [kind] if kind == "--android-notes" => App::Notes,
-        [kind] if kind == "--expansion" => App::Postcards,
-        [kind, target] if kind == "--preview" => App::Preview(target),
-        [kind] if matches!(kind.as_str(), "--bill" | "--bill-expanded") => {
-            let path = apps::bill(&sdk, &out, kind == "--bill-expanded")?;
+    let words = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let app = match words.as_slice() {
+        [] => return apps::application(&sdk, &out, Fixture::selected()),
+        ["--framework"] => return runtime::framework(&sdk, &out, false),
+        ["--framework-apk"] => return runtime::framework(&sdk, &out, true),
+        ["--runtime", roles @ ..] => return runtime::build(&sdk, &out, roles),
+        ["--permissions"] => return apps::permissions(&sdk, &out),
+        ["--split-counter"] => {
+            return apps::application(&sdk, &out, Fixture::Counter(Counter::Split));
+        }
+        ["--relay-resources"] => return apps::relay_material(&out),
+        ["--android-home"] => App::Home(None),
+        ["--android-transfer"] => App::Transfer,
+        ["--android-notes"] => App::Notes,
+        ["--address"] => App::Address,
+        ["--navigation"] => App::Navigation,
+        ["--relay"] => App::Relay,
+        ["--expansion"] => App::Postcards,
+        ["--preview", target] => App::Preview(target),
+        [flag @ ("--bill" | "--bill-expanded")] => {
+            let path = apps::bill(&sdk, &out, *flag == "--bill-expanded")?;
             println!("BILL_DIR={}", path.display());
             return Ok(());
         }
-        _ => bail!("Unknown Android application build target"),
+        _ => bail!("unknown Android application build target"),
     };
     apps::build(&sdk, &out, app)
 }

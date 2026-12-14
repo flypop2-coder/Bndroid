@@ -1,0 +1,16 @@
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = Bndroid temporary demo CA
+[ca_ext]
+basicConstraints = critical,CA:true,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+[server_ext]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:board.bndroid.test,DNS:read.bndroid.test
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
