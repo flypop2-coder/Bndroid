@@ -16,13 +16,18 @@ pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
     let mut out = Vec::new();
     let root = &pkg.launcher;
     let name = vm.label(root, "packageName")?;
+    let entry = vm.label(root, "name")?;
     let process = vm.label(root, "processName")?;
     let uid = vm.num(&pkg.app, "uid")?;
     for info in &pkg.activities {
         if !vm.flag(info, "enabled")?
             || vm.maybe(info, "targetActivity")?.is_some()
             || vm.maybe(info, "permission")?.is_some()
-            || !matches!(vm.num(info, "launchMode")?, 0 | 1)
+            || bndr_sm::android_navigation::Mode::read(
+                vm.num(info, "launchMode")?,
+                entry == vm.label(info, "name")?,
+            )
+            .is_none()
             || name != vm.label(info, "packageName")?
             || process != vm.label(info, "processName")?
             || vm.num(
@@ -323,7 +328,18 @@ impl Task<'_, '_, '_> {
         )?;
         filter(target, &forwarded, Some(false))?;
         use bndr_sm::android_navigation as navigation;
+        for (field, value) in [
+            ("LAUNCH_MULTIPLE", 0),
+            ("LAUNCH_SINGLE_TOP", 1),
+            ("LAUNCH_SINGLE_TASK", 2),
+        ] {
+            ensure!(
+                vm.constant("android/content/pm/ActivityInfo", field)? == value,
+                "changed launch mode {field}"
+            );
+        }
         for (name, value) in [
+            ("FLAG_ACTIVITY_NEW_TASK", navigation::NEW_TASK),
             ("FLAG_ACTIVITY_CLEAR_TOP", navigation::CLEAR_TOP),
             ("FLAG_ACTIVITY_SINGLE_TOP", navigation::SINGLE_TOP),
             (

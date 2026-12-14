@@ -2,6 +2,27 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Reuse of an installed singleTask entry — December 15, 2026
+
+[Installer version 30](user/android-runtime/manager/README.md#same-package-navigation)
+preserves the manifest launch mode. The live root can receive explicit
+and package-directed requests. Result recipients, caller identity and
+task ownership remain checked. This does not add cross-app task starts.
+
+The same [navigation APK](fixtures/art-runtime/navigation/Library.java)
+passed these checks with independently built temporary installations.
+
+| Flow | Taps | AndroidBox | Stock SDK |
+| --- | ---: | --- | --- |
+| Replace standard targets | 13 | `check.Oe6eJ9` | `run.ZA1YPk` |
+| Reorder windows | 16 | `check.BNQo7c` | `run.n8ELQZ` |
+| Reuse singleTask root | 14 | `check.dw3n7s` | `run.vcbIxN` |
+
+The last flow checked six deliveries, including a visible root,
+one or two children, action resolution and effective flags. The
+AndroidBox verifier compared 22 app callbacks and all 24 manager
+events in order. The Rust service tests passed 142 cases.
+
 ## AndroidBox launcher search — December 15, 2026
 
 The [AndroidBox launcher](docs/milestones/androidbox/APK_PREVIEW.md#phone-gestures)

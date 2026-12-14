@@ -245,6 +245,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Keep a bounded stack of stopped Activities, deliver results to the immediate caller and restore keyboard focus, selection and state on return.
 - [x] Pass a [local content address](docs/milestones/androidbox/APK_PREVIEW.md#local-content-addresses) with scalar extras to an explicit child Activity. Read the saved record, copy fields inside the session and restore the parent.
 - [x] Resolve a [package-directed Activity action](docs/milestones/androidbox/APK_PREVIEW.md#package-directed-activities) from verified default filters, preserve scalar extras and caller identity and reject ambiguous destinations.
+- [x] Reuse a live [singleTask root](docs/milestones/androidbox/APK_PREVIEW.md#returning-to-the-task-root) on explicit or package-directed requests. Compare the delivered flags and UI against the Android SDK.
 - [x] Deliver a [new Intent to the foreground Activity](docs/milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity) through singleTop or an explicit flag. Preserve the same task token, window and original result recipient.
 - [x] Retire the caller of a pending same-task Activity launch and promote its successor after ordered lifecycle callbacks.
 - [x] Open and browse a read-only [temporary album](docs/milestones/androidbox/APK_PREVIEW.md#temporary-photo-album) through MediaStore and file paths in Fossify Gallery.

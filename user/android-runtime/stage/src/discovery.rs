@@ -98,6 +98,11 @@ fn directed(data: &Wire, pkg: &Installed, visible: &[Obj]) -> Result<i32> {
             filter(&row, &clone_intent(vm, &query)?, Some(false))?;
             let delivered = clone_intent(vm, &query)?;
             set_component(vm, &delivered, &component_for(vm, info)?)?;
+            // The caller must match the unmodified, package-scoped Intent.
+            // Only the Framework copy delivered to the existing root changes.
+            if vm.num(info, "launchMode")? == 2 {
+                add_flags(vm, &delivered, bndr_sm::android_navigation::NEW_TASK)?;
+            }
             filter(&row, &delivered, Some(false))?;
             let size = row.size()?;
             if size + data.pos()? - start > 65536 {

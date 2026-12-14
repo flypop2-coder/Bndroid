@@ -140,7 +140,7 @@ pub enum App<'a> {
     GuestNotes(Notes),
     Relay,
     Address,
-    Navigation,
+    Navigation { single_task: bool },
     Home(Option<&'a [String]>),
     Transfer,
     Preview(&'a str),
@@ -154,7 +154,7 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
         App::Notes | App::GuestNotes(_) => ("notes", None, None),
         App::Relay => ("relay", None, None),
         App::Address => ("address", None, None),
-        App::Navigation => ("navigation", None, None),
+        App::Navigation { .. } => ("navigation", None, None),
         App::Postcards => ("expansion", None, None),
         App::Preview(target) => {
             ensure!(crate::packages::valid_package(target), "Invalid target");
@@ -176,11 +176,31 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
     fs::create_dir(&generated)?;
     let unsigned = dir.join("unsigned.apk");
     let res = dir.join("res.zip");
+    let original = source.join("AndroidManifest.xml");
+    let manifest = if matches!(app, App::Navigation { single_task: true }) {
+        let xml = fs::read_to_string(&original)?;
+        let anchor = r#"android:name=".Library""#;
+        ensure!(
+            xml.matches(anchor).count() == 1,
+            "Ambiguous navigation entry"
+        );
+        let path = dir.join("AndroidManifest.xml");
+        fs::write(
+            &path,
+            xml.replace(
+                anchor,
+                &format!(r#"{anchor} android:launchMode="singleTask""#),
+            ),
+        )?;
+        path
+    } else {
+        original
+    };
     let mut link = Command::new(tools.join("aapt2"));
     link.args(["link", "-o"])
         .arg(&unsigned)
         .arg("--manifest")
-        .arg(source.join("AndroidManifest.xml"))
+        .arg(manifest)
         .arg("-I")
         .arg(&android);
     if matches!(name, "home" | "preview") {

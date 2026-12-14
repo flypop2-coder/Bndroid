@@ -15,6 +15,7 @@ public class Library extends Activity {
     public static final class Album extends Library {}
     public static final class Photo extends Library {}
 
+    private static final String RETURN = "org.bndroid.navigation.RETURN";
     private static int libraries, albums, photos;
     private int number;
     private LinearLayout column;
@@ -36,8 +37,12 @@ public class Library extends Activity {
         background.setCornerRadius(58);
         button.setBackground(background);
         button.setOnClickListener(v -> {
-            if (target == null) finish();
-            else startActivity(new Intent(this, target).addFlags(flags).putExtra("page", id == R.id.repeat_album ? "West" : "North"));
+            if (target == null) { finish(); return; }
+            boolean directed = id == R.id.action_library;
+            Intent intent = directed ? new Intent(RETURN).setPackage(getPackageName()) : new Intent(this, target);
+            String page = id == R.id.repeat_album ? "West" : directed ? "East" :
+                    id == R.id.open_library ? "South" : id == R.id.task_library ? "Home" : "North";
+            startActivity(intent.addFlags(flags).putExtra("page",page));
         });
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, 110);
         size.topMargin = 24;
@@ -78,6 +83,12 @@ public class Library extends Activity {
             action(R.id.close_library, "Close library", null, 0);
         }
         action(R.id.refresh_library, "Refresh library", Library.class, clear);
+        action(R.id.open_library, "Open library", Library.class, 0);
+        if (this instanceof Photo) {
+            action(R.id.task_library, "Find existing library", Library.class, Intent.FLAG_ACTIVITY_NEW_TASK);
+        } else {
+            action(R.id.action_library, "Library by action", Library.class, 0);
+        }
         setContentView(column);
         Log.i("bndroid-navigation", "CREATE " + title());
     }
@@ -85,7 +96,15 @@ public class Library extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        String text = title() + " / " + intent.getStringExtra("page");
+        String page = intent.getStringExtra("page");
+        String text = title() + " / " + page;
+        // Check what reached the Activity. The SDK reference and the
+        // guest must agree about the effective flags and resolved action.
+        if ("Home".equals(page) || "South".equals(page) || "East".equals(page)) {
+            if (!Library.class.getName().equals(intent.getComponent().getClassName())
+                    || "East".equals(page) != RETURN.equals(intent.getAction())) text += " wrong destination";
+            text += (intent.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0 ? " task" : " local";
+        }
         status.setText(text);
         Log.i("bndroid-navigation", "REUSE " + text);
     }

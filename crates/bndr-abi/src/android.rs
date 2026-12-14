@@ -71,7 +71,7 @@ pub mod display {
 pub mod installer {
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
-    pub const VERSION: i32 = 29;
+    pub const VERSION: i32 = 30;
     pub const PART: i32 = 512 * 1024;
     pub const STATUS: u32 = 1;
     pub const PUBLISH: u32 = 2;

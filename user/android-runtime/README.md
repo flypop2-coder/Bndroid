@@ -107,6 +107,8 @@ cargo test --locked --manifest-path tools/bndroid/Cargo.toml --target "$host"
 cargo test --locked --manifest-path user/android-runtime/Cargo.toml --target "$host" -p bndroid-stage -p bndr-binder
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --reorder
+cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --single-task --sdk
+cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --single-task
 ~~~
 
 The [navigation APK](../../fixtures/art-runtime/navigation/Library.java)
@@ -120,6 +122,13 @@ reuse a visible Activity, and give clear-top precedence. Append `-- --sdk`
 to the first command or `--sdk` after `--reorder` to check the same
 rendered text values on the stock SDK device. Only the custom kernel
 check reads the manager and lifecycle logs.
+
+The `--single-task` variant changes the launcher declaration in a
+temporary manifest. It reuses the original library from an album, a
+photo and the library itself. Fourteen taps check explicit calls,
+package actions, effective flags, page values and the root left after
+Back. The custom-kernel run also checks every pause, stop, destruction
+and resume in the six deliveries.
 
 The original application suite and its inputs are
 listed in the [compatibility matrix](../../docs/milestones/androidbox/APK_MATRIX.md).

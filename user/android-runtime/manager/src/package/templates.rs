@@ -1,6 +1,7 @@
 //! A Framework transaction is an immutable template. Replace only the
 //! measured slots and retain the exact Binder object table for every copy.
 use super::*;
+use bndr_sm::android_navigation::Mode;
 
 pub struct Filter {
     pub plain: Frame,
@@ -118,7 +119,7 @@ impl Step {
 }
 pub struct Target {
     pub name: String,
-    pub reuse: bool,
+    pub mode: Mode,
     pub info: Frame,
     pub normal: Filter,
     pub flags: i32,
@@ -265,7 +266,7 @@ impl Share {
     }
 }
 impl Tasks {
-    pub fn read(p: &Parcel, catalog: &Catalog) -> Result<Self> {
+    pub fn read(p: &Parcel, catalog: &Catalog, launcher: &str) -> Result<Self> {
         let n = bounded(p, 0, 24)?;
         let cover = Step::read(p, 1)?;
         let stop = Step::read(p, 1)?;
@@ -276,8 +277,8 @@ impl Tasks {
             let name = p.name()?;
             check(targets.iter().all(|t| t.name != name))?;
             targets.push(Rc::new(Target {
+                mode: Mode::read(p.int()?, name == launcher).ok_or(BAD_VALUE)?,
                 name,
-                reuse: bit(p)?,
                 info: item(p)?,
                 normal: Filter::read(p)?,
                 flags: bounded(p, 20, 16384)?,

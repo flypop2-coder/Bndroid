@@ -97,6 +97,47 @@ const MOVED: [&str; 19] = [
     "DESTROY Photo 1",
 ];
 
+const SINGLE_TASK: &[(&str, &str)] = &[
+    ("open_library", "Library 1 / South task"),
+    ("open_album", "Album 1"),
+    ("open_photo", "Photo 1"),
+    ("open_library", "Library 1 / South task"),
+    ("open_album", "Album 2"),
+    ("action_library", "Library 1 / East task"),
+    ("open_album", "Album 3"),
+    ("open_photo", "Photo 2"),
+    ("task_library", "Library 1 / Home task"),
+    ("open_album", "Album 4"),
+    ("refresh_library", "Library 1 / North"),
+    ("action_library", "Library 1 / East task"),
+    ("open_album", "Album 5"),
+    ("close_album", "Library 1 / East task"),
+];
+const REUSED: &[&str] = &[
+    "CREATE Library 1",
+    "REUSE Library 1 / South task",
+    "CREATE Album 1",
+    "CREATE Photo 1",
+    "DESTROY Photo 1",
+    "DESTROY Album 1",
+    "REUSE Library 1 / South task",
+    "CREATE Album 2",
+    "DESTROY Album 2",
+    "REUSE Library 1 / East task",
+    "CREATE Album 3",
+    "CREATE Photo 2",
+    "DESTROY Photo 2",
+    "DESTROY Album 3",
+    "REUSE Library 1 / Home task",
+    "CREATE Album 4",
+    "DESTROY Album 4",
+    "REUSE Library 1 / North",
+    "REUSE Library 1 / East task",
+    "CREATE Album 5",
+    "DESTROY Album 5",
+    "DESTROY Library 1",
+];
+
 #[derive(Parser)]
 struct Options {
     /// Use Android SDK as the reference implementation for the same UI assertions.
@@ -105,9 +146,46 @@ struct Options {
     /// Exercise REORDER_TO_FRONT, including promotion of a new task root.
     #[arg(long)]
     reorder: bool,
+    /// Match the same signed singleTask Activity with and without children.
+    #[arg(long, conflicts_with = "reorder")]
+    single_task: bool,
 }
 
-fn verify(log: &str, reorder: bool) -> Result<()> {
+fn verify_single_task(log: &str) -> Result<()> {
+    use bndr_sm::application_lifecycle::TaskEvent::*;
+    let mut expected = Vec::new();
+    for depth in [0, 2, 1, 2, 1, 0] {
+        if depth == 0 {
+            for event in [NewIntent, IntentPaused, IntentResumed] {
+                expected.push(format!("APK_NEW_INTENT seq=1 depth=0 step={}", event as u8));
+            }
+            continue;
+        }
+        let mut step = |d, event| {
+            expected.push(format!(
+                "APK_CLEAR_STEP seq=1 depth={d} step={}",
+                event as u8
+            ))
+        };
+        step(depth, ClearPaused);
+        step(depth, ClearStopped);
+        for d in (1..=depth).rev() {
+            step(d, ClearDestroyed);
+        }
+        step(0, ClearResumed);
+    }
+    let actual = log
+        .lines()
+        .filter(|row| row.starts_with("APK_NEW_INTENT ") || row.starts_with("APK_CLEAR_STEP "))
+        .collect::<Vec<_>>();
+    ensure!(
+        actual == expected,
+        "unexpected pause, removal or resume {actual:?}"
+    );
+    Ok(())
+}
+
+fn verify(log: &str, options: &Options) -> Result<()> {
     let callbacks = log
         .lines()
         .filter_map(|line| {
@@ -116,7 +194,14 @@ fn verify(log: &str, reorder: bool) -> Result<()> {
         })
         .collect::<Vec<_>>();
     ensure!(
-        callbacks == if reorder { &MOVED[..] } else { &EXPECTED[..] },
+        callbacks
+            == if options.single_task {
+                REUSED
+            } else if options.reorder {
+                &MOVED[..]
+            } else {
+                &EXPECTED[..]
+            },
         "unexpected Android callbacks {callbacks:?}"
     );
     let transitions = log
@@ -133,7 +218,25 @@ fn verify(log: &str, reorder: bool) -> Result<()> {
         .lines()
         .filter(|line| line.starts_with("APK_REORDER_BEGIN "))
         .collect::<Vec<_>>();
-    if reorder {
+    if options.single_task {
+        ensure!(
+            moves.is_empty()
+                && transitions
+                    == [
+                        "APK_CLEAR_TOP seq=1 depth=2 target=0 reuse=1",
+                        "APK_CLEAR_TOP seq=1 depth=1 target=0 reuse=1",
+                        "APK_CLEAR_TOP seq=1 depth=2 target=0 reuse=1",
+                        "APK_CLEAR_TOP seq=1 depth=1 target=0 reuse=1",
+                    ]
+                && !log.contains("APK_CLEAR_RECREATED ")
+                && !log.contains("APK_CLEAR_RESUMED ")
+                && log.matches("PREVIEW_STOPPED_REMOVED depth=1").count() == 2
+                && log.matches("APK_ACTION_START result=0").count() == 2,
+            "incorrect singleTask instance or caller {transitions:?}"
+        );
+        return verify_single_task(log);
+    }
+    if options.reorder {
         ensure!(
             moves
                 == [
@@ -212,12 +315,20 @@ fn main() -> Result<()> {
         .prefix("bndroid-navigation-")
         .tempdir()?;
     let options = Options::parse();
-    let sequence = if options.reorder {
+    let sequence = if options.single_task {
+        SINGLE_TASK
+    } else if options.reorder {
         &REORDER[..]
     } else {
         &STEPS[..]
     };
-    apps::build(&runtime::sdk_root()?, work.path(), apps::App::Navigation)?;
+    apps::build(
+        &runtime::sdk_root()?,
+        work.path(),
+        apps::App::Navigation {
+            single_task: options.single_task,
+        },
+    )?;
     let apk = work.path().join("navigation.apk");
     let flow = work.path().join("flow.json");
     let steps = sequence
@@ -247,10 +358,7 @@ fn main() -> Result<()> {
             "incomplete SDK flow"
         );
     } else {
-        verify(
-            &fs::read_to_string(folder.join("serial.log"))?,
-            options.reorder,
-        )?;
+        verify(&fs::read_to_string(folder.join("serial.log"))?, &options)?;
     }
     println!(
         "NAVIGATION_OK transitions={} evidence={}",

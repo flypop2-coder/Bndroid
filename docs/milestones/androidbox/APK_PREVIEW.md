@@ -793,8 +793,22 @@ receives an Intent in place when already on top. An explicit component
 can request the same behavior with `FLAG_ACTIVITY_SINGLE_TOP`.
 Without another navigation flag a target below the current Activity
 opens as a new instance. The usual eligibility, token and extras checks
-still apply. Reuse with a nonnegative request code and `singleTask`
-remain unsupported.
+still apply. Reuse requires a negative request code.
+
+### Returning to the task root
+
+If the installed launcher uses [singleTask](https://developer.android.com/guide/components/activities/tasks-and-back-stack),
+an Activity in its task can start it again. The manager removes the
+child screens and delivers `onNewIntent` to the original launcher.
+When that launcher is already on top it simply pauses, receives the
+Intent and resumes. The target sees the effective `FLAG_ACTIVITY_NEW_TASK`,
+the original extras and any matched package action.
+
+This works only while that launcher remains at the root of the live
+task. Missing roots, reordering this launcher and starts affecting a
+pending result are rejected. Other components cannot use
+`FLAG_ACTIVITY_NEW_TASK` to create tasks. Cross-process resolution and
+`singleInstance` are outside this profile.
 
 ### Returning to an earlier screen
 
@@ -1598,6 +1612,7 @@ and builds, so review it before sharing.
   for an eligible target in its own package. The manager admits up to seven
   nested visits from up to 24 enabled same-process destinations with
   standard or [singleTop](#reusing-the-foreground-activity) launch mode.
+  The active root may also use [singleTask](#returning-to-the-task-root).
   Private targets are available to their own app. Aliases, required
   permissions and unscoped implicit starts remain unsupported.
   A [package-directed action](#package-directed-activities) can select

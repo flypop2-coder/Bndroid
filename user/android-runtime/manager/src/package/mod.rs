@@ -316,7 +316,7 @@ impl Installed {
             screen.pause = Some(item(p)?);
             screen.stop = Some(item(p)?);
             screen.destroy = Some(item(p)?);
-            Some(Tasks::read(p, &catalog)?)
+            Some(Tasks::read(p, &catalog, &id.launcher)?)
         } else {
             None
         };

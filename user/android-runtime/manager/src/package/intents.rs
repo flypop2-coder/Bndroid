@@ -65,21 +65,13 @@ impl Target {
                 Ok(body) => (body, false),
                 Err(_) => (normal.startup(p, entry)?, true),
             };
-            return Ok((
-                intent,
-                nested,
-                if self.reuse {
-                    Launch::SingleTop
-                } else {
-                    Launch::Push
-                },
-            ));
+            return Ok((intent, nested, self.mode.implicit()));
         }
         let shift = prefix.map_or(0, |v| v.len() as i32 - 20);
         let at = p.pos() + self.flags + shift;
         check(at >= p.pos() && at <= p.size() - 4)?;
         let flags = i32::from_le_bytes(p.flat(at, 4)?.try_into().map_err(|_| BAD_VALUE)?);
-        let launch = Launch::explicit(flags, self.reuse).ok_or(BAD_VALUE)?;
+        let launch = Launch::explicit(flags, self.mode).ok_or(BAD_VALUE)?;
         let with_flags;
         let filter = if flags == 0 {
             normal
@@ -99,10 +91,18 @@ impl Target {
             };
             &with_flags
         };
-        let intent = match prefix {
+        let mut intent = match prefix {
             None => filter.parse(p)?,
             Some(bytes) => filter.prefixed(p, bytes)?,
         };
+        let delivery = launch.delivered_flags(flags);
+        if delivery != flags {
+            let slot = self.flags + shift;
+            check(intent.flat(slot, 4)? == flags.to_le_bytes())?;
+            intent.seek(slot)?;
+            intent.put_int(delivery)?;
+            intent.seek(0)?;
+        }
         Ok((intent, false, launch))
     }
 }
@@ -325,11 +325,7 @@ impl Package {
                 .find(|t| t.name == component.name)
                 .ok_or(BAD_VALUE)?;
             if let Ok(intent) = route.launch.deliver(p, &route.delivery) {
-                let launch = if target.reuse {
-                    Launch::SingleTop
-                } else {
-                    Launch::Push
-                };
+                let launch = target.mode.implicit();
                 let call = Call::read(p, caller, target, intent, false, launch)?;
                 println!("APK_ACTION_START result={}", u8::from(call.request >= 0));
                 return Ok(call);

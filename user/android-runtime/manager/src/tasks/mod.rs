@@ -203,6 +203,13 @@ impl Stack {
             return reject(out);
         };
         let depth = self.visits.len();
+        let root = self.name(cx.pkg, 0) == call.target.name;
+        if !call
+            .launch
+            .admitted(starting, root, call.nested, call.request)
+        {
+            return reject(out);
+        }
         let same = self.name(cx.pkg, depth) == call.target.name;
         if same && !starting && call.launch.reuse() && call.request == -1 {
             return self.reuse(cx, call, out);
@@ -232,7 +239,9 @@ impl Stack {
             }
             return self.begin_clear(cx, call, target, out);
         }
-        if depth >= MAX_VISITS || self.serial == u32::MAX {
+        // SingleTask is reuse-only. Never fall back to creating a new
+        // child if an admitted component disappears during resolution.
+        if call.launch == Launch::SingleTask || depth >= MAX_VISITS || self.serial == u32::MAX {
             return reject(out);
         }
         if starting {

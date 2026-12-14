@@ -143,7 +143,7 @@ decodes UTF-8 on a worker and checks the restored text after a save.
 
 An explicit temporary media request also registers the media authority
 for the session. The package parser verifies the declared platform
-permissions and passes the read grants through the version 29 handoff.
+permissions and passes the read grants through the version 30 handoff.
 The provider exposes a single row with ID 1 and an alias for the same
 read-only snapshot. It supports a small set of equality predicates.
 No host gallery is mounted.
@@ -243,7 +243,7 @@ same defaults for [target SDK permission splits](../../../docs/milestones/androi
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 29 handoff includes a verified [session catalog](../stage/src/catalog.rs).
+The version 30 handoff includes a verified [session catalog](../stage/src/catalog.rs).
 For larger apps the [parcel writer](../stage/src/parcel.rs) splits the completed
 handoff at record boundaries, including between complete Activity
 destinations. Each part carries up to 512 KiB. The manager
@@ -707,8 +707,10 @@ unavailable.
 ## Same-package navigation
 
 In preview mode the manager also registers `activity_task`. The parser
-records up to 24 enabled, non-alias Activities with standard or
-singleTop launch mode in the same package, UID and process. Targets requiring a permission are excluded.
+records up to 24 enabled, non-alias Activities in the same package,
+UID and process. Standard and singleTop are allowed throughout the
+task. Only the installed entry can use singleTask. Targets requiring
+a permission are excluded.
 Each record includes a Framework-serialized explicit Intent, ActivityInfo
 and a launch transaction. The manager validates the caller, package, foreground
 token and entire Intent before accepting a start. It returns Android's
@@ -736,7 +738,7 @@ match both sides of the parser's Bundle slot, including the component
 and flags. Startup, result and action-only templates stay separate.
 The manager logs a successful data start without its URI or values.
 
-Version 29 uses one [measured Intent template](../stage/src/filters.rs)
+Version 30 uses one [measured Intent template](../stage/src/filters.rs)
 per explicit target. The parser compares the Framework's typed Parcels
 with and without extras and with a known flag mask. Both pairs must
 differ at exactly the same aligned word. The manager checks that slot,
@@ -754,6 +756,16 @@ The adapter replaces only its typed Intent prefix. The original launch
 and result request stay in the task. The existing software window gets
 focus again after resume. This works at the stack limit because no
 child is allocated. A second transition during delivery is rejected.
+
+For [singleTask](../../../docs/milestones/androidbox/APK_PREVIEW.md#returning-to-the-task-root)
+the parser and manager check the launch mode against the installed
+entry independently. Once the caller matches, the explicit route adds
+`NEW_TASK` to the delivery copy at the measured flag offset. For
+package-directed actions the Framework makes that copy during staging.
+The existing root must still have the requested component. The manager
+rejects startup redirects, nested forwards, reordering, missing roots
+and requests that could lose a result. A miss never pushes a duplicate
+instance or creates a task in another process.
 
 An explicit `FLAG_ACTIVITY_CLEAR_TOP` searches for the nearest existing
 target in the task. With `singleTop` or `FLAG_ACTIVITY_SINGLE_TOP` the
