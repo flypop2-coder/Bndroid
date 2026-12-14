@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">엽서</string>
+    <string name="alpine_title">능선 너머</string>
+    <string name="coast_title">해 질 녘 바다</string>
+    <string name="alpine_line">눈이 녹아 고요한 호수로 흘러들어요.</string>
+    <string name="coast_line">따뜻한 바람을 타고 마지막 배가 돌아와요.</string>
+    <string name="lake">산속 호수</string>
+    <string name="coast">바닷가</string>
+    <string name="error">엽서 모음을 열 수 없습니다.</string>
+</resources>

@@ -45,7 +45,7 @@ Close the emulator window or press Ctrl+C in this terminal to end the session.
 - A split APK folder must contain `base.apk`. The existing
   [APKS, XAPK and APKM checks](APK_BINDING.md#single-device-archives)
   apply to the container names and device selection. The SDK path streams
-  up to 1 GiB of APKs per set, with up to 4 MiB of container overhead.
+  up to 1 GiB of APKs and expansions per set, with up to 4 MiB of container overhead.
   It checks the signatures, module graph and a 3 GiB combined declared
   uncompressed size for the selected base and at most 16 splits. The
   AndroidBox guest has a separate 128 MiB APK limit. Indexed sets use
@@ -64,6 +64,23 @@ Close the emulator window or press Ctrl+C in this terminal to end the session.
   <img width="23%" src="../../assets/bndroid-sdk-coast.png" alt="Coast wallpaper">
   <img width="23%" src="../../assets/bndroid-sdk-overview.png" alt="System recents screen">
 </p>
+
+## XAPK expansion files
+
+~~~sh
+./Bndroid-Android.command /path/to/your.xapk --locale en-US
+./Bndroid-Android.command --demo postcards --capture --locale ja-JP
+~~~
+
+Use a trusted XAPK with the [standard main and patch layout](APK_BINDING.md#xapk-expansion-files).
+The transfer runs after Android confirms installation and before the
+first launch. Each OBB is copied to `/sdcard/Android/obb/<package>`
+and verified there with SHA-256. The APK signature does not authenticate
+these data files. The app can modify its own copies under Android's normal
+storage rules. An OBB transfer error on a running device leaves the
+installed package and counts the entire set toward the session budget.
+Close the temporary device to discard that installation and start over.
+The same limits apply when installing by dropping an XAPK into Terminal.
 
 ## Install while running
 

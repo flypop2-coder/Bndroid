@@ -283,6 +283,8 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                     verify_lenses(device, report)
                 install(device, apps)
                 report["checks"].append("installed")
+                if any(a.expansions for a in apps):
+                    report["checks"].append("verified-expansions")
                 push_files(device, items)
                 if items:
                     report["checks"].append("file-copies")
@@ -392,3 +394,4 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
         else:
             print("已核对桌面启动、随手记输入、草稿恢复和系统通知栏。")
     print("Android SDK 临时设备已清理。", flush=True)
+    return folder

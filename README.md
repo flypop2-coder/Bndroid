@@ -192,6 +192,27 @@ right side to turn the page and the left side to return.
   <img width="27%" src="docs/assets/bndroid-reader-cove.png" alt="MuPDF mini on the second page, Pacific cove">
 </p>
 
+## Run an XAPK with expansion files
+
+Choose **35** to build the four-language **Postcards** sample locally.
+Tap the picture or either place name to change landscapes. The signed app
+opens its two [Android expansion files](docs/milestones/androidbox/APK_BINDING.md#xapk-expansion-files)
+through `getObbDir()`. Both commands use a fresh temporary device.
+
+~~~sh
+./Bndroid.command --demo postcards --locale zh-CN
+./Bndroid-Android.command --demo postcards --locale ja-JP
+~~~
+
+<p>
+  <img width="27%" src="docs/assets/bndroid-postcards-lake.png" alt="Chinese Postcards reading the main expansion on the Bndroid kernel">
+  <img width="27%" src="docs/assets/bndroid-postcards-coast.png" alt="Selected coastal view supplied by the patch file">
+</p>
+
+To run your own trusted package, use `./Bndroid.command --apk /path/to/example.xapk`
+or `./Bndroid-Android.command /path/to/example.xapk`. APK signatures
+cover the installed APKs only. Obtain the OBB data from a trusted source.
+
 ## Browse a temporary album
 
 Choose **29** with [Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)

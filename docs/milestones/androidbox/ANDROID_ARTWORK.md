@@ -23,6 +23,7 @@ without altering the original app. The local
 [Notes](../../../fixtures/art-runtime/notes/res/drawable/notebook.xml),
 [Counter](../../../fixtures/art-runtime/app/res/drawable/counter.xml),
 [bill](../../../fixtures/art-runtime/bill/base/res/drawable/bill.xml),
+[Postcards](../../../fixtures/art-runtime/expansion/res/drawable/album.xml),
 [contact card](../../../fixtures/art-runtime/address/res/drawable/cards.xml)
 and [message board](../../../fixtures/art-runtime/relay/res/drawable/message.xml)
 APKs each have their own vector drawable. The system can also show these

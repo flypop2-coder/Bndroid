@@ -36,7 +36,7 @@ class Console:
             self.record(app)
 
     def record(self, app):
-        self.remaining -= sum(path.stat().st_size for path in app.paths)
+        self.remaining -= app.byte_size()
         self.apps.append(app)
 
     def launch(self, app):

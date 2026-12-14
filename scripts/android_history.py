@@ -84,6 +84,7 @@ def index(rows, skipped):
             json.dumps(row.get("tcp_policy"), sort_keys=True), row.get("network_api"),
             json.dumps(row.get("entry_intent"), sort_keys=True), json.dumps(row.get("document"), sort_keys=True),
             json.dumps(row.get("album"), sort_keys=True), json.dumps(row.get("picker"), sort_keys=True),
+            json.dumps(row.get("expansions"), sort_keys=True),
             row.get("reader_demo"), row.get("notifications"), row.get("create_document"), row.get("save_to"), row.get("edit_copy"),
             row.get("media_grants"), row.get("gestures"), row.get("home_check"), row.get("share_out"), row.get("share_action"),
             (row.get("cacerts") or {}).get("files_sha256"),

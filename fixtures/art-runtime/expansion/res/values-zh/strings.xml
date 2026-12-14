@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">明信片</string>
+    <string name="alpine_title">远山初雪</string>
+    <string name="coast_title">海湾入暮</string>
+    <string name="alpine_line">雪水汇入山谷，湖面渐渐安静。</string>
+    <string name="coast_line">最后一艘小船乘着暖风归港。</string>
+    <string name="lake">高山湖</string>
+    <string name="coast">海湾</string>
+    <string name="error">无法打开这本明信片集。</string>
+</resources>

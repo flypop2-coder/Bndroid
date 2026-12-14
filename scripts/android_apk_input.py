@@ -13,9 +13,11 @@ import zlib
 
 # The archive capacity check imports this file as scripts.android_apk_input.
 if __package__:
+    from . import android_expansion as expansion
     from .android_package_set import EXTENSIONS, snapshot as read_snapshot, verify_container
     from .android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
 else:
+    import android_expansion as expansion
     from android_package_set import EXTENSIONS, snapshot as read_snapshot, verify_container
     from android_splits import MAX_SPLITS, Split, check_dex, split_manifest, split_metadata
 
@@ -265,13 +267,24 @@ def verified_apk(source, tools, *, split=False, minimum=None, budget=None):
     return data, libraries, certificates, badging, xml
 
 
-def verified_package(source, tools, *, locale="en-US", selection_info=None):
+def verified_package(source, tools, *, locale="en-US", selection_info=None, expansion_data=None):
     """Read each file from the same snapshot used for its SDK signature check."""
     if source.is_dir():
         return verified_folder(source, tools)
     if source.suffix.lower() in EXTENSIONS:
+        blobs = {} if selection_info is not None else None
         result, selected, digests = verify_container(
-            source, tools, MAX_APK_BYTES, MAX_UNPACKED, verified_folder, check_archive, locale)
+            source, tools, MAX_APK_BYTES, MAX_UNPACKED, verified_folder, check_archive, locale, expansion_data=blobs)
+        if blobs:
+            meta = package_metadata(result[3])
+            records = [dict(name=name, size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+                       for name, payload in sorted(blobs.items())]
+            sizes = installation_sizes(result[0], result[1], result[-1])
+            expansion.validate(records, meta["package"], meta["version"],
+                               min(MAX_APK_BYTES - sizes["size"], MAX_INSTALLED - sizes["installed_bytes"]))
+            selection_info["expansions"] = records
+            if expansion_data is not None:
+                expansion_data.update(blobs)
         if selected:
             selected.verify(package_metadata(result[3])["package"], digests, result[-1])
             if selection_info is not None:
@@ -323,9 +336,14 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
     if notes and (local or env.get("BNDROID_APK_NATIVE") == "1"):
         raise ValueError("Select one local APK, Notes or Counter")
     source = Path(local).expanduser() if local else work / ("notes.apk" if notes else "counter.apk")
-    selection = {}
+    selection, blobs = {}, {}
     data, libraries, certificates, badging, xml, splits = verified_package(
-        source, tools, locale=locale, selection_info=selection)
+        source, tools, locale=locale, selection_info=selection, expansion_data=blobs)
+    records = selection.get("expansions")
+    if blobs and (uid != 10000 or "BNDROID_APK_PROFILE" in env or "BNDROID_APK_PAIR" in env):
+        raise ValueError("OBB 需要单应用临时会话。")
+    if env.get("BNDROID_APK_OBB_SHA256") != (expansion.pin(records) if blobs else None):
+        raise ValueError("OBB changed after inspection")
     checksum = hashlib.sha256(data).hexdigest()
     expected = env.get("BNDROID_APK_SHA256")
     if expected is not None and checksum != expected:
@@ -547,6 +565,8 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         "system/etc/bndroid-package.properties": props.encode("ascii"),
         "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"], defaults),
     }
+    if blobs:
+        files.update(expansion.encode(records, blobs))
     if "BNDROID_APK_ALBUM" in env:
         from android_album import photos, verify
         if (not info.get("screen") or not local or intent or not (info.get("media_grants", 0) & 1)

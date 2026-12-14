@@ -2,6 +2,18 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## XAPK expansion files — December 14, 2026
+
+A [two-page Postcards XAPK](docs/milestones/androidbox/APK_MATRIX.md#main-and-patch-expansions)
+read both its main and patch files in the custom kernel and the SDK
+device. The AndroidBox run `check.g0K2WM` exposed a read-only OBB
+directory through Android's storage service and checked the displayed
+pixels after both taps. The separate English SDK run `run.8njf88z4`
+verified both copies before launching the app. The existing photo album
+(`check.VeT7DP`) and paired apps (`check.Z9fcyr`) also passed.
+The 378 Python, 134 service and 509 paired-kernel tests passed, as did
+504 tests under the separate expanded display feature selection.
+
 ## Camera and media playback on the SDK device — December 14, 2026
 
 The [camera check](docs/milestones/androidbox/ANDROID_SDK.md#camera)

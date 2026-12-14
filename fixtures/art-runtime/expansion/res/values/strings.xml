@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Postcards</string>
+    <string name="alpine_title">Beyond the ridge</string>
+    <string name="coast_title">The evening tide</string>
+    <string name="alpine_line">Snow melts into a quiet lake.</string>
+    <string name="coast_line">A warm breeze finds the last boat home.</string>
+    <string name="lake">Lake</string>
+    <string name="coast">Coast</string>
+    <string name="error">The collection could not be opened.</string>
+</resources>

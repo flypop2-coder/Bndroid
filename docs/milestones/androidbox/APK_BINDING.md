@@ -247,7 +247,8 @@ files outside indexed mode.
 Instant, SDK and asset modules, texture formats, device groups,
 countries and multi-ABI conditions are outside this profile.
 For unsupported targeting, provide a preselected device set instead.
-Direct AAB installation, encrypted containers and OBBs remain unsupported.
+Direct AAB installation and encrypted containers remain unsupported.
+[Preselected XAPK inputs](#xapk-expansion-files) can include expansion files.
 
 ## Single-device archives
 
@@ -272,14 +273,65 @@ The reader limits the outer file to 132 MiB and 128 entries. Only stored
 and deflated entries are accepted. The 128 MiB APK and 384 MiB inner data
 limits still apply. Ignored JSON, XML, text, PB, ID signature and image
 files may total at most 4 MiB. Members with unsafe paths, symlinks, case
-collisions, encryption or additional payloads such as OBBs are rejected.
-Only APKs are materialized, using generated names in a private temporary
-directory. Repacking or renaming unchanged APKs keeps the same installation
+collisions, encryption or unknown payloads are rejected.
+The reader uses generated filenames in a private temporary directory.
+Only XAPK supports the two optional expansion members described below. Repacking or renaming unchanged APKs keeps the same installation
 digest. The [interaction script](APK_PREVIEW.md#opencalc-and-local-interaction-scripts)
 therefore works with the same signed files in a folder or an archive.
 
 For these preselected inputs, supply the intended language, 320 dpi
 and arm64-v8a set. Only indexed APKS use automatic variant selection.
+
+## XAPK expansion files
+
+Both launchers accept an unencrypted single-device XAPK with a verified
+base APK, any matching splits and up to two opaque [Android expansion
+files](https://developer.android.com/google/play/expansion-files).
+Each nonempty file has a single permitted location. For a package named
+`org.bndroid.expansion` with version code 3, the archive can look like this.
+
+~~~text
+base.apk
+Android/obb/org.bndroid.expansion/main.2.org.bndroid.expansion.obb
+Android/obb/org.bndroid.expansion/patch.3.org.bndroid.expansion.obb
+~~~
+
+Each role occurs at most once. The version is a positive decimal integer
+up to 2,147,483,647 and at most the signed app's version. A reused main
+file may have a lower number. The package must match the verified
+manifest in both the directory and the filename. Duplicate paths,
+symbolic links, other layouts and free-standing OBB inputs are rejected.
+The launcher ignores instructions in the container metadata. OBB files
+are outside the APK signature. Treat them as untrusted application data
+unless you have verified their provenance. The launcher records and
+rechecks SHA-256 digests for consistency.
+
+~~~sh
+./Bndroid.command --inspect /path/to/trusted.xapk
+./Bndroid.command --apk /path/to/trusted.xapk
+./Bndroid.command --demo postcards --locale zh-CN --capture
+./Bndroid-Android.command --demo postcards --locale ja-JP --capture
+~~~
+
+The custom kernel counts APKs and expansions together against the
+128 MiB package budget and 160 MiB including extracted native libraries.
+Each data blob has a fixed USTAR key with a separate path record. The
+[kernel](../../../kernel/src/linux_fs/expansions.rs) checks both against
+the package and version at boot, replaces the short keys in the immutable
+catalog and exposes the full names under the application's OBB directory.
+The `/sdcard` and `/storage/self/primary` aliases address the same files.
+The directory is read-only, with no writable checkpoint or second task.
+No data is downloaded or unpacked from inside the expansions. The app
+can read them directly, including by using `Context.getObbDir()`. Encrypted
+volume mounting and the Google Play downloader service are outside this path.
+
+The [SDK device](ANDROID_SDK.md#xapk-expansion-files) has a larger
+budget and Android's native shared-storage behavior. Menu **35** builds
+[Postcards](../../../fixtures/art-runtime/expansion/Postcards.java) from
+source and places the two original wallpapers in the main and patch
+files. The app checks the content hashes and decodes both before showing
+the first page. The capture driver selects the coast, returns to the
+mountains and checks both localized titles and changing image pixels.
 
 ## Install-time feature modules
 

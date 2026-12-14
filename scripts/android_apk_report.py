@@ -241,7 +241,8 @@ def inspect(folder, *, pending_summary=None):
                 or type(package.get("split_count", 0)) is not int
                 or device["selected"] != package.get("split_count", 0) + 1):
             raise ValueError("inconsistent APKS device selection")
-    if "rootfs_capacity" in root or "installed_bytes" in package:
+    has_expansion = "expansions" in package or any(k.startswith("system/etc/bndroid-obb-") for k in package["inputs"])
+    if "rootfs_capacity" in root or "installed_bytes" in package or has_expansion:
         from android_apk_input import MAX_APK_BYTES, MAX_INSTALLED, MAX_UNPACKED, archive_capacity
         keys = ("size", "unpacked_bytes", "native_bytes", "installed_bytes")
         if any(type(package.get(k)) is not int for k in keys) or type(root.get("bytes")) is not int:
@@ -254,8 +255,18 @@ def inspect(folder, *, pending_summary=None):
                 or sizes["installed_bytes"] != sizes["size"] + sizes["native_bytes"]
                 or sizes["installed_bytes"] > min(root["bytes"], MAX_INSTALLED)):
             raise ValueError("inconsistent APK sizes")
+        if has_expansion:
+            from android_expansion import check_receipt
+            sizes["expansion_bytes"] = check_receipt(package, MAX_APK_BYTES, MAX_INSTALLED)
+            if sizes["installed_bytes"] + sizes["expansion_bytes"] > root["bytes"]:
+                raise ValueError("inconsistent expansion size")
         sizes.update(rootfs_bytes=root["bytes"], rootfs_capacity=capacity)
     if status == "framework-apk-passed":
+        if has_expansion:
+            expected = f"LINUX_APK_OBB count={len(package['expansions'])} bytes={sizes['expansion_bytes']} readonly=1"
+            if text.splitlines().count(expected) != 1:
+                raise ValueError("missing expansion mount")
+            checks.append("expansions")
         if sizes:
             from linux_runtime_evidence import parse_marker
             loaded = parse_marker(text, "LINUX_ROOTFS_OK")
@@ -819,6 +830,7 @@ def inspect(folder, *, pending_summary=None):
                 entry_intent=package.get("entry_intent"), document=package.get("document"),
                 reader_demo=package.get("reader_demo"),
                 media_grants=package.get("media_grants"), album=package.get("album"),
+                expansions=package.get("expansions"),
                 manager_sha256=manager_digest, network_api=package.get("network_api"),
                 aconfig=package.get("aconfig"),
                 temporary_contacts=package.get("temporary_contacts"), contacts_demo=package.get("contacts_demo"),

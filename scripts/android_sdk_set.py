@@ -14,6 +14,7 @@ import zipfile
 import zlib
 
 from android_apk_input import check_archive
+from android_expansion import Expansion, validate
 from android_device_apps import ONE_APK, copy_single, metadata, signed
 from android_package_set import OVERHEAD, choose_base, members
 from android_splits import MAX_SPLITS, check_dex, split_manifest, split_metadata
@@ -67,7 +68,7 @@ def from_folder(source, folder, budget):
     return entries, None
 
 
-def from_archive(source, folder, locale, budget):
+def from_archive(source, folder, locale, budget, *, expansions=None):
     # Never use a ZIP name as a filesystem path. All further inspection
     # (including the certificate check) uses the private, numbered copies.
     entries = {}
@@ -77,7 +78,13 @@ def from_archive(source, folder, locale, budget):
         if not stat.S_ISREG(initial.st_mode) or not 0 < initial.st_size <= ONE_APK+OVERHEAD:
             raise ValueError("Android SDK 安装包合集最大 1 GiB，另可附带 4 MiB 容器信息。")
         with zipfile.ZipFile(stream) as outer:
-            selected, index = members(outer, ONE_APK, source.suffix.lower() == ".apks", locale)
+            extra = [] if expansions is not None and source.suffix.lower() == ".xapk" else None
+            selected, index = members(outer, ONE_APK, source.suffix.lower() == ".apks", locale, expansions=extra)
+            for i, item in enumerate(extra or ()):
+                target = folder / f"expansion_{i}.bin"
+                digest = copy_member(outer, item, target, budget)
+                budget -= item.file_size
+                expansions.append(Expansion(PurePosixPath(item.filename).name, item.file_size, digest, target))
             for i, item in enumerate(selected):
                 target = folder / f"member_{i:02}.apk"
                 digest = copy_member(outer, item, target, budget)
@@ -94,13 +101,13 @@ def manifest(path, tools):
                           capture_output=True, text=True, errors="replace", timeout=60, check=True).stdout
 
 
-def stage_set(source, folder, tools, locale, remaining):
+def stage_set(source, folder, tools, locale, remaining, *, expansions=None):
     budget = min(remaining, ONE_APK)
     try:
         if source.is_dir():
             entries, index = from_folder(source, folder, budget)
         else:
-            entries, index = from_archive(source, folder, locale, budget)
+            entries, index = from_archive(source, folder, locale, budget, expansions=expansions)
         unpacked = UNPACKED
         for path, _ in entries.values():
             with zipfile.ZipFile(path) as archive:
@@ -121,6 +128,10 @@ def stage_set(source, folder, tools, locale, remaining):
 
     certs, listing = signed(base, tools)
     name, version, _ = metadata(listing)
+    if expansions:
+        expansions.sort(key=lambda item: item.name)
+        validate([item.receipt() for item in expansions], name, version,
+                 budget - sum(path.stat().st_size for path, _ in entries.values()))
     xml = manifest(base, tools)
     requirements = re.findall(r"^(?:minSdkVersion|sdkVersion):'(\d+)'", listing, re.M)
     if len(requirements) > 1 or (requirements and not 0 < int(requirements[0]) <= 36):

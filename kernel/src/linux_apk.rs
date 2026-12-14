@@ -202,6 +202,11 @@ impl<'a> Binding<'a> {
     pub fn package(&self) -> &'a str {
         self.name
     }
+
+    pub fn version(&self) -> u64 {
+        let value = core::str::from_utf8(self.args[10]).expect("validated version");
+        decimal(value).expect("validated decimal")
+    }
 }
 
 impl Binding<'static> {

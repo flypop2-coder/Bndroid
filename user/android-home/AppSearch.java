@@ -61,6 +61,7 @@ final class AppSearch {
             case "com.android.dialer": return "phone 电话 dianhua 電話 でんわ 전화";
             case "com.google.android.apps.messaging":
             case "com.android.mms": return "messages 信息 短信 xinxi duanxin メッセージ 메시지";
+            case "org.bndroid.expansion": return "postcards postcard 明信片 mingxinpian 絵はがき 葉書 엽서";
             case "com.brouken.player": return "just player movie film video 视频 播放器 shipin bofangqi 動画 ビデオ 동영상 플레이어";
             case "com.artifex.mupdf.mini.app": return "pdf reader ebook 阅读器 电子书 yuedu dianzi shu リーダー 電子書籍 리더 전자책";
             case "com.maxistar.textpad": return "editor 文本编辑 记事本 jishiben テキスト 편집기";

@@ -165,6 +165,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 ### P4: AndroidBox A1 through A4
 
 - [x] Load the SDK image's public C++ runtime, open a local PDF in MuPDF mini and check forward and backward page rendering.
+- [x] Validate main and patch OBB files in XAPK archives. Read them through Android on both runtimes and verify two localized image transitions.
 - [x] Select the 2 GiB RAM map for larger custom-kernel images and restore an expanded signed four-part APKS through an eleven-step bill flow.
 
 - [x] Open one user-selected, read-only file using ACTION_VIEW and ContentResolver. Verify a notebook round trip and [a third-party image viewer](docs/milestones/androidbox/APK_MATRIX.md#read-only-png-and-task-restoration).

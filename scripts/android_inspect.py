@@ -22,7 +22,9 @@ ERRORS = {
     "No APK variant for this device": "没有适用于 API 36、arm64-v8a、320 dpi 的完整安装包组合。",
     "APK device index mismatch": "APKS 索引与已签名的包名或分包标识不一致，已停止安装。",
     "Invalid APK container": "分包压缩文件损坏、加密、含非常规路径或超出容量。请使用可信来源的未加密单版本安装包。",
-    "Unsupported APK container payload": "压缩文件含有 OBB、嵌套归档或其他不支持的内容。请提供只含完整 APK 和说明文件的安装包。",
+    "Unsupported APK container payload": "压缩文件含有不支持的内容。仅 XAPK 可包含放在 Android/obb/包名/ 下的扩展文件。",
+    "Invalid Android expansion file": "OBB 与 APK 包名、版本或文件路径不符。每个 XAPK 最多一个 main 和一个 patch 扩展文件。",
+    "APK and expansion files exceed the session budget": "APK 加上 OBB 最多 128 MiB，提取原生库后最多 160 MiB。",
     "Multiple APK variants": "请先选好一组适用于 arm64-v8a 的 APK，确保只有一个基础包，所有分包都在同一层目录。",
     "Unreadable APK archive": "文件损坏、已加密或使用了不支持的压缩格式。",
     "Split APK requires the full application": "这是分包。请提供包含 base.apk 和配套分包的文件夹。",
@@ -152,6 +154,10 @@ def describe(info):
           f"{info['native']} 个 arm64 原生库")
     print(f"解压后共 {info['unpacked_bytes'] / MIB:.2f} MiB。提取的原生库占 {info['native_bytes'] / MIB:.2f} MiB，"
           f"加上安装包共 {info['installed_bytes'] / MIB:.2f} MiB。")
+    if info.get("expansions"):
+        print("OBB 扩展文件只读挂载。APK 签名不覆盖扩展数据，请仅使用可信来源。")
+        for item in info["expansions"]:
+            print(f"  {item['name']} · {item['size']} B · SHA-256 {item['sha256']}")
     if device := info.get("device_set"):
         print(f"设备匹配      API 36 · arm64-v8a · 320 dpi · {device['locale']}")
         print(f"已选择版本 {device['variant']}，安装 {device['selected']} 个 APK，跳过 {device['skipped']} 个。")

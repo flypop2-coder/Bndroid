@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">絵はがき</string>
+    <string name="alpine_title">峰の向こう</string>
+    <string name="coast_title">夕暮れの入り江</string>
+    <string name="alpine_line">雪解け水が静かな湖に流れ込む。</string>
+    <string name="coast_line">暖かい風に乗って最後の小舟が港へ帰る。</string>
+    <string name="lake">山の湖</string>
+    <string name="coast">入り江</string>
+    <string name="error">絵はがき集を開けませんでした。</string>
+</resources>

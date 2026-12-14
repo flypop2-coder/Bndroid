@@ -33,10 +33,17 @@ class Application:
     signers: list
     paths: tuple
     launch: str = ""
+    expansions: tuple = ()
+
+    def byte_size(self):
+        return sum(p.stat().st_size for p in self.paths) + sum(item.size for item in self.expansions)
 
     def receipt(self):
-        return dict(package=self.name, version=self.version, install_sha256=self.install_sha256,
-                    signers=self.signers, parts=len(self.paths))
+        result = dict(package=self.name, version=self.version, install_sha256=self.install_sha256,
+                      signers=self.signers, parts=len(self.paths))
+        if self.expansions:
+            result["expansions"] = [item.receipt() for item in self.expansions]
+        return result
 
 
 def component(value, name):
@@ -112,22 +119,27 @@ def prepare(paths, root, tools, locale, *, existing=(), remaining=SESSION_BYTES)
         folder.mkdir(mode=0o700)
         base = folder / "base.apk"
         parts = [base]
+        expansions = []
         if path.is_dir() or path.suffix.lower() in EXTENSIONS:
             from android_sdk_set import stage_set
-            digest, signers, badging, parts = stage_set(path, folder, tools, locale, remaining)
+            digest, signers, badging, parts = stage_set(
+                path, folder, tools, locale, remaining, expansions=expansions)
         elif path.suffix.lower() == ".apk":
             digest = copy_single(path, base, remaining)
             signers, badging = signed(base, tools)
         else:
             raise ValueError("请选择已签名 APK、分包目录、APKS、XAPK 或 APKM。")
-        remaining -= sum(p.stat().st_size for p in parts)
-        if remaining < 0:
-            raise ValueError("APK 合计最多 2 GiB。")
         name, version, launch = metadata(badging)
+        app = Application(name, version, digest, signers, tuple(parts), launch, tuple(expansions))
+        remaining -= app.byte_size()
+        if remaining < 0:
+            raise ValueError("APK 和扩展包合计最多 2 GiB。")
         if name in used:
             raise ValueError(f"本次会话已经包含 {name}，请勿重复安装。")
         used.add(name)
-        apps.append(Application(name, version, digest, signers, tuple(parts), launch))
+        apps.append(app)
+        if expansions:
+            print(f"另有 {len(expansions)} 个 OBB 文件。APK 签名不覆盖扩展数据，请仅使用可信来源。", flush=True)
         print(f"已校验  {name}  ·  {len(parts)} 个安装文件  ·  SHA-256 {digest}", flush=True)
     return apps
 
@@ -182,7 +194,11 @@ def install(device, apps, *, installed=None):
         if len(actual) != len(app.paths) or not all(p.startswith("package:/data/app/") for p in actual):
             raise ValueError(f"Android 未能核对 {app.name} 的安装文件。")
         if installed:
+            # The package and its budget are committed even if adb later rejects an OBB.
             installed(app)
+        if app.expansions:
+            from android_expansion import deliver
+            deliver(device, app)
         print(f"已安装  {app.name}", flush=True)
 
 

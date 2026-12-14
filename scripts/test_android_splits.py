@@ -94,6 +94,37 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "签名证书不同"):
                 inspect_apk(path, {})
 
+    def test_xapk_inspection_pins_unsigned_expansions_separately(self):
+        from android_expansion import pin
+        archive = self.folder.parent / "postcards.xapk"
+        def write(data, owner="org.demo"):
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as outer:
+                for apk in self.folder.glob("*.apk"):
+                    outer.write(apk, apk.name)
+                if data:
+                    outer.writestr(f"Android/obb/{owner}/main.3.{owner}.obb", data)
+        with patch("android_apk_input.subprocess.run", side_effect=self.sdk):
+            normal = inspect_apk(self.folder, {})
+            write(b"alpine")
+            info = inspect_apk(archive, {})
+            self.assertEqual(info["install_sha256"], normal["install_sha256"])
+            self.assertEqual(info["expansions"], [dict(name="main.3.org.demo.obb", size=6,
+                                                      sha256=hashlib.sha256(b"alpine").hexdigest())])
+            env = {"BNDROID_APK": str(archive), "BNDROID_APK_SET_SHA256": normal["install_sha256"]}
+            with self.assertRaisesRegex(ValueError, "OBB changed"):
+                include_apk({}, self.folder, {}, environ=env)
+            env["BNDROID_APK_OBB_SHA256"] = pin(info["expansions"])
+            for flag in ("BNDROID_APK_PAIR", "BNDROID_APK_PROFILE"):
+                with self.assertRaisesRegex(ValueError, "OBB"):
+                    include_apk({}, self.folder, {}, environ={**env, flag:"a"})
+            for replaced in (b"sunset", b""):
+                write(replaced)
+                with self.assertRaisesRegex(ValueError, "OBB changed"):
+                    include_apk({}, self.folder, {}, environ=env)
+            write(b"wrong", "org.other")
+            with self.assertRaisesRegex(ValueError, "OBB"):
+                inspect_apk(archive, {})
+
     def test_container_rejects_unsafe_members_expansions_variants_and_duplicates(self):
         archive = self.folder.parent / "set.apks"
         base = (self.folder / "base.apk").read_bytes()

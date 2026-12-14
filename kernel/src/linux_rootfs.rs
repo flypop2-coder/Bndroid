@@ -62,7 +62,7 @@ mod apk {
     pub(super) fn init(
         transport: &mut FwCfgMmio,
         directory: &[u8],
-        catalog: &Archive<'_>,
+        catalog: &mut Archive<'_>,
     ) -> Result<(), &'static str> {
         load(
             transport,
@@ -98,7 +98,7 @@ mod apk {
     fn load(
         transport: &mut FwCfgMmio,
         directory: &[u8],
-        catalog: &Archive<'_>,
+        catalog: &mut Archive<'_>,
         session: &'static Session,
         key: &[u8],
         offset: usize,
@@ -130,6 +130,14 @@ mod apk {
         let binding = Binding::parse(profiles, bytes)?;
         if !catalog.has_base_apk(binding.package()) {
             return Err("expected base APK missing from rootfs");
+        }
+        if offset == 0 {
+            let (count, bytes) = catalog
+                .mount_expansions(binding.package(), binding.version())
+                .map_err(|_| "invalid expansion file or mount")?;
+            if count != 0 {
+                crate::kprintln!("LINUX_APK_OBB count={} bytes={} readonly=1", count, bytes);
+            }
         }
         crate::kprintln!(
             "LINUX_APK_IDENTITY package={} sha256={} manager={} profile={}",
@@ -303,12 +311,21 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
 
 #[cfg(feature = "apk-runtime")]
 pub fn pictures_inode() -> Option<u64> {
+    mount_inode(Path::normalize("", bndroid_kernel::linux_private::PICTURES).ok()?)
+}
+
+#[cfg(feature = "apk-runtime")]
+pub fn expansion_inode(package: &str) -> Option<u64> {
+    mount_inode(Path::normalize(bndroid_kernel::linux_private::OBB, package).ok()?)
+}
+
+#[cfg(feature = "apk-runtime")]
+fn mount_inode(path: Path) -> Option<u64> {
     if !READY.load(Ordering::Acquire) {
         return None;
     }
     // SAFETY: the catalog is frozen before READY is published.
     let catalog = unsafe { &*CATALOG.0.get() };
-    let path = Path::normalize("", bndroid_kernel::linux_private::PICTURES).ok()?;
     let node = catalog.resolve(&path, false).ok()?;
     (node.kind == Kind::Directory).then_some(node.inode)
 }
@@ -330,6 +347,12 @@ pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
 // by looking up the staging path directly or enumerating its directory.
 #[cfg(feature = "apk-runtime")]
 fn candidate_visible(path: &str) -> bool {
+    if path.starts_with("system/etc/bndroid-obb-") {
+        return false;
+    }
+    if path.starts_with(bndroid_kernel::linux_private::OBB) {
+        return crate::process::linux_security_profile(None) == Some(2);
+    }
     if path.starts_with(bndroid_kernel::linux_private::PICTURES) {
         return matches!(crate::process::linux_security_profile(None), Some(2 | 4));
     }

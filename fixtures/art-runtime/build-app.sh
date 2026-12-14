@@ -45,7 +45,7 @@ if [[ "${1:-}" == --permissions ]]; then
   exit 0
 fi
 
-if [[ "${1:-}" == --address || "${1:-}" == --relay ]]; then
+if [[ "${1:-}" == --address || "${1:-}" == --relay || "${1:-}" == --expansion ]]; then
   sample="${1#--}"
   SOURCE="$ROOT/fixtures/art-runtime/$sample"
   mkdir -p "$OUT/generated" "$OUT/classes" "$OUT/dex"

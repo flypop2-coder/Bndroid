@@ -1,0 +1,6 @@
+<resources>
+    <item type="id" name="title"/>
+    <item type="id" name="artwork"/>
+    <item type="id" name="lake_button"/>
+    <item type="id" name="coast_button"/>
+</resources>

@@ -1,6 +1,9 @@
 //! A bounded, immutable runtime root. Paths are resolved inside this catalog,
 //! never against the host filesystem. File bytes retain the archive lifetime.
 
+#[cfg(feature = "apk-runtime")]
+mod expansions;
+
 pub const PATH_MAX: usize = 256;
 // APK sessions also expose the factory Aconfig maps and boot defaults.
 pub const FILE_MAX: usize = if cfg!(feature = "apk-tcp") {

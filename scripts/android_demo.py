@@ -674,6 +674,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
     if name in ("apk", "inspect"):
         apk = local_path(apk)
         info = inspect_apk(apk, env)
+        if info.get("expansions"):
+            from android_expansion import pin
+            if "BNDROID_APK_PAIR" in env or profile:
+                raise ValueError("自研内核的 OBB 只支持单应用临时会话。")
+            env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+            env["BNDROID_APK_OBB_SHA256"] = pin(info["expansions"])
         if reader:
             from android_reader import verify
             verify(info["package"], info["install_sha256"], info["signers"], facts)
@@ -694,6 +700,8 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
             raise ValueError("请选择与随手记不同的 APK。")
         if pair_with is not None:
             peer = inspect_apk(Path(env["BNDROID_APK_PAIR"]), env)
+            if peer.get("expansions"):
+                raise ValueError("自研内核的 OBB 只支持单应用临时会话。")
             if peer["package"] == info["package"]:
                 raise ValueError("请选择两个包名不同的 APK。")
             describe(peer)
@@ -775,7 +783,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
                 raise ValueError("以下演示未通过\n" + "\n".join(failed))
             report(folders)
         elif name == "apk":
-            run(name, env, capture, apk, component)
+            return run(name, env, capture, apk, component)
         else:
             run_demo(name, env, capture)
 
@@ -832,6 +840,7 @@ Bndroid  ·  Android 应用快速上手
   启动后，可把可信 APK 拖入本终端按回车追加安装。输入 apps 列出应用，open 1 打开第一个，open 0 返回随手记。
   输入 home 回到桌面，wide 横屏，tall 竖屏。桌面中央上下滑动可打开应用库或搜索，顶部下拉是状态栏。
   下方自研内核的访问范围、退出按键和单文件只读授权不适用于本模式。
+  选 35，打开明信片，体验带主扩展包和补丁包的本地应用。另可用 --android --demo postcards 进入临时 SDK 设备。
   选 33，用系统相机切换前后虚拟镜头、拍照和回看。不会访问 Mac 的摄像头或麦克风。
   选 34，用 Just Player 播放离线短片。需要带 drawtext 和 libx264 的 ffmpeg 以及 .bndroid/demos/com.brouken.player_2174.apk。
   选 32，用 MuPDF mini 阅读两页示例 PDF。请先将 F-Droid 的 com.artifex.mupdf.mini.app_270.apk 放到 .bndroid/demos/。
@@ -888,7 +897,8 @@ Bndroid  ·  Android 应用快速上手
   将单个 APK 或含 base.apk 和配套分包的文件夹拖到终端，再按回车。
   带 toc.pb 的 APKS 可自动匹配 API 36、arm64-v8a、320 dpi 和当前语言。
   --demo、--inspect、--apk 支持 --locale en-US、zh-CN、ja-JP、ko-KR。
-  无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。压缩包不能含 OBB。
+  无索引 APKS、XAPK 和未加密 APKM 请先选好一组分包。
+  XAPK 可包含 Android/obb/包名/ 下的 main 和 patch 扩展文件。请使用可信来源，APK 签名不覆盖 OBB。
   --apk 可选 --temporary-contacts，按清单允许读写临时通讯录并查询空账户列表。
   该通讯录初始为空，退出后清除。应用日志和截图可能包含你输入的文字。
   默认离线。选 17 可体验本地留言板，两个临时 HTTPS 服务随演示退出而停止。
@@ -1025,8 +1035,19 @@ def menu():
                         "en-US": "Video · A one-minute film in Just Player",
                         "ja-JP": "動画 · Just Player で 1 分間の映像を再生",
                         "ko-KR": "동영상 · Just Player에서 1분 영상 재생"}[language])
+        print(" 35  " + {"zh-CN": "明信片          用本地 XAPK 打开两幅风景",
+                        "en-US": "Postcards · Two landscapes in a local XAPK",
+                        "ja-JP": "絵はがき · ローカル XAPK で 2 枚の風景を開く",
+                        "ko-KR": "엽서 · 로컬 XAPK로 풍경 두 장 감상하기"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
+        if choice == "35":
+            from android_postcards import launch as postcards
+            try:
+                postcards(language, False, False)
+            except ERRORS as error:
+                print(error, file=sys.stderr)
+            continue
         if choice in ("30", "31", "33", "34"):
             try:
                 from android_device import run
@@ -1103,7 +1124,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit", "reader", "camera", "video"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit", "reader", "camera", "video", "postcards"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -1155,6 +1176,22 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
+    if args.demo == "postcards":
+        from android_postcards import launch as postcards
+        allowed = {"android", "demo", "capture", "locale"}
+        if args.android:
+            allowed.add("bndroid_keyboard")
+        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
+            parser.error("明信片演示只使用固定的本地样例，可选 --android、--capture 和 --locale。")
+        try:
+            postcards(args.locale, args.android, args.capture)
+        except ERRORS as error:
+            print(error, file=sys.stderr)
+            return 1
+        except KeyboardInterrupt:
+            print("已中断明信片演示。", file=sys.stderr)
+            return 130
+        return 0
     if (args.android or args.demo in ("android", "phone", "camera", "video") or args.install or args.online
             or args.bndroid_keyboard or args.landscape or args.camera or args.camera_poster is not None):
         from android_device import validate_options, run

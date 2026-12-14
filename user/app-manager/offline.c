@@ -332,8 +332,18 @@ static binder_status_t storage_query(const struct package *pkg, transaction_code
             AIBinder_decStrong(listener);
         return ok ? platform_status(out, EX_NONE) : STATUS_BAD_VALUE;
     }
+    case STORAGE_FIXUP: {
+        // ContextImpl calls fixupAppDir on an existing directory when it
+        // cannot write there. The immutable expansion mount already has the
+        // intended permissions. Accept this one canonical owner path only.
+        char path[128];
+        int n = snprintf(path, sizeof(path), "/storage/emulated/0/Android/obb/%s", pkg->name);
+        if (n <= 0 || (size_t)n >= sizeof(path) || !read_name(in, &owner, false) || !END(in) ||
+            strcmp(owner.data, path))
+            return platform_status(out, EX_SECURITY);
+        return platform_status(out, EX_NONE);
+    }
     case STORAGE_MKDIRS:
-    case STORAGE_FIXUP:
         return platform_status(out, EX_SECURITY);
     default:
         return STATUS_UNKNOWN_TRANSACTION;

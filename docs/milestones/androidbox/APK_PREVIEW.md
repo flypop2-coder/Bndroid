@@ -1662,8 +1662,11 @@ under /data/user/0 and /data/user_de/0. The /data/data alias refers to the
 first directory. The same process has emulated storage beneath
 `/storage/emulated/0/Android/{data,obb,media}/<package>`. The paths
 `/sdcard` and `/storage/self/primary` refer to this primary volume.
-Context exposes external files, cache, OBB and media directories. The
-volume and Android parent directories are read-only. A different package,
+Context exposes external files, cache, OBB and media directories.
+With [XAPK expansion files](APK_BINDING.md#xapk-expansion-files), the
+package OBB directory contains immutable files from the boot archive.
+Without expansions the same directory uses the private writable volume.
+The volume and Android parent directories are read-only. A different package,
 a different user and shared locations such as Download are outside the
 mount. Files can move within each root, including between external files
 and cache. Cross-root renames return EXDEV.

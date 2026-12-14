@@ -11,9 +11,11 @@ import zlib
 
 if __package__:
     from .android_device_apks import MAX_TOC, select
+    from .android_expansion import member as expansion_member
     from .android_splits import MAX_SPLITS, manifest_root
 else:
     from android_device_apks import MAX_TOC, select
+    from android_expansion import member as expansion_member
     from android_splits import MAX_SPLITS, manifest_root
 
 EXTENSIONS = (".apks", ".xapk", ".apkm")
@@ -38,7 +40,7 @@ def snapshot(path, limit, message):
     return data
 
 
-def members(outer, limit, indexed, locale):
+def members(outer, limit, indexed, locale, *, expansions=None):
     if not 1 <= len(outer.infolist()) <= MAX_ENTRIES:
         raise ValueError("Invalid APK container")
     names = set()
@@ -71,6 +73,11 @@ def members(outer, limit, indexed, locale):
             total += item.file_size
             if total > limit:
                 raise ValueError("APK exceeds the temporary rootfs budget")
+        elif path.suffix == ".obb" and not indexed and expansions is not None:
+            expansion_member(item, expansions)
+            total += item.file_size
+            if total > limit:
+                raise ValueError("APK and expansion files exceed the session budget")
         elif path.suffix.lower() in (".json", ".png", ".webp", ".jpg", ".txt", ".pb", ".xml", ".idsig"):
             metadata += item.file_size
         else:
@@ -111,7 +118,7 @@ def choose_base(entries, tools):
     return candidates[0]
 
 
-def verify_container(source, tools, limit, unpacked, verify_folder, check_archive, locale):
+def verify_container(source, tools, limit, unpacked, verify_folder, check_archive, locale, *, expansion_data=None):
     """Use the same signer, split graph, native ABI and install limits as a folder."""
     invalid = "Invalid APK container"
     data = snapshot(source, limit + OVERHEAD, invalid)
@@ -120,7 +127,14 @@ def verify_container(source, tools, limit, unpacked, verify_folder, check_archiv
         entries, digests = {}, {}
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as outer:
-                apks, selection = members(outer, limit, source.suffix.lower() == ".apks", locale)
+                extra = [] if expansion_data is not None and source.suffix.lower() == ".xapk" else None
+                apks, selection = members(outer, limit, source.suffix.lower() == ".apks", locale, expansions=extra)
+                for item in extra or ():
+                    with outer.open(item) as stream:
+                        payload = stream.read(item.file_size + 1)
+                    if len(payload) != item.file_size:
+                        raise ValueError(invalid)
+                    expansion_data[PurePosixPath(item.filename).name] = payload
                 for index, item in enumerate(apks):
                     with outer.open(item) as stream:
                         payload = stream.read(item.file_size + 1)

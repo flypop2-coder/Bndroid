@@ -1050,6 +1050,11 @@ fn commit_prepared_spawn(
                 {
                     files.private.mount_pictures(inode);
                 }
+                if prepared.info.linux_profile == 2
+                    && let Some(inode) = crate::linux_rootfs::expansion_inode(package)
+                {
+                    files.private.mount_expansions(inode);
+                }
             }
             Ok::<_, i64>(files)
         });

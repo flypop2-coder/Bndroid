@@ -661,6 +661,8 @@ fn node(dir: u64, name: &str, follow: bool) -> Result<Node<'static>, i64> {
     let path = path(dir, name)?;
     #[cfg(feature = "apk-runtime")]
     let path = bndroid_kernel::linux_private::album_path(&path)?.unwrap_or(path);
+    #[cfg(feature = "apk-runtime")]
+    let path = bndroid_kernel::linux_private::expansion_path(&path)?.unwrap_or(path);
     #[cfg(feature = "linux-launch-runtime")]
     if let Some(node) = crate::linux_security::proc_node(path.as_str())? {
         return Ok(node);

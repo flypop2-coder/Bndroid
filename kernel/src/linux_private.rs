@@ -47,11 +47,33 @@ pub fn album_path(path: &Path) -> Result<Option<Path>, i64> {
     }
     Ok(None)
 }
+pub const OBB: &str = "storage/emulated/0/Android/obb";
+
+/// Route Android's shared-storage aliases to the same immutable expansion nodes.
+/// Package ownership and mutable mounts are checked first by Volume::route.
+pub fn expansion_path(path: &Path) -> Result<Option<Path>, i64> {
+    for root in [PRIMARY, "sdcard", "storage/self/primary"] {
+        let Some(tail) = child(root, path.as_str()).and_then(|s| child("Android/obb", s)) else {
+            continue;
+        };
+        check_components(tail)?;
+        if tail.split('/').count() > 2 {
+            return Err(20);
+        }
+        let mut canonical = Path::normalize(OBB, tail)?;
+        if path.requires_directory() {
+            canonical = Path::normalize(canonical.as_str(), ".")?;
+        }
+        return Ok(Some(canonical));
+    }
+    Ok(None)
+}
+
 const MOUNTS: [&str; 5] = [
     "data/user/0",
     "data/user_de/0",
     "storage/emulated/0/Android/data",
-    "storage/emulated/0/Android/obb",
+    OBB,
     "storage/emulated/0/Android/media",
 ];
 // Allow directory and volume queries. None of these ancestors may be
@@ -81,6 +103,7 @@ pub struct Volume {
     package: Option<&'static str>,
     entries: Vec<Entry>,
     pictures_inode: Option<u64>,
+    expansion_inode: Option<u64>,
     lock_updates: u64,
     shared_maps: u64,
     private_maps: u64,
@@ -153,11 +176,16 @@ impl Volume {
             package: None,
             entries: Vec::new(),
             pictures_inode: None,
+            expansion_inode: None,
             lock_updates: 0,
             shared_maps: 0,
             private_maps: 0,
             move_cookie: 0,
         }
+    }
+
+    pub fn mount_expansions(&mut self, inode: u64) {
+        self.expansion_inode = Some(inode);
     }
 
     pub fn mount_pictures(&mut self, inode: u64) {
@@ -256,6 +284,11 @@ impl Volume {
             return Err(13);
         }
         check_components(tail)?;
+        if base == OBB && self.expansion_inode.is_some() {
+            // Any modification requires an owned volume path. Returning None
+            // makes this subtree read-only, including new names and rename targets.
+            return Ok(None);
+        }
         // A file before the final component is always ENOTDIR.
         for (at, _) in name.match_indices('/').filter(|(at, _)| *at > base.len()) {
             let ancestor = self.index(&name[..at]).ok_or(2)?;
@@ -662,7 +695,13 @@ impl Volume {
             .iter()
             .filter_map(|e| {
                 let suffix = child(path, e.path.as_ref()?.as_str())?;
-                (!suffix.contains('/')).then(|| (suffix, e.inode(), e.directory))
+                (!suffix.contains('/')).then(|| {
+                    let inode = self
+                        .expansion_inode
+                        .filter(|_| path == OBB && Some(suffix) == self.package)
+                        .unwrap_or_else(|| e.inode());
+                    (suffix, inode, e.directory)
+                })
             })
             .chain(album)
             .skip(start)
@@ -792,6 +831,45 @@ mod tests {
         let ino = volume.stat(&path("files")).unwrap().inode;
         volume.chmod(ino, 0o600).unwrap();
         assert_eq!(volume.route(&owned), Err(13));
+    }
+
+    #[test]
+    fn expansion_mount_hides_only_the_current_package_and_keeps_parent_inode_consistent() {
+        let mut volume = Volume::new("org.example").unwrap();
+        let parent = path("/storage/emulated/0/Android/obb");
+        let root = volume.stat(&parent).unwrap().inode;
+        let file = path("/storage/emulated/0/Android/obb/org.example/main.1.org.example.obb");
+        assert_eq!(volume.route(&file), Ok(Some(file.clone())));
+        volume.mount_expansions(998);
+        assert_eq!(volume.route(&parent), Ok(Some(parent)));
+        let (listed, count) = volume.list(root, 0, 4096).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(&listed[..8], &998u64.to_le_bytes());
+        assert_eq!(&listed[19..30], b"org.example");
+        for prefix in ["/sdcard", "/storage/self/primary", "/storage/emulated/0"] {
+            let base = alloc::format!("{prefix}/Android/obb");
+            let selected = path(&alloc::format!("{base}/org.example/main.1.org.example.obb"));
+            assert_eq!(volume.route(&selected), Ok(None));
+            assert_eq!(expansion_path(&selected), Ok(Some(file.clone())));
+            assert_eq!(
+                volume.route(&path(&alloc::format!("{base}/org.example"))),
+                Ok(None)
+            );
+            let other = path(&alloc::format!("{base}/org.example2/other"));
+            assert_eq!(volume.route(&other), Err(13));
+            let parent = path(&alloc::format!("{base}/org.example/../other"));
+            assert_eq!(volume.route(&parent), Err(13));
+            assert_eq!(expansion_path(&parent), Err(13));
+            let nested = path(&alloc::format!("{base}/org.example/folder/file"));
+            assert_eq!(expansion_path(&nested), Err(20));
+            let dir = path(&alloc::format!(
+                "{base}/org.example/main.1.org.example.obb/"
+            ));
+            assert!(expansion_path(&dir).unwrap().unwrap().requires_directory());
+            assert_eq!(Volume::empty().route(&selected), Err(13));
+        }
+        let cache = path("/storage/emulated/0/Android/data/org.example/cache/name");
+        assert_eq!(volume.route(&cache), Ok(Some(cache)));
     }
 
     #[test]

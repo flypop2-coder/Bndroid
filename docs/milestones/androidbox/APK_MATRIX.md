@@ -188,6 +188,22 @@ These results cover one app, one temporary volume and explicit input
 files. The Android document permissions in this session expire on exit.
 The notification run covers a local broadcast action and text only.
 
+## Main and patch expansions
+
+The [Postcards XAPK](APK_BINDING.md#xapk-expansion-files) used a version
+3 app with version 2 main data (84,552 bytes) and version 3 patch data
+(217,450 bytes). The Chinese custom-kernel run `check.g0K2WM` reported
+two immutable files, read both SHA-256 digests through Android storage
+and rejected directory creation. It displayed the coast and restored
+the lake after two verified taps. Japanese and English SDK runs
+`run.9y0uogw1` and `run.8njf88z4` separately verified Android's app
+directory, the copied bytes and the same two view transitions.
+
+<p>
+  <img width="28%" src="../../assets/bndroid-postcards-lake.png" alt="Postcards initial view on the custom kernel">
+  <img width="28%" src="../../assets/bndroid-postcards-coast.png" alt="Postcards after selecting the patch image">
+</p>
+
 ## Native PDF reader
 
 [MuPDF mini 1.28.5a](https://f-droid.org/packages/com.artifex.mupdf.mini.app/)
