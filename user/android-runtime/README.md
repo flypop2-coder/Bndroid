@@ -99,6 +99,7 @@ cargo test --locked --target "$host" -p bndr-sm -p bndr-handset --lib
 cargo test --locked --manifest-path tools/bndroid/Cargo.toml --target "$host"
 cargo test --locked --manifest-path user/android-runtime/Cargo.toml --target "$host" -p bndroid-stage -p bndr-binder
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation
+cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --reorder
 ~~~
 
 The [navigation APK](../../fixtures/art-runtime/navigation/Library.java)
@@ -106,5 +107,12 @@ visits a library, album and photo. It returns to an existing library,
 recreates an album, returns a second time, then replaces the root both
 from a child and from the root itself. The check compares thirteen
 rendered text values, Android callbacks, manager depths, window removal
-and final shutdown. The original application suite and its inputs are
+and final shutdown. The second run verifies sixteen steps that move a
+middle Activity and the root to the foreground, preserve stopped windows,
+reuse a visible Activity, and give clear-top precedence. Append `-- --sdk`
+to the first command or `--sdk` after `--reorder` to check the same
+rendered text values on the stock SDK device. Only the custom kernel
+check reads the manager and lifecycle logs.
+
+The original application suite and its inputs are
 listed in the [compatibility matrix](../../docs/milestones/androidbox/APK_MATRIX.md).

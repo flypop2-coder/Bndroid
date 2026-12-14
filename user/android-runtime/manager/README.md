@@ -143,7 +143,7 @@ decodes UTF-8 on a worker and checks the restored text after a save.
 
 An explicit temporary media request also registers the media authority
 for the session. The package parser verifies the declared platform
-permissions and passes the read grants through the version 28 handoff.
+permissions and passes the read grants through the version 29 handoff.
 The provider exposes a single row with ID 1 and an alias for the same
 read-only snapshot. It supports a small set of equality predicates.
 No host gallery is mounted.
@@ -243,7 +243,7 @@ same defaults for [target SDK permission splits](../../../docs/milestones/androi
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 28 handoff includes a verified [session catalog](../stage/src/catalog.rs).
+The version 29 handoff includes a verified [session catalog](../stage/src/catalog.rs).
 For larger apps the [parcel writer](../stage/src/parcel.rs) splits the completed
 handoff at record boundaries, including between complete Activity
 destinations. Each part carries up to 512 KiB. The manager
@@ -728,6 +728,15 @@ match both sides of the parser's Bundle slot, including the component
 and flags. Startup, result and action-only templates stay separate.
 The manager logs a successful data start without its URI or values.
 
+Version 29 uses one [measured Intent template](../stage/src/filters.rs)
+per explicit target. The parser compares the Framework's typed Parcels
+with and without extras and with a known flag mask. Both pairs must
+differ at exactly the same aligned word. The manager checks that slot,
+applies the [Rust launch policy](../../../crates/bndr-sm/src/android_navigation.rs)
+and matches the rest of the Parcel against the installed template. A
+validated URI prefix can change the position of the word on input.
+A new launch flag combination does not need its own template.
+
 For [singleTop](../../../docs/milestones/androidbox/APK_PREVIEW.md#reusing-the-foreground-activity)
 delivery, the Rust owner requires the resumed token and an idle task.
 The manager holds one verified Intent through a pause and reuses the
@@ -745,7 +754,18 @@ the original instance. A standard target is destroyed and relaunched
 with a fresh token at the same depth. Each removed Activity acknowledges
 destruction, including stopped ancestors. No intervening Activity receives
 an artificial resume. A transition that would discard a pending result
-is rejected. See the [13-step check](../README.md#run-and-verify).
+is rejected.
+
+[Reordering](src/tasks/reorder.rs) selects the nearest existing instance
+of the explicit destination for `FLAG_ACTIVITY_REORDER_TO_FRONT`. The
+manager waits for the old top's pause and stop before changing the order.
+The new top keeps its original Binder token, preferences, Activity and
+window. Moving the root promotes the first child. The original root's
+token remains the template for patching transactions. An affected
+pending result blocks a move. A miss launches a new instance. Clear-top
+takes priority over reorder. `FLAG_ACTIVITY_NO_ANIMATION` may accompany
+any of these starts. The guest uses software windows without a separate
+Activity transition animator. See the [APK checks](../README.md#run-and-verify).
 
 Each new visit gets a fresh child token. One foreground task admits the root
 and up to seven more Activities. The Rust owner enforces one transition at

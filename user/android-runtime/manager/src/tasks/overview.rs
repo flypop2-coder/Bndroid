@@ -65,7 +65,7 @@ impl Stack {
             }
             out.success()?;
             let retiring = matches!(self.pending, Pending::Retiring)
-                || matches!(&self.pending, Pending::Clear{call,..} if !call.reuse);
+                || matches!(&self.pending, Pending::Clear{call,..} if !call.launch.reuse());
             return out.put_bool(retiring);
         }
         #[cfg(feature = "paired")]

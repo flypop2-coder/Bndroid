@@ -3,12 +3,14 @@
 mod client;
 pub use client::oneway;
 mod overview;
+mod reorder;
 mod transitions;
 use crate::{
     package::{self, Call, Package, bit, check},
     services,
 };
 use bndr_binder::{codes::*, *};
+use bndr_sm::android_navigation::Launch;
 use bndr_sm::application_lifecycle::{
     Application, FinishEvent, MAX_VISITS, Peer, Phase, TaskEvent,
 };
@@ -39,6 +41,11 @@ enum Pending {
         destroying: bool,
     },
     Intent(Call),
+    Reorder {
+        call: Call,
+        depth: usize,
+    },
+    Moved,
     Clear {
         call: Call,
         depth: usize,
@@ -197,13 +204,13 @@ impl Stack {
         };
         let depth = self.visits.len();
         let same = self.name(cx.pkg, depth) == call.target.name;
-        if same && !starting && call.reuse && call.request == -1 {
+        if same && !starting && call.launch.reuse() && call.request == -1 {
             return self.reuse(cx, call, out);
         }
-        if same && (starting || call.reuse) {
+        if same && (starting || call.launch.reuse()) {
             return reject(out);
         }
-        if call.clear
+        if call.launch.searches()
             && !starting
             && let Some(target) = (0..=depth)
                 .rev()
@@ -211,9 +218,17 @@ impl Stack {
         {
             // A result belongs to the original caller. Do not discard it
             // when removing children or replacing a standard target.
-            let first = target.saturating_sub(usize::from(!call.reuse));
-            if self.visits[first..].iter().any(|v| v.call.request >= 0) {
+            if !call
+                .launch
+                .preserves_results(target, self.visits.iter().map(|v| v.call.request))
+            {
                 return reject(out);
+            }
+            if call.launch == Launch::Reorder {
+                if target == 0 && self.serial == u32::MAX {
+                    return reject(out);
+                }
+                return self.begin_reorder(cx, call, target, out);
             }
             return self.begin_clear(cx, call, target, out);
         }

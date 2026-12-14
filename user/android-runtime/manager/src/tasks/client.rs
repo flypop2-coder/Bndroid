@@ -84,6 +84,7 @@ impl Stack {
         match self.pending {
             Pending::Retiring => return self.replacement_step(cx, ReplacingPaused, out),
             Pending::Clear { .. } => return self.clear(cx, ClearPaused, out),
+            Pending::Reorder { .. } => return self.reorder_paused(cx, out),
             Pending::Intent(_) => return self.deliver(cx, IntentPaused, out),
             _ => (),
         }
@@ -112,6 +113,7 @@ impl Stack {
         match self.pending {
             Pending::Retiring => return self.replacement_step(cx, ReplacingStopped, out),
             Pending::Clear { .. } => return self.clear(cx, ClearStopped, out),
+            Pending::Reorder { .. } => return self.reorder_stopped(cx),
             _ => (),
         }
         if self.overview == Overview::Stopping {
@@ -151,6 +153,7 @@ impl Stack {
     fn resumed(&mut self, cx: &mut Context, out: &mut Parcel) -> Result {
         check(cx.pkg.id.screen && cx.pkg.data()?.preview()?.pause.is_some() && !self.resumed)?;
         match self.pending {
+            Pending::Moved => self.reorder_resumed(cx)?,
             Pending::Recreated => {
                 cx.event(self.top(), self.top(), ClearResumed)?;
                 self.pending = Pending::Idle;

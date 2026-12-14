@@ -145,10 +145,31 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     @Override public void onActivityPreResumed(Activity activity) {
-        Stopped previous = parked.peek();
-        if (current == activity && window != null) window.resumeClient(activity);
-        else if (previous != null && previous.activity == activity && previous.window != null)
-            previous.window.resumeClient(activity);
+        if (current == activity && window != null) {
+            window.resumeClient(activity);
+            return;
+        }
+        // Android has selected an existing instance. Match by identity
+        // even when another window stopped more recently. The manager
+        // alone chooses the resume token and the Activity order.
+        java.util.Iterator<Stopped> history = parked.iterator();
+        int depth = parked.size();
+        while (history.hasNext()) {
+            Stopped previous = history.next();
+            depth--;
+            if (previous.activity != activity) continue;
+            if (previous != parked.peek()) {
+                history.remove();
+                if (activity == rootActivity) {
+                    rootActivity = parked.getLast().activity;
+                    if (shell != null) shell.bind(rootActivity);
+                }
+                parked.push(previous);
+                Log.i(TAG, "PREVIEW_WINDOW_MOVED depth=" + depth);
+            }
+            if (previous.window != null) previous.window.resumeClient(activity);
+            break;
+        }
     }
 
     @Override public void onActivityPostResumed(Activity activity) {

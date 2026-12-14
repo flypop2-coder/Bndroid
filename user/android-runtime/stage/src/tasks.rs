@@ -322,8 +322,21 @@ impl Task<'_, '_, '_> {
             &[nil()],
         )?;
         filter(target, &forwarded, Some(false))?;
-        let clear = vm.constant(INTENT, "FLAG_ACTIVITY_CLEAR_TOP")?;
-        let single = vm.constant(INTENT, "FLAG_ACTIVITY_SINGLE_TOP")?;
+        use bndr_sm::android_navigation as navigation;
+        for (name, value) in [
+            ("FLAG_ACTIVITY_CLEAR_TOP", navigation::CLEAR_TOP),
+            ("FLAG_ACTIVITY_SINGLE_TOP", navigation::SINGLE_TOP),
+            (
+                "FLAG_ACTIVITY_REORDER_TO_FRONT",
+                navigation::REORDER_TO_FRONT,
+            ),
+            ("FLAG_ACTIVITY_NO_ANIMATION", navigation::NO_ANIMATION),
+        ] {
+            ensure!(
+                vm.constant(INTENT, name)? == value,
+                "changed Activity flag {name}"
+            );
+        }
         for info in destinations {
             boundaries.push(target.pos()?);
             let intent = vm.empty(INTENT)?;
@@ -331,12 +344,7 @@ impl Task<'_, '_, '_> {
             target.string(&vm.label(&info, "name")?)?;
             target.int(vm.num(&info, "launchMode")?)?;
             target.item(&info)?;
-            for flags in [clear | single, clear, single] {
-                let variant = clone_intent(vm, &intent)?;
-                add_flags(vm, &variant, flags)?;
-                filter(target, &variant, Some(false))?;
-            }
-            filter(target, &intent, Some(false))?;
+            filters::activity(target, &intent)?;
             let launch = self.launch(&info, &intent, 2)?;
             self.transaction(
                 size(vm, &[&intent, &software(vm, &info)?])?,

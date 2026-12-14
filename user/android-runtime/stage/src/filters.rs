@@ -2,8 +2,7 @@
 //! delivery have different prefix flags even when actions are identical.
 use super::*;
 
-pub fn filter(target: &Wire, plain: &Obj, external: Option<bool>) -> Result<()> {
-    let vm = target.vm;
+fn prepared(vm: &Vm, plain: &Obj, external: Option<bool>) -> Result<Obj> {
     let sample = clone_intent(vm, plain)?;
     vm.object(
         &sample,
@@ -17,7 +16,35 @@ pub fn filter(target: &Wire, plain: &Obj, external: Option<bool>) -> Result<()> 
             vm.void(intent, "prepareToLeaveProcess", "(Z)V", &[z(outside)])?;
         }
     }
-    encode(target, plain, &sample)
+    Ok(sample)
+}
+
+pub fn filter(target: &Wire, plain: &Obj, external: Option<bool>) -> Result<()> {
+    encode(target, plain, &prepared(target.vm, plain, external)?)
+}
+
+/// Compare two real Framework encodings, with and without extras. The
+/// manager can then validate a bounded flag word without accepting any
+/// other change or duplicating one template per flag combination.
+pub fn activity(target: &Wire, plain: &Obj) -> Result<()> {
+    use bndr_sm::android_navigation::{MASK, flag_slot};
+    let vm = target.vm;
+    let marked = clone_intent(vm, plain)?;
+    add_flags(vm, &marked, MASK)?;
+    let sample = prepared(vm, plain, Some(false))?;
+    let marked_sample = prepared(vm, &marked, Some(false))?;
+    let bytes = |value: &Obj| -> Result<Vec<u8>> {
+        let wire = Wire::new(vm)?;
+        wire.typed(value)?;
+        vm.bytes(&vm.object(&wire.obj, "marshall", "()[B", &[])?)
+    };
+    let flags = flag_slot(&bytes(plain)?, &bytes(&marked)?).context("ambiguous Activity flags")?;
+    ensure!(
+        flag_slot(&bytes(&sample)?, &bytes(&marked_sample)?) == Some(flags),
+        "inconsistent Activity flags"
+    );
+    encode(target, plain, &sample)?;
+    target.count(flags)
 }
 fn slot(all: &[u8], field: &[u8]) -> Result<usize> {
     ensure!(

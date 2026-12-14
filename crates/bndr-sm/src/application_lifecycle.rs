@@ -69,6 +69,10 @@ pub enum TaskEvent {
     ClearResumed,
     RecreateTop,
     ClearRecreated,
+    Reorder,
+    ReorderPaused,
+    ReorderStopped,
+    ReorderResumed,
 }
 
 #[derive(Clone, Copy)]
@@ -106,6 +110,7 @@ pub struct Application {
     depth: usize,
     expected: TaskEvent,
     clearance: Option<Clearance>,
+    moving: Option<u64>,
 }
 
 impl Default for Application {
@@ -126,6 +131,7 @@ impl Application {
             depth: 0,
             expected: TaskEvent::Open,
             clearance: None,
+            moving: None,
         }
     }
 
@@ -151,6 +157,7 @@ impl Application {
         self.depth = 0;
         self.expected = TaskEvent::Open;
         self.clearance = None;
+        self.moving = None;
         self.phase = Phase::AwaitingAttach;
         Ok(())
     }
@@ -360,6 +367,8 @@ impl Application {
                 | ClearDestroyed
                 | ClearResumed
                 | ClearRecreated
+                | ReorderStopped
+                | ReorderResumed
         );
         if peer.uid != binding.peer.uid
             || peer.profile != binding.peer.profile
@@ -368,6 +377,12 @@ impl Application {
             return Err(Error::PermissionDenied);
         }
         let live = &self.visits[..self.depth];
+        if matches!(
+            event,
+            Reorder | ReorderPaused | ReorderStopped | ReorderResumed
+        ) {
+            return self.reorder(root, caller, child, event);
+        }
         // CLEAR_TOP first drops stopped ancestors in reverse order. A
         // standard target is destroyed too and must acquire a distinct,
         // supervisor-issued token before it can resume in its original slot.
@@ -533,7 +548,8 @@ impl Application {
         self.expected = match event {
             Open | NewIntent | IntentPaused | IntentResumed | ReplaceParent
             | ReplacementResumed | ClearTop | ClearPaused | ClearStopped | ClearDestroyed
-            | ClearResumed | RecreateTop | ClearRecreated => unreachable!(),
+            | ClearResumed | RecreateTop | ClearRecreated | Reorder | ReorderPaused
+            | ReorderStopped | ReorderResumed => unreachable!(),
             ReplacingPaused => ReplacingStopped,
             ReplacingStopped => ReplacingDestroyed,
             ReplacingDestroyed => {
@@ -558,6 +574,68 @@ impl Application {
                 self.visits[self.depth] = 0;
                 if self.depth == 0 { Open } else { Close }
             }
+        };
+        Ok(())
+    }
+
+    /// A move does not grant a new token or destroy the old top. Keep the
+    /// original order through pause. After the matching stop, rotate only
+    /// the suffix beginning with the chosen Activity. A root move promotes
+    /// the first child to be the new owner of final teardown.
+    fn reorder(
+        &mut self,
+        root: u64,
+        caller: u64,
+        target: u64,
+        event: TaskEvent,
+    ) -> Result<(), Error> {
+        use TaskEvent::*;
+        let live = &mut self.visits[..self.depth];
+        let current = live.last().copied().ok_or(Error::InvalidState)?;
+        if caller != current {
+            return Err(Error::Stale);
+        }
+        if event == Reorder {
+            if self.expected != Close || self.moving.is_some() {
+                return Err(Error::InvalidState);
+            }
+            if target == current || (target != root && !live.contains(&target)) {
+                return Err(Error::Stale);
+            }
+            self.moving = Some(target);
+            self.expected = ReorderPaused;
+            return Ok(());
+        }
+        if self.expected != event {
+            return Err(Error::InvalidState);
+        }
+        if self.moving != Some(target) {
+            return Err(Error::Stale);
+        }
+        self.expected = match event {
+            ReorderPaused => ReorderStopped,
+            ReorderStopped => {
+                if target == root {
+                    self.activity.as_mut().ok_or(Error::InvalidState)?.0 = live[0];
+                    live.rotate_left(1);
+                    live[self.depth - 1] = root;
+                } else {
+                    let start = live
+                        .iter()
+                        .position(|&token| token == target)
+                        .ok_or(Error::Stale)?;
+                    live[start..].rotate_left(1);
+                }
+                ReorderResumed
+            }
+            ReorderResumed => {
+                if target != current {
+                    return Err(Error::Stale);
+                }
+                self.moving = None;
+                Close
+            }
+            _ => return Err(Error::InvalidState),
         };
         Ok(())
     }
@@ -879,6 +957,80 @@ mod tests {
             .unwrap();
     }
 
+    #[test]
+    fn moves_preserve_every_instance_and_restore_in_stack_order() {
+        use TaskEvent::*;
+        let asynchronous = Peer { pid: 0, ..APP };
+        for depth in 1..=MAX_VISITS {
+            for index in 0..depth {
+                let mut app = started_application();
+                let mut order = [0u64; MAX_VISITS + 1];
+                order[0] = 301;
+                for i in 1..=depth {
+                    let before = order[i - 1];
+                    let token = before + 1;
+                    order[i] = token;
+                    for step in [Open, ParentPaused, ParentStopped] {
+                        app.task_event(APP, 7, before, token, step).unwrap();
+                    }
+                    app.task_event(asynchronous, 7, token, token, ChildResumed)
+                        .unwrap();
+                }
+                let top = order[depth];
+                let target = order[index];
+                for bad in [top, 0, 501] {
+                    assert_eq!(app.task_event(APP, 7, top, bad, Reorder), Err(Error::Stale));
+                }
+                assert_eq!(
+                    app.task_event(asynchronous, 7, top, target, Reorder),
+                    Err(Error::PermissionDenied)
+                );
+                app.task_event(APP, 7, top, target, Reorder).unwrap();
+                assert_eq!(
+                    app.task_event(APP, 7, top, target, ReorderStopped),
+                    Err(Error::InvalidState)
+                );
+                assert_eq!(
+                    app.task_event(APP, 7, top, target, ClearTop),
+                    Err(Error::InvalidState)
+                );
+                assert_eq!(
+                    app.task_event(APP, 7, top, top, ReorderPaused),
+                    Err(Error::Stale)
+                );
+                assert_eq!(
+                    app.task_event(APP, 6, top, target, ReorderPaused),
+                    Err(Error::Stale)
+                );
+                app.task_event(APP, 7, top, target, ReorderPaused).unwrap();
+                assert_eq!(&app.visits[..depth], &order[1..=depth]);
+                assert!(app.task_event(APP, 7, target, top, ReorderStopped).is_err());
+                app.task_event(asynchronous, 7, top, target, ReorderStopped)
+                    .unwrap();
+                order[index..=depth].rotate_left(1);
+                assert_eq!(app.activity.unwrap().0, order[0]);
+                assert_eq!(&app.visits[..depth], &order[1..=depth]);
+                assert_eq!(
+                    app.task_event(APP, 7, top, target, ReorderResumed),
+                    Err(Error::Stale)
+                );
+                app.task_event(asynchronous, 7, target, target, ReorderResumed)
+                    .unwrap();
+                assert_eq!(app.expected, Close);
+                assert_eq!(app.depth, depth);
+                for i in (1..=depth).rev() {
+                    let owner = order[i];
+                    for step in [Close, ChildPaused, ChildStopped, ChildDestroyed] {
+                        app.task_event(APP, 7, owner, owner, step).unwrap();
+                    }
+                    app.task_event(asynchronous, 7, order[i - 1], owner, ParentResumed)
+                        .unwrap();
+                }
+                app.finish_activity(APP, 7, order[0], FinishEvent::Request)
+                    .unwrap();
+            }
+        }
+    }
     #[test]
     fn clear_top_checks_each_departing_token_and_retains_the_target() {
         use TaskEvent::*;

@@ -2,6 +2,26 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android task navigation — December 15, 2026
+
+The [Rust task rules](crates/bndr-sm/src/android_navigation.rs) now
+handle explicit reorder-to-front, clear-top, single-top and no-animation
+combinations in the same process. The installer measures the flag word
+on the installed Framework and sends one template per eligible Activity.
+The manager waits for the outgoing window to stop before promoting a
+stopped instance. Moving the root also changes the destination of the
+last Back gesture. Pending results and window identities are checked.
+
+The [same signed test app](fixtures/art-runtime/navigation) ran both
+flows on temporary disks. Reorder and mixed flags passed 16 steps on
+the custom kernel (`check.zuJdt3`) and Android SDK (`run.oZl6Na`).
+Clear and relaunch passed 13 steps on each (`check.pKpIOp` and
+`run.tvWsfl`). The custom kernel checks also compared Android callbacks
+and task transitions. The SDK checks verified 35 screenshots including
+all 29 transitions. Rust tests passed in the host tools (76), Android
+userspace (14), service manager (140) and kernel (509). The host
+regression scripts passed 323 tests.
+
 ## AndroidBox builds in Rust — December 15, 2026
 
 The [runtime planner](tools/bndroid/src/runtime.rs) and [app builders](tools/bndroid/src/apps)

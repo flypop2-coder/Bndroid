@@ -37,7 +37,7 @@ public class Library extends Activity {
         button.setBackground(background);
         button.setOnClickListener(v -> {
             if (target == null) finish();
-            else startActivity(new Intent(this, target).addFlags(flags).putExtra("page", "North"));
+            else startActivity(new Intent(this, target).addFlags(flags).putExtra("page", id == R.id.repeat_album ? "West" : "North"));
         });
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, 110);
         size.topMargin = 24;
@@ -60,14 +60,22 @@ public class Library extends Activity {
         status.setPadding(0, 0, 0, 56);
         column.addView(status);
         int clear = Intent.FLAG_ACTIVITY_CLEAR_TOP;
+        int move = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT;
+        int single = Intent.FLAG_ACTIVITY_SINGLE_TOP;
         if (this instanceof Photo) {
-            action(R.id.restore_library, "Return to library", Library.class, clear | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            action(R.id.restore_library, "Return to library", Library.class, clear | single);
+            action(R.id.bring_album, "Bring album forward", Album.class, move);
+            action(R.id.return_album, "Return to album", Album.class, clear | single | move);
+            action(R.id.close_photo, "Close photo", null, 0);
             action(R.id.refresh_album, "Refresh album", Album.class, clear);
         } else if (this instanceof Album) {
             action(R.id.open_photo, "Open photo", Photo.class, 0);
+            action(R.id.bring_library, "Bring library forward", Library.class, move | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            action(R.id.repeat_album, "Update album", Album.class, move | single);
             action(R.id.close_album, "Close album", null, 0);
         } else {
             action(R.id.open_album, "Open album", Album.class, 0);
+            action(R.id.close_library, "Close library", null, 0);
         }
         action(R.id.refresh_library, "Refresh library", Library.class, clear);
         setContentView(column);

@@ -774,11 +774,28 @@ it. Both calls to `onActivityResult` still go to the original callers.
 
 A same-package target declaring `android:launchMode="singleTop"`
 receives an Intent in place when already on top. An explicit component
-can request the same behavior with `FLAG_ACTIVITY_SINGLE_TOP` as the
-only flag. The usual eligibility, token and extras checks still apply.
-If the target is below the current Activity, the launch creates a new
-instance. Reuse with a nonnegative request code, combinations of flags,
-task reordering and `singleTask` remain unsupported.
+can request the same behavior with `FLAG_ACTIVITY_SINGLE_TOP`.
+Without another navigation flag a target below the current Activity
+opens as a new instance. The usual eligibility, token and extras checks
+still apply. Reuse with a nonnegative request code and `singleTask`
+remain unsupported.
+
+### Returning to an earlier screen
+
+For explicit destinations in this task, the Rust manager searches from
+the top. A missing target opens normally. A start that would lose a
+pending result or transfer it to another caller is rejected.
+
+| Flags | Result for an existing target |
+| --- | --- |
+| `FLAG_ACTIVITY_REORDER_TO_FRONT` | Move the same Activity to the top, deliver a new Intent and preserve the other windows in their original order. |
+| `FLAG_ACTIVITY_CLEAR_TOP` | Remove the intervening windows and replace a standard target. Clear takes priority over reorder. |
+| Clear with `singleTop` or `FLAG_ACTIVITY_SINGLE_TOP` | Deliver to the original target after removing intervening windows. |
+
+`FLAG_ACTIVITY_NO_ANIMATION` may accompany these operations. The
+[navigation APK](../../../user/android-runtime/README.md#run-and-verify)
+covers both paths with the same text assertions on the SDK and the
+custom kernel. See the Android [Intent flags](https://developer.android.com/reference/android/content/Intent#FLAG_ACTIVITY_REORDER_TO_FRONT).
 
 ## Local content addresses
 
@@ -800,7 +817,7 @@ scalar extras. VIEW, EDIT and an omitted action are accepted. Android
 and legacy QUICK_CONTACT actions are constrained to the contacts path. The
 address does not select a destination. It must have an explicit target,
 a path-only content URI of up to 1,024 encoded bytes, no MIME type,
-identifier or fragment, and no launch or URI grant flags. The only
+identifier or fragment, and no URI grant flags. The only
 query supported is `directory=0` on the local contacts authority.
 Cross-package dispatch, URI-based implicit resolution, startup handoff
 with data and returning a URI in an Activity result are still unsupported.

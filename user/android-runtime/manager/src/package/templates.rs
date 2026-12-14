@@ -120,10 +120,8 @@ pub struct Target {
     pub name: String,
     pub reuse: bool,
     pub info: Frame,
-    pub single: Filter,
     pub normal: Filter,
-    pub clear: Filter,
-    pub clear_single: Filter,
+    pub flags: i32,
     launch: Step,
 }
 impl Target {
@@ -192,7 +190,7 @@ impl Children {
         token: &Handle,
         call: &Call,
     ) -> Result {
-        check(call.reuse && call.request == -1 && !call.nested)?;
+        check(call.launch.reuse() && call.request == -1 && !call.nested)?;
         self.new_intent.send(
             thread,
             root,
@@ -281,12 +279,20 @@ impl Tasks {
                 name,
                 reuse: bit(p)?,
                 info: item(p)?,
-                clear_single: Filter::read(p)?,
-                clear: Filter::read(p)?,
-                single: Filter::read(p)?,
                 normal: Filter::read(p)?,
+                flags: bounded(p, 20, 16384)?,
                 launch: Step::read(p, 3)?,
             }));
+            let target = targets.last().ok_or(BAD_VALUE)?;
+            let slot = target.flags;
+            check(
+                slot % 4 == 0
+                    && slot + 4 <= target.normal.before
+                    && slot + 4 <= target.normal.plain.size(),
+            )?;
+            for frame in [&target.normal.plain, &target.normal.sample] {
+                check(frame.flat(slot, 4)? == [0; 4])?;
+            }
         }
         for resolution in &catalog.resolutions {
             if matches!(resolution.query, Query::Action(_)) {

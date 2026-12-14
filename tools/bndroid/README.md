@@ -20,7 +20,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | [build-shell](src/bin/build-shell.rs) | Build the AndroidBox processes, DEX entry point and Android example APKs | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
 | [check-windows](src/bin/check-windows.rs) | Validate ordering and ownership of window changes | Reads receipts from an AndroidBox run |
-| [check-navigation](src/bin/check-navigation.rs) | Exercise the actual three-activity navigation APK on the custom kernel | Checks callbacks, depths, frame content and teardown |
+| [check-navigation](src/bin/check-navigation.rs) | Check clear-top or `--reorder` on the custom kernel or the `--sdk` device | Checks callbacks, depths, frame content and teardown |
 
 The [architecture tests](src/architecture.rs) check component direction and
 keep host and SDK dependencies out of the platform-independent Rust crates.

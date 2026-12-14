@@ -1,7 +1,7 @@
 //! Object-free Intent matching. Untrusted callers may vary only the fields
 //! specified by the parser. A failed candidate always restores the cursor.
 use super::*;
-use bndr_sm::{android_broadcast, android_content, android_extras};
+use bndr_sm::{android_broadcast, android_content, android_extras, android_navigation::Launch};
 
 pub struct Call {
     pub target: Rc<Target>,
@@ -9,8 +9,7 @@ pub struct Call {
     pub request: i32,
     pub result: Option<Frame>,
     pub nested: bool,
-    pub reuse: bool,
-    pub clear: bool,
+    pub launch: Launch,
 }
 #[derive(Clone)]
 pub struct BroadcastRoute {
@@ -52,6 +51,60 @@ fn prefix_body(src: &Parcel, bytes: &[u8]) -> Result<Frame> {
     body.seek(bytes.len() as i32)?;
     body.append(src, 20, src.size() - 20)?;
     Ok(body)
+}
+impl Target {
+    fn decoded(
+        &self,
+        p: &Parcel,
+        prefix: Option<&[u8]>,
+        startup: Option<&Filter>,
+    ) -> Result<(Frame, bool, Launch)> {
+        let normal = &self.normal;
+        if let Some(entry) = startup {
+            let (intent, nested) = match normal.parse(p) {
+                Ok(body) => (body, false),
+                Err(_) => (normal.startup(p, entry)?, true),
+            };
+            return Ok((
+                intent,
+                nested,
+                if self.reuse {
+                    Launch::SingleTop
+                } else {
+                    Launch::Push
+                },
+            ));
+        }
+        let shift = prefix.map_or(0, |v| v.len() as i32 - 20);
+        let at = p.pos() + self.flags + shift;
+        check(at >= p.pos() && at <= p.size() - 4)?;
+        let flags = i32::from_le_bytes(p.flat(at, 4)?.try_into().map_err(|_| BAD_VALUE)?);
+        let launch = Launch::explicit(flags, self.reuse).ok_or(BAD_VALUE)?;
+        let with_flags;
+        let filter = if flags == 0 {
+            normal
+        } else {
+            let patch = |template: &Parcel| -> Result<Frame> {
+                let mut out = template.slice(0, template.size())?;
+                out.seek(self.flags)?;
+                out.put_int(flags)?;
+                out.seek(0)?;
+                Ok(out)
+            };
+            with_flags = Filter {
+                plain: patch(&normal.plain)?,
+                sample: patch(&normal.sample)?,
+                before: normal.before,
+                length: normal.length,
+            };
+            &with_flags
+        };
+        let intent = match prefix {
+            None => filter.parse(p)?,
+            Some(bytes) => filter.prefixed(p, bytes)?,
+        };
+        Ok((intent, false, launch))
+    }
 }
 impl Filter {
     pub fn parse(&self, p: &Parcel) -> Result<Frame> {
@@ -243,30 +296,15 @@ impl Package {
             if data.catalog.disabled(&target.name) {
                 continue;
             }
-            let candidates = [
-                (&target.normal, false, false),
-                (&target.single, true, false),
-                (&target.clear, false, true),
-                (&target.clear_single, true, true),
-            ];
-            for (filter, single, clear) in candidates {
-                if startup && (single || clear) {
-                    continue;
-                }
-                let parsed = if let Some(bytes) = &prefix {
-                    filter.prefixed(p, bytes)
-                } else {
-                    filter.parse(p)
-                };
-                let (intent, nested) = match parsed {
-                    Ok(intent) => (intent, false),
-                    Err(_) if startup => match filter.startup(p, &tasks.children()?.entry) {
-                        Ok(item) => (item, true),
-                        Err(_) => continue,
-                    },
-                    Err(_) => continue,
-                };
-                let call = Call::read(p, caller, target, intent, nested, single, clear)?;
+            let entry = if startup {
+                Some(&tasks.children()?.entry)
+            } else {
+                None
+            };
+            if let Ok((intent, nested, launch)) =
+                trial(p, || target.decoded(p, prefix.as_deref(), entry))
+            {
+                let call = Call::read(p, caller, target, intent, nested, launch)?;
                 if prefix.is_some() {
                     println!("APK_CONTENT_START result={}", u8::from(call.request >= 0))
                 }
@@ -287,7 +325,12 @@ impl Package {
                 .find(|t| t.name == component.name)
                 .ok_or(BAD_VALUE)?;
             if let Ok(intent) = route.launch.deliver(p, &route.delivery) {
-                let call = Call::read(p, caller, target, intent, false, false, false)?;
+                let launch = if target.reuse {
+                    Launch::SingleTop
+                } else {
+                    Launch::Push
+                };
+                let call = Call::read(p, caller, target, intent, false, launch)?;
                 println!("APK_ACTION_START result={}", u8::from(call.request >= 0));
                 return Ok(call);
             }
@@ -309,8 +352,7 @@ impl Call {
         target: &Rc<Target>,
         intent: Frame,
         nested: bool,
-        single: bool,
-        clear: bool,
+        launch: Launch,
     ) -> Result<Self> {
         p.expect(-1)?;
         application(p, caller)?;
@@ -320,15 +362,14 @@ impl Call {
         p.expect(0)?;
         p.expect(0)?;
         p.finish()?;
-        check(!clear || request == -1)?;
+        check(!launch.searches() || request == -1)?;
         Ok(Self {
             target: target.clone(),
             intent,
             request,
             result: None,
             nested,
-            reuse: single || target.reuse,
-            clear,
+            launch,
         })
     }
     pub fn finish(&mut self, children: &Children, p: &Parcel, code: i32, present: i32) -> Result {

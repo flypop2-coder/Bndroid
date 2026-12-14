@@ -29,8 +29,11 @@ successful workflows before the launcher migration. A separate MuPDF
 check (`check.IrKipo`) opened the local illustrated PDF and turned pages.
 
 The [Rust navigation test](../../../user/android-runtime/README.md#run-and-verify)
-`check.V5C3tG` verified thirteen steps with one reused Activity and three
-recreated standard Activities. Additional Rust runs checked Gallery
+verified thirteen steps with one reused Activity and three recreated
+standard Activities (`check.pKpIOp` and SDK `run.tvWsfl`). The
+sixteen-step reorder flow (`check.zuJdt3` and SDK `run.oZl6Na`)
+brought three stopped windows forward, moved the root and returned to
+the original Photo. Additional Rust runs checked Gallery
 (`check.jECf6X`), paired clipboard and file transfer (`check.wUYMkz`),
 Korean gesture controls (`check.zEYiAV`), notifications (`check.KrJmLF`),
 the picker (`check.ak0OuQ`), TextPad writeback (`check.jamd0a`),

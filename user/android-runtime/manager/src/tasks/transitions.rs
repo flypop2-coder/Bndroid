@@ -66,7 +66,11 @@ impl Stack {
         depth: usize,
         out: &mut Parcel,
     ) -> Result {
-        let event = if call.reuse { ClearTop } else { RecreateTop };
+        let event = if call.launch.reuse() {
+            ClearTop
+        } else {
+            RecreateTop
+        };
         if depth > self.visits.len() || cx.event(self.top(), self.token(depth), event).is_err() {
             return out.status(IllegalState);
         }
@@ -74,7 +78,7 @@ impl Stack {
             "APK_CLEAR_TOP seq={} depth={} target={depth} reuse={}",
             cx.seq,
             self.visits.len(),
-            u8::from(call.reuse)
+            u8::from(call.launch.reuse())
         );
         self.pending = Pending::Clear { call, depth };
         self.resumed = false;
@@ -92,7 +96,7 @@ impl Stack {
         let Pending::Clear { call, depth } = &self.pending else {
             return Err(INVALID_OPERATION);
         };
-        if event == ClearDestroyed && !call.reuse && self.visits.len() == *depth {
+        if event == ClearDestroyed && !call.launch.reuse() && self.visits.len() == *depth {
             return self.recreate(cx);
         }
         cx.event(self.top(), self.token(*depth), event)?;
@@ -117,7 +121,7 @@ impl Stack {
                 .map_err(|_| FAILED),
             ClearDestroyed => {
                 self.visits.pop().ok_or(FAILED)?;
-                if self.visits.len() == *depth && call.reuse {
+                if self.visits.len() == *depth && call.launch.reuse() {
                     steps
                         .new_intent(cx.app, &self.template, self.top(), call)
                         .map_err(|_| FAILED)

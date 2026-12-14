@@ -7,8 +7,10 @@ const OPEN: &str = "APK_TASK_OPEN ";
 const REPLACE: &str = "APK_TASK_REPLACE ";
 const STEP: &str = "APK_TASK_STEP ";
 const CLEAR: &str = "APK_CLEAR_TOP ";
+const MOVE: &str = "APK_REORDER_BEGIN ";
 fn relevant(row: &str) -> bool {
-    row.starts_with("APK_CLEAR_")
+    row.starts_with("APK_REORDER_")
+        || row.starts_with("APK_CLEAR_")
         || row.starts_with(OPEN)
         || row.starts_with("APK_TASK_REPLACE")
         || row.starts_with(STEP)
@@ -28,6 +30,7 @@ fn relevant(row: &str) -> bool {
                         "RETIRING",
                         "RETIRED",
                         "STOPPED_REMOVED",
+                        "WINDOW_MOVED",
                     ]
                     .iter()
                     .any(|p| name.starts_with(p))
@@ -115,6 +118,28 @@ impl<'a> Check<'a> {
         );
         Ok(())
     }
+    fn reorder(&mut self, args: &str) -> Result<()> {
+        let mut fields = args.split(' ');
+        let seq = self.seq(fields.next().context("missing move sequence")?)?;
+        let depth = number(fields.next().context("missing move depth")?, "depth=")? as usize;
+        let target = number(fields.next().context("missing move target")?, "target=")? as usize;
+        ensure!(
+            fields.next().is_none() && depth == self.visits.len() && target < depth,
+            "invalid move target"
+        );
+        self.expect(&format!("APK_REORDER_PAUSED seq={seq}"))?;
+        let number = if target == 0 {
+            self.visits.remove(0);
+            self.last = self.last.checked_add(1).context("visit counter overflow")?;
+            self.last
+        } else {
+            self.visits.remove(target - 1)
+        };
+        self.expect(&format!("APK_REORDER_STOPPED seq={seq} visit={number}"))?;
+        self.visits.push(number);
+        self.preview(&format!("WINDOW_MOVED depth={target}"))?;
+        self.expect(&format!("APK_REORDER_RESUMED seq={seq} depth={depth}"))
+    }
     fn clear(&mut self, args: &str) -> Result<()> {
         let mut fields = args.split(' ');
         let mut next = || fields.next().context("missing clear field");
@@ -194,6 +219,8 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
             state.open(args)?
         } else if let Some(args) = row.strip_prefix(STEP) {
             state.pop(args)?
+        } else if let Some(args) = row.strip_prefix(MOVE) {
+            state.reorder(args)?
         } else if let Some(args) = row.strip_prefix(CLEAR) {
             state.clear(args)?
         } else {
@@ -206,6 +233,35 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moves_must_reuse_the_exact_stopped_window_and_preserve_return_order() {
+        let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
+        let metrics = "METRICS width=720 height=1600 density=320 insets=0 child=";
+        let start = format!(
+            "{prefix}{metrics}0\n{prefix}ATTACHED display=0 focus=1\nAPK_FRAME seq=1 touches=0\n\
+            APK_TASK_OPEN seq=1 visit=1\n{prefix}{metrics}1\n{prefix}CHILD_ATTACHED\n\
+            APK_TASK_OPEN seq=1 visit=2\n{prefix}{metrics}1\n{prefix}CHILD_ATTACHED\n"
+        );
+        for (target, visit) in [(0, 3), (1, 1)] {
+            let log = format!(
+                "{start}APK_REORDER_BEGIN seq=1 depth=2 target={target}\n\
+                APK_REORDER_PAUSED seq=1\nAPK_REORDER_STOPPED seq=1 visit={visit}\n\
+                {prefix}WINDOW_MOVED depth={target}\nAPK_REORDER_RESUMED seq=1 depth=2\n\
+                APK_TASK_STEP seq=1 visit={visit} step=9\nAPK_TASK_STEP seq=1 visit=2 step=9\n"
+            );
+            verify(&log, 41, false).unwrap();
+            for (from, to) in [
+                ("target=", "target=2"),
+                ("WINDOW_MOVED", "RETIRED"),
+                ("REORDER_PAUSED", "REORDER_STOPPED"),
+                ("visit=2 step=9", "visit=1 step=9"),
+                ("REORDER_RESUMED seq=1", "REORDER_RESUMED seq=3"),
+            ] {
+                assert!(verify(&log.replace(from, to), 41, false).is_err())
+            }
+        }
+    }
+
     #[test]
     fn recreation_requires_fresh_metrics_and_retirement() {
         let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";

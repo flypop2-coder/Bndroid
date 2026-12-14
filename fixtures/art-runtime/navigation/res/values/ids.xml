@@ -6,4 +6,10 @@
     <item type="id" name="refresh_album"/>
     <item type="id" name="refresh_library"/>
     <item type="id" name="close_album"/>
+    <item type="id" name="bring_library"/>
+    <item type="id" name="bring_album"/>
+    <item type="id" name="close_library"/>
+    <item type="id" name="return_album"/>
+    <item type="id" name="repeat_album"/>
+    <item type="id" name="close_photo"/>
 </resources>
