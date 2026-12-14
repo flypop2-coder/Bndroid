@@ -19,23 +19,34 @@ from android_properties import SUPPORTED_LOCALES
 RUNS = ROOT / ".bndroid/android-sdk"
 OPTIONS = {"android", "apk", "install", "demo", "locale", "settle", "component", "capture", "flow",
            "online", "photo", "picker_file", "bndroid_keyboard", "check_home", "open_file", "mime_type",
-           "view", "search", "share_text", "share_out", "landscape"}
+           "view", "search", "share_text", "share_out", "landscape", "camera", "camera_poster"}
 
 
 def validate_options(args):
+    if args.demo in ("camera", "video"):
+        allowed = {"demo", "android", "locale", "capture", "bndroid_keyboard"}
+        if args.demo == "camera":
+            allowed |= {"camera", "camera_poster", "share_out"}
+            if getattr(args, "share_out", None) is not None and args.capture:
+                raise ValueError("分享照片需要手动确认，请省略 --capture。")
+        if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
+            raise ValueError("相机和视频演示仅使用各自的本地输入与离线设置。")
+        return True
     if args.demo == "reader" and args.android:
         allowed = {"android", "demo", "locale", "capture", "bndroid_keyboard"}
         if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
             raise ValueError("--demo reader 使用固定的本地 APK 和 PDF。自选文档请用 --android --apk 和 --open-file。")
         return True
     if args.demo == "phone":
-        allowed = {"locale", "demo", "capture", "check_home", "bndroid_keyboard"}
+        allowed = {"android", "locale", "demo", "capture", "check_home", "bndroid_keyboard"}
         if any(k not in allowed and v is not None and v is not False for k, v in vars(args).items()):
             raise ValueError("--demo phone 使用固定的本地应用、照片和离线设置。自选 APK 请用 --android。")
         if args.check_home and not args.capture:
             raise ValueError("--check-home 需要 --capture。")
         return True
     if not args.android and args.demo != "android":
+        if getattr(args, "camera", False) or getattr(args, "camera_poster", None) is not None:
+            raise ValueError("--camera 和 --camera-poster 需要 --android 或 --demo camera。")
         if args.install or args.online or args.bndroid_keyboard or getattr(args, "landscape", False):
             raise ValueError("--install、--online、--landscape 和 --bndroid-keyboard 需要 --android。")
         return False
@@ -163,10 +174,23 @@ def linked_flow(flow, app, selected):
 
 def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, settle=None, online=False,
         flow=None, photos=None, files=None, keyboard=False, tour=False, phone=False, wide=False, reader=False,
-        open_file=None, view=None, search=None, share_text=None, mime=None, share_out=None):
+        open_file=None, view=None, search=None, share_text=None, mime=None, share_out=None,
+        camera=False, poster=None, camera_demo=False, video=False):
     from android_device_transfer import destination, dispatch, enable_export, prepare_request
     from android_device_console import wait_for_close
     from android_device_apps import NOTES
+    if camera_demo and (phone or reader or video or online or tour or wide or any(v is not None for v in
+            (apk, installs, entry, flow, settle, photos, files, open_file, view, search, share_text, mime))):
+        raise ValueError("相机演示仅使用临时设备。")
+    camera = camera or poster is not None or camera_demo
+    if video:
+        from android_video import APK, generate, verify_player
+        if (any((phone, tour, wide, online, camera, reader)) or any(v is not None for v in (open_file, view, search,
+                share_text, apk, flow, photos, files, installs, settle, entry, mime, share_out))):
+            raise ValueError("视频演示只使用固定的本地输入。")
+        if not APK.is_file():
+            raise ValueError("请将 F-Droid 的 Just Player 0.217（2174）保存为 " + str(APK))
+        apk = APK
     if reader:
         from android_reader import inputs, verify
         if (any((phone, tour, wide, online)) or any(v is not None for v in (open_file, view, search, share_text,
@@ -180,9 +204,10 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
     if wide and (tour or phone):
         raise ValueError("一键体验和 --check-home 使用竖屏。")
     if phone:
-        if any((apk, installs, entry, online, flow, photos, files, content, share_out)) or settle is not None:
+        if any((apk, installs, entry, online, flow, photos, files, content, share_out, camera)) or settle is not None:
             raise ValueError("一键体验仅使用固定的本地输入。")
         keyboard = True
+        camera = True
     locale = locale or "zh-CN"
     if locale not in SUPPORTED_LOCALES:
         raise ValueError("Unsupported device language")
@@ -195,24 +220,35 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
     if photos or files:
         print("你选择的文件将复制到临时 Android 共享存储。应用可以按系统权限读取、修改或删除副本及元数据。")
     paths = ([apk] if apk else []) + list(installs or [])
-    if content:
+    if content or video:
         print("将向指定应用发送启动内容。请使用可信应用，应用、截图或日志可能保留副本。", flush=True)
     if share_out:
         print("允许保存一个不超过 6 MiB 的文件。保存需要在临时设备中确认。", flush=True)
     with interruptible(), destination(share_out) as target, tempfile.TemporaryDirectory(prefix="bndroid-apks-") as work:
         root = Path(work)
+        staged = None
+        if camera:
+            print("使用虚拟场景后置镜头和模拟前置镜头。不会采集 Mac 摄像头或麦克风。", flush=True)
+        if poster is not None:
+            from android_camera import stage_poster
+            staged = stage_poster(root, Path(poster).expanduser())
+            print("指定海报会进入模拟器的虚拟相机画面，获相机权限的应用可见。", flush=True)
         if phone:
             from android_phone import prepare_phone, sample_document
             external, photos = prepare_phone(root, sdk, locale)
         else:
             external = prepare(paths, root, sdk.tools, locale)
+        if video:
+            verify_player(external[0])
+            print("正在本地生成一分钟的 H.264 短片。播放时单击画面显示控件，左右拖动调整进度。", flush=True)
+            open_file = generate(root)
         items = import_files(root, photos, files)
         if phone:
             items += sample_document(external, root)
         selected = component(entry, external[0].name) if entry else None
         destination_app = external[0].name if apk else NOTES
         request = prepare_request(destination_app, activity=selected, open_file=open_file, view=view,
-                                  search=search, share_text=share_text, mime=mime)
+                                  search=search, share_text=share_text, mime=mime, work=root)
         if reader:
             app = external[0]
             verify(app.name, app.install_sha256, app.signers, request.facts)
@@ -237,11 +273,14 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
             print(f"本次 SDK 截图记录  {folder}", flush=True)
         print("正在启动一次性 Android 设备。", flush=True)
         try:
-            with temporary_device(sdk, locale, capture, online) as device, \
+            with temporary_device(sdk, locale, capture, online, camera=camera, poster=staged) as device, \
                     capture_issues(device, folder, report):
                 report["checks"] += ["temporary-avd", "api36", "locale", "gesture-navigation"]
                 if not online:
                     report["checks"].append("radios-off")
+                if camera:
+                    from android_camera import verify_lenses
+                    verify_lenses(device, report)
                 install(device, apps)
                 report["checks"].append("installed")
                 push_files(device, items)
@@ -257,15 +296,28 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
                     time.sleep(settle if settle is not None and not apk and not request else 1.5)
                     wait_focus(device, HOME)
                     screen(device, folder, report, "home", HOME)
+                if capture and (apk or request):
+                    # Suppress only Android's first-use full-screen navigation tutorial
+                    # in this headless disposable session. Leave permissions untouched.
+                    device.shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
                 if wide:
                     from android_device_ui import landscape
                     landscape(device)
                     report["checks"].append("landscape-preference")
                 if target:
                     enable_export(device)
-                if request:
+                if camera_demo:
+                    from android_camera import launch
+                    launch(device, folder, report)
+                    if capture:
+                        back_home(device, folder, report)
+                elif request:
                     print(f"正在传递内容  {destination_app}", flush=True)
                     dispatch(device, request, destination_app, capture, settle, folder, report)
+                    if video and capture:
+                        from android_video import playback
+                        playback(device, folder, report)
+                        print("已核对第三方播放器的进度、画面、暂停与继续播放。", flush=True)
                     if reader and capture:
                         from android_reader import sdk_play
                         sdk_play(device, folder, report)
@@ -329,7 +381,9 @@ def run(apk=None, *, installs=None, locale=None, capture=False, entry=None, sett
             print("已请求横屏，目标应用仍采用竖屏布局。")
         if horizontal:
             print(f"本次有 {len(horizontal)} 张横屏画面。")
-        if request:
+        if camera_demo:
+            print("已核对前后虚拟镜头、后置拍摄、媒体库 JPEG 和照片预览。")
+        elif request:
             print("已核实随手记的输入内容和返回桌面。" if request.expected else "已核实目标应用前台画面和返回桌面。")
         elif apk and not plan:
             print("已确认目标应用前台画面和返回桌面。应用功能需通过实际操作验证。")

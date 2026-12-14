@@ -59,24 +59,27 @@ def metadata(badging):
 
 
 def copy_single(path, dest, limit):
-    # Large single-APK installs go directly through SDK tools and PackageInstaller.
-    # Stream one immutable snapshot so large apps need no equivalent host RAM.
+    return copy_snapshot(path, dest, min(limit, ONE_APK), "需要普通 APK 文件，单包最多 1 GiB，合计最多 2 GiB。")
+
+
+def copy_snapshot(path, dest, limit, error):
+    """Copy one private, size-bounded snapshot without buffering the entire input."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= min(limit, ONE_APK):
-            raise ValueError("需要普通 APK 文件，单包最多 1 GiB，合计最多 2 GiB。")
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            raise ValueError(error)
         digest = hashlib.sha256()
         total = 0
         with dest.open("xb") as out:
             while chunk := source.read(1024**2):
                 total += len(chunk)
                 if total > info.st_size:
-                    raise ValueError("读取 APK 时文件已变化。")
+                    raise ValueError("读取时文件已变化。")
                 out.write(chunk)
                 digest.update(chunk)
         if total != info.st_size or os.fstat(fd).st_mtime_ns != info.st_mtime_ns:
-            raise ValueError("读取 APK 时文件已变化。")
+            raise ValueError("读取时文件已变化。")
         return digest.hexdigest()
 
 

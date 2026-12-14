@@ -14,12 +14,17 @@ import re
 import subprocess
 import time
 
-from android_device_apps import NOTES, TRANSFER
+from android_device_apps import NOTES, TRANSFER, copy_snapshot
 from android_device_ui import screen, tree, wait_focus
-from android_document import load, note_text
+from android_document import identify, load, note_text
 from android_entry import decode, encode, receipt
 from android_share import directory, MAX_BYTES, publish
 
+MAX_INPUT = 1024**3
+MEDIA_TYPES = {"mkv": "video/x-matroska", "mov": "video/quicktime", "m4v": "video/mp4",
+               "mpeg": "video/mpeg", "mpg": "video/mpeg", "ts": "video/mp2t", "avi": "video/x-msvideo",
+               "m4a": "audio/mp4", "opus": "audio/ogg", "flac": "audio/flac", "aac": "audio/aac",
+               "3gp": "video/3gpp", "srt": "application/x-subrip", "vtt": "text/vtt"}
 PROVIDER = "content://" + TRANSFER + ".outbox"
 RECEIPT = re.compile(r"(text|stream)-([1-9]\d{0,6})-([0-9a-f]{64})")
 
@@ -30,9 +35,11 @@ class Request:
     facts: dict
     data: bytes = field(default=b"", repr=False)
     expected: str = field(default="", repr=False)
+    staged: Path | None = field(default=None, repr=False)
 
 
-def prepare_request(package, *, activity=None, open_file=None, view=None, share_text=None, search=None, mime=None):
+def prepare_request(package, *, activity=None, open_file=None, view=None, share_text=None, search=None, mime=None,
+                    work=None):
     count = sum(x is not None for x in (open_file, view, share_text, search))
     if count > 1:
         raise ValueError("单次启动只能选择一种内容。")
@@ -45,13 +52,22 @@ def prepare_request(package, *, activity=None, open_file=None, view=None, share_
         config["activity"] = activity
     expected = ""
     data = b""
+    staged = None
     if open_file is not None:
         path = Path(open_file).expanduser()
-        data, facts = load(path, mime)
+        if mime is None:
+            mime = MEDIA_TYPES.get(path.suffix.lower().lstrip("."))
+        if package != NOTES and work is not None:
+            staged = work / "selected-content.bin"
+            facts = identify(path, mime)
+            facts["sha256"] = copy_snapshot(path, staged, MAX_INPUT, "只支持非空且不超过 1 GiB 的文件。")
+            facts["size"] = staged.stat().st_size
+        else:
+            data, facts = load(path, mime)
         if package == NOTES:
             expected = note_text(data, facts)
         facts = dict(kind="file", **facts)
-        config.update(kind="file", name=path.name, mime=facts["mime"], size=len(data))
+        config.update(kind="file", name=path.name, mime=facts["mime"], size=facts["size"])
     else:
         kind, value = next((k, v) for k, v in (("view", view), ("send", share_text),
                                                 ("search", search)) if v is not None)
@@ -68,14 +84,14 @@ def prepare_request(package, *, activity=None, open_file=None, view=None, share_
                 raise ValueError("随手记可接收至多 2000 个 UTF-16 单元的 --share-text 或纯文本文件。")
             expected = value
     return Request(json.dumps(config, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
-                   facts, data, expected)
+                   facts, data, expected, staged)
 
 
 def receipt_from(device, method, value=None):
     args = ["content", "call", "--user", "0", "--uri", PROVIDER, "--method", method]
     if value is not None:
         args += ["--arg", value]
-    output = device.shell(*args, timeout=15)
+    output = device.shell(*args, timeout=120 if method == "input" else 15)
     result = re.fullmatch(r"Result: Bundle\[\{receipt=([a-z0-9-]{1,90})\}\]", output)
     if not result:
         raise ValueError("未取得本次设备的文件传递回执。")
@@ -84,15 +100,20 @@ def receipt_from(device, method, value=None):
 
 def install_request(device, request):
     for name, content in (("input", request.data), ("config", request.config)):
-        if not content:
+        command = ("shell", "-T", "content", "write", "--user", "0", "--uri", PROVIDER + "/" + name)
+        # Always use a non-PTY channel, including when the launcher itself is
+        # in Terminal. The provider independently hashes the complete input.
+        if name == "input" and request.staged is not None:
+            with request.staged.open("rb") as stream:
+                reply = device.call(*command, source=stream, binary=True, timeout=360)
+            expected = request.facts["sha256"]
+        elif content:
+            reply = device.call(*command, data=content, binary=True, timeout=40)
+            expected = sha256(content).hexdigest()
+        else:
             continue
-        # A raw shell pipe preserves binary data and awaits the remote
-        # process's exit before the independent readback of the private file.
-        reply = device.call("shell", "-T", "content", "write", "--user", "0", "--uri",
-                            PROVIDER + "/" + name, data=content, binary=True, timeout=40)
         if reply.strip():
             raise ValueError("临时设备无法接收文件。")
-        expected = sha256(content).hexdigest()
         # Read back the private file before dispatch. A provider process may
         # restart between a configuration change and the first receipt.
         for attempt in range(3):

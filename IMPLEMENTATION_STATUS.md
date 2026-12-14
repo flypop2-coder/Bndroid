@@ -2,6 +2,21 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Camera and media playback on the SDK device — December 14, 2026
+
+The [camera check](docs/milestones/androidbox/ANDROID_SDK.md#camera)
+on a Japanese device (`run.lk1617lq`) switched between two virtual lenses,
+took a 960 × 1280 JPEG, matched its 135,706 bytes to MediaStore and opened
+the filmstrip. The SDK launcher also streamed an 18,347,531-byte H.264/AAC
+clip to the original F-Droid Just Player APK in an interactive session.
+Pause, seek, Home and reopening the player worked. The [video demo](docs/milestones/androidbox/ANDROID_SDK.md#video)
+captured a separate locally synthesized clip on a Chinese device
+(`run.t188uz43`). Two stable pauses were 3,163 and 6,645 ms into the clip.
+Two playing frames showed different pixels within the movie.
+The 373 Python checks, 134 service tests and 506 kernel tests passed.
+These camera and playback checks cover the emulator's software devices.
+Host audio output and physical camera input were outside the checks.
+
 ## Native PDF viewing, larger installs and landscape — December 14, 2026
 
 The [custom kernel regression](docs/milestones/androidbox/APK_MATRIX.md)

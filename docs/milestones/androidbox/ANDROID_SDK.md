@@ -132,7 +132,7 @@ Double-click [Bndroid-Android.command](../../../Bndroid-Android.command),
 choose **31** in the original menu or use `--demo phone`. With no
 external APKs, the launcher builds Home, Notes and the four APKs making
 up Split. It selects the local Bndroid keyboard, stages the two sample
-wallpapers in Pictures and leaves Android offline. The system image
+wallpapers in Pictures, enables two virtual cameras and leaves Android offline. The system image
 provides the other apps. Select **23** first to set the device language.
 
 When these exact files are present in `.bndroid/demos/` the shortcut
@@ -234,8 +234,9 @@ Wi-Fi and mobile data are turned off before application installation by
 default. `--online` permits normal emulator networking, including access
 to reachable network services. Only use trusted apps. The emulator and
 Android's controls do not establish an isolation guarantee for hostile
-code. Do not enter private accounts or secrets. Cameras and microphone
-capture are disabled in the device configuration.
+code. Do not enter private accounts or secrets. The device configuration
+disables microphone input. Cameras are off by default, with virtual lenses
+available for the phone and camera demos and via `--camera`.
 
 ```sh
 ./Bndroid.command --android --photo /path/to/one.jpg --photo /path/to/two.webp
@@ -250,6 +251,75 @@ edit or delete copies in Android shared storage. No change is written back
 to the host originals. Notes supports plain text and one picture per
 import. Grant media or notification access through Android when needed.
 No blanket permission grant is issued to third-party packages.
+
+## Camera
+
+Choose **33** in the original menu to open the system camera directly.
+The rear camera looks into the [Android Emulator virtual scene](https://developer.android.com/studio/run/emulator-commandline).
+The front camera shows the emulator's test image. Neither source uses a
+Mac camera. The location tag can be turned off in the first-run screen.
+Tap the controls near the shutter to change lenses. Take a photo, then
+swipe left to review it. To keep a JPEG, start a visible session with
+`--share-out`, choose Share, select **Save to Mac** and confirm.
+
+~~~sh
+./Bndroid-Android.command --demo camera --locale ko-KR
+./Bndroid-Android.command --demo camera --locale ja-JP --capture
+mkdir -p .bndroid/exports
+./Bndroid-Android.command --demo camera --share-out .bndroid/exports
+./Bndroid-Android.command /path/to/your.apk --camera
+./Bndroid-Android.command /path/to/your.apk --camera-poster /path/to/poster.jpg
+~~~
+
+The optional wall poster is separate from the phone wallpaper. The
+emulator starts facing the television. Use its virtual scene controls to
+look around. A trusted local PNG or JPEG up to 8 MiB, 4,096 pixels per
+side and 12 megapixels is staged for this session. Every app granted
+camera access could photograph the poster. Avoid sensitive images.
+Other applications still use Android's ordinary permission dialogs.
+
+On the tested API 36 image, the camera capture check uses the built-in
+`com.android.camera2` version 20002000. It turns off the location checkbox
+on the known introduction, verifies lens identity with CameraService,
+opens both views, takes a picture on the rear camera, reads the new
+completed MediaStore JPEG, checks dimensions and opens the filmstrip.
+Use a visible session if another system image has different controls.
+
+<p>
+  <img width="27%" src="../../assets/bndroid-sdk-camera-rear.png" alt="Rear virtual lens in Android Camera">
+  <img width="27%" src="../../assets/bndroid-sdk-camera-photo.png" alt="Camera filmstrip after saving a photo">
+</p>
+
+## Video
+
+Pass a movie to a trusted local APK, or choose **34** for a fixed
+offline demonstration. Only that demo requires [Just (Video) Player
+0.217](https://f-droid.org/packages/com.brouken.player/) from F-Droid
+as `.bndroid/demos/com.brouken.player_2174.apk` and a local FFmpeg
+build with gradients, drawtext, libx264 and AAC. It checks the package,
+APK digest and signer, then generates a 60-second H.264 clip in the
+temporary folder. The clip uses a moving gradient and a quiet tone.
+The four optional apps in the one-click demo are independent of this
+player. No movie or APK is bundled.
+
+~~~sh
+./Bndroid-Android.command /path/to/player.apk --open-file /path/to/movie.mp4
+./Bndroid-Android.command --demo video --locale zh-CN
+./Bndroid-Android.command --demo video --capture
+~~~
+
+Tap outside the first-use green spotlight to dismiss it, tap the video
+for controls or drag sideways to seek. In capture mode the launcher
+suppresses the system's first-use immersive navigation tip for the
+temporary device. Its video check compares paused media positions and
+two playing frames away from controls. Headless mode disables sound
+output. Audio quality, hardware decoding and protected streams remain
+untested.
+
+<p>
+  <img width="48%" src="../../assets/bndroid-sdk-video-controls.png" alt="Paused Just Player with the generated clip">
+  <img width="48%" src="../../assets/bndroid-sdk-video-playing.png" alt="Playing a later frame in landscape">
+</p>
 
 ## Open and share
 
@@ -268,7 +338,9 @@ and MIME type. Supply `--component` for a particular exported Activity.
 Links and search need an APK. Avoid sensitive arguments in the shell,
 which may retain command history. Apps can keep and share received data.
 
-* `--open-file` stages one nonempty regular file of up to 8 MiB and grants
+* `--open-file` stages one nonempty regular file of up to 1 GiB for
+  the selected external app. It streams a private snapshot, verifies
+  its SHA-256 in the Android provider and grants
   read access to a temporary `content://` URI for `ACTION_VIEW`. The
   destination receives the base name and content. No host directory is
   mounted. `--mime-type` overrides detection or specifies a type for a link.

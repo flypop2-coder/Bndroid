@@ -22,6 +22,10 @@ final class AppArtwork {
     static Bitmap forApp(String name) {
         AppArtwork art;
         switch (name) {
+            case "com.brouken.player":
+                art = new AppArtwork();
+                art.cinema();
+                break;
             case "com.artifex.mupdf.mini.app":
                 art = new AppArtwork();
                 art.book();
@@ -91,6 +95,34 @@ final class AppArtwork {
         shape.close();
         color(argb);
         c.drawPath(shape, p);
+    }
+
+    private void cinema() {
+        background(0xff333165, 0xff090922);
+        p.setShader(new RadialGradient(83, 83, 70, 0xff6429be, 0x007937d5, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, 128, 128, p);
+        c.save();
+        c.rotate(-14, 64, 64);
+        shade(17, 101, 0xffffd186, 0xffff3a76);
+        round(23, 22, 82, 84, 22);
+        c.rotate(29, 64, 64);
+        shade(33, 101, 0xff66f5f7, 0xff3681ff);
+        round(23, 22, 82, 84, 22);
+        c.restore();
+        color(0x42093293);
+        round(23, 26, 82, 84, 22);
+        shade(22, 106, 0xff8b8cf9, 0xff523fee);
+        round(23, 22, 82, 84, 22);
+        color(0xffffffff);
+        Path play = new Path();
+        play.moveTo(49, 46);
+        play.quadTo(49, 38, 56, 42);
+        play.lineTo(87, 60);
+        play.quadTo(94, 64, 87, 68);
+        play.lineTo(56, 86);
+        play.quadTo(49, 90, 49, 82);
+        play.close();
+        c.drawPath(play, p);
     }
 
     private void book() {

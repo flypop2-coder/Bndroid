@@ -36,13 +36,28 @@ public final class Outbox extends ContentProvider {
         if (Binder.getCallingUid() != Process.SHELL_UID) throw new SecurityException("Android shell only");
     }
 
-    private static String digest(byte[] data) {
-        try {
-            StringBuilder result = new StringBuilder();
-            for (byte value : MessageDigest.getInstance("SHA-256").digest(data))
-                result.append(String.format(Locale.ROOT, "%02x", value & 255));
-            return result.toString();
-        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    private static MessageDigest sha256() {
+        try { return MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    private static String hex(byte[] hash) {
+        StringBuilder result = new StringBuilder();
+        for (byte value : hash) result.append(String.format(Locale.ROOT, "%02x", value & 255));
+        return result.toString();
+    }
+
+    private static String digest(FileInputStream input, int limit) throws IOException {
+        MessageDigest hash = sha256();
+        byte[] buffer = new byte[65536];
+        int total = 0;
+        for (int n; (n = input.read(buffer)) != -1; ) {
+            if (n > limit - total) throw new IOException("Input too large");
+            total += n;
+            hash.update(buffer, 0, n);
+        }
+        if (total == 0) throw new IOException("Empty input");
+        return hex(hash.digest());
     }
 
     static String offer(Context owner) {
@@ -61,7 +76,7 @@ public final class Outbox extends ContentProvider {
             copy.failWrite(out);
             throw error;
         }
-        String record = (text ? "text" : "stream") + "-" + data.length + "-" + digest(data);
+        String record = (text ? "text" : "stream") + "-" + data.length + "-" + hex(sha256().digest(data));
         if (!owner.getSharedPreferences(TRANSFER, 0).edit().putString("offer", record).commit())
             throw new IOException("Transfer failed");
     }
@@ -107,7 +122,7 @@ public final class Outbox extends ContentProvider {
                 boolean file = "input".equals(method);
                 File path = new File(getContext().getFilesDir(), file ? "input.dat" : "request.json");
                 try (FileInputStream input = new FileInputStream(path)) {
-                    status = digest(LocalFile.read(input, file ? 8 * 1024 * 1024 : 65536));
+                    status = digest(input, file ? LocalFile.MAX_INPUT : 65536);
                 } catch (IOException error) { status = "invalid"; }
                 break;
             default:

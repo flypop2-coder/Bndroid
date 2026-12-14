@@ -57,6 +57,47 @@ class DeviceTransfer(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install_request(device, request)
 
+    def test_larger_files_stream_from_the_original_snapshot(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "私人短片.mkv"
+            with path.open("wb") as data:
+                data.seek(8*1024**2)
+                data.write(b"A")
+            request = prepare_request("sample.viewer", open_file=path, work=path.parent)
+            self.assertEqual(request.data, b"")
+            self.assertEqual(request.facts["size"], 8*1024**2+1)
+            self.assertEqual(request.facts["mime"], "video/x-matroska")
+            self.assertEqual(request.facts["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertNotIn(path.name, repr(request))
+            self.assertNotIn(str(path.parent), repr(request))
+            path.write_bytes(b"changed")
+            def stream(*args, source=None, **kwargs):
+                if source is not None:
+                    source.seek(-1, 2)
+                    self.assertEqual(source.read(), b"A")
+                return b""
+            device = mock.Mock()
+            device.call.side_effect = stream
+            device.shell.side_effect = ["Result: Bundle[{receipt=" + digest + "}]"
+                                        for digest in (request.facts["sha256"], hashlib.sha256(request.config).hexdigest())]
+            install_request(device, request)
+            self.assertEqual(device.call.call_count, 2)
+            self.assertTrue(device.call.call_args_list[0].kwargs["source"].closed)
+
+    def test_stream_bound_and_links_checked_before_copy(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            path = folder / "clip.mp4"
+            path.touch()
+            linked = folder / "link.mp4"
+            linked.symlink_to(path)
+            for item, size in [(path, 0), (path, 1024**3+1), (linked, 32)]:
+                with path.open("wb") as output:
+                    output.truncate(size)
+                with self.assertRaises(ValueError):
+                    prepare_request("example.player", open_file=item, work=folder)
+                self.assertFalse((folder/"selected-content.bin").exists())
+
     def test_link_text_and_search_never_pass_raw_arguments_to_adb(self):
         for options in (dict(view="file:///tmp/doc"), dict(view="content://private/a"),
                         dict(view="intent:foo"), dict(share_text="x", search="x")):

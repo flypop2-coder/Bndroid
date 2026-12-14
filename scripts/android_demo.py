@@ -832,6 +832,8 @@ Bndroid  ·  Android 应用快速上手
   启动后，可把可信 APK 拖入本终端按回车追加安装。输入 apps 列出应用，open 1 打开第一个，open 0 返回随手记。
   输入 home 回到桌面，wide 横屏，tall 竖屏。桌面中央上下滑动可打开应用库或搜索，顶部下拉是状态栏。
   下方自研内核的访问范围、退出按键和单文件只读授权不适用于本模式。
+  选 33，用系统相机切换前后虚拟镜头、拍照和回看。不会访问 Mac 的摄像头或麦克风。
+  选 34，用 Just Player 播放离线短片。需要带 drawtext 和 libx264 的 ffmpeg 以及 .bndroid/demos/com.brouken.player_2174.apk。
   选 32，用 MuPDF mini 阅读两页示例 PDF。请先将 F-Droid 的 com.artifex.mupdf.mini.app_270.apk 放到 .bndroid/demos/。
   选 29，使用原版 Fossify Gallery 1.14.3 查看示例相册。请先将 gallery-52-foss-arm64-v8a-release.apk 放到 .bndroid/demos/。
   也可用 --apk 图库.apk --photo 照片1.jpg --photo 照片2.png，仅读取明确选择的图片，保留图片元数据。
@@ -872,7 +874,7 @@ Bndroid  ·  Android 应用快速上手
   选 21 启动手机桌面。上滑解锁，点击图标，顶部下拉，左侧向右滑返回，底部短上滑看最近使用。
   选 22 在 Android 随手记中体验手势。顶部下拉可调亮度，边缘向内滑返回，底部上滑暂停当前页面。
   点击后台卡片恢复，上滑卡片关闭。两项均使用临时磁盘，桌面与 Android 应用分开启动。
-  本地 APK 可用 --open-file 传入一个只读文件，最多 8 MiB，只应交给信任的应用。
+  本地 APK 可用 --open-file 传入一个只读文件，自研内核上限 8 MiB，SDK 第三方应用上限 1 GiB，只应交给信任的应用。
   若图库要求照片权限，可追加 --temporary-media，仅允许读取导入的照片或视频。
   本地 APK 可选 --share-text 文字、--search 搜索词或 --view 链接 [--mime-type 类型]。
   使用自己的名片时运行 ./Bndroid.command --demo contacts --vcard 路径.vcf。
@@ -1015,11 +1017,22 @@ def menu():
                         "en-US": "Read a PDF · Two illustrated pages in MuPDF mini",
                         "ja-JP": "PDF 閲覧 · MuPDF mini で 2 ページの冊子を読む",
                         "ko-KR": "PDF 읽기 · MuPDF mini로 삽화가 있는 두 페이지 보기"}[language])
+        print(" 33  " + {"zh-CN": "系统相机        切换虚拟镜头、拍照和回看",
+                        "en-US": "Camera · Switch virtual lenses, shoot and review",
+                        "ja-JP": "カメラ · 仮想レンズの切り替え、撮影と確認",
+                        "ko-KR": "카메라 · 가상 렌즈 전환, 촬영 및 사진 확인"}[language])
+        print(" 34  " + {"zh-CN": "视频播放        用 Just Player 播放一分钟短片",
+                        "en-US": "Video · A one-minute film in Just Player",
+                        "ja-JP": "動画 · Just Player で 1 分間の映像を再生",
+                        "ko-KR": "동영상 · Just Player에서 1분 영상 재생"}[language])
         print("  ?  使用说明 (中文)     0  Exit / 退出 / 終了 / 종료\n")
         choice = input("› ").strip()
-        if choice in ("30", "31"):
+        if choice in ("30", "31", "33", "34"):
             try:
                 from android_device import run
+                if choice in ("33", "34"):
+                    run(locale=language, keyboard=True, camera_demo=choice == "33", video=choice == "34")
+                    continue
                 if choice == "31":
                     run(locale=language, phone=True)
                     continue
@@ -1090,7 +1103,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--guide", action="store_true", help="查看中文操作说明，不启动虚拟机")
-    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit", "reader"], help="运行本地演示")
+    group.add_argument("--demo", choices=[*REVIEW_CASES, "directory", "relay", "contact-card", "desktop", "gestures", "pair", "picker", "notifications", "textpad", "album", "android", "phone", "edit", "reader", "camera", "video"], help="运行本地演示")
     group.add_argument("--apk", type=Path, help="运行 APK、分包目录、APKS 或单版本 XAPK / APKM")
     group.add_argument("--inspect", type=Path, metavar="APK", help="查看本地 APK 签名和入口，不启动虚拟机")
     group.add_argument("--check", action="store_true", help="检查运行环境")
@@ -1099,6 +1112,8 @@ def main():
     group.add_argument("--review", type=Path, nargs="+", metavar="RUN", help="复核三至八份现有记录，不启动虚拟机")
     parser.add_argument("--android", action="store_true", help="使用单独的本机 Android 16 SDK 模拟器和临时磁盘")
     parser.add_argument("--install", action="append", type=Path, metavar="APK", help="在 --android 临时系统中另装应用，可重复")
+    parser.add_argument("--camera", action="store_true", help="使用 SDK 虚拟后置场景与模拟前置镜头")
+    parser.add_argument("--camera-poster", type=Path, metavar="IMAGE", help="将 PNG 或 JPEG 放到 SDK 虚拟相机的墙上")
     parser.add_argument("--landscape", action="store_true", help="在 --android 上让支持旋转的应用优先使用横屏")
     parser.add_argument("--bndroid-keyboard", action="store_true", help="在 --android 临时设备启用 Bndroid 四语输入法")
     parser.add_argument("--online", action="store_true", help="允许 --android 临时系统联网")
@@ -1123,7 +1138,7 @@ def main():
     parser.add_argument("--locale", choices=SUPPORTED_LOCALES, help="选择桌面、Android 应用和分包语言")
     parser.add_argument("--component", help="指定 APK 中匹配启动请求的公开 Activity 全名")
     entry = parser.add_mutually_exclusive_group()
-    entry.add_argument("--open-file", type=Path, metavar="PATH", help="以 Android 只读内容地址打开一个本地文件，最多 8 MiB")
+    entry.add_argument("--open-file", type=Path, metavar="PATH", help="打开一个只读文件，自研内核最多 8 MiB，SDK 第三方应用最多 1 GiB")
     entry.add_argument("--view", metavar="URI", help="将链接传给声明 VIEW 的页面")
     entry.add_argument("--share-text", metavar="TEXT", help="向应用或随手记分享纯文本")
     entry.add_argument("--search", metavar="QUERY", help="通过系统 SEARCH 操作传入搜索词")
@@ -1140,7 +1155,8 @@ def main():
     parser.add_argument("--temporary-media", action="store_true", help="让本地 APK 查询仅含本次图片或视频的临时媒体库")
     parser.add_argument("--temporary-contacts", action="store_true", help="为本地 APK 启用一次性空白通讯录和空账户列表")
     args = parser.parse_args()
-    if args.android or args.demo in ("android", "phone") or args.install or args.online or args.bndroid_keyboard or args.landscape:
+    if (args.android or args.demo in ("android", "phone", "camera", "video") or args.install or args.online
+            or args.bndroid_keyboard or args.landscape or args.camera or args.camera_poster is not None):
         from android_device import validate_options, run
         try:
             validate_options(args)
@@ -1151,7 +1167,9 @@ def main():
                 settle=args.settle, online=args.online, flow=args.flow, photos=args.photo, files=args.picker_file,
                 keyboard=args.bndroid_keyboard, tour=args.check_home, phone=args.demo == "phone",
                 open_file=args.open_file, view=args.view, search=args.search, share_text=args.share_text,
-                mime=args.mime_type, share_out=args.share_out, wide=args.landscape, reader=args.demo == "reader")
+                mime=args.mime_type, share_out=args.share_out, wide=args.landscape, reader=args.demo == "reader",
+                camera=args.camera, poster=args.camera_poster, camera_demo=args.demo == "camera",
+                video=args.demo == "video")
         except ERRORS as error:
             print(error, file=sys.stderr)
             return 1

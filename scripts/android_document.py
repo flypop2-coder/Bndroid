@@ -40,7 +40,8 @@ def wire(facts):
     return encode("view", uri, facts["mime"])
 
 
-def load(path, mime=None):
+def identify(path, mime=None):
+    """Validate a local display name and MIME without opening the payload."""
     path = Path(path).expanduser()
     if path.is_symlink() or not path.is_file():
         raise ValueError("请选择普通文件，不支持目录或符号链接。")
@@ -51,6 +52,12 @@ def load(path, mime=None):
         mime = TYPES.get(path.suffix.lower().lstrip("."))
     if not mime or not re.fullmatch(MIME, mime):
         raise ValueError("请用 --mime-type 指定具体的小写 MIME 类型。")
+    return dict(name_sha256=hashlib.sha256(name).hexdigest(), mime=mime)
+
+
+def load(path, mime=None):
+    path = Path(path).expanduser()
+    details = identify(path, mime)
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
         info = os.fstat(f.fileno())
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= LIMIT:
@@ -58,8 +65,7 @@ def load(path, mime=None):
         data = f.read(LIMIT + 1)
         if len(data) != info.st_size or os.fstat(f.fileno()).st_mtime_ns != info.st_mtime_ns:
             raise ValueError("读取时文件发生变化。")
-    facts = dict(size=len(data), sha256=hashlib.sha256(data).hexdigest(),
-                 name_sha256=hashlib.sha256(name).hexdigest(), mime=mime)
+    facts = dict(size=len(data), sha256=hashlib.sha256(data).hexdigest(), **details)
     return data, facts
 
 

@@ -69,9 +69,18 @@ def free_port():
     raise ValueError("找不到可用的模拟器端口。")
 
 
-def avd_config(root, name, image):
+def lenses(camera):
+    # CLI input cannot select a host camera. The front end takes only a
+    # boolean and assigns both synthetic sources here.
+    if type(camera) is not bool:
+        raise ValueError("Invalid virtual camera option")
+    return ("virtualscene", "emulated") if camera else ("none", "none")
+
+
+def avd_config(root, name, image, *, camera=False):
     if not re.fullmatch("Bndroid[0-9a-f]{16}", name) or any(c in str(root) + str(image) for c in "\r\n"):
         raise ValueError("Invalid temporary device configuration")
+    rear, front = lenses(camera)
     avd = root / (name + ".avd")
     avd.mkdir(mode=0o700)
     (root / (name + ".ini")).write_text(f"avd.ini.encoding=UTF-8\npath={avd}\n")
@@ -80,18 +89,23 @@ def avd_config(root, name, image):
         "abi.type=arm64-v8a", "hw.cpu.arch=arm64", "hw.cpu.ncore=4", "hw.ramSize=3072",
         "hw.gpu.enabled=yes", "hw.gpu.mode=swiftshader", "hw.lcd.width=720", "hw.lcd.height=1600",
         "hw.lcd.density=320", "hw.keyboard=yes", "hw.mainKeys=no", "hw.sdCard=no",
-        "hw.camera.back=none", "hw.camera.front=none", "hw.audioInput=no", "hw.battery=yes",
+        f"hw.camera.back={rear}", f"hw.camera.front={front}", "hw.audioInput=no", "hw.battery=yes",
         "PlayStore.enabled=false", "disk.dataPartition.size=6G", "fastboot.forceColdBoot=yes",
         f"image.sysdir.1={image}/", "showDeviceFrame=no", "",
     ]))
 
 
-def emulator_command(sdk, name, port, locale, headless, online):
+def emulator_command(sdk, name, port, locale, headless, online, *, camera=False, poster=None):
+    rear, front = lenses(camera)
     if locale not in SUPPORTED_LOCALES:
         raise ValueError("Invalid Android locale")
     args = [sdk.emulator, "-avd", name, "-port", str(port), "-no-snapshot", "-no-cache",
-            "-no-boot-anim", "-gpu", "swiftshader", "-camera-back", "none", "-camera-front", "none",
+            "-no-boot-anim", "-gpu", "swiftshader", "-camera-back", rear, "-camera-front", front,
             "-read-only", "-no-metrics"]
+    if poster is not None:
+        if not camera or not poster.is_absolute() or poster.name not in ("poster.png", "poster.jpg"):
+            raise ValueError("Invalid staged camera poster")
+        args += ["-virtualscene-poster", "wall=" + str(poster)]
     if headless:
         args += ["-no-window", "-no-audio"]
     # Avoid the SDK's shared Wi-Fi packet stream during offline runs.
@@ -129,22 +143,25 @@ class Device:
         self.serial = f"emulator-{port}"
         self.adb = [sdk.adb, "-s", self.serial]
 
-    def _command(self, *args, timeout=12, binary=False, data=None):
+    def _command(self, *args, timeout=12, binary=False, data=None, source=None):
         if self.process.poll() is not None:
             raise ValueError("本次临时模拟器已退出。")
         # adb can forward a terminal line to a polling shell even with
         # stdout captured. Only explicit provider writes have an input pipe.
+        if source is not None and data is not None:
+            raise ValueError("Only one private device input is allowed")
+        stdin = source if source is not None else (subprocess.DEVNULL if data is None else None)
         out = subprocess.run([*self.adb, *args], env=self.env, capture_output=True, timeout=timeout, check=True,
-                             stdin=subprocess.DEVNULL if data is None else None, input=data)
+                             stdin=stdin, input=data)
         if binary:
             return out.stdout
         return out.stdout.decode("utf-8", "replace").strip()
 
-    def call(self, *args, timeout=12, binary=False, data=None):
+    def call(self, *args, timeout=12, binary=False, data=None, source=None):
         identities = self._command("emu", "avd", "name", timeout=5).splitlines()
         if not identities or identities[0] != self.name:
             raise ValueError("模拟器端口不属于本次临时设备，已停止操作。")
-        return self._command(*args, timeout=timeout, binary=binary, data=data)
+        return self._command(*args, timeout=timeout, binary=binary, data=data, source=source)
 
     def shell(self, *args, timeout=12):
         # adb shell joins its arguments before passing them to the device's
@@ -214,15 +231,15 @@ class Device:
 
 
 @contextmanager
-def temporary_device(sdk, locale, headless, online=False):
+def temporary_device(sdk, locale, headless, online=False, *, camera=False, poster=None):
     name = "Bndroid" + uuid.uuid4().hex[:16]
     port = free_port()
     with tempfile.TemporaryDirectory(prefix="bndroid-android-") as temp:
         root = Path(temp)
-        avd_config(root, name, sdk.image)
+        avd_config(root, name, sdk.image, camera=camera)
         env = dict(clean_environment(), ANDROID_SDK_ROOT=str(sdk.root),
                    ANDROID_HOME=str(sdk.root), ANDROID_AVD_HOME=str(root))
-        command = emulator_command(sdk, name, port, locale, headless, online)
+        command = emulator_command(sdk, name, port, locale, headless, online, camera=camera, poster=poster)
         with (root / "emulator.log").open("wb") as log:
             proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             try:

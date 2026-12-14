@@ -11,7 +11,7 @@ The current system is a QEMU research prototype. General-purpose APK compatibili
 On an Apple Silicon Mac with the [required local SDK](docs/milestones/androidbox/ANDROID_SDK.md#run),
 double-click [Bndroid-Android.command](Bndroid-Android.command). This
 launches Bndroid Home on Android 16 with Notes, Split, a four-language
-keyboard and two sample photos. The launcher can also install four
+keyboard, two virtual cameras and two sample photos. The launcher can also install four
 [optional local demo APKs](docs/milestones/androidbox/ANDROID_SDK.md#one-click-demo).
 No APK download or account is required to try the built-in apps.
 Wait for the terminal to report that the desktop is ready.
@@ -59,6 +59,12 @@ directly and enables the four-language keyboard.
 ./Bndroid.command --android --apk /path/to/app.apk --install /path/to/companion.apk
 ./Bndroid.command --android --locale en-US --capture --check-home
 ```
+
+Try the [virtual cameras](docs/milestones/androidbox/ANDROID_SDK.md#camera)
+with `./Bndroid-Android.command --demo camera`. For a local
+[video](docs/milestones/androidbox/ANDROID_SDK.md#video) use
+`./Bndroid-Android.command /path/to/player.apk --open-file /path/to/movie.mp4`.
+The SDK launcher can pass one read-only file up to 1 GiB to an external app.
 
 To [open a document and save a copy](docs/milestones/androidbox/ANDROID_SDK.md#open-and-share),
 try this sample in Notes. Tap Share, choose **Save to Mac** and confirm

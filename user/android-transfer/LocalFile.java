@@ -22,7 +22,7 @@ import java.nio.charset.StandardCharsets;
 /** The single read-only input lives in the temporary app’s private data directory. */
 public final class LocalFile extends ContentProvider {
     static final String AUTHORITY = "org.bndroid.transfer.inbox";
-    private static final int MAX_INPUT = 8 * 1024 * 1024;
+    static final int MAX_INPUT = 1024 * 1024 * 1024;
     private Uri item;
     private String mime, name;
     private long length;
