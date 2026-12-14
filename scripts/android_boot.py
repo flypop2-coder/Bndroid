@@ -2,56 +2,46 @@
 import hashlib
 import re
 
-from android_apk_input import component_name
+from android_rust import boot
 
 SLOT = "@bndroid-apk-v1"
 KEYS = ("package", "launcher", "sha256", "target", "version")
 HEX = r"[0-9a-f]{64}"
 
 
-def fields(package):
-    name, launcher, digest, target, version = (package[k] for k in KEYS)
-    if (not isinstance(name, str) or len(name) > 64
-            or not re.fullmatch(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)+", name, re.ASCII)
-            or not isinstance(launcher, str) or not component_name(launcher)
-            or not isinstance(digest, str) or not re.fullmatch(HEX, digest)
-            or type(target) is not int or not 1 <= target <= 36
-            or type(version) is not int or not 0 <= version < 2**63):
-        raise ValueError("Invalid APK boot identity")
-    return [name, launcher, digest, str(target), str(version)]
+def identity(package):
+    if package is None:
+        return None
+    return {key: package[key] for key in (*KEYS, "activity", "screen") if key in package}
 
 
 def record(package):
-    data = ("\n".join(["BNDROID-APK-1", *fields(package), ""])).encode("ascii")
-    if len(data) > 512:
-        raise ValueError("APK boot record exceeds 512 bytes")
-    return data
+    return boot("record", package=identity(package)).encode("ascii")
+
+
+def grants(profiles):
+    for profile in profiles:
+        profile["service_grants"] = [tuple(item) for item in profile["service_grants"]]
+    return profiles
 
 
 def template(profiles, package):
-    """Retain all grants, executable names, credentials, roles and class paths."""
-    manager, app, broker = profiles[1:4]
-    suffix = (["--screen"] if package.get("screen") else
-              ["--activity"] if package.get("activity") else [])
-    prefix = ["10000", "2", "1", "--exit-on-death"]
-    if (len(profiles) != 5 or [p["uid"] for p in profiles] != [1000, 1001, 10000, 1002, 1003]
-            or manager["executable"] != "/system/bin/bndroid-app-manager"
-            or manager["args"] != prefix + fields(package) + suffix
-            or app["data_package"] != package["package"]
-            or app["executable"] != "/system/bin/app_process64"
-            or app.get("device_grants") or app["binder_managers"]
-            or any(p.get("data_package") for p in profiles if p is not app)):
-        raise ValueError("Unexpected APK session profiles")
-    result = [dict(p) for p in profiles]
-    result[1]["args"] = prefix + [SLOT] + suffix
-    del result[2]["data_package"]
-    # Input injection is a host-side QMP choice. Broker capabilities match.
-    if package.get("screen"):
-        if (package["screen"] not in ("capture", "window") or broker["args"] != ["--" + package["screen"]]
-                or broker["executable"] != "/system/bin/activitythread-client"):
-            raise ValueError("Unexpected screen controller")
-        result[3]["args"] = ["--screen"]
-    return result
+    return grants(boot("template", profiles=profiles, package=identity(package)))
+
+
+def service_profiles(mode, package=None):
+    return grants(boot("profiles", mode=mode.removeprefix("framework-"), package=identity(package)))
+
+
+def public_libraries(inputs, bind_apk):
+    available = [name for name in inputs if name.startswith("system/lib64/")] if bind_apk else []
+    return boot("libraries", available=available, apk=bind_apk).encode("ascii")
+
+
+def compile_launch(mode, package, vm, environment, heap, reusable):
+    output = boot("launch", mode=mode.removeprefix("framework-"), package=identity(package), vm=vm,
+                  environment=environment, heap=heap, reusable=reusable)
+    return output["profiles"], output["manifest"].encode("utf-8")
 
 
 def digest(payload):

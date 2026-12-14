@@ -4,6 +4,7 @@ pub mod apps;
 #[cfg(test)]
 mod architecture;
 pub mod avd;
+pub mod boot;
 mod command;
 pub mod contract;
 pub mod finder;

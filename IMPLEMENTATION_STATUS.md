@@ -2,6 +2,21 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Android boot policy in Rust — December 15, 2026
+
+[Rust boot tooling](tools/bndroid/README.md#androidbox-launch-policy)
+now compiles APK identities and launch manifests, selects public Android
+libraries and decodes Android 16 factory defaults. The results matched
+all 108 input tables, 2,722 defaults and 45 samples from the original
+builder. Nine profile configurations and all eight recorded APK boot
+identities and launch manifests matched the previous output.
+
+The new builder passed all eight workflows in `suite.cc1kjai7`, plus
+Korean gesture and draft restoration (`check.DdwVxM`), paired apps
+(`check.h8oBJE`), notifications (`check.AtzBHj`) and 16 Activity
+navigation steps (`check.is7YbZ`). The host workspace passed 84 tests
+and the regression scripts passed 323 tests.
+
 ## Editing Home and finding tools — December 15, 2026
 
 The SDK launcher now has [editable Home pages](docs/milestones/androidbox/ANDROID_SDK.md#desktop).

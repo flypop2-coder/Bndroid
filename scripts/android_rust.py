@@ -1,5 +1,6 @@
 """Launch workspace-owned Rust tools on the host, outside the bare-metal target."""
 from functools import cache
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -23,3 +24,12 @@ def tool(name):
                     "--target", host, "--bin", name], cwd=ROOT, timeout=240, check=True,
                    env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
     return TARGET / host / "release" / name
+
+
+def boot(operation, *, data=b"", **options):
+    """The host compiler accepts no filesystem paths, only values and paired table bytes."""
+    header = json.dumps(dict(operation=operation, **options), separators=(",", ":")).encode("ascii")
+    result = subprocess.run([tool("boot-host")], input=header+b"\n"+data, capture_output=True, timeout=30)
+    if result.returncode:
+        raise ValueError(result.stderr.decode("utf-8", errors="replace").strip() or "Invalid boot input")
+    return json.loads(result.stdout)

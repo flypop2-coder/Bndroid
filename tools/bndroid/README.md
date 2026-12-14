@@ -17,6 +17,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | --- | --- | --- |
 | [launch](src/bin/launch/main.rs) | Parse the public CLI, Finder drops and four-language menu | Resolves one typed operation before a guest starts |
 | [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
+| [boot-host](src/bin/boot-host.rs) | Compile kernel launch records, role-specific manifests and Android defaults | Accepts bounded values and table bytes over a local pipe |
 | [build-shell](src/bin/build-shell.rs) | Build the AndroidBox processes, DEX entry point and Android example APKs | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
 | [check-clock](src/bin/check-clock.rs) | Verify the SDK stopwatch state and visible digits | Checks six touch pairs, frame ordering and matching elapsed time across pause and reset |
@@ -63,6 +64,23 @@ SDK-only route still uses the Rust linker and requires no NDK.
 Java and C example applications and ABI probes continue to exercise
 the underlying Android APIs and the NDK. Custom guest image setup,
 scenario drivers and host evidence checks still use Python and shell.
+
+## AndroidBox launch policy
+
+The [boot module](src/boot/mod.rs) validates a five-field identity and
+selects the public NDK libraries available to an app. [Profiles](src/boot/profiles.rs)
+assign each role its own process arguments, service grants and property
+access. The parser sees its DEX class path. Only the broker gets display
+and input devices. A reusable kernel gets a fixed slot in place of the
+package-specific fields. Its manifest is identical for a matching screen
+session whether the host captures frames or opens a window.
+
+The [factory reader](src/boot/flags.rs) takes four length-prefixed files
+per [container](src/boot/android16-flags.tsv). It checks every link in
+the package and flag maps, associates every boolean with one name and
+emits the sorted Android API samples and digests. The rootfs adapter
+supplies only the table bytes and installs the returned data. No file
+paths from an app are opened by the reader.
 
 ## Package staging
 

@@ -79,7 +79,8 @@ Temporary partition copies can take several GiB during extraction.
 The SDK image is opened read-only. The new cached data files total
 184,646 bytes on build BP41.250916.009.A1.
 
-The [input list and decoder](../../../scripts/android_aconfig.py)
+The [input list](../../../tools/bndroid/src/boot/android16-flags.tsv)
+and [Rust decoder](../../../tools/bndroid/src/boot/flags.rs)
 cover the system, system_ext, product and vendor partitions and 23
 active factory APEX modules that supply boot jars and flag tables.
 The scheduling and sdkext boot modules have no such tables on this
@@ -425,7 +426,7 @@ BNDROID_ART_PROBE_DIR="$work" bash fixtures/art-runtime/build-app.sh --bill
 
 ## Reusable APK kernel
 
-The default runner builds the [launch policy](../../../scripts/android_boot.py)
+The default runner builds the [Rust launch policy](../../../tools/bndroid/src/boot/profiles.rs)
 once per matching configuration. Cargo still checks its normal inputs.
 The linker, executable names, UIDs, GIDs, Binder roles, service rights,
 device grants, class paths, memory settings and control permissions stay

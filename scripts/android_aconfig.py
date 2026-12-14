@@ -1,22 +1,20 @@
 """Read Android 16 factory flag tables for the frozen APK boot class path."""
 import hashlib
+from pathlib import Path
+from android_rust import boot
 import re
 import struct
 from typing import NamedTuple
 
 
-PLATFORM = ("system", "system_ext", "vendor", "product")
-# SDK 36.1 scheduling and sdkext have boot jars but no flag storage files.
-MODULES = tuple("com.android." + name for name in (
-    "adservices", "appsearch", "art", "bt", "configinfrastructure", "conscrypt",
-    "crashrecovery", "devicelock", "healthfitness", "i18n", "ipsec", "media",
-    "mediaprovider", "nfcservices", "ondevicepersonalization", "os.statsd", "permission",
-    "profiling", "telephonycore", "tethering", "uwb", "virt", "wifi"))
+_MANIFEST = Path(__file__).resolve().parents[1] / "tools/bndroid/src/boot/android16-flags.tsv"
+_INVENTORY = [line.split("\t") for line in _MANIFEST.read_text(encoding="ascii").splitlines()]
+PLATFORM = tuple(value for kind, value in _INVENTORY if kind == "platform")
+MODULES = tuple(value for kind, value in _INVENTORY if kind == "module")
+REQUIRED = {value for kind, value in _INVENTORY if kind == "required"}
 CONTAINERS = PLATFORM + MODULES
 MEMBERS = ("package.map", "flag.map", "flag.val", "flag.info")
 PROBE = "system/etc/bndroid-aconfig.tsv"
-# android.xr has no table in this phone image. Keep its framework fallback.
-REQUIRED = {"android.os.profiling.anomaly.flags", "com.android.org.conscrypt.net.flags"}
 
 
 def source(container, member):
@@ -38,82 +36,18 @@ def require(ok):
         raise ValueError("Invalid Android 16 Aconfig storage")
 
 
-def header(data, container, kind):
-    prefix = container.encode("ascii")
-    size = 8 + len(prefix)
-    require(len(data) >= size + (17 if kind < 2 else 13) and len(data) <= 2**20)
-    require(data[:size] == struct.pack("<II", 2, len(prefix)) + prefix)
-    tag, length, count, offset = struct.unpack_from("<BIII", data, size)
-    require((tag, length) == (kind, len(data)) and count <= 32768)
-    if kind >= 2:
-        require(offset == size + 13 and offset + count == length)
-        if kind == 2:
-            require(all(b in (0, 1) for b in data[offset:]))
-        return count, data[offset:]
-    nodes, = struct.unpack_from("<I", data, size + 13)
-    require(offset == size + 17 and offset < nodes <= length and (nodes - offset) % 4 == 0)
-    return count, (offset, nodes)
-
-
-def records(data, container, kind):
-    count, (buckets, start) = header(data, container, kind)
-    pos = start
-    links = {}
-    result = []
-    for _ in range(count):
-        addr = pos
-        require(pos + 8 <= len(data))
-        if kind == 1:
-            package, = struct.unpack_from("<I", data, pos)
-            pos += 4
-        size, = struct.unpack_from("<I", data, pos)
-        pos += 4
-        require(0 < size <= 512 and pos + size + (8 if kind else 20) <= len(data))
-        name = data[pos:pos + size].decode("ascii")
-        require(re.fullmatch(r"[A-Za-z0-9_.]+", name))
-        pos += size
-        if kind == 0:
-            package, _, index, link = struct.unpack_from("<IQII", data, pos)
-            pos += 20
-        else:
-            variant, index, link = struct.unpack_from("<HHI", data, pos)
-            require(variant <= 2)
-            pos += 8
-        links[addr] = link
-        result.append((package, name, index))
-    require(pos == len(data))
-    # Android walks links from the bucket table. Reject cycles, duplicate
-    # references and pointers into the middle of a record before boot.
-    visited = set()
-    for (link,) in struct.iter_unpack("<I", data[buckets:start]):
-        while link:
-            require(link in links and link not in visited)
-            visited.add(link)
-            link = links[link]
-    require(len(visited) == count)
-    return result
+def _wire(blobs):
+    out = bytearray()
+    for data in blobs:
+        require(len(data) <= 2**20)
+        out += struct.pack("<I", len(data))
+        out += data
+    return out
 
 
 def entries(container, blobs):
-    packages, flags, values, info = blobs
-    count, data = header(values, container, 2)
-    require(header(info, container, 3)[0] == count)
-    names = {}
-    for package, name, first in records(packages, container, 0):
-        require(package not in names and first <= count)
-        names[package] = (name, first)
-    require(len(set(name for name, _ in names.values())) == len(names))
-    seen = set()
-    result = {}
-    for package, flag, index in records(flags, container, 1):
-        require(package in names)
-        name, first = names[package]
-        key = (name, flag)
-        require(first + index < count and first + index not in seen and key not in result)
-        result[key] = data[first + index]
-        seen.add(first + index)
-    require(len(result) == count)
-    return result
+    values = boot("members", container=container, data=_wire(blobs))
+    return {(owner, name): value for owner, name, value in values}
 
 
 def input_digest(files):
@@ -132,29 +66,9 @@ class FactoryFlags(NamedTuple):
 
 
 def prepare(inputs):
-    """Decode once for system policy and independent Android API samples."""
-    samples = {}
-    defaults = {}
-    for container in CONTAINERS:
-        values = entries(container, [inputs[guest(container, m)] for m in MEMBERS])
-        # Probe enabled and disabled values where present, plus packages
-        # previously reported missing by the Framework during app startup.
-        covered = set()
-        for key, value in sorted(values.items()):
-            name = ".".join(key)
-            require(name not in defaults)
-            defaults[name] = bool(value)
-            if value not in covered or key[0] in REQUIRED:
-                require(key not in samples)
-                samples[key] = value
-                covered.add(value)
-    require(REQUIRED <= {package for package, _ in samples})
-    probe = "".join(f"{pkg}\t{flag}\t{v}\n" for (pkg, flag), v in sorted(samples.items())).encode("ascii")
-    require(0 < len(probe) <= 65536)
-    files = {p: {"sha256": hashlib.sha256(inputs[d]).hexdigest()} for p, d in DESTINATIONS.items()}
-    facts = dict(files_sha256=input_digest(files), sample_sha256=hashlib.sha256(probe).hexdigest(),
-                 containers=len(CONTAINERS), flags=len(defaults), samples=len(samples))
-    return FactoryFlags(defaults, probe, facts)
+    data = _wire(inputs[guest(c, m)] for c in CONTAINERS for m in MEMBERS)
+    result = boot("flags", data=data)
+    return FactoryFlags(result["defaults"], result["probe"].encode("ascii"), result["facts"])
 
 
 def install(inputs, package, provenance, factory):

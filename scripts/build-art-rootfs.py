@@ -11,100 +11,11 @@ import zipfile
 
 from android_properties import encode_properties, runtime_properties, session_locale, session_timezone
 from android_apk_input import archive_capacity, include_apk
+from android_boot import compile_launch, public_libraries, service_profiles
 from android_aconfig import DESTINATIONS, install as install_flags, prepare as prepare_flags
 import android_cacerts as trust
 from android_framework_inputs import (activitythread_inputs_complete, apk_inputs_complete, APK_INPUTS, SERVICE_JARS,
                                      framework_inputs_complete, service_inputs_complete)
-
-
-def public_libraries(inputs, bind_apk):
-    # Keep the APK class loader's public NDK surface separate from the
-    # Framework's private implementation dependencies and the probe profiles.
-    names = ["libc.so", "libdl.so", "libm.so", "liblog.so", "libz.so"]
-    if bind_apk:
-        for name in ("libandroid.so", "libjnigraphics.so", "libstdc++.so", "libnativewindow.so", "libEGL.so",
-                     "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"):
-            if "system/lib64/" + name not in inputs:
-                raise ValueError("Missing verified Android NDK library " + name)
-            names.append(name)
-    return ("\n".join(names) + "\n").encode("ascii")
-
-
-def service_profiles(mode, package=None):
-    manager = "u:object_r:service_manager_service:s0"
-    runtime = "u:object_r:bndroid_runtime_service:s0"
-    profiles = [dict(uid=1000, executable="servicemanager", args=[], binder_managers=1,
-                     service_grants=[(3, manager), (4, "u:r:bndroid_profile_0:s0")],
-                     property_grants=["servicemanager.ready"], control_grants=[])]
-    if mode in ("framework-activitythread", "framework-apk"):
-        activity = "u:object_r:activity_service:s0"
-        control = "u:object_r:bndroid_application_service:s0"
-        profiles += [dict(uid=1001, executable="bndroid-app-manager", args=["10000", "2", "1", "--exit-on-death"], binder_managers=0,
-                          service_grants=[(2, manager), (3, activity), (3, control)], property_grants=["bndroid.application.ready"], control_grants=[]),
-                     dict(uid=10000, executable="app_process64", args=[], binder_managers=0,
-                          service_grants=[(2, manager), (2, activity)], property_grants=[], control_grants=[]),
-                     dict(uid=1002, executable="activitythread-client", args=[], binder_managers=0,
-                          service_grants=[(2, manager), (2, activity), (2, control)], property_grants=[], control_grants=[])]
-        if mode == "framework-apk":
-            if not package:
-                raise ValueError("Missing APK admission receipt")
-            pm = "u:object_r:package_service:s0"
-            permission = "u:object_r:permissionmgr_service:s0"
-            profiles[1]["args"] += [str(package[key]) for key in ("package", "launcher", "sha256", "target", "version")]
-            user = "u:object_r:user_service:s0"
-            profiles[1]["service_grants"] += [(3, pm), (3, permission), (3, user)]
-            profiles[2]["service_grants"] += [(2, pm), (2, permission), (2, user)]
-            for service in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
-                            "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut",
-                            "mount", "batterystats", "batteryproperties", "account", "crossprofileapps",
-                            "restrictions", "uimode", "appwidget", "role", "textservices", "uri_grants"):
-                context = f"u:object_r:{service}_service:s0"
-                profiles[1]["service_grants"].append((3, context))
-                profiles[2]["service_grants"].append((2, context))
-            profiles[2]["data_package"] = package["package"]
-            profiles[3]["args"] = ["--bound"]
-            if package.get("activity"):
-                screen = package.get("screen")
-                profiles[1]["args"].append("--screen" if screen else "--activity")
-                profiles[3]["args"] = ["--" + screen if screen else "--activity"]
-                if screen:
-                    tasks = "u:object_r:activity_task_service:s0"
-                    profiles[1]["service_grants"].append((3, tasks))
-                    profiles[2]["service_grants"].append((2, tasks))
-                    devices = "u:object_r:input_service:s0"
-                    profiles[1]["service_grants"].append((3, devices))
-                    profiles[2]["service_grants"].append((2, devices))
-                    ime = "u:object_r:input_method_service:s0"
-                    profiles[1]["service_grants"].append((3, ime))
-                    profiles[2]["service_grants"].append((2, ime))
-                    profiles[3]["device_grants"] = ["scanout", "pointer", "keyboard"]
-                    profiles[3]["service_grants"].append((3, "u:object_r:bndroid_preview_service:s0"))
-                    profiles[1]["service_grants"].append((2, "u:object_r:bndroid_preview_service:s0"))
-                for service in ("window", "display"):
-                    context = f"u:object_r:{service}_service:s0"
-                    profiles[1]["service_grants"].append((3, context))
-                    profiles[2]["service_grants"].append((2, context))
-            profiles.append(dict(uid=1003, executable="app_process64", args=[], binder_managers=0,
-                                 service_grants=[(2, manager), (2, control), (2, permission)],
-                                 property_grants=[], control_grants=[]))
-    elif mode in ("framework-bridge", "framework-client"):
-        profiles += [dict(uid=1001, executable="bndroid-runtime-service", args=[], binder_managers=0,
-                          service_grants=[(2, manager), (3, runtime)], property_grants=[], control_grants=[]),
-                     dict(uid=10000, executable="service-bridge-client", args=["client"], binder_managers=0,
-                          service_grants=[(2, manager), (2, runtime)], property_grants=["bndroid.runtime.client_ready"], control_grants=[]),
-                     dict(uid=1002, executable="service-bridge-client", args=["controller"], binder_managers=0,
-                          service_grants=[(2, manager), (2, runtime)], property_grants=[], control_grants=[runtime])]
-        if mode == "framework-client":
-            profiles[2].update(executable="app_process64", args=[])
-            profiles[3]["args"] = ["framework-controller"]
-    else:
-        profiles.append(dict(uid=10000, executable="launch-probe", args=["lookup" if mode == "framework-services" else "app"],
-                             binder_managers=0, service_grants=[(2, manager)], property_grants=[], control_grants=[]))
-        if mode == "framework-identities":
-            profiles[0].update(executable="launch-probe", args=["system"])
-    for index, profile in enumerate(profiles):
-        profile.update(index=index, gid=profile["uid"], executable="/system/bin/" + profile["executable"])
-    return profiles
 
 
 def main():
@@ -361,40 +272,12 @@ def main():
         if not activity_thread:
             environment.append("CLASSPATH=/system/framework/bndroid-probe.dex")
     reusable = bind_apk and os.environ.get("BNDROID_APK_STATIC_LAUNCH") != "1"
-    launch = ["arg=" + s for s in arguments] + ["env=" + s for s in environment]
     if service_mode:
-        launch = []
-        profiles = service_profiles(args.mode, package)
-        if args.mode == "framework-client" or activity_thread:
-            profiles[2]["args"] = arguments[2:]
-        if bind_apk:
-            profiles[4]["args"] = arguments[2:-3] + ["PackageStage"]
-            if package.get("screen"):
-                # Keep process arguments consistent with the boot property.
-                for index in (2, 4):
-                    profiles[index]["args"] = [
-                        "-Xmx" + properties["dalvik.vm.heapsize"] if arg == "-Xmx16m" else arg
-                        for arg in profiles[index]["args"]]
-            profiles[4]["classpath"] = "/system/p.dex"
-        compiled = profiles
-        if reusable:
-            from android_boot import template
-            compiled = template(profiles, package)
-        for profile in compiled:
-            launch += [f"profile={profile['index']}", f"uid={profile['uid']}", f"gid={profile['gid']}",
-                       f"binder_managers={profile['binder_managers']}",
-                       "arg=/apex/com.android.runtime/bin/linker64", "arg=" + profile["executable"]]
-            launch += ["arg=" + arg for arg in profile["args"]]
-            if profile.get("classpath"):
-                launch.append("env=CLASSPATH=" + profile["classpath"])
-            launch += [f"service_grant={rights} {target}" for rights, target in profile["service_grants"]]
-            launch += ["property_grant=" + name for name in profile["property_grants"]]
-            launch += ["control_grant=" + target for target in profile["control_grants"]]
-            launch += ["device_grant=" + name for name in profile.get("device_grants", [])]
-            if profile.get("data_package"):
-                launch.append("data_package=" + profile["data_package"])
-            launch += ["env=" + entry for entry in environment if profile["executable"] == "/system/bin/app_process64" or not entry.startswith(("CLASSPATH=", "BOOTCLASSPATH=", "DEX2OATBOOTCLASSPATH="))]
-    manifest = ("\n".join(launch) + "\n").encode("utf-8")
+        profiles, manifest = compile_launch(args.mode, package, arguments[2:], environment,
+                                            properties.get("dalvik.vm.heapsize"), reusable)
+    else:
+        launch = ["arg=" + s for s in arguments] + ["env=" + s for s in environment]
+        manifest = ("\n".join(launch) + "\n").encode("utf-8")
     args.output.with_suffix(".launch").write_bytes(manifest)
     if reusable:
         from android_boot import digest, record
