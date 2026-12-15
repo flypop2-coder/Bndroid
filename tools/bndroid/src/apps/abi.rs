@@ -168,7 +168,8 @@ pub fn checks(sdk: &Path, out: &Path, mode: &str) -> Result<()> {
         Launch => runtime::probe(sdk, out, "launch-probe")?,
         Binder => runtime::probe(sdk, out, "binder-probe")?,
         Memfd => runtime::probe(sdk, out, "memfd-probe")?,
-        Memory | Signals => legacy(sdk, out, work)?,
+        Memory => runtime::probe(sdk, out, "memory-probe")?,
+        Signals => legacy(sdk, out, work)?,
         Basic | Framework => {}
         Thread | Application => unreachable!(),
     }
@@ -178,11 +179,6 @@ pub fn checks(sdk: &Path, out: &Path, mode: &str) -> Result<()> {
 
 fn legacy(sdk: &Path, out: &Path, work: Work) -> Result<()> {
     let (exe, files, libs): (&str, &[&str], &[&str]) = match work {
-        Work::Memory => (
-            "memory-probe",
-            &["memory.c", "proc.c", "paging.c", "remap.c"],
-            &[],
-        ),
         Work::Signals => ("signals-probe", &["signals.c", "signals.S"], &[]),
         _ => bail!("unknown ABI fixture"),
     };

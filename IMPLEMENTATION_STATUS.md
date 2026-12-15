@@ -2,6 +2,15 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust memory and process workload — December 15, 2026
+
+The ARM64 [memory workload](fixtures/art-runtime/native-probes/src/bin/memory-probe)
+passed in `check.iH5VXN`. Each of two processes checked its own stack
+and snapshots, logged through Bionic, moved read-only pages and compared
+CPU time across a worker join. The guest discarded 4,132 pages, recorded
+2,054 demand-zero pages and reclaimed 43,222 anonymous pages. No kernel
+change or test threshold adjustment was needed.
+
 ## Shared memory on the Android ABI — December 15, 2026
 
 The [Rust memfd workload](fixtures/art-runtime/native-probes/src/bin/memfd-probe.rs)

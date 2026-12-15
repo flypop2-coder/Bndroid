@@ -41,6 +41,14 @@ Managed mode also uses the existing Android 36 platform jar, aapt2, zipalign and
 
 The ART-only gates build a verified immutable USTAR root, a standard DEX program, native probes, and a separate `art-runtime` kernel. QEMU receives 512 MiB RAM, one CPU, a temporary writable disk overlay, and fresh host entropy. A supervisor retains `serial.log`, input receipts, build logs and `summary.json`, then stops only its QEMU process. Tracing is off by default; `BNDROID_ART_SYSCALL_TRACE=1` enables per-syscall/abort diagnostics, which add substantial overhead and can interleave console output. ART has a 90-second guest limit and a 120-second default host timeout. A missing proof, unexpected exit, fault, panic or timeout fails the command.
 
+The [memory workload](native-probes/src/bin/memory-probe/main.rs) checks
+[proc and log transport](native-probes/src/bin/memory-probe/process.rs),
+[paging and accounting](native-probes/src/bin/memory-probe/pages.rs)
+and [mapping moves](native-probes/src/bin/memory-probe/remap.rs).
+The independent [memfd workload](native-probes/src/bin/memfd-probe.rs)
+uses aliases, seals, private mappings and a 64 MiB ART-style cache layout.
+It leaves peak memory and resource cleanup to the kernel's own counters.
+
 The [identity workload](native-probes/src/bin/launch-probe)
 keeps [timer and signal interactions](native-probes/src/bin/launch-probe/timers.rs),
 [service policy](native-probes/src/bin/launch-probe/policy.rs) and
