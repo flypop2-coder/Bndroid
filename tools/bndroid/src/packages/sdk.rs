@@ -142,12 +142,12 @@ impl Identity {
             ensure!(
                 package.len() <= 64
                     && version < 1 << 63
-                    && target.is_some_and(|n| (1..=36).contains(&n)),
+                    && target.is_some_and(|n| bndr_sm::android_sdk::target(n.into())),
                 UNSUPPORTED
             );
         }
         let minimum = minimum.unwrap_or(1);
-        ensure!((1..=36).contains(&minimum), UNSUPPORTED);
+        ensure!(bndr_sm::android_sdk::minimum(minimum.into()), UNSUPPORTED);
         let launch = if let [name] = launchers.as_slice() {
             if name.starts_with('.') {
                 format!("{package}{name}")
@@ -205,6 +205,14 @@ mod tests {
         }
         let higher_target = package.replace("36", "37");
         Identity::parse(&higher_target, Profile::Sdk).unwrap();
-        assert!(Identity::parse(&higher_target, Profile::Guest).is_err());
+        assert_eq!(
+            Identity::parse(&higher_target, Profile::Guest)
+                .unwrap()
+                .target,
+            Some(37)
+        );
+        for invalid in ["0", "38", "2147483648", "preview"] {
+            assert!(Identity::parse(&package.replace("36", invalid), Profile::Guest).is_err());
+        }
     }
 }

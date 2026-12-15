@@ -219,9 +219,14 @@ impl Stack {
         } else {
             root_name == call.target.name
         };
-        if !call
-            .launch
-            .admitted(starting, root, call.nested, call.request)
+        let forward = starting
+            && call
+                .launch
+                .forwards(call.target.ordinary_task, root, call.nested, call.request);
+        if !forward
+            && !call
+                .launch
+                .admitted(starting, root, call.nested, call.request)
         {
             return reject(out);
         }
@@ -263,9 +268,12 @@ impl Stack {
             }
             return self.begin_clear(cx, call, target, out);
         }
-        // SingleTask is reuse-only. Never fall back to creating a new
-        // child if an admitted component disappears during resolution.
-        if call.launch == Launch::SingleTask || depth >= MAX_VISITS || self.serial == u32::MAX {
+        // An ordinary resumed caller cannot silently create a second
+        // instance if a previously admitted singleTask root disappears.
+        if !forward && call.launch == Launch::SingleTask
+            || depth >= MAX_VISITS
+            || self.serial == u32::MAX
+        {
             return reject(out);
         }
         if starting {

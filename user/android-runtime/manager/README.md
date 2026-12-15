@@ -520,6 +520,13 @@ are supported. All URIs pass validation before the first onChangeEtc.
 The callback carries only the matches for this registration. There is
 no external sync or cross-package dispatch.
 
+When a coroutine releases its observer after the last Activity's
+destruction, the dispatcher still allows the same live process to
+unregister it. This requires the exact PID, UID, launch sequence and
+profile. The normal interface and payload checks still apply, including
+the sync permission check. The exception grants no new subscriptions
+or change notifications and expires at process death.
+
 [Dynamic receivers](src/events/receivers.rs) are bounded to 32 application endpoints.
 For user 0 the manager parses actions, categories, schemes, MIME types,
 scheme-specific parts, authorities and paths. The guest emits broadcasts
@@ -709,8 +716,8 @@ unavailable.
 In preview mode the manager also registers `activity_task`. The parser
 records up to 24 enabled, non-alias Activities in the same package,
 UID and process. Standard and singleTop are allowed throughout the
-task. Only the installed entry can use singleTask. Targets requiring
-a permission are excluded.
+task. A singleTask entry or an ordinary same-affinity singleTask
+destination is eligible. Targets requiring a permission are excluded.
 Each record includes a Framework-serialized explicit Intent, ActivityInfo
 and a launch transaction. The manager validates the caller, package, foreground
 token and entire Intent before accepting a start. It returns Android's
@@ -758,14 +765,15 @@ focus again after resume. This works at the stack limit because no
 child is allocated. A second transition during delivery is rejected.
 
 For [singleTask](../../../docs/milestones/androidbox/APK_PREVIEW.md#returning-to-the-task-root)
-the parser and manager check the launch mode against the installed
-entry independently. Once the caller matches, the explicit route adds
+the parser and manager check eligibility against the installed entry
+and ordinary task affinity independently. Once the caller matches, the explicit route adds
 `NEW_TASK` to the delivery copy at the measured flag offset. For
 package-directed actions the Framework makes that copy during staging.
-The existing root must still have the requested component. The manager
-rejects startup redirects, nested forwards, reordering, missing roots
-and requests that could lose a result. A miss never pushes a duplicate
-instance or creates a task in another process.
+For a resumed caller, the existing root must still have the requested
+component. On initial creation a splash screen may instead open a distinct
+ordinary destination with no result or nested forward. If the splash finishes,
+the destination receives a new root token after the splash is destroyed.
+A miss never pushes a duplicate instance or creates a task in another process.
 
 The install record includes the [ordinary task](../../../crates/bndr-sm/src/android_navigation.rs)
 bit for every candidate. A paired `NEW_TASK | CLEAR_TASK` can replace

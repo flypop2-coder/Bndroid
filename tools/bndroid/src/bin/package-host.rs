@@ -14,6 +14,7 @@ use std::{
 #[serde(tag = "operation", rename_all = "lowercase", deny_unknown_fields)]
 enum Task {
     Stage(Request),
+    Metadata,
     Select {
         locale: String,
         available: BTreeSet<String>,
@@ -34,6 +35,11 @@ fn execute() -> Result<()> {
     let task = serde_json::from_slice::<Task>(&data[..separator])?;
     let out = io::stdout().lock();
     match task {
+        Task::Metadata => {
+            let listing = std::str::from_utf8(data.get(separator + 1..).unwrap_or_default())?;
+            let id = packages::Identity::parse(listing, packages::Profile::Guest)?;
+            serde_json::to_writer(out, &id)?;
+        }
         Task::Stage(req) => serde_json::to_writer(out, &req.stage()?)?,
         Task::Select { locale, available } => serde_json::to_writer(
             out,

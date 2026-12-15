@@ -184,6 +184,19 @@ impl System {
     }
 }
 impl Service {
+    /// Only cleanup of this process's own handles and completion of
+    /// channel initialization can outlive the last Activity.
+    pub fn after_destroy(self, code: u32) -> Option<&'static str> {
+        match (self, code) {
+            (Self::Content, CONTENT_UNREGISTER | CONTENT_SYNC_REMOVE) => Some("UNREGISTER"),
+            (
+                Self::Notification,
+                NOTIFY_CREATE | NOTIFY_CHANNEL | NOTIFY_CHANNELS | NOTIFY_GROUPS
+                | NOTIFY_GROUPS_EMPTY,
+            ) => Some("CHANNEL"),
+            _ => None,
+        }
+    }
     fn label(self) -> &'static str {
         match self {
             User => "USER",

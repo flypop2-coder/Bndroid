@@ -68,6 +68,14 @@ to retain both for debugging. The verified SDK inputs, example APK and logs
 remain local. Generated artifacts are excluded from Git.
 Use only trusted local applications on this experimental kernel.
 
+
+The [APK SDK policy](../../../crates/bndr-sm/src/android_sdk.rs) distinguishes
+[minimum and target API levels](https://developer.android.com/guide/topics/manifest/uses-sdk-element).
+The custom guest requires a minimum no higher than 36 and accepts numeric
+targets up to 37. An app targeting 37 keeps that value in its launch record
+and still runs against the API 36 Framework. Calls requiring API 37 will
+need an appropriate fallback in the application.
+
 ## Factory feature flags
 
 APK sessions use the SDK image's Android 16 Aconfig version 2 defaults.

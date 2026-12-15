@@ -61,11 +61,13 @@ impl Target {
     ) -> Result<(Frame, bool, Launch)> {
         let normal = &self.normal;
         if let Some(entry) = startup {
-            let (intent, nested) = match normal.parse(p) {
+            let (mut intent, nested) = match normal.parse(p) {
                 Ok(body) => (body, false),
                 Err(_) => (normal.startup(p, entry)?, true),
             };
-            return Ok((intent, nested, self.mode.implicit()));
+            let launch = self.mode.implicit();
+            self.deliver_flags(&mut intent, self.flags, 0, launch)?;
+            return Ok((intent, nested, launch));
         }
         let shift = prefix.map_or(0, |v| v.len() as i32 - 20);
         let at = p.pos() + self.flags + shift;
@@ -95,15 +97,18 @@ impl Target {
             None => filter.parse(p)?,
             Some(bytes) => filter.prefixed(p, bytes)?,
         };
+        self.deliver_flags(&mut intent, self.flags + shift, flags, launch)?;
+        Ok((intent, false, launch))
+    }
+    fn deliver_flags(&self, intent: &mut Frame, slot: i32, flags: i32, launch: Launch) -> Result {
         let delivery = launch.delivered_flags(flags);
         if delivery != flags {
-            let slot = self.flags + shift;
             check(intent.flat(slot, 4)? == flags.to_le_bytes())?;
             intent.seek(slot)?;
             intent.put_int(delivery)?;
             intent.seek(0)?;
         }
-        Ok((intent, false, launch))
+        Ok(())
     }
 }
 impl Filter {

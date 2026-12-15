@@ -11,9 +11,8 @@ pub const REORDER_TO_FRONT: i32 = 0x0002_0000;
 pub const NO_ANIMATION: i32 = 0x0001_0000;
 pub const MASK: i32 = SINGLE_TOP | CLEAR_TOP | REORDER_TO_FRONT | NO_ANIMATION;
 
-/// Only an installed entry component can be a singleTask destination.
-/// It must still occupy the live root at dispatch time. A child request
-/// cannot allocate a new task, move to another app, or replace the root.
+/// A singleTask destination must be the installed entry or share its
+/// ordinary affinity. The live task and result checks happen at dispatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Standard,
@@ -22,11 +21,11 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const fn read(mode: i32, launcher: bool) -> Option<Self> {
+    pub const fn read(mode: i32, task_eligible: bool) -> Option<Self> {
         match mode {
             0 => Some(Self::Standard),
             1 => Some(Self::SingleTop),
-            2 if launcher => Some(Self::SingleTask),
+            2 if task_eligible => Some(Self::SingleTask),
             _ => None,
         }
     }
@@ -98,6 +97,12 @@ impl Launch {
             Self::SingleTask | Self::Reset => !starting && root && !nested && request == -1,
             _ => !self.searches() || request == -1,
         }
+    }
+    /// During onCreate a splash Activity may forward to a different
+    /// component in the same task. The original caller must have no
+    /// Activity result or nested Intent to transfer.
+    pub const fn forwards(self, ordinary: bool, same: bool, nested: bool, request: i32) -> bool {
+        matches!(self, Self::SingleTask) && ordinary && !same && !nested && request == -1
     }
     pub const fn reuse(self) -> bool {
         matches!(
@@ -196,7 +201,7 @@ mod tests {
         assert_eq!(Launch::explicit(-1, Mode::SingleTop), None);
     }
     #[test]
-    fn only_the_installed_entry_may_use_single_task() {
+    fn only_an_eligible_target_may_use_single_task() {
         for mode in -3..=6 {
             for entry in [false, true] {
                 let parsed = Mode::read(mode, entry);
@@ -277,6 +282,24 @@ mod tests {
         assert!(!ordinary_task("", Some(""), 0));
     }
 
+    #[test]
+    fn a_splash_can_only_forward_a_plain_start_to_an_ordinary_distinct_task_activity() {
+        for bits in 0..16 {
+            let (ordinary, same, nested) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            let request = if bits & 8 != 0 { 0 } else { -1 };
+            for op in [
+                Launch::SingleTask,
+                Launch::Push,
+                Launch::Reorder,
+                Launch::Reset,
+            ] {
+                assert_eq!(
+                    op.forwards(ordinary, same, nested, request),
+                    bits == 1 && op == Launch::SingleTask
+                );
+            }
+        }
+    }
     #[test]
     fn require_an_existing_live_root_without_dropping_a_result() {
         let op = Launch::SingleTask;

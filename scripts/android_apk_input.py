@@ -42,21 +42,11 @@ def component_name(name):
 
 
 def package_metadata(badging):
-    def match(pattern):
-        found = re.findall(pattern, badging, re.MULTILINE)
-        if len(found) != 1:
-            raise ValueError("Expected one package, numeric SDK and exported launcher in the APK")
-        return found[0]
-
-    name, version = match(r"^package: name='([\w.]+)' versionCode='(\d+)'")
-    target = int(match(r"^targetSdkVersion:'(\d+)'"))
-    minimum = int(match(r"^(?:minSdkVersion|sdkVersion):'(\d+)'"))
-    if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", name)
-            or len(name) > 64
-            or not 0 < minimum <= 36 or not 0 < target <= 36
-            or int(version) >= 2**63 or re.search(r"^package: .* split='", badging, re.MULTILINE)):
-        raise ValueError("APK requires an unsupported package name, component, SDK, version or split")
-    return dict(package=name, target=target, minimum=minimum, version=int(version), uid=10000)
+    """Use the same admission bounds as the signed set and guest loader."""
+    info = packager.invoke("metadata", data=badging.encode("utf-8"))
+    info.pop("launch")
+    info["uid"] = 10000
+    return info
 
 
 def manifest(badging, component=None):

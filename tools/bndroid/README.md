@@ -16,7 +16,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | Binary | Responsibility | Platform boundary |
 | --- | --- | --- |
 | [launch](src/bin/launch/main.rs) | Parse the public CLI, Finder drops and four-language menu | Resolves one typed operation before a guest starts |
-| [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
+| [package-host](src/bin/package-host.rs) | Parse SDK levels, stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
 | [sdk-image](src/bin/sdk-image.rs) | Check GPT and logical metadata, copy one named partition | Inherits the open image on stdin, publishes a new output only on success |
 | [sdk-demo](src/bin/sdk-demo.rs) | Select and verify SDK Paint, Clock or Contacts, then run the custom guest | Reads a fixed member through dump.erofs, scopes the launch environment to the selected app |
 | [rootfs](src/bin/rootfs.rs) | Assemble the verified Bionic or ART image and seal the launch policy | No device discovery or input acquisition |

@@ -151,26 +151,17 @@ impl Manager {
             _ => false,
         };
         if !self.allowed(peer, oneway) {
-            // A worker can still finish initializing its own in-memory
-            // channels between Activity destruction and process death.
-            // No general service, display or notification-posting access.
-            if let Route::UserService(system::Service::Notification) = route
-                && matches!(
-                    code,
-                    NOTIFY_CREATE
-                        | NOTIFY_CHANNEL
-                        | NOTIFY_CHANNELS
-                        | NOTIFY_GROUPS
-                        | NOTIFY_GROUPS_EMPTY
-                )
+            // Destruction can enqueue asynchronous cleanup on the process
+            // main thread. The endpoint still validates the whole request.
+            if let Route::UserService(service) = route
                 && self.owner.finishing_process(peer, self.sequence)
+                && let Some(operation) = service.after_destroy(code)
             {
                 let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
-                println!("APK_FINAL_CHANNEL code={code}");
-                return self.system.query(
-                    system::Service::Notification,
-                    system::Query { pkg, code, p, out },
-                );
+                println!("APK_FINAL_{operation} code={code}");
+                return self
+                    .system
+                    .query(service, system::Query { pkg, code, p, out });
             }
             return if oneway {
                 Err(PERMISSION_DENIED)

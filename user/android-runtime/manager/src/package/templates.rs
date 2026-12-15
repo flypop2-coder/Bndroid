@@ -277,9 +277,11 @@ impl Tasks {
         for _ in 0..n {
             let name = p.name()?;
             check(targets.iter().all(|t| t.name != name))?;
+            let mode = p.int()?;
+            let ordinary_task = bit(p)?;
             targets.push(Rc::new(Target {
-                mode: Mode::read(p.int()?, name == launcher).ok_or(BAD_VALUE)?,
-                ordinary_task: bit(p)?,
+                mode: Mode::read(mode, name == launcher || ordinary_task).ok_or(BAD_VALUE)?,
+                ordinary_task,
                 name,
                 info: item(p)?,
                 normal: Filter::read(p)?,

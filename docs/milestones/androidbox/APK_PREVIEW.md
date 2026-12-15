@@ -813,8 +813,10 @@ When that launcher is already on top it simply pauses, receives the
 Intent and resumes. The target sees the effective `FLAG_ACTIVITY_NEW_TASK`,
 the original extras and any matched package action.
 
-This works only while that launcher remains at the root of the live
-task. Missing roots, reordering this launcher and starts affecting a
+The same route can return to a singleTask main screen that replaced
+the splash Activity. The initial forward must be a local start with
+ordinary task affinity, no nested Intent and no result request. Once
+resumed, the requested component must still be the live root. Missing roots, reordering this launcher and starts affecting a
 pending result are rejected. Other components cannot use
 `FLAG_ACTIVITY_NEW_TASK` to create tasks. Cross-process resolution and
 `singleInstance` are outside this profile.

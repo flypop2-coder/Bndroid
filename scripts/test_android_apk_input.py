@@ -34,6 +34,7 @@ class PackageTests(unittest.TestCase):
     def test_manifest_is_single_numeric_and_canonical(self):
         package = manifest(BADGING)
         self.assertEqual(package["minimum"], 26)
+        self.assertEqual(manifest(BADGING.replace("36", "37"))["target"], 37)
         self.assertEqual(package["version"], 7)
         self.assertEqual(manifest(BADGING.replace("minSdkVersion", "sdkVersion")), package)
         for bad in (BADGING * 2, BADGING.replace("26", "37"), BADGING.replace("36", "preview"),
@@ -158,8 +159,9 @@ class PackageTests(unittest.TestCase):
         package = dict(manifest(BADGING), sha256="a" * 64)
         expected = "BNDROID-APK-1\norg.example.demo\norg.example.demo.MainActivity\n" + "a" * 64 + "\n36\n7\n"
         self.assertEqual(record(package), expected.encode("ascii"))
+        self.assertEqual(record(dict(package, target=37)), expected.replace("\n36\n", "\n37\n").encode("ascii"))
         for change in (dict(package="demo\nuid=0"), dict(package="a.b/other"), dict(launcher="--screen"),
-                       dict(target=True), dict(target=37), dict(version=-1), dict(version=2**63),
+                       dict(target=True), dict(target=0), dict(target=38), dict(version=-1), dict(version=2**63),
                        dict(sha256="a" * 63), dict(sha256="G" * 64)):
             with self.assertRaises(ValueError):
                 record(dict(package, **change))

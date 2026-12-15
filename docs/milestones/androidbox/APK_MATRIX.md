@@ -54,6 +54,30 @@ notification actions (`check.daag14`), the picker (`check.z1VhMc`), Korean
 gestures (`check.uSkr6T`) and TextPad writeback (`check.Xt8viU`).
 These activities are independent of the eight-workflow suite.
 
+
+## External application startup
+
+Each row uses the APK published with the linked release. Its SHA-256
+matched the release asset digest and the local SDK verified its APK
+signature. These are separate, disposable, offline English-language
+sessions. This table records reaching the application screen and
+exiting the guest cleanly. Workflow coverage is reported separately.
+
+| Application | Minimum / target API | AndroidBox | SDK device | First screen |
+| --- | --- | --- | --- | --- |
+| [CalcYou 5.3](https://github.com/you-apps/CalcYou/releases/tag/v5.3) | 23 / 35 | `check.xzoZ4D` | `run.M5NPbz` | Calculator keypad |
+| [Clock 1.6.0](https://github.com/FossifyOrg/Clock/releases/tag/1.6.0) | 26 / 36 | `check.BkK8Km` | `run.2GieLX` | Clock, live time and tabs |
+| [Calendar 1.12.2](https://github.com/FossifyOrg/Calendar/releases/tag/1.12.2) | 26 / 36 | `check.TLj3lz` | `run.sYaWw9` | Current month |
+| [Notes 1.7.0](https://github.com/FossifyOrg/Notes/releases/tag/1.7.0) | 26 / 36 | `check.8pXHgX` | `run.PfPJhq` | Editor and keyboard |
+| [Liddle Puzzles 1.1.9](https://github.com/mikeliddle/LiddlePuzzles/releases/tag/v1.1.9) | 29 / 36 | `check.Zx3XRY` | `run.9Jg2Mf` | Puzzle list |
+| [Sudoku You 3.1.0](https://github.com/Galaxy-rio/SudokuYou/releases/tag/v3.1.0) | 30 / 37 | `check.ucRynv` | `run.ovo1an` | New game tutorial |
+
+Clock, Calendar and Notes forwarded their splash Activities to their
+declared singleTask main screens. CalcYou released its last observer
+after Activity destruction, with the process still alive. AndroidBox
+`check.Zqh1tW`, `check.QBwHAt` and `check.0AbQNd` preserve the failures
+that prompted the fixes.
+
 ## Reproduce the eight workflows
 
 Use the [local toolchain and SDK](APK_BINDING.md#running-the-profile) and

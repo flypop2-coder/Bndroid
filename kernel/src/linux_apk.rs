@@ -160,7 +160,7 @@ impl<'a> Binding<'a> {
             || !digest
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || !matches!(decimal(target), Some(1..=36))
+            || !decimal(target).is_some_and(bndr_sm::android_sdk::target)
             || decimal(version).is_none_or(|v| v > i64::MAX as u64)
         {
             return Err("invalid APK identity");
@@ -373,6 +373,8 @@ mod tests {
     #[test]
     fn record_rejects_path_traversal_extra_keys_noncanonical_numbers_and_overflow() {
         let good = core::str::from_utf8(RECORD).unwrap();
+        let newer = good.replace("35", "37");
+        assert!(Binding::parse(&profiles(), newer.as_bytes()).is_ok());
         for (old, replacement) in [
             ("org.demo", ".."),
             ("org.demo", "org.demo/../data"),
@@ -383,7 +385,7 @@ mod tests {
             ("0123", "ABCD"),
             ("0123", "123"),
             ("35", "0"),
-            ("35", "37"),
+            ("35", "38"),
             ("35", "035"),
             ("\n7\n", "\n+7\n"),
             ("\n7\n", "\n7"),

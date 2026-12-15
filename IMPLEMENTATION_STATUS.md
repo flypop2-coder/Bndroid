@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Six additional signed releases — December 15, 2026
+
+The [compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md#external-application-startup)
+records a first frame and normal exit for six unmodified APKs on the Rust
+kernel and a foreground capture for each on the temporary SDK device.
+The first CalcYou run crashed during observer cleanup. The first Clock
+and Calendar runs failed to forward a splash to a singleTask Activity.
+All three passed after the [service changes](user/android-runtime/manager/README.md).
+A target of 37 is preserved on API 36 when the minimum API permits it.
+
+The updated Rust packages passed Clippy and 115 host, 146 service manager,
+509 paired-kernel and 324 script tests. Single-task, reset, reorder and
+clear-top checks ran 57 steps (`check.LoFIKF`, `check.WrtgTf`, `check.PQs0e4`,
+`check.EQwvxg`). The notification run `check.YvnMSy` confirmed updates,
+opening and dismissal.
+
 ## Resetting a live Android task — December 15, 2026
 
 [Installer version 31](user/android-runtime/manager/README.md#same-package-navigation)

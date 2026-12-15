@@ -57,7 +57,7 @@ impl Identity {
                     .sha256
                     .bytes()
                     .all(|v| v.is_ascii_hexdigit() && !v.is_ascii_uppercase())
-                && (1..=36).contains(&self.target)
+                && bndr_sm::android_sdk::target(self.target.into())
                 && self.version <= i64::MAX as u64,
             "invalid APK boot identity"
         );
@@ -144,6 +144,11 @@ mod tests {
             bad.launcher = invalid.into();
             assert!(bad.record().is_err())
         }
+        let mut newer = target.clone();
+        newer.target = 37;
+        assert_eq!(newer.record().unwrap(), data.replace("\n36\n", "\n37\n"));
+        newer.target = 38;
+        assert!(newer.record().is_err());
         let mut bad = target;
         bad.version = u64::MAX;
         assert!(bad.record().is_err());

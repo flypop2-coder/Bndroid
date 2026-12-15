@@ -12,12 +12,21 @@ const LAUNCH: &str = concat!(
     "Landroid/os/IBinder;Landroid/window/ActivityWindowInfo;I)V"
 );
 
+fn ordinary(vm: &Vm, info: &Obj, package: &str) -> Result<bool> {
+    Ok(bndr_sm::android_navigation::ordinary_task(
+        package,
+        vm.maybe(info, "taskAffinity")?.as_deref(),
+        vm.num(info, "documentLaunchMode")?,
+    ))
+}
+
 pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
     let mut out = Vec::new();
     let root = &pkg.launcher;
     let name = vm.label(root, "packageName")?;
     let entry = vm.label(root, "name")?;
     let process = vm.label(root, "processName")?;
+    let ordinary_root = ordinary(vm, root, &name)?;
     let uid = vm.num(&pkg.app, "uid")?;
     for info in &pkg.activities {
         if !vm.flag(info, "enabled")?
@@ -25,7 +34,7 @@ pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
             || vm.maybe(info, "permission")?.is_some()
             || bndr_sm::android_navigation::Mode::read(
                 vm.num(info, "launchMode")?,
-                entry == vm.label(info, "name")?,
+                entry == vm.label(info, "name")? || ordinary_root && ordinary(vm, info, &name)?,
             )
             .is_none()
             || name != vm.label(info, "packageName")?
@@ -354,21 +363,15 @@ impl Task<'_, '_, '_> {
                 "changed Activity flag {name}"
             );
         }
-        let ordinary = |info: &Obj| -> Result<bool> {
-            Ok(navigation::ordinary_task(
-                self.spec.get("package")?,
-                vm.maybe(info, "taskAffinity")?.as_deref(),
-                vm.num(info, "documentLaunchMode")?,
-            ))
-        };
-        let root_ordinary = ordinary(&pkg.launcher)?;
+        let package = self.spec.get("package")?;
+        let root_ordinary = ordinary(vm, &pkg.launcher, package)?;
         for info in destinations {
             boundaries.push(target.pos()?);
             let intent = vm.empty(INTENT)?;
             set_component(vm, &intent, &component_for(vm, &info)?)?;
             target.string(&vm.label(&info, "name")?)?;
             target.int(vm.num(&info, "launchMode")?)?;
-            target.int(i32::from(root_ordinary && ordinary(&info)?))?;
+            target.int(i32::from(root_ordinary && ordinary(vm, &info, package)?))?;
             target.item(&info)?;
             filters::activity(target, &intent)?;
             let launch = self.launch(&info, &intent, 2)?;
