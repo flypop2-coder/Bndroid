@@ -348,6 +348,15 @@ impl Package {
             if data.catalog.disabled(&target.name) {
                 continue;
             }
+            if let Some(example) = target.forwarded_main.as_ref()
+                && matching(p, example).is_ok()
+            {
+                let body = example.slice(0, example.size())?;
+                let call = Call::read(p, caller, target, body, false, target.mode.implicit())?;
+                check(call.request < 0)?;
+                println!("APK_MAIN_FORWARDED startup={}", u8::from(startup));
+                return Ok(call);
+            }
             let entry = if startup {
                 Some(&tasks.children()?.entry)
             } else {

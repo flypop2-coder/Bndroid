@@ -13,7 +13,22 @@ mod locks;
 pub mod state;
 
 pub const MAX_ENTRIES: usize = 256;
-pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
+// The checkpoint format is shared with the 8 MiB host-side file store.
+// Only an expanded, single-app, ephemeral VM has the additional resident
+// budget for offline maps and databases. Pages remain charged on demand.
+const fn quota(expanded: bool, persisted: bool, paired: bool) -> u64 {
+    if expanded && !persisted && !paired {
+        128 * 1024 * 1024
+    } else {
+        8 * 1024 * 1024
+    }
+}
+pub const MAX_BYTES: u64 = quota(
+    cfg!(feature = "apk-expanded-rootfs"),
+    cfg!(feature = "apk-checkpoint"),
+    cfg!(feature = "apk-pair"),
+);
+const _: () = assert!(MAX_BYTES <= crate::linux_memfd::MAX_BYTES);
 const PAGE: u64 = 4096;
 const PRIMARY: &str = "storage/emulated/0";
 pub const PICTURES: &str = "storage/emulated/0/Pictures";
@@ -747,6 +762,30 @@ impl Volume {
 mod tests {
     use super::*;
     use crate::linux_fd::{Table, Target};
+    #[test]
+    fn only_expanded_temporary_sessions_offer_a_large_volume() {
+        let standard = 8 * 1024 * 1024;
+        for expanded in [true, false] {
+            for profile in [true, false] {
+                for paired in [true, false] {
+                    let bytes = quota(expanded, profile, paired);
+                    assert_eq!(
+                        bytes,
+                        if expanded && !profile && !paired {
+                            128 * 1024 * 1024
+                        } else {
+                            standard
+                        }
+                    );
+                    assert!(bytes.is_multiple_of(PAGE));
+                    assert!(bytes <= crate::linux_memfd::MAX_BYTES);
+                }
+            }
+        }
+        let mut volume = Volume::new("org.sample.app").unwrap();
+        assert_eq!(volume.available().0 * PAGE, MAX_BYTES);
+    }
+
     fn no_resize(_: &MemoryFile, _: u64) -> Result<u64, i64> {
         panic!("test must not allocate guest pages")
     }

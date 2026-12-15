@@ -8,6 +8,7 @@ pub mod boot;
 mod command;
 pub mod contract;
 pub mod device;
+pub mod exercise;
 pub mod finder;
 pub mod packages;
 pub mod pair;

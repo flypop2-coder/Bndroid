@@ -190,6 +190,75 @@ impl Task<'_, '_, '_> {
         Ok(())
     }
 
+    fn permission_results(&self, resume: &Obj) -> Result<()> {
+        use bndr_abi::android::installer::{
+            OFFLINE_REQUESTS, PERMISSION_CONTROLLER, PERMISSION_WHO,
+        };
+        let vm = self.target.vm;
+        let record = |who: &Obj| {
+            vm.construct(
+                "android/app/ResultInfo",
+                "(Ljava/lang/String;IILandroid/content/Intent;)V",
+                &[o(who), n(0x12567a34), n(0x234589ab), nil()],
+            )
+        };
+        // Keep the Framework's who and caller token intact. Only the request
+        // code, result status and returned Intent are substituted.
+        let plain = vm.construct(
+            "android/app/ResultInfo",
+            "(Ljava/lang/String;IILandroid/content/Intent;)V",
+            &[nil(), n(0), n(0), nil()],
+        )?;
+        let result = record(&vm.string(PERMISSION_WHO)?)?;
+        let delivery = item(
+            vm,
+            "ActivityResult",
+            "(Landroid/os/IBinder;Ljava/util/List;)V",
+            &[o(&self.token), o(&vm.list(std::slice::from_ref(&result))?)],
+        )?;
+        self.transaction(size(vm, &[&plain])? - 8, &[&delivery, resume])?;
+        for permissions in OFFLINE_REQUESTS {
+            let request = action(vm, "android.content.pm.action.REQUEST_PERMISSIONS")?;
+            intent_text(vm, &request, "setPackage", PERMISSION_CONTROLLER)?;
+            let names = vm.strings(permissions)?;
+            let response = vm.empty(INTENT)?;
+            let key = vm.string("android.content.pm.extra.REQUEST_PERMISSIONS_NAMES")?;
+            for intent in [&request, &response] {
+                vm.object(
+                    intent,
+                    "putExtra",
+                    "(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;",
+                    &[o(&key), o(&names)],
+                )?;
+            }
+            // ApplicationPackageManager adds the requesting virtual device
+            // after the base PackageManager has populated the permission set.
+            vm.object(
+                &request,
+                "putExtra",
+                "(Ljava/lang/String;I)Landroid/content/Intent;",
+                &[
+                    o(&vm.string("android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID")?),
+                    n(0),
+                ],
+            )?;
+            vm.void(&request, "prepareToLeaveProcess", "(Z)V", &[z(true)])?;
+            let denied = vm.ints(&vec![-1; permissions.len()])?;
+            vm.object(
+                &response,
+                "putExtra",
+                "(Ljava/lang/String;[I)Landroid/content/Intent;",
+                &[
+                    o(&vm.string("android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS")?),
+                    o(&denied),
+                ],
+            )?;
+            self.target.item(&request)?;
+            self.target.item(&response)?;
+        }
+        Ok(())
+    }
+
     fn result(&self, resume: &Obj) -> Result<()> {
         let vm = self.target.vm;
         let record = vm.construct(
@@ -319,6 +388,7 @@ impl Task<'_, '_, '_> {
         for step in [&self.pause(false)?, &stop, resume] {
             self.transaction(0, &[step])?
         }
+        self.permission_results(resume)?;
         if destinations.is_empty() {
             return Ok(());
         }
@@ -374,6 +444,18 @@ impl Task<'_, '_, '_> {
             target.int(i32::from(root_ordinary && ordinary(vm, &info, package)?))?;
             target.item(&info)?;
             filters::activity(target, &intent)?;
+            // A splash Activity may forward its MAIN Intent with a new
+            // in-package component and all task/grant flags stripped.
+            // Do not forward data, extras or caller-supplied categories.
+            let can_forward = pkg.entry.is_none() && root_ordinary && ordinary(vm, &info, package)?;
+            target.int(i32::from(can_forward))?;
+            if can_forward {
+                let main = clone_intent(vm, entry)?;
+                set_component(vm, &main, &component_for(vm, &info)?)?;
+                vm.object(&main, "setFlags", "(I)Landroid/content/Intent;", &[n(0)])?;
+                vm.void(&main, "prepareToLeaveProcess", "(Z)V", &[z(false)])?;
+                target.item(&main)?;
+            }
             let launch = self.launch(&info, &intent, 2)?;
             self.transaction(
                 size(vm, &[&intent, &software(vm, &info)?])?,

@@ -124,6 +124,7 @@ pub struct Target {
     pub info: Frame,
     pub normal: Filter,
     pub flags: i32,
+    pub forwarded_main: Option<Frame>,
     launch: Step,
 }
 impl Target {
@@ -147,8 +148,43 @@ pub struct Tasks {
     pub cover: Step,
     pub stop: Step,
     pub resume: Step,
+    pub permission: PermissionReplies,
     pub children: Option<Children>,
     pub targets: Vec<Rc<Target>>,
+}
+pub struct PermissionReplies {
+    delivery: Step,
+    pub variants: Vec<(Frame, Frame)>,
+}
+impl PermissionReplies {
+    fn read(p: &Parcel) -> Result<Self> {
+        let delivery = Step::read(p, 2)?;
+        let mut variants = Vec::new();
+        for _ in bndr_abi::android::installer::OFFLINE_REQUESTS {
+            let pair = (item(p)?, item(p)?);
+            for intent in [&pair.0, &pair.1] {
+                check(intent.size() <= 4096)?;
+                intent.flat(0, intent.size())?;
+            }
+            variants.push(pair);
+        }
+        Ok(Self { delivery, variants })
+    }
+    pub fn deny(
+        &self,
+        thread: &Handle,
+        template: &Handle,
+        token: &Handle,
+        variant: usize,
+        request: i32,
+    ) -> Result {
+        let mut reply = Frame::new()?;
+        reply.put_int(request)?;
+        reply.put_int(-1)?; // RESULT_OK. The array contains only PERMISSION_DENIED.
+        reply.copy(&self.variants.get(variant).ok_or(BAD_VALUE)?.1)?;
+        self.delivery
+            .send(thread, template, token, Change::Result(&reply))
+    }
 }
 pub struct Children {
     pub pause: Step,
@@ -272,6 +308,7 @@ impl Tasks {
         let cover = Step::read(p, 1)?;
         let stop = Step::read(p, 1)?;
         let resume = Step::read(p, 1)?;
+        let permission = PermissionReplies::read(p)?;
         let children = (n != 0).then(|| Children::read(p)).transpose()?;
         let mut targets = Vec::<Rc<Target>>::new();
         for _ in 0..n {
@@ -286,6 +323,15 @@ impl Tasks {
                 info: item(p)?,
                 normal: Filter::read(p)?,
                 flags: bounded(p, 20, 16384)?,
+                forwarded_main: if bit(p)? {
+                    check(ordinary_task)?;
+                    let main = item(p)?;
+                    check(main.size() <= 4096)?;
+                    main.flat(0, main.size())?;
+                    Some(main)
+                } else {
+                    None
+                },
                 launch: Step::read(p, 3)?,
             }));
             let target = targets.last().ok_or(BAD_VALUE)?;
@@ -309,6 +355,7 @@ impl Tasks {
             cover,
             stop,
             resume,
+            permission,
             children,
             targets,
         })

@@ -82,6 +82,7 @@ impl Stack {
         out: &mut Parcel,
     ) -> Result {
         match self.pending {
+            Pending::PermissionPausing(request) => return self.deny_permission(cx, request, out),
             Pending::Retiring => return self.replacement_step(cx, ReplacingPaused, out),
             Pending::Clear { .. } => return self.clear(cx, ClearPaused, out),
             Pending::Reorder { .. } => return self.reorder_paused(cx, out),
@@ -153,6 +154,12 @@ impl Stack {
     fn resumed(&mut self, cx: &mut Context, out: &mut Parcel) -> Result {
         check(cx.pkg.id.screen && cx.pkg.data()?.preview()?.pause.is_some() && !self.resumed)?;
         match self.pending {
+            Pending::PermissionReturning => {
+                check(cx.started())?;
+                self.pending = Pending::Idle;
+                self.resumed = true;
+                println!("APK_PERMISSION_RESUMED depth={}", self.visits.len());
+            }
             Pending::Moved => self.reorder_resumed(cx)?,
             Pending::Recreated => {
                 cx.event(self.top(), self.top(), ClearResumed)?;

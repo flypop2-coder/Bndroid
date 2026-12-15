@@ -125,6 +125,17 @@ class ReportTests(unittest.TestCase):
             self.read()
         api["sources"][SERVICE_JARS[-1]] = "a" * 64
         self.read()
+        from android_framework_inputs import LOCATION_METHODS, LOCATION_JAR
+        api["transactions"].update(dict.fromkeys(LOCATION_METHODS, 2))
+        with self.assertRaises(ValueError):
+            self.read()
+        api["sources"][LOCATION_JAR] = "b" * 64
+        files[LOCATION_JAR] = dict(sha256="b"*64)
+        self.read()
+        del api["transactions"]["LOCATION_ENABLED"]
+        with self.assertRaises(ValueError):
+            self.read()
+        api["transactions"]["LOCATION_ENABLED"] = 2
         del api["transactions"]["ROLE_HELD"]
         with self.assertRaises(ValueError):
             self.read()

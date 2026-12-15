@@ -4,6 +4,7 @@ mod audio;
 mod channels;
 mod clipboard;
 mod content;
+mod location;
 mod network;
 mod notifications;
 mod power;
@@ -54,6 +55,7 @@ pub enum Service {
     StorageStats,
     Audio,
     Sensors,
+    Location,
     Battery,
     Properties,
     Thermal,
@@ -105,6 +107,7 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
     ),
     (c"mount", c"android.os.storage.IStorageManager", Volumes),
     (c"sensorservice", c"android.gui.SensorServer", Sensors),
+    (c"location", c"android.location.ILocationManager", Location),
     (c"audio", c"android.media.IAudioService", Audio),
     (
         c"storagestats",
@@ -183,6 +186,7 @@ impl System {
             StorageStats => storage::stats(q),
             Audio => self.players.query(q),
             Sensors => sensors::query(q),
+            Location => location::query(q),
             Widgets => registry::widgets(q),
             Jobs => registry::jobs(q),
             Shortcuts => registry::shortcuts(q),
@@ -236,6 +240,7 @@ impl Service {
             StorageStats => "STORAGE_STATS",
             Audio => "AUDIO",
             Sensors => "SENSORS",
+            Location => "LOCATION",
             Battery | Properties => "BATTERY",
             Thermal => "THERMAL",
             Power => "POWER",

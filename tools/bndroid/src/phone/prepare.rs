@@ -31,6 +31,7 @@ pub(super) struct Prepared {
     pub start: bool,
     pub entry: Option<String>,
     pub flow: Option<Flow>,
+    pub exercise: Option<crate::exercise::Plan>,
     pub request: Option<Request>,
     pub export: Option<Destination>,
 }
@@ -219,6 +220,40 @@ impl Prepared {
             .as_deref()
             .map(|e| device::component(e, target))
             .transpose()?;
+        ensure!(!opts.notifications || opts.exercise, "此模式不支持通知。");
+        let exercise = if opts.exercise {
+            ensure!(
+                opts.apk.is_some()
+                    && !opts.online
+                    && opts.capture
+                    && !opts.wide
+                    && avd.locale == "en-US"
+                    && opts.flow.is_none()
+                    && extra.len() == 1
+                    && extra[0].parts.is_empty()
+                    && extra[0].expansions.is_empty(),
+                "应用操作仅支持独立的英文竖屏离线会话。"
+            );
+            let app = &extra[0];
+            let plan = crate::exercise::Plan::for_release(
+                &app.identity.package,
+                &app.install_sha256,
+                true,
+            )?;
+            ensure!(
+                opts.notifications == (plan.app == crate::exercise::App::Stopwatch),
+                "只有指定版本的秒表操作需要同时指定 --notifications，仅在临时模拟器内有效。"
+            );
+            if plan.app == crate::exercise::App::Markor {
+                opts.settle = Some(opts.settle.unwrap_or(0.).max(8.));
+            }
+            if let Some(name) = &entry {
+                plan.check_launcher(name)?;
+            }
+            Some(plan)
+        } else {
+            None
+        };
         let flow = if opts.postcards {
             samples::check_postcard(&extra[0])?;
             opts.capture
@@ -279,6 +314,7 @@ impl Prepared {
             start,
             entry,
             flow,
+            exercise,
             request,
             export,
         })

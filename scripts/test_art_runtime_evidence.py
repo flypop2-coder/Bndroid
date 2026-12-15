@@ -312,6 +312,8 @@ class EvidenceTests(unittest.TestCase):
                 "java.lang.IllegalStateException: Inconsistent feature flag test.key\n")
         setup = "APK_SERVICE_SETUP_FAILED stage=package uid=1001\n"
         self.assertEqual(apk_failure(setup + stage), "apk-service-setup")
+        self.assertEqual(apk_failure("APK_SERVICE_SETUP_FAILED status=-1 uid=1001\n" + stage),
+                         "apk-service-setup")
         self.assertEqual(apk_failure(setup.replace("1001", "10000") + stage), "apk-package-rejected")
         self.assertEqual(apk_failure(flag + stage), "apk-flag-storage")
         self.assertEqual(apk_failure(flag.replace("bndroid-package", "other") + stage), "apk-package-rejected")

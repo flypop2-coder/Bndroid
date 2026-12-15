@@ -368,7 +368,11 @@ def run(name, env, capture=False, apk=None, component=None):
             row = inspect(folder)
             if row and row.get("blocker"):
                 raise ValueError(f"首屏要求 {row['blocker']}，应用无法继续。临时磁盘已释放。")
-            if "BNDROID_APK_FLOW" in env:
+            if "BNDROID_APK_EXERCISE" in env:
+                if not row or "app-interaction" not in row["checks"]:
+                    raise ValueError("未能核实应用操作。")
+                print(f"已核对输入事件、界面变化和退出流程。逐步截图  {folder.as_uri()}")
+            elif "BNDROID_APK_FLOW" in env:
                 from android_flow import identity
                 plan = json.loads(env["BNDROID_APK_FLOW"])
                 if not row or row.get("flow_sha256") != identity(plan) or "flow" not in row["checks"]:
@@ -460,7 +464,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
            share_out=None, share_action=None, check_home=False, pair_with=None, pair_notes=False,
            send_to_notes=None, picker_files=None, notifications=False, documents=False, save_to=None,
-           photos=None, edit_copy=None):
+           photos=None, edit_copy=None, exercise=False):
     if name == "edit":
         if edit_copy is not None:
             raise ValueError("指定自己的文件请用 --demo textpad --edit-copy PATH。")
@@ -757,6 +761,18 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
                 print("已选择空白临时通讯录。按清单允许读写临时联系人并查询空账户列表。退出后清空，无法访问本机通讯录。")
         env["BNDROID_APK_SHA256"] = info["apk_sha256"]
         env["BNDROID_APK_SET_SHA256"] = info["install_sha256"]
+        if exercise:
+            from android_exercise import plan_for
+            if not capture or locale != "en-US" or info["install_sha256"] != info["apk_sha256"]:
+                raise ValueError("--exercise 仅支持指定版本的独立 APK 和 en-US 截图模式。")
+            task = plan_for(info["package"], info["install_sha256"], component or info["default"])
+            if bool(notifications) != (task["app"] == "Stopwatch"):
+                raise ValueError("只有指定版本的秒表操作需要同时指定 --notifications，仅在临时系统内有效。")
+            if task["app"] == "MapDownload":
+                env["BNDROID_APK_SETTLE_SECONDS"] = str(max(18, settle or 0))
+            if task["app"] == "Markor":
+                env["BNDROID_APK_SETTLE_SECONDS"] = str(max(14, settle or 0))
+            env["BNDROID_APK_EXERCISE"] = "1"
         if flow is not None:
             from android_flow import check_identity, load_flow
             keyboard = []

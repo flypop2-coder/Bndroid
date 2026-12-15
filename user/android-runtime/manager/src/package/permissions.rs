@@ -21,6 +21,16 @@ impl Catalog {
     }
 }
 impl Package {
+    pub fn offline_permission(&self, name: &str) -> bool {
+        self.id.screen
+            && bndr_abi::android::installer::OFFLINE_REQUESTS
+                .iter()
+                .any(|items| items.contains(&name))
+            && self.installed.as_ref().is_some_and(|i| {
+                !i.catalog.granted(name)
+                    && i.catalog.permissions.iter().any(|entry| entry.name == name)
+            })
+    }
     fn granted(&self, permission: &str) -> bool {
         self.installed
             .as_ref()
@@ -107,6 +117,7 @@ impl Package {
             PERMISSION_RATIONALE | PERMISSION_REVOKED => out.put_bool(false),
             PERMISSION_FLAGS => out.put_int(0),
             _ if visible && self.granted(&perm) => out.put_int(0),
+            PERMISSION_REQUEST_STATE if visible && self.offline_permission(&perm) => out.put_int(1),
             PERMISSION_REQUEST_STATE => out.put_int(2),
             _ => out.put_int(-1),
         }

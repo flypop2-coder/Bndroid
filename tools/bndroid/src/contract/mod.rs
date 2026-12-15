@@ -11,11 +11,12 @@ use std::{
 };
 use zip::ZipArchive;
 
-pub(crate) const SERVICE_JARS: [&str; 4] = [
+pub(crate) const SERVICE_JARS: [&str; 5] = [
     "/system/framework/framework.jar",
     "/apex/com.android.tethering/javalib/framework-connectivity.jar",
     "/apex/com.android.tethering/javalib/framework-connectivity-t.jar",
     "/apex/com.android.permission/javalib/framework-permission-s.jar",
+    "/system/framework/framework-location.jar",
 ];
 
 #[derive(Default)]
@@ -209,7 +210,7 @@ mod tests {
     #[test]
     fn matching_owners_and_method_shapes_are_required() {
         let mut parsed = Inventory::new().unwrap();
-        assert_eq!(parsed.names.len(), 369);
+        assert_eq!(parsed.names.len(), 387);
         let owner = "Landroid/app/IActivityManager;";
         let stub = "Landroid/app/IActivityManager$Stub;";
         let key = "TRANSACTION_attachApplication";
@@ -245,6 +246,6 @@ mod tests {
                 assert!(sample.method(&class, key, sig).is_err());
             }
         }
-        assert_eq!(sample.finish().unwrap().len(), 369)
+        assert_eq!(sample.finish().unwrap().len(), 387)
     }
 }

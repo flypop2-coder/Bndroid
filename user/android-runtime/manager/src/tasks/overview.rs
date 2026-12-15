@@ -59,6 +59,16 @@ impl Stack {
         if !cx.pkg.id.screen {
             return out.status(Security);
         }
+        if code == 17 {
+            p.finish()?;
+            if let Pending::PermissionQueued(request) = self.pending {
+                if !self.resumed || !cx.started() || self.overview != Overview::Active {
+                    return out.status(IllegalState);
+                }
+                self.pause_permission(cx, request)?;
+            }
+            return out.success();
+        }
         if code == 16 {
             // Session-wide stop, separate from a normal Back/finish. Only
             // suppress future starts by the authenticated preview itself.

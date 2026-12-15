@@ -80,7 +80,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         statusHeight = options.getInt("statusHeight");
         handleHeight = options.getInt("handleHeight");
         paired = options.containsKey("peer");
-        if (options.getBoolean("gestures") || paired)
+        if (options.getBoolean("gestures") || paired || options.getBoolean("notifications"))
             shell = new PhoneShell(language, options.getString("peer"), options.getString("peerTitle"));
         if (options.getBoolean("notifications"))
             shell.notifications(new NotificationShade(getTargetContext(), language));
@@ -408,9 +408,23 @@ public final class Preview extends Instrumentation implements Application.Activi
             panels.presented(sequence);
             toasts.presented(grant, sequence);
             switching = reusing = false;
+            if (sequence == 1) firstPresentation();
         } finally {
             reply.recycle();
             data.recycle();
+        }
+    }
+
+    private void firstPresentation() throws RemoteException {
+        Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(ToastOverlay.GRANT);
+            if (!grant.transact(17, data, reply, 0)) throw new RemoteException("First presentation");
+            reply.readException();
+            if (reply.dataAvail() != 0) throw new RemoteException("Unexpected presentation reply");
+        } finally {
+            data.recycle();
+            reply.recycle();
         }
     }
 

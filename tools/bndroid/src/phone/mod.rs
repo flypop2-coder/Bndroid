@@ -7,7 +7,7 @@ mod device;
 mod export;
 mod files;
 mod flow;
-mod image;
+pub(crate) mod image;
 mod install;
 mod media;
 mod prepare;
@@ -50,6 +50,8 @@ pub struct Options {
     settle: Option<f64>,
     online: bool,
     flow: Option<PathBuf>,
+    exercise: bool,
+    notifications: bool,
     photos: Vec<PathBuf>,
     files: Vec<PathBuf>,
     keyboard: bool,
@@ -214,6 +216,25 @@ impl Prepared {
             if let Some(flow) = &self.flow {
                 flow.identity(app, Some(&entry))?;
             }
+            if let Some(plan) = &self.exercise {
+                plan.check_launcher(&entry)?;
+                if self.opts.notifications {
+                    ensure!(
+                        plan.sdk && plan.app == crate::exercise::App::Stopwatch,
+                        "通知操作与目标不符。"
+                    );
+                    let result = d.shell(&[
+                        "pm",
+                        "grant",
+                        "--user",
+                        "0",
+                        target,
+                        "android.permission.POST_NOTIFICATIONS",
+                    ])?;
+                    ensure!(result.trim().is_empty(), "未能在临时系统里启用通知。");
+                    r.check("notifications-ready");
+                }
+            }
             r.data["component"] = json!(entry);
             println!("正在打开  {target}/{entry}");
             device::start(d, target, &entry)
@@ -226,11 +247,51 @@ impl Prepared {
             return Ok(());
         }
         if self.opts.capture {
-            device::wait_focus(d, target, 20)?;
+            if self
+                .exercise
+                .as_ref()
+                .is_some_and(|p| p.app == crate::exercise::App::MapDownload)
+            {
+                checks::permission::decline_location(d, r, target)?;
+            } else {
+                device::wait_focus(d, target, 20)?;
+            }
             thread::sleep(Duration::from_secs_f64(self.opts.settle.unwrap_or(3.)));
             device::wait_focus(d, target, 20)?;
             r.screen(d, "activity", target)?;
             r.check("app-foreground");
+            if let Some(plan) = &self.exercise {
+                let mut steps = plan.steps.clone();
+                let mut index = 0;
+                while let Some(step) = steps.get(index).copied() {
+                    index += 1;
+                    use crate::exercise::Action;
+                    ui::check_focus(d, target)?;
+                    println!("应用操作  {}", step.name);
+                    match step.action {
+                        Action::Tap(x, y) => ui::tap(d, (x, y))?,
+                        Action::Type(word) => ui::input(d, target, word)?,
+                        Action::Wait => (),
+                    }
+                    thread::sleep(Duration::from_millis(step.settle_ms));
+                    r.screen(d, step.name, target)?;
+                    if plan.board_shot() == Some(step.name) {
+                        let mut resolved =
+                            crate::exercise::Plan::for_release(target, &app.install_sha256, true)?;
+                        let board = r.dir()?.join(format!("{}.png", step.name));
+                        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+                        while !resolved.grid_actions(&board)? {
+                            ensure!(std::time::Instant::now() < deadline, "未检测到完整棋盘。");
+                            ui::ms(850);
+                            r.screen(d, step.name, target)?;
+                        }
+                        steps = resolved.steps;
+                    }
+                }
+                plan.verify_screens(r.dir()?)?;
+                r.check("app-interaction");
+                r.data["exercise"] = json!(plan.app);
+            }
             if let Some(flow) = &self.flow {
                 flow.play(d, r)?
             }

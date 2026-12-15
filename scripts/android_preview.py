@@ -110,6 +110,10 @@ def capture(socket, artifacts, package, deadline):
                         raise RuntimeError("The expected contact name, phone or email did not appear")
                     time.sleep(0.5)
                     first = first_frame(grab, read, until)
+        if package.get("exercise"):
+            from android_exercise import play
+            play(qmp, read, grab, deadline, package, artifacts)
+            return records
         if package.get("reader_demo"):
             from android_reader import play, verify_session
             verify_session(package)

@@ -3,6 +3,7 @@
 mod client;
 pub use client::oneway;
 mod overview;
+mod permissions;
 mod reorder;
 mod transitions;
 use crate::{
@@ -40,6 +41,9 @@ enum Pending {
         token: Handle,
         destroying: bool,
     },
+    PermissionQueued(permissions::Request),
+    PermissionPausing(permissions::Request),
+    PermissionReturning,
     Intent(Call),
     Reorder {
         call: Call,
@@ -203,7 +207,27 @@ impl Stack {
         if !matches!(self.pending, Pending::Idle) || !starting && !returning && !self.resumed {
             return reject(out);
         }
+        let at = p.pos();
+        let permission = self.permission_request(cx, p);
+        let permission_offset = p.pos() - at;
+        if !returning && let Ok(request) = permission {
+            if starting {
+                // Wait for first presentation. Client attachment must run
+                // while the activity still owns a resumed display.
+                self.pending = Pending::PermissionQueued(request);
+                println!("APK_PERMISSION_QUEUED");
+            } else {
+                self.pause_permission(cx, request)?;
+            }
+            out.success()?;
+            return out.put_int(0);
+        }
+        p.seek(at)?;
         let Ok(call) = cx.pkg.destination(cx.app, self.top(), p, starting) else {
+            eprintln!(
+                "APK_TASK_UNRESOLVED offset={} request_prefix={permission_offset}",
+                p.pos() - at
+            );
             return reject(out);
         };
         if self.exiting {
@@ -351,8 +375,9 @@ impl Stack {
             .map_err(|_| FAILED)
     }
     pub fn after_start(&mut self, cx: &mut Context) -> Result {
-        if let Pending::Entry { call, peer } = std::mem::take(&mut self.pending) {
-            self.push(cx, call, peer)?
+        match std::mem::take(&mut self.pending) {
+            Pending::Entry { call, peer } => self.push(cx, call, peer)?,
+            other => self.pending = other,
         }
         Ok(())
     }

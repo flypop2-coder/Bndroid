@@ -54,6 +54,8 @@ const SDK: &[&str] = &[
     "component",
     "capture",
     "flow",
+    "exercise",
+    "notifications",
     "online",
     "photo",
     "picker_file",
@@ -87,6 +89,25 @@ impl Options {
             route: Route::Guest,
             args,
         };
+        if self.exercise {
+            plan.only(&[
+                "android",
+                "apk",
+                "capture",
+                "exercise",
+                "notifications",
+                "component",
+                "locale",
+                "settle",
+            ])?;
+            ensure!(
+                self.apk.is_some()
+                    && self.capture
+                    && self.locale.as_deref().is_none_or(|v| v == "en-US"),
+                "--exercise 需要 --apk 和 --capture，操作脚本固定使用 en-US。"
+            );
+            plan.set("locale", json!("en-US"));
+        }
         if self.device_check || self.device_kit {
             let (route, option) = if self.device_check {
                 (Route::DeviceCheck, "device_check")
@@ -177,6 +198,10 @@ impl Options {
             }
             None | Some("android") => {
                 plan.only(SDK)?;
+                ensure!(
+                    !self.notifications || self.exercise,
+                    "--android 只在预设的秒表操作中支持 --notifications。"
+                );
                 let content = self.open_file.is_some()
                     || self.view.is_some()
                     || self.share_text.is_some()

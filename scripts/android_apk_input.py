@@ -159,6 +159,11 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, permi
             if screen not in ("--window", "--capture"):
                 raise ValueError("Unknown APK preview mode")
             info.update(screen=screen[2:], input_devices=True, window_metrics=True)
+    if env.get("BNDROID_APK_EXERCISE") == "1":
+        from android_exercise import plan_for
+        if not local or members or uid != 10000 or locale != "en-US" or info.get("screen") != "capture":
+            raise ValueError("Invalid app exercise")
+        info["exercise"] = plan_for(info["package"], install, info["launcher"])["app"]
     # Standalone input scripts can still exercise the original full display.
     # Every phone session uses the same status and navigation band geometry.
     if info.get("screen") and (info["screen"] == "window" or uid == 10001 or any(

@@ -82,7 +82,7 @@ that prompted the fixes.
 
 These additional releases were checked using the same release digest
 and signature procedure. Entries that stop on a permission request are
-incomplete. No permissions were granted to third-party applications.
+incomplete. No permissions were granted during these startup checks.
 
 | Release | Minimum / target | AndroidBox | SDK device | Observation |
 | --- | --- | --- | --- | --- |
@@ -95,6 +95,47 @@ incomplete. No permissions were granted to third-party applications.
 
 [The Bndroid hardware app](CHENFENG.md) has a separate, owned AVD
 exercise. Its successful checks do not establish Fossify hardware access.
+
+## Reproducible external APK interactions
+
+`--exercise` selects an offline portrait workflow using the package,
+[release SHA-256 and expanded launcher name](../../../tools/bndroid/src/exercise/pins.rs).
+It fails closed for unlisted builds. Supply the original, single APK
+from the release linked here or in the startup tables. The SDK option
+runs the same scenario in a new AVD. Neither route targets a USB device.
+These checks use English text and a 720 × 1600 screen. Local names in
+the examples are arbitrary.
+
+```sh
+./Bndroid.command --apk /path/to/Calendar.apk --capture --exercise
+./Bndroid.command --android --apk /path/to/Calendar.apk --capture --exercise
+./Bndroid.command --apk /path/to/Clock.apk --capture --exercise --notifications
+./Bndroid.command --apk /path/to/Markor.apk --component net.gsantner.markor.activity.MainActivity --capture --exercise
+./Bndroid.command --apk /path/to/OrganicMaps.apk --component app.organicmaps.DownloadResourcesActivity --capture --exercise
+```
+
+| Original APK | AndroidBox | SDK device | Verified action |
+| --- | --- | --- | --- |
+| CalcYou 5.3 | `check.3rWkMX` | `run.GAmbKU` | Enter 6 × 7, evaluate, erase twice, enter 42 and compare the display |
+| Calendar 1.12.2 | `check.vC1Y9y` | `run.4U4p6F` | Visit adjacent months and restore the original grid twice |
+| Notes 1.7.0 | `check.FKbCdD` | `run.weWT8r` | Type `bndroid`, append ` 2026` and verify that the prefix remains |
+| Liddle Puzzles 1.1.9 | `check.7vV9yF` | `run.IRNekS` | New easy Sudoku, select a blank cell, fill it and undo |
+| Sudoku You 3.1.0 | `check.Y6wC30` | `run.DcAaFs` | Dismiss the tutorial, create an easy board, fill a blank and undo |
+| Markor 2026.10.0 | `check.XXSvEQ` | `run.hB4t4C` | Move through five onboarding screens. No file creation |
+| Clock 1.6.0 | `check.YLdHMU` | `run.FeMIrK` | Enter the stopwatch, observe a changing time, pause, check for stability and return |
+| [Organic Maps Web 2026.12.02-5](https://github.com/organicmaps/organicmaps/releases/tag/2026.12.02-5-android) | `check.klmZuD` | `run.szxleg` | Deny both location permissions and verify the world overview download screen. No network or map rendering in this scenario |
+
+The Rust verifier checks each screen and the guest input and close
+records. For Sudoku it discovers ten lines on each axis, inspects all
+81 cells and verifies that only the chosen empty cell gained a digit
+before undo. The test deliberately does not attempt to solve the puzzle.
+On Clock, `--notifications` explicitly enables notifications inside the
+temporary system for this exact release. The maps check accepts only
+a denial. In AndroidBox the location service exposes no providers or
+fixes. The package manager delivers an ordered pause, denied result
+and resume. The SDK runner checks the system dialog owner, activity,
+prompt and denial button, then checks the Android permission state.
+A different dialog interrupts the workflow.
 
 ## Reproduce the eight workflows
 

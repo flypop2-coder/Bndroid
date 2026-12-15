@@ -9,6 +9,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 // or ~168k with the larger archive. Both share the same resident cap.
 pub const MAX_PAGES: usize = if cfg!(feature = "apk-pair") {
     311296
+} else if cfg!(feature = "apk-expanded-rootfs") {
+    // 2 GiB with a 640 MiB read-only archive. Limit resident user pages
+    // to 1 GiB, leaving the rest for page tables and kernel allocations.
+    262144
 } else if cfg!(feature = "apk-runtime") {
     155648
 } else if cfg!(feature = "framework-runtime") {

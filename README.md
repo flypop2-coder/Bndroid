@@ -291,6 +291,19 @@ To run your own trusted package, use `./Bndroid.command --apk /path/to/example.x
 or `./Bndroid-Android.command /path/to/example.xapk`. APK signatures
 cover the installed APKs only. Obtain the OBB data from a trusted source.
 
+## Exercise a published Android app
+
+Run a [supported release](docs/milestones/androidbox/APK_MATRIX.md#reproducible-external-apk-interactions)
+in an offline temporary system. The Rust runner checks the APK digest
+and launcher before sending input. Both commands record screen changes.
+On a Sudoku board they locate a blank cell, enter a digit, undo it and
+check all 81 cells. Supply your own copy of the exact release.
+
+```sh
+./Bndroid.command --apk /path/to/SudokuYou-v3.1.0.apk --exercise --capture
+./Bndroid.command --android --apk /path/to/SudokuYou-v3.1.0.apk --exercise --capture
+```
+
 ## Browse a temporary album
 
 Choose **29** with [Fossify Gallery 1.14.3](https://github.com/FossifyOrg/Gallery/releases/tag/1.14.3)

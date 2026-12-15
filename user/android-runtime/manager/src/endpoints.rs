@@ -50,7 +50,12 @@ impl Builder {
     }
     fn add(&mut self, name: &'static CStr, descriptor: &'static CStr, route: Route) -> Result {
         let handle = self.local(descriptor, route)?;
-        self.api.register(&handle, name)?;
+        self.api.register(&handle, name).inspect_err(|e| {
+            eprintln!(
+                "APK_SERVICE_REGISTRATION_FAILED name={} status={e}",
+                name.to_string_lossy()
+            );
+        })?;
         self.registered.push(handle);
         Ok(())
     }

@@ -315,3 +315,33 @@ fn usb_inventory_build_and_simulator_are_distinct_modes() {
     }
     invalid(&["--demo", "hardware", "--install", "other.apk"]);
 }
+
+#[test]
+fn pinned_app_interactions_require_isolated_portrait_capture() {
+    for sdk in [false, true] {
+        let mut args = vec!["--exercise", "--apk", "input.apk", "--capture"];
+        if sdk {
+            args.push("--android")
+        }
+        let plan = valid(&args, if sdk { Route::Android } else { Route::Guest });
+        assert_eq!(plan.args["locale"], "en-US");
+        assert_eq!(plan.args["exercise"], true);
+        let clock = valid(
+            &[args.clone(), vec!["--notifications"]].concat(),
+            if sdk { Route::Android } else { Route::Guest },
+        );
+        assert_eq!(clock.args["notifications"], true);
+        for other in [
+            vec!["--online"],
+            vec!["--flow", "other.json"],
+            vec!["--locale", "ko-KR"],
+            vec!["--landscape"],
+            vec!["--share-text", "hello"],
+            vec!["--install", "a.apk"],
+        ] {
+            invalid(&[args.clone(), other].concat());
+        }
+    }
+    invalid(&["--exercise", "--apk", "input.apk"]);
+    invalid(&["--exercise", "--capture"]);
+}

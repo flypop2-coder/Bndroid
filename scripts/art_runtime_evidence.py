@@ -40,7 +40,7 @@ def apk_failure(text):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-preview message=PREVIEW_EXCEPTION ", text, re.MULTILINE):
         return "apk-runtime-crash"
     if reason == "package-stage":
-        if (re.search(r"^APK_SERVICE_SETUP_FAILED stage=(?:package|activity) uid=1001$", text, re.MULTILINE)
+        if (re.search(r"^APK_SERVICE_SETUP_FAILED (?:stage=(?:package|activity)|status=-?[1-9]\d{0,9}) uid=1001$", text, re.MULTILINE)
                 and "APPLICATION_MANAGER_READY " not in text):
             return "apk-service-setup"
         if re.search(r"^ANDROID_LOG pid=\d+ buffer=0 priority=6 tag=bndroid-package "
@@ -885,6 +885,14 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
     unchanged = hashlib.sha256(disk.read_bytes()).hexdigest() == original_hash
     if capture and not screenshots and status == mode + "-passed":
         status = "capture-failed"
+    if capture and status == "framework-apk-passed" and package.get("exercise"):
+        from android_exercise import review
+        try:
+            if review(artifacts, text, package) != set(screenshots):
+                raise ValueError("Unexpected app capture list")
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
+            status, capture_error = "capture-failed", str(error)
+            print(f"App exercise failed: {error}", file=sys.stderr)
     if capture and status == "framework-apk-passed" and package.get("home_check"):
         from android_home import review
         try:
@@ -979,6 +987,7 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
                "notes_sqlite_verified": bool(capture and package.get("notes_demo") and status == "framework-apk-passed"),
                "flow_verified": bool(capture and package.get("flow") and status == "framework-apk-passed"),
                "contacts_navigation_verified": bool(capture and package.get("contacts_demo") and status == "framework-apk-passed"),
+               "exercise_verified": bool(capture and package.get("exercise") and status == "framework-apk-passed"),
                "clock_navigation_verified": bool(capture and package.get("clock_demo") and status == "framework-apk-passed"),
                "paint_stroke_verified": bool(capture and package.get("paint_demo") and status == "framework-apk-passed"),
                "counter_input_verified": bool(capture and package["counter_demo"] and status == "framework-apk-passed"),

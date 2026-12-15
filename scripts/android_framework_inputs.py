@@ -20,6 +20,14 @@ BASE_SERVICE_JARS = (
     "/apex/com.android.tethering/javalib/framework-connectivity-t.jar",
 )
 SERVICE_JARS = BASE_SERVICE_JARS + ("/apex/com.android.permission/javalib/framework-permission-s.jar",)
+LOCATION_JAR = "/system/framework/framework-location.jar"
+LOCATION_METHODS = frozenset((
+    "LOCATION_ALL", "LOCATION_PROVIDERS", "LOCATION_HAS", "LOCATION_ENABLED",
+    "LOCATION_PROVIDER_ENABLED", "LOCATION_BEST", "LOCATION_GEOCODER", "LOCATION_PROPERTIES",
+    "LOCATION_LAST", "LOCATION_CURRENT", "LOCATION_LISTEN", "LOCATION_PENDING",
+    "LOCATION_GNSS_MODEL", "LOCATION_GNSS_YEAR", "LOCATION_GNSS_BATCH", "LOCATION_GNSS_TIME",
+    "LOCATION_GNSS_ANTENNAS",
+))
 
 REQUIRED_METADATA = ("/system/etc/init/netbpfload.rc",)
 # RuntimeInit installs TrafficStats through System.loadLibrary, so DT_NEEDED

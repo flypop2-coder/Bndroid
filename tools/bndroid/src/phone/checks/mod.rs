@@ -1,10 +1,12 @@
-//! UI journeys for the stock apps on this disposable device only. External
-//! APKs run exclusively through flow, without automatic permission choices.
+//! UI journeys for disposable Android SDK devices only. Ordinary external
+//! APKs stop at permission prompts. Pinned negative tests can decline
+//! a known request and must never accept one.
 mod appearance;
 pub mod camera;
 mod gestures;
 pub mod hardware;
 mod notes;
+pub mod permission;
 mod shortcuts;
 
 use super::{

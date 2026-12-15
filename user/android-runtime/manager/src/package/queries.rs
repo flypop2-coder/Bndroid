@@ -143,6 +143,11 @@ impl Package {
                 out.success()?;
                 out.copy(&data.preview()?.instrumentation)
             }
+            PM_PERMISSION_CONTROLLER => {
+                p.finish()?;
+                out.success()?;
+                out.put_name(bndr_abi::android::installer::PERMISSION_CONTROLLER)
+            }
             PM_SDK_SANDBOX => {
                 p.finish()?;
                 out.success()?;

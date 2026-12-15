@@ -524,6 +524,8 @@ def inspect(folder, *, pending_summary=None):
         toast = clipboard and int(package["version"]) >= 4
         if toast != (summary.get("notes_toast_verified") is True):
             raise ValueError("inconsistent toast receipt")
+        if ("exercise" in package) != (summary.get("exercise_verified") is True):
+            raise ValueError("inconsistent exercise receipt")
         if ("flow" in package) != (summary.get("flow_verified") is True):
             raise ValueError("inconsistent interaction receipt")
         if bool(package.get("contacts_demo")) != (summary.get("contacts_navigation_verified") is True):
@@ -533,6 +535,10 @@ def inspect(folder, *, pending_summary=None):
         if mode == "capture":
             shots = summary["screenshots"]
             required = {"activity.png"}
+            if "exercise" in package:
+                from android_exercise import review as review_exercise
+                required.update(review_exercise(folder, text, package))
+                checks.append("app-interaction")
             if package["counter_demo"]:
                 if "taps" not in checks or ("finish" in checks and "back" not in checks):
                     raise ValueError("a Counter capture lacks input proof")
@@ -763,7 +769,7 @@ def inspect(folder, *, pending_summary=None):
             or contract != root["source"]["files"]["/system/framework/framework.jar"]["sha256"]):
         raise ValueError("different Framework receipts")
     if package.get("offline_services"):
-        from android_framework_inputs import BASE_SERVICE_JARS, SERVICE_JARS
+        from android_framework_inputs import BASE_SERVICE_JARS, LOCATION_JAR, LOCATION_METHODS, SERVICE_JARS
         api = root["activitythread_contract"]
         sources = api.get("sources", {})
         # Earlier runs predate the role interface in the permission APEX.
@@ -778,6 +784,11 @@ def inspect(folder, *, pending_summary=None):
         if "ROLE_SMS" in transactions and not present:
             raise ValueError("missing base role interface")
         required = SERVICE_JARS if present else BASE_SERVICE_JARS
+        location = LOCATION_METHODS.intersection(transactions)
+        if location:
+            if not present or location != LOCATION_METHODS:
+                raise ValueError("incomplete location interface")
+            required += (LOCATION_JAR,)
         if (present and present != added) or set(sources) != set(required):
             raise ValueError("incomplete service API receipts")
         for source in required:

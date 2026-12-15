@@ -3,7 +3,9 @@
 use super::*;
 use bndr_sm::verified_manifest::Sha256;
 
-pub const CAPACITY: usize = MAX_BYTES as usize + 128 * 1024;
+const CHECKPOINT_BYTES: u64 = super::quota(false, true, false);
+pub const CAPACITY: usize = CHECKPOINT_BYTES as usize + 128 * 1024;
+const _: () = assert!(CHECKPOINT_BYTES <= MAX_BYTES);
 const MAGIC: &[u8; 8] = b"BNFILES1";
 const HEADER: usize = 88;
 const META: usize = 16;
@@ -74,7 +76,7 @@ impl Volume {
             .entries
             .try_reserve_exact(state.count)
             .map_err(|_| 12)?;
-        let mut blocks = MAX_BYTES / PAGE;
+        let mut blocks = CHECKPOINT_BYTES / PAGE;
         let mut roots = 0;
         let mut previous = "";
         for _ in 0..state.count {
@@ -144,6 +146,9 @@ impl Volume {
             {
                 linked.push((path.as_str(), entry));
             }
+        }
+        if linked.iter().map(|(_,e)| e.length().div_ceil(PAGE)).sum::<u64>()>CHECKPOINT_BYTES/PAGE {
+            return Err(28);
         }
         linked.sort_unstable_by_key(|(path, _)| *path);
         let mut pos = HEADER;

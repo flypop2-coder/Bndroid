@@ -105,6 +105,9 @@ pub(super) struct Options {
     /// 用 JSON 脚本输入文字、点击控件、核对结果并逐步截图
     #[arg(long)]
     pub flow: Option<String>,
+    /// 在临时设备中操作指定版本的第三方应用，逐步截图并核对
+    #[arg(long)]
+    pub exercise: bool,
     /// 本地 APK 首帧后等待再截图，默认 5 秒，最多 60 秒
     #[arg(long, allow_negative_numbers = true, value_name = "SECONDS")]
     pub settle: Option<f64>,
