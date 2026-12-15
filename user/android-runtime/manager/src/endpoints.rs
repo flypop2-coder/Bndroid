@@ -24,6 +24,8 @@ pub enum Route {
     Controller,
     MediaQueue,
     Usage,
+    AudioTrack,
+    AudioEffect,
     Client,
     Display,
     Composer,
@@ -70,9 +72,15 @@ impl Factory {
         }
     }
     pub(super) fn open(&self) -> Result<Handle> {
+        self.holding(())
+    }
+    // Tie a session's storage to the remote handle without retaining a
+    // strong reference from the manager back to the endpoint.
+    pub(super) fn holding(&self, resource: impl 'static + Sized) -> Result<Handle> {
         let weak = self.owner.clone();
         let route = self.route;
         let handle = self.class.endpoint(move |id, code, input, out| {
+            let _guard = &resource;
             let owner = weak.upgrade().ok_or(DEAD)?;
             let mut state = owner.try_borrow_mut().map_err(|_| INVALID_OPERATION)?;
             let manager = state.as_mut().ok_or(INVALID_OPERATION)?;

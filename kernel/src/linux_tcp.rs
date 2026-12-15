@@ -242,7 +242,10 @@ impl Port {
     }
 }
 
-pub fn init(regions: &VirtioMmioRegions, owned: [Option<usize>; 4]) -> Result<(), &'static str> {
+pub fn init<const N: usize>(
+    regions: &VirtioMmioRegions,
+    owned: [Option<usize>; N],
+) -> Result<(), &'static str> {
     assert!(irq_is_masked());
     let mut selected = None;
     for r in regions {

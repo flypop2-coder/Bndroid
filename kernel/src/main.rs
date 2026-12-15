@@ -10957,6 +10957,8 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
             input_boot.pointer.map(|boot| boot.base),
             Some(storage_boot.transport_base),
             driver::virtio::entropy::transport_base(),
+            #[cfg(feature = "apk-display")]
+            driver::virtio::sound::transport_base(),
         ],
     )
     .unwrap_or_else(|error| fatal_boot_error("TCP bridge", error));
@@ -24408,6 +24410,16 @@ fn validate_virtio_block_storage(
                     driver::virtio::entropy::attach(region.start, region.size, region.dma_coherent)
                 }
                 .unwrap_or_else(|error| fatal_boot_error("entropy device", error));
+            }
+            #[cfg(feature = "apk-display")]
+            Ok(ProbeOutcome::OtherDevice(driver::virtio::sound::DEVICE_ID)) => {
+                // SAFETY: the block probe left this transport unclaimed.
+                let attached = unsafe {
+                    driver::virtio::sound::attach(region.start, region.size, region.dma_coherent)
+                };
+                if let Err(error) = attached {
+                    crate::kprintln!("APK_AUDIO_UNAVAILABLE reason={}", error);
+                }
             }
             Ok(ProbeOutcome::OtherDevice(device_id)) => {
                 let _scanned_non_block_device_id = device_id;

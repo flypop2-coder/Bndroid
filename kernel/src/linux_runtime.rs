@@ -382,6 +382,10 @@ fn prctl(registers: &[u64; 31]) -> u64 {
         bndroid_kernel::linux_apk::SET_APP_LOOPBACK if registers[3..5] == [0; 2] => {
             crate::process::set_app_loopback(registers[1], registers[2]).unwrap_or_else(errno)
         }
+        #[cfg(feature = "apk-display")]
+        bndr_abi::android::audio::PLAYBACK if registers[2..5] == [0; 3] => {
+            crate::driver::virtio::sound::request(registers[1]).unwrap_or_else(errno)
+        }
         #[cfg(feature = "apk-runtime")]
         bndroid_kernel::linux_apk::GET_APP_STORAGE if registers[2..5] == [0; 3] => {
             match crate::process::app_storage() {

@@ -1,7 +1,13 @@
 //! Native audio discovery for the single-user software display. Android 16
 //! libaudioclient uses these endpoints independently of Java IAudioService.
-//! The guest has no physical audio ports, patches or capture devices.
+//! The optional virtual output does not expose a capture endpoint.
 use super::*;
+use crate::endpoints::State;
+use bndr_abi::android::audio::{FRAMES, RATE};
+
+mod output;
+const MIXER: i32 = 10;
+const LATENCY_MS: i32 = 60;
 
 struct Subscription {
     class: Class,
@@ -28,6 +34,7 @@ impl Subscription {
 pub(super) struct Audio {
     policy: Subscription,
     flinger: Subscription,
+    pub(super) output: output::Output,
     next: i32,
     ports: bool,
     groups: bool,
@@ -49,8 +56,9 @@ fn empty_ports(p: &Parcel, out: &mut Parcel) -> Result {
 }
 
 impl Audio {
-    pub(super) fn new() -> Result<Self> {
+    pub(super) fn new(state: &State, api: Platform) -> Result<Self> {
         Ok(Self {
+            output: output::Output::new(state, api)?,
             policy: Subscription::new(c"android.media.IAudioPolicyServiceClient")?,
             flinger: Subscription::new(c"android.media.IAudioFlingerClient")?,
             next: 8,
@@ -112,9 +120,22 @@ impl Audio {
                 let stream = p.int()?;
                 p.int()?;
                 p.finish()?;
-                answer(out, i32::from(playing && code == IS_ACTIVE && stream == 3))
+                answer(
+                    out,
+                    i32::from(
+                        (playing || self.output.has_playing_track())
+                            && code == IS_ACTIVE
+                            && stream == 3,
+                    ),
+                )
             }
-            GET_FORCE_USE | GET_OUTPUT | SOURCE_ACTIVE | PHONE_STATE | DECLARED_PORTS => {
+            87 => self.output.attributes(p, out),
+            GET_OUTPUT => {
+                bounded(p, -1, 32)?;
+                p.finish()?;
+                answer(out, if self.output.enabled() { MIXER } else { 0 })
+            }
+            GET_FORCE_USE | SOURCE_ACTIVE | PHONE_STATE | DECLARED_PORTS => {
                 if code != PHONE_STATE {
                     p.int()?;
                 }
@@ -125,7 +146,13 @@ impl Audio {
         }
     }
 
-    pub(super) fn flinger(&mut self, Query { code, p, out, .. }: Query<'_>) -> Result {
+    pub(super) fn flinger(&mut self, Query { code, p, out, pkg }: Query<'_>) -> Result {
+        const CREATE: u32 = 1;
+        const SAMPLE_RATE: u32 = 3;
+        const FORMAT: u32 = 4;
+        const FRAME_COUNT: u32 = 5;
+        const LATENCY: u32 = 6;
+        const HAL_FRAMES: u32 = 54;
         const MASTER_VOLUME: u32 = 9;
         const MASTER_MUTE: u32 = 10;
         const MIC_MUTE: u32 = 16;
@@ -138,6 +165,21 @@ impl Audio {
         const LIST_PATCHES: u32 = 49;
         match code {
             REGISTER => self.flinger.register(p, out),
+            39 if self.output.enabled() => self.output.create_effect(p, out, &mut self.next),
+            CREATE if self.output.enabled() => {
+                self.output.create(&pkg.id.name, p, out, &mut self.next)
+            }
+            SAMPLE_RATE | FORMAT | FRAME_COUNT | LATENCY | HAL_FRAMES if self.output.enabled() => {
+                p.expect(MIXER)?;
+                p.finish()?;
+                out.success()?;
+                match code {
+                    SAMPLE_RATE => out.put_int(RATE as i32),
+                    FORMAT => output::format(out),
+                    LATENCY => out.put_int(LATENCY_MS),
+                    _ => out.put_long(FRAMES as i64),
+                }
+            }
             NEW_ID => {
                 let use_id = bounded(p, 0, 7)?;
                 p.finish()?;

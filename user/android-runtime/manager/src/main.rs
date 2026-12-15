@@ -67,6 +67,7 @@ impl Manager {
         match (&self.pkg, &self.app) {
             (Some(pkg), Some(app)) => {
                 let timeout = self.events.timeout(pkg, app, &self.ports.completion);
+                let timeout = self.system.mix(timeout);
                 self.vsync.poll(timeout)
             }
             _ => -1,
@@ -142,7 +143,7 @@ fn run() -> Result {
         display: display::Display::default(),
         vsync: composer::Vsync::new()?,
         stack: tasks::Stack::new()?,
-        system: System::new()?,
+        system: System::new(&state, api)?,
         services: services::Services::new()?,
         sessions: sessions::Sessions::new(&state, api)?,
         usage: usage::Usage::new(&state, api)?,

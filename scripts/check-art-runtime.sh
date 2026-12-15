@@ -38,6 +38,7 @@ fi
 FEATURES=art-runtime
 USER_FEATURES=art-runtime
 CPU_ARGS=(-accel tcg -cpu cortex-a72)
+SOUND_ARGS=()
 RNG_ARGS=()
 if [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   RNG_ARGS=(-object rng-random,id=bndroid_entropy,filename=/dev/urandom
@@ -93,6 +94,34 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   fi
   if [[ -n "${BNDROID_APK_SCREEN:-}" ]]; then
     FEATURES+=,apk-display
+    # Only expose an output stream. The optional WAV sink stays in this
+    # run's private directory and never opens a host audio device.
+    audio="${BNDROID_QEMU_AUDIO:-auto}"
+    if [[ "$audio" == auto ]]; then
+      audio=off
+      if [[ "$BNDROID_APK_SCREEN" == --window && "$(uname -s)" == Darwin ]]; then
+        audio=coreaudio
+      fi
+    fi
+    case "$audio" in
+      off) ;;
+      coreaudio|wav)
+        backends="$(qemu-system-aarch64 -audiodev help 2>&1 || true)"
+        sound_props="$(qemu-system-aarch64 -device virtio-sound-device,help 2>&1 || true)"
+        if grep -Fxq "$audio" <<<"$backends" && [[ "$sound_props" == *'streams=<'* ]]; then
+          if [[ "$audio" == wav ]]; then
+            sink="wav,id=bndroid_pcm,path=${ARTIFACTS//,/,,}/playback.wav"
+          else
+            sink="coreaudio,id=bndroid_pcm"
+          fi
+          SOUND_ARGS=(-audiodev "$sink,out.frequency=48000,out.channels=2,out.format=s16"
+            -device virtio-sound-device,streams=1,audiodev=bndroid_pcm,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off)
+        else
+          echo "当前 QEMU 未提供 virtio-sound 或 $audio，继续无声运行。" >&2
+        fi
+        ;;
+      *) echo "BNDROID_QEMU_AUDIO must be auto, off, coreaudio or wav" >&2; exit 2 ;;
+    esac
     if [[ "$BNDROID_APK_SCREEN" == --window ]]; then
       if [[ -n "${BNDROID_QEMU_DISPLAY:-}" ]]; then
         DISPLAY_ARGS=(-name "Bndroid APK" -display "$BNDROID_QEMU_DISPLAY")
@@ -131,4 +160,5 @@ python3 "$ROOT/scripts/art_runtime_evidence.py" "$ARTIFACTS" \
   -initrd "$ARTIFACTS/rootfs.tar" \
   -device virtio-keyboard-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off \
   -device virtio-tablet-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off,wheel-axis=on \
+  ${SOUND_ARGS[@]+"${SOUND_ARGS[@]}"} \
   ${RNG_ARGS[@]+"${RNG_ARGS[@]}"}

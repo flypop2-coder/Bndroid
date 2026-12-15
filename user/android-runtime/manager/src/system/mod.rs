@@ -175,18 +175,27 @@ pub struct System {
     pub clipboard: clipboard::Clipboard,
 }
 impl System {
-    pub fn new() -> Result<Self> {
+    pub fn new(state: &crate::endpoints::State, api: Platform) -> Result<Self> {
         Ok(Self {
             response: Class::define(c"android.accounts.IAccountManagerResponse")?,
             power: power::Power::new()?,
             players: audio::Players::new()?,
-            native_audio: audio_host::Audio::new()?,
+            native_audio: audio_host::Audio::new(state, api)?,
             routes: media_router::Routes::new()?,
             network: network::Connectivity::new()?,
             content: content::Content::new()?,
             notifications: notifications::Notifications::new()?,
             clipboard: clipboard::Clipboard::new()?,
         })
+    }
+    pub fn mix(&mut self, timeout: i32) -> i32 {
+        self.native_audio.output.mix(timeout)
+    }
+    pub fn effect(&mut self, id: u64, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
+        self.native_audio.output.effect(id, code, p, out)
+    }
+    pub fn track(&mut self, id: u64, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
+        self.native_audio.output.track(id, code, p, out)
     }
     pub fn query(&mut self, service: Service, q: Query<'_>) -> Result {
         let code = q.code;

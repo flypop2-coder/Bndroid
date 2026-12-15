@@ -4,6 +4,14 @@ pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
 pub const GET_APP_TRAFFIC: u64 = 0x424e5453;
 /// The caller's assigned Android volume, in bytes (total, available).
 pub const GET_APP_STORAGE: u64 = 0x424e5354;
+/// A fixed 10 ms packet or a null pointer to query outstanding periods.
+pub mod audio {
+    pub const PLAYBACK: u64 = 0x424e4155;
+    pub const RATE: usize = 48_000;
+    pub const FRAMES: usize = RATE / 100;
+    pub const BYTES: usize = FRAMES * 2 * 2;
+}
+
 pub mod buffer;
 pub mod clipboard {
     pub const TRANSFER: u64 = 0x424e434c;

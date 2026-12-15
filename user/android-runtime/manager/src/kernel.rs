@@ -1,5 +1,6 @@
 //! Private process requests. Keep the variadic Bionic ABI here and expose
 //! typed, bounded operations to Android domain services.
+pub mod shared;
 use bndr_abi::android;
 use bndr_binder::{FAILED, Result};
 fn call(op: u64, a: u64, b: u64, c: u64, d: u64) -> Result<i32> {
@@ -11,6 +12,17 @@ fn call(op: u64, a: u64, b: u64, c: u64, d: u64) -> Result<i32> {
     } else {
         Ok(n)
     }
+}
+/// A query never submits audio. The caller owns each packet until the
+/// kernel copies the entire period into a free DMA slot.
+pub fn playback(packet: Option<&[i16; android::audio::FRAMES * 2]>) -> Result<i32> {
+    call(
+        android::audio::PLAYBACK,
+        packet.map_or(0, |s| s.as_ptr() as u64),
+        0,
+        0,
+        0,
+    )
 }
 /// One anonymous image with stable length. Closing the sender or any
 /// recipient drops only that reference. No frame or device fd is shared.

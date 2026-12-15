@@ -187,6 +187,8 @@ impl Manager {
                 self.usage.open(&pkg.id.name, p, out)
             }
             Route::Usage => self.usage.query(id, code, p, out),
+            Route::AudioTrack => self.system.track(id, code, p, out),
+            Route::AudioEffect => self.system.effect(id, code, p, out),
             Route::UserService(service) => self
                 .system
                 .query(service, system::Query { pkg, code, p, out }),
