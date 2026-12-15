@@ -143,7 +143,7 @@ decodes UTF-8 on a worker and checks the restored text after a save.
 
 An explicit temporary media request also registers the media authority
 for the session. The package parser verifies the declared platform
-permissions and passes the read grants through the version 30 handoff.
+permissions and passes the read grants through the version 31 handoff.
 The provider exposes a single row with ID 1 and an alias for the same
 read-only snapshot. It supports a small set of equality predicates.
 No host gallery is mounted.
@@ -243,7 +243,7 @@ same defaults for [target SDK permission splits](../../../docs/milestones/androi
 The parser passes implicit declarations through to PackageInfo. The
 session grant checks remain separate.
 
-The version 30 handoff includes a verified [session catalog](../stage/src/catalog.rs).
+The version 31 handoff includes a verified [session catalog](../stage/src/catalog.rs).
 For larger apps the [parcel writer](../stage/src/parcel.rs) splits the completed
 handoff at record boundaries, including between complete Activity
 destinations. Each part carries up to 512 KiB. The manager
@@ -766,6 +766,15 @@ The existing root must still have the requested component. The manager
 rejects startup redirects, nested forwards, reordering, missing roots
 and requests that could lose a result. A miss never pushes a duplicate
 instance or creates a task in another process.
+
+The install record includes the [ordinary task](../../../crates/bndr-sm/src/android_navigation.rs)
+bit for every candidate. A paired `NEW_TASK | CLEAR_TASK` can replace
+a matching local task after resume. The manager validates the current
+root's affinity as well as the destination and checks every live result
+link. The clearance state machine retires the root last. The old token,
+window preferences, description and size record are dropped. The new root
+enters with the requested extras, component and flags, even if that
+component also occurred higher in the old stack.
 
 An explicit `FLAG_ACTIVITY_CLEAR_TOP` searches for the nearest existing
 target in the task. With `singleTop` or `FLAG_ACTIVITY_SINGLE_TOP` the

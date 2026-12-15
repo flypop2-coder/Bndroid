@@ -6,6 +6,7 @@
 pub const SINGLE_TOP: i32 = 0x2000_0000;
 pub const NEW_TASK: i32 = 0x1000_0000;
 pub const CLEAR_TOP: i32 = 0x0400_0000;
+pub const CLEAR_TASK: i32 = 0x0000_8000;
 pub const REORDER_TO_FRONT: i32 = 0x0002_0000;
 pub const NO_ANIMATION: i32 = 0x0001_0000;
 pub const MASK: i32 = SINGLE_TOP | CLEAR_TOP | REORDER_TO_FRONT | NO_ANIMATION;
@@ -47,11 +48,22 @@ pub enum Launch {
     Push,
     SingleTop,
     SingleTask,
-    Clear { reuse: bool },
+    /// Replace the whole admitted task, even when the destination
+    /// is the visible component or has multiple stopped instances.
+    Reset,
+    Clear {
+        reuse: bool,
+    },
     Reorder,
 }
 impl Launch {
     pub fn explicit(flags: i32, mode: Mode) -> Option<Self> {
+        if flags & CLEAR_TASK != 0 {
+            // The selector operates on one existing task. Do not turn an
+            // unsupported combination into an ordinary clear-top or push.
+            let allowed = CLEAR_TASK | NEW_TASK | SINGLE_TOP | CLEAR_TOP | NO_ANIMATION;
+            return (flags & NEW_TASK != 0 && flags & !allowed == 0).then_some(Self::Reset);
+        }
         if mode == Mode::SingleTask {
             // REORDER_TO_FRONT requests a different operation from the
             // singleTask contract. Only admit paths covered by the owner.
@@ -83,7 +95,7 @@ impl Launch {
 
     pub const fn admitted(self, starting: bool, root: bool, nested: bool, request: i32) -> bool {
         match self {
-            Self::SingleTask => !starting && root && !nested && request == -1,
+            Self::SingleTask | Self::Reset => !starting && root && !nested && request == -1,
             _ => !self.searches() || request == -1,
         }
     }
@@ -94,7 +106,10 @@ impl Launch {
         )
     }
     pub const fn searches(self) -> bool {
-        matches!(self, Self::SingleTask | Self::Reorder | Self::Clear { .. })
+        matches!(
+            self,
+            Self::Reset | Self::SingleTask | Self::Reorder | Self::Clear { .. }
+        )
     }
     /// First visit whose existing result relationship would be affected.
     /// A move changes both its old parent and the parent of its successor.
@@ -105,10 +120,18 @@ impl Launch {
     }
     const fn affected_from(self, target: usize) -> usize {
         match self {
+            Self::Reset => 0,
             Self::SingleTask | Self::Clear { reuse: true } => target,
             _ => target.saturating_sub(1),
         }
     }
+}
+
+/// An explicit reset may stay in this one task only for the default
+/// package affinity. A null affinity or document task requires the Android
+/// multi-task resolver, which the guest does not implement.
+pub fn ordinary_task(package: &str, affinity: Option<&str>, document_mode: i32) -> bool {
+    !package.is_empty() && affinity == Some(package) && document_mode == 0
 }
 
 /// Locate the only differing 32-bit field in two serialized variants.
@@ -207,6 +230,51 @@ mod tests {
         for m in [Mode::Standard, Mode::SingleTop] {
             assert_eq!(Launch::explicit(NEW_TASK, m), None);
         }
+    }
+
+    #[test]
+    fn reset_clears_every_instance_only_for_paired_task_flags() {
+        let required = NEW_TASK | CLEAR_TASK;
+        for mode in [Mode::Standard, Mode::SingleTop, Mode::SingleTask] {
+            assert_eq!(Launch::explicit(CLEAR_TASK, mode), None);
+            for bit in 0..32 {
+                let extra = 1i32 << bit;
+                let allowed = extra & (required | NO_ANIMATION | SINGLE_TOP | CLEAR_TOP) != 0;
+                assert_eq!(
+                    Launch::explicit(required | extra, mode),
+                    allowed.then_some(Launch::Reset)
+                );
+            }
+            let op = Launch::explicit(required | SINGLE_TOP | CLEAR_TOP, mode).unwrap();
+            assert!(op.searches() && !op.reuse());
+            assert_eq!(op.delivered_flags(required), required);
+            assert!(op.admitted(false, true, false, -1));
+            assert!(!op.admitted(true, true, false, -1));
+            assert!(!op.admitted(false, false, false, -1));
+            assert!(!op.admitted(false, true, true, -1));
+            assert!(!op.admitted(false, true, false, 11));
+            for depth in 0..=4 {
+                assert!(op.preserves_results(depth, [-1; 4].into_iter()));
+                for result in 0..4 {
+                    let mut links = [-1; 4];
+                    links[result] = 0;
+                    assert!(!op.preserves_results(depth, links.into_iter()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn non_default_affinities_and_document_tasks_do_not_alias_the_root() {
+        for affinity in [None, Some(""), Some("org.demo.secondary"), Some("org.demo")] {
+            for mode in -1..4 {
+                assert_eq!(
+                    ordinary_task("org.demo", affinity, mode),
+                    mode == 0 && affinity == Some("org.demo")
+                );
+            }
+        }
+        assert!(!ordinary_task("", Some(""), 0));
     }
 
     #[test]

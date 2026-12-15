@@ -138,6 +138,54 @@ const REUSED: &[&str] = &[
     "DESTROY Library 1",
 ];
 
+// The second Library is deliberately a duplicate. CLEAR_TASK must
+// invalidate the whole stack instead of searching for its nearest match.
+// The next reset promotes a component that wasn't present in the task.
+const RESET: &[(&str, &str)] = &[
+    ("open_album", "Album 1"),
+    ("open_library", "Library 2"),
+    ("open_album", "Album 2"),
+    ("reset_library", "Library 3 / new root"),
+    ("open_album", "Album 3"),
+    ("close_album", "Library 3 / new root"),
+    ("reset_photo", "Photo 1 / new root"),
+    ("reset_album", "Album 4 / new root"),
+    ("open_photo", "Photo 2"),
+    ("reset_album", "Album 5 / new root"),
+    ("reset_library", "Library 4 / new root"),
+    ("reset_library", "Library 5 / new root"),
+    ("open_album", "Album 6"),
+    ("close_album", "Library 5 / new root"),
+];
+const RESET_CALLBACKS: &[&str] = &[
+    "CREATE Library 1",
+    "CREATE Album 1",
+    "CREATE Library 2",
+    "CREATE Album 2",
+    "DESTROY Album 2",
+    "DESTROY Library 2",
+    "DESTROY Album 1",
+    "DESTROY Library 1",
+    "CREATE Library 3 / new root",
+    "CREATE Album 3",
+    "DESTROY Album 3",
+    "DESTROY Library 3",
+    "CREATE Photo 1 / new root",
+    "DESTROY Photo 1",
+    "CREATE Album 4 / new root",
+    "CREATE Photo 2",
+    "DESTROY Photo 2",
+    "DESTROY Album 4",
+    "CREATE Album 5 / new root",
+    "DESTROY Album 5",
+    "CREATE Library 4 / new root",
+    "DESTROY Library 4",
+    "CREATE Library 5 / new root",
+    "CREATE Album 6",
+    "DESTROY Album 6",
+    "DESTROY Library 5",
+];
+
 #[derive(Parser)]
 struct Options {
     /// Use Android SDK as the reference implementation for the same UI assertions.
@@ -149,6 +197,9 @@ struct Options {
     /// Match the same signed singleTask Activity with and without children.
     #[arg(long, conflicts_with = "reorder")]
     single_task: bool,
+    /// Reset from the root, a child and a duplicate with NEW_TASK | CLEAR_TASK.
+    #[arg(long, conflicts_with_all = ["reorder", "single_task"])]
+    reset: bool,
 }
 
 fn verify_single_task(log: &str) -> Result<()> {
@@ -195,7 +246,9 @@ fn verify(log: &str, options: &Options) -> Result<()> {
         .collect::<Vec<_>>();
     ensure!(
         callbacks
-            == if options.single_task {
+            == if options.reset {
+                RESET_CALLBACKS
+            } else if options.single_task {
                 REUSED
             } else if options.reorder {
                 &MOVED[..]
@@ -218,6 +271,36 @@ fn verify(log: &str, options: &Options) -> Result<()> {
         .lines()
         .filter(|line| line.starts_with("APK_REORDER_BEGIN "))
         .collect::<Vec<_>>();
+    if options.reset {
+        let markers = log
+            .lines()
+            .filter(|line| line.starts_with("APK_RESET_TASK "))
+            .collect::<Vec<_>>();
+        let roots = [
+            (3, ""),
+            (0, "$Photo"),
+            (0, "$Album"),
+            (1, "$Album"),
+            (0, ""),
+            (0, ""),
+        ];
+        ensure!(
+            markers
+                == roots.map(|(d, s)| format!(
+                    "APK_RESET_TASK seq=1 depth={d} target=org.bndroid.navigation.Library{s}"
+                ))
+                && transitions
+                    == roots
+                        .map(|(d, _)| format!("APK_CLEAR_TOP seq=1 depth={d} target=0 reuse=0"))
+                && moves.is_empty()
+                && !log.contains("APK_NEW_INTENT ")
+                && log.matches("APK_CLEAR_RECREATED seq=1 depth=0").count() == 6
+                && log.matches("APK_CLEAR_RESUMED seq=1 depth=0").count() == 6
+                && log.matches("PREVIEW_STOPPED_REMOVED ").count() == 4,
+            "incorrect task resets {markers:?} {transitions:?}"
+        );
+        return Ok(());
+    }
     if options.single_task {
         ensure!(
             moves.is_empty()
@@ -315,7 +398,9 @@ fn main() -> Result<()> {
         .prefix("bndroid-navigation-")
         .tempdir()?;
     let options = Options::parse();
-    let sequence = if options.single_task {
+    let sequence = if options.reset {
+        RESET
+    } else if options.single_task {
         SINGLE_TASK
     } else if options.reorder {
         &REORDER[..]

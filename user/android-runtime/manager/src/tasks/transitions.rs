@@ -74,6 +74,15 @@ impl Stack {
         if depth > self.visits.len() || cx.event(self.top(), self.token(depth), event).is_err() {
             return out.status(IllegalState);
         }
+        let reset = call.launch == Launch::Reset;
+        if reset {
+            println!(
+                "APK_RESET_TASK seq={} depth={} target={}",
+                cx.seq,
+                self.visits.len(),
+                call.target.name
+            );
+        }
         println!(
             "APK_CLEAR_TOP seq={} depth={} target={depth} reuse={}",
             cx.seq,
@@ -90,7 +99,11 @@ impl Stack {
             .lifecycle(cx.app, &self.template, self.top())
             .map_err(|_| FAILED)?;
         out.success()?;
-        out.put_int(2) // START_TASK_TO_FRONT
+        out.put_int(if reset {
+            0 // START_SUCCESS
+        } else {
+            2 // START_TASK_TO_FRONT
+        })
     }
     pub(super) fn clear(&mut self, cx: &mut Context, event: TaskEvent, out: &mut Parcel) -> Result {
         let Pending::Clear { call, depth } = &self.pending else {
@@ -154,6 +167,10 @@ impl Stack {
             slot.display = Preferences::default();
             slot.call = call;
         } else {
+            if call.launch == Launch::Reset {
+                self.description = None;
+                self.sizes = None;
+            }
             self.root = Some((fresh, call.target.name.clone()));
             self.root_display = Preferences::default();
         }

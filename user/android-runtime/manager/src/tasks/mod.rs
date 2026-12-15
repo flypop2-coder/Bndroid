@@ -203,12 +203,36 @@ impl Stack {
             return reject(out);
         };
         let depth = self.visits.len();
-        let root = self.name(cx.pkg, 0) == call.target.name;
+        let root_name = self.name(cx.pkg, 0);
+        let root = if call.launch == Launch::Reset {
+            // A redirect or reorder may have promoted a non-default root.
+            // Check both ends against the read-only installation catalog.
+            call.target.ordinary_task
+                && (root_name == cx.pkg.id.launcher
+                    || cx
+                        .pkg
+                        .data()?
+                        .tasks()?
+                        .targets
+                        .iter()
+                        .any(|t| t.name == root_name && t.ordinary_task))
+        } else {
+            root_name == call.target.name
+        };
         if !call
             .launch
             .admitted(starting, root, call.nested, call.request)
         {
             return reject(out);
+        }
+        if call.launch == Launch::Reset {
+            if !call
+                .launch
+                .preserves_results(0, self.visits.iter().map(|v| v.call.request))
+            {
+                return reject(out);
+            }
+            return self.begin_clear(cx, call, 0, out);
         }
         let same = self.name(cx.pkg, depth) == call.target.name;
         if same && !starting && call.launch.reuse() && call.request == -1 {

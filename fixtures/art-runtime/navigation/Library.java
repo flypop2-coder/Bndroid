@@ -16,6 +16,7 @@ public class Library extends Activity {
     public static final class Photo extends Library {}
 
     private static final String RETURN = "org.bndroid.navigation.RETURN";
+    private static final int RESET = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK;
     private static int libraries, albums, photos;
     private int number;
     private LinearLayout column;
@@ -40,12 +41,12 @@ public class Library extends Activity {
             if (target == null) { finish(); return; }
             boolean directed = id == R.id.action_library;
             Intent intent = directed ? new Intent(RETURN).setPackage(getPackageName()) : new Intent(this, target);
-            String page = id == R.id.repeat_album ? "West" : directed ? "East" :
+            String page = (flags & RESET) == RESET ? "Start" : id == R.id.repeat_album ? "West" : directed ? "East" :
                     id == R.id.open_library ? "South" : id == R.id.task_library ? "Home" : "North";
             startActivity(intent.addFlags(flags).putExtra("page",page));
         });
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, 110);
-        size.topMargin = 24;
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, 105);
+        size.topMargin = 18;
         column.addView(button, size);
     }
 
@@ -54,14 +55,20 @@ public class Library extends Activity {
         number = this instanceof Album ? ++albums : this instanceof Photo ? ++photos : ++libraries;
         column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(55, 192, 55, 80);
+        column.setPadding(55, 126, 55, 52);
         column.setBackgroundColor(0xfff3f5fc);
         status = new TextView(this);
         status.setId(R.id.status);
-        status.setTextSize(31);
+        status.setTextSize(25);
         status.setTypeface(Typeface.DEFAULT_BOLD);
         status.setTextColor(0xff101622);
-        status.setText(title());
+        String label = title();
+        if ("Start".equals(getIntent().getStringExtra("page"))) {
+            label += (getIntent().getFlags() & RESET) == RESET && isTaskRoot()
+                    && getClass().getName().equals(getIntent().getComponent().getClassName())
+                    ? " / new root" : " / invalid reset";
+        }
+        status.setText(label);
         status.setPadding(0, 0, 0, 56);
         column.addView(status);
         int clear = Intent.FLAG_ACTIVITY_CLEAR_TOP;
@@ -89,8 +96,14 @@ public class Library extends Activity {
         } else {
             action(R.id.action_library, "Library by action", Library.class, 0);
         }
+        if (this instanceof Photo) {
+            action(R.id.reset_album, "Start from album", Album.class, RESET);
+        } else {
+            action(R.id.reset_library, "Start from library", Library.class, RESET | single | clear);
+            action(R.id.reset_photo, "Start from photo", Photo.class, RESET | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        }
         setContentView(column);
-        Log.i("bndroid-navigation", "CREATE " + title());
+        Log.i("bndroid-navigation", "CREATE " + label);
     }
 
     @Override protected void onNewIntent(Intent intent) {

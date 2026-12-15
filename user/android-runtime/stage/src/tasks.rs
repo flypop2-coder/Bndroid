@@ -341,6 +341,7 @@ impl Task<'_, '_, '_> {
         for (name, value) in [
             ("FLAG_ACTIVITY_NEW_TASK", navigation::NEW_TASK),
             ("FLAG_ACTIVITY_CLEAR_TOP", navigation::CLEAR_TOP),
+            ("FLAG_ACTIVITY_CLEAR_TASK", navigation::CLEAR_TASK),
             ("FLAG_ACTIVITY_SINGLE_TOP", navigation::SINGLE_TOP),
             (
                 "FLAG_ACTIVITY_REORDER_TO_FRONT",
@@ -353,12 +354,21 @@ impl Task<'_, '_, '_> {
                 "changed Activity flag {name}"
             );
         }
+        let ordinary = |info: &Obj| -> Result<bool> {
+            Ok(navigation::ordinary_task(
+                self.spec.get("package")?,
+                vm.maybe(info, "taskAffinity")?.as_deref(),
+                vm.num(info, "documentLaunchMode")?,
+            ))
+        };
+        let root_ordinary = ordinary(&pkg.launcher)?;
         for info in destinations {
             boundaries.push(target.pos()?);
             let intent = vm.empty(INTENT)?;
             set_component(vm, &intent, &component_for(vm, &info)?)?;
             target.string(&vm.label(&info, "name")?)?;
             target.int(vm.num(&info, "launchMode")?)?;
+            target.int(i32::from(root_ordinary && ordinary(&info)?))?;
             target.item(&info)?;
             filters::activity(target, &intent)?;
             let launch = self.launch(&info, &intent, 2)?;

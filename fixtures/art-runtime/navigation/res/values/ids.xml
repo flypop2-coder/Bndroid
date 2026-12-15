@@ -15,4 +15,7 @@
     <item type="id" name="open_library"/>
     <item type="id" name="task_library"/>
     <item type="id" name="action_library"/>
+    <item type="id" name="reset_library"/>
+    <item type="id" name="reset_photo"/>
+    <item type="id" name="reset_album"/>
 </resources>

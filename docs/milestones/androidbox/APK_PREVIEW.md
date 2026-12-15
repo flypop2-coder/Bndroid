@@ -819,6 +819,20 @@ pending result are rejected. Other components cannot use
 `FLAG_ACTIVITY_NEW_TASK` to create tasks. Cross-process resolution and
 `singleInstance` are outside this profile.
 
+### Replacing the task
+
+A foreground Activity can explicitly request
+[`FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`](https://developer.android.com/reference/android/content/Intent#FLAG_ACTIVITY_CLEAR_TASK).
+The old windows are destroyed from the top down, including duplicate
+instances. A new Activity with a fresh token becomes the only root,
+including when it has just replaced itself. A currently absent target
+can also become the root.
+
+Both the destination and the existing root must use the package's
+default affinity and ordinary document mode. The request must be local,
+without a result or nested start. The manager refuses to discard any
+pending result. No other app or task can be cleared.
+
 ### Returning to an earlier screen
 
 For explicit destinations in this task, the Rust manager searches from

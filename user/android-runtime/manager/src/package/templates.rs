@@ -120,6 +120,7 @@ impl Step {
 pub struct Target {
     pub name: String,
     pub mode: Mode,
+    pub ordinary_task: bool,
     pub info: Frame,
     pub normal: Filter,
     pub flags: i32,
@@ -278,6 +279,7 @@ impl Tasks {
             check(targets.iter().all(|t| t.name != name))?;
             targets.push(Rc::new(Target {
                 mode: Mode::read(p.int()?, name == launcher).ok_or(BAD_VALUE)?,
+                ordinary_task: bit(p)?,
                 name,
                 info: item(p)?,
                 normal: Filter::read(p)?,

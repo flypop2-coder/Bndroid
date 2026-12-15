@@ -2,6 +2,17 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Resetting a live Android task — December 15, 2026
+
+[Installer version 31](user/android-runtime/manager/README.md#same-package-navigation)
+carries default affinity and document mode eligibility. The
+[reset scenario](tools/bndroid/src/bin/check-navigation.rs) passed 14
+identical UI steps on the Android 16 SDK (`run.CVBeo4`) and the Rust
+kernel (`check.8du3DL`). Six resets exercised duplicate and absent
+components, self-replacement, new children and returns. The kernel run
+also checked 26 callbacks, four stopped-window removals and six new root
+tokens. The service manager passed 144 unit tests and the host passed 115.
+
 ## Shared task previews across four languages — December 15, 2026
 
 [Task snapshot policy](crates/bndr-handset/src/recents.rs) handles the

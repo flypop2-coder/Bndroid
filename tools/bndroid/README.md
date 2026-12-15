@@ -26,7 +26,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | [check-clock](src/bin/check-clock.rs) | Verify the SDK stopwatch state and visible digits | Checks six touch pairs, frame ordering and matching elapsed time across pause and reset |
 | [check-pair](src/bin/check-pair.rs) | Replay carousel movement, typed drafts, shared attachments and sender thumbnails | Verifies the hash and exact scanout bytes of each named frame before comparing content |
 | [check-windows](src/bin/check-windows.rs) | Validate ordering and ownership of window changes | Reads receipts from an AndroidBox run |
-| [check-navigation](src/bin/check-navigation.rs) | Check clear-top, `--reorder` or `--single-task` on the custom kernel or the `--sdk` device | Checks callbacks, depths, frame content and teardown |
+| [check-navigation](src/bin/check-navigation.rs) | Check clear-top, `--reorder`, `--reset` or `--single-task` on the custom kernel or the `--sdk` device | Checks callbacks, depths, frame content and teardown |
 
 The [architecture tests](src/architecture.rs) check component direction and
 keep host and SDK dependencies out of the platform-independent Rust crates.

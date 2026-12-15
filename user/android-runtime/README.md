@@ -124,6 +124,8 @@ cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --reorder
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --single-task --sdk
 cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --single-task
+cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --reset --sdk
+cargo run --locked --release --manifest-path tools/bndroid/Cargo.toml --target "$host" --bin check-navigation -- --reset
 ~~~
 
 The [navigation APK](../../fixtures/art-runtime/navigation/Library.java)
@@ -137,6 +139,11 @@ reuse a visible Activity, and give clear-top precedence. Append `-- --sdk`
 to the first command or `--sdk` after `--reorder` to check the same
 rendered text values on the stock SDK device. Only the custom kernel
 check reads the manager and lifecycle logs.
+
+The `--reset` sequence checks six complete task replacements over
+fourteen taps. The test Activity verifies `isTaskRoot()`, the delivered
+component and flags each time. The guest also checks the exact creation
+and destruction order and that new children return to the new root.
 
 The `--single-task` variant changes the launcher declaration in a
 temporary manifest. It reuses the original library from an album, a
