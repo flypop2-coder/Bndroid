@@ -10626,6 +10626,9 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
         Ok(region) => region,
         Err(error) => fatal_boot_error("cannot discover physical memory", error.as_str()),
     };
+    let interrupt_controller = fdt
+        .primary_gic()
+        .unwrap_or_else(|error| fatal_boot_error("cannot discover GIC", error.as_str()));
     let virtio_mmio_regions = fdt
         .virtio_mmio_regions()
         .unwrap_or_else(|error| fatal_boot_error("cannot discover virtio MMIO", error.as_str()));
@@ -10955,6 +10958,7 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
 
     const TICKS_PER_SECOND: u32 = 100;
     let interrupt_info = interrupt::init(
+        interrupt_controller,
         TICKS_PER_SECOND,
         storage_boot.irq,
         [
@@ -10962,12 +10966,20 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
             input_boot.pointer.map(|boot| boot.irq),
         ],
     )
-    .unwrap_or_else(|error| fatal_boot_error("timer init failed", error.as_str()));
+    .unwrap_or_else(|error| fatal_boot_error("interrupt init failed", error.as_str()));
     crate::kprintln!(
-        "irq: GICv2 supports {} interrupts; distributor @ {:#018x}; cpu @ {:#018x}",
+        "irq: {} supports {} interrupts; distributor @ {:#018x}; {} @ {:#018x}",
+        match interrupt_controller.version {
+            bndroid_kernel::gic::GicVersion::V2 => "GICv2",
+            bndroid_kernel::gic::GicVersion::V3 => "GICv3",
+        },
         interrupt_info.interrupt_count,
-        platform::qemu_virt::GICD_BASE,
-        platform::qemu_virt::GICC_BASE
+        interrupt_controller.distributor,
+        match interrupt_controller.version {
+            bndroid_kernel::gic::GicVersion::V2 => "cpu",
+            bndroid_kernel::gic::GicVersion::V3 => "redistributor",
+        },
+        interrupt_controller.local
     );
     crate::kprintln!(
         "timer: {} PPI {}; frequency {} Hz; tick rate {} Hz",
@@ -23974,7 +23986,7 @@ struct InputBootSet {
 #[inline(never)]
 fn validate_virtio_inputs(regions: &VirtioMmioRegions) -> InputBootSet {
     use bndroid_kernel::virtio_input::InputDeviceKind;
-    use driver::interrupt::gicv2::Trigger;
+    use driver::interrupt::Trigger;
     use driver::virtio::{
         block::{PhysicalCounter, deadline_after},
         input::{InputProbeOutcome, probe},
@@ -24084,7 +24096,7 @@ fn finalize_input_device(
     device: driver::virtio::input::VirtioInput,
     resolved_irq: bndroid_kernel::fdt::GicInterrupt,
     base: usize,
-    trigger: driver::interrupt::gicv2::Trigger,
+    trigger: driver::interrupt::Trigger,
 ) -> InputBootInfo {
     use bndroid_kernel::virtio_input::{AbsoluteAxisInfo, InputDeviceKind};
 
@@ -24286,7 +24298,7 @@ fn validate_virtio_block_storage(
     regions: &VirtioMmioRegions,
     input_transport_bases: [Option<usize>; 2],
 ) -> StorageBootInfo {
-    use driver::interrupt::gicv2::Trigger;
+    use driver::interrupt::Trigger;
     #[cfg(bndroid_storage_irq_timeout_profile)]
     use driver::virtio::block::probe_read_only;
     #[cfg(not(bndroid_storage_irq_timeout_profile))]
@@ -25002,8 +25014,8 @@ fn validate_irq_virtio_block_storage(
     }
 
     let trigger = match boot.irq.trigger {
-        driver::interrupt::gicv2::Trigger::EdgeRising => "edge-rising",
-        driver::interrupt::gicv2::Trigger::LevelHigh => "level-high",
+        driver::interrupt::Trigger::EdgeRising => "edge-rising",
+        driver::interrupt::Trigger::LevelHigh => "level-high",
     };
     crate::kprintln!(
         "FDT_VIRTIO_OK nodes={} coherent={} irq_specifiers={} active_blocks={}",
@@ -25013,7 +25025,8 @@ fn validate_irq_virtio_block_storage(
         boot.active_blocks
     );
     crate::kprintln!(
-        "VIRTIO_IRQ_OK controller=gicv2 spec={}/{}/{} irq={} trigger={} target_cpu=0 enabled=1",
+        "VIRTIO_IRQ_OK controller={} spec={}/{}/{} irq={} trigger={} target_cpu=0 enabled=1",
+        platform::qemu_virt::gic_name(),
         boot.raw_irq[0],
         boot.raw_irq[1],
         boot.raw_irq[2],
@@ -25464,8 +25477,8 @@ fn validate_irq_virtio_block_storage(
     }
 
     let trigger = match boot.irq.trigger {
-        driver::interrupt::gicv2::Trigger::EdgeRising => "edge-rising",
-        driver::interrupt::gicv2::Trigger::LevelHigh => "level-high",
+        driver::interrupt::Trigger::EdgeRising => "edge-rising",
+        driver::interrupt::Trigger::LevelHigh => "level-high",
     };
     crate::kprintln!(
         "FDT_VIRTIO_OK nodes={} coherent={} irq_specifiers={} active_blocks={}",
@@ -25475,7 +25488,8 @@ fn validate_irq_virtio_block_storage(
         boot.active_blocks
     );
     crate::kprintln!(
-        "VIRTIO_IRQ_OK controller=gicv2 spec={}/{}/{} irq={} trigger={} target_cpu=0 enabled=1",
+        "VIRTIO_IRQ_OK controller={} spec={}/{}/{} irq={} trigger={} target_cpu=0 enabled=1",
+        platform::qemu_virt::gic_name(),
         boot.raw_irq[0],
         boot.raw_irq[1],
         boot.raw_irq[2],

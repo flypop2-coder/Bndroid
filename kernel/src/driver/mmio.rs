@@ -43,3 +43,23 @@ pub unsafe fn write32(address: usize, value: u32) {
              address = in(reg) address, options(nostack, preserves_flags));
     }
 }
+
+/// # Safety
+/// The caller must provide an aligned, mapped 64-bit device register.
+pub unsafe fn read64(address: usize) -> u64 {
+    let value: u64;
+    unsafe {
+        asm!("ldr {value}, [{address}]", value = out(reg) value,
+             address = in(reg) address, options(nostack, preserves_flags));
+    }
+    value
+}
+
+/// # Safety
+/// The caller must provide an aligned, writable 64-bit device register.
+pub unsafe fn write64(address: usize, value: u64) {
+    unsafe {
+        asm!("str {value}, [{address}]", value = in(reg) value,
+             address = in(reg) address, options(nostack, preserves_flags));
+    }
+}

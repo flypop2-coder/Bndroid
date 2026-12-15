@@ -27,6 +27,10 @@ class DemoTests(unittest.TestCase):
             self.assertEqual(env["BNDROID_ART_ACCEL"], "hvf")
             self.assertEqual(env["BNDROID_KEEP_RUNTIME_IMAGES"], "0")
             self.assertFalse(any(k.startswith("BNDROID_APK") for k in env))
+            with patch.dict(os.environ, {"BNDROID_GIC_VERSION": "3"}):
+                self.assertEqual(demo.environment()["BNDROID_ART_ACCEL"], "tcg")
+            with patch.dict(os.environ, {"BNDROID_GIC_VERSION": "3,secure=on"}), self.assertRaises(ValueError):
+                demo.environment()
             help_text.stdout = "tcg\n"
             self.assertEqual(demo.environment()["BNDROID_ART_ACCEL"], "tcg")
             os.environ["BNDROID_ART_ACCEL"] = "bad"

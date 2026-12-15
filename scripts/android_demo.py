@@ -58,7 +58,14 @@ def environment():
     env["BNDROID_KEEP_RUNTIME_IMAGES"] = "0"
     if os.environ.get("BNDROID_APK_STATIC_LAUNCH") == "1":
         env["BNDROID_APK_STATIC_LAUNCH"] = "1"
+    gic = env.get("BNDROID_GIC_VERSION", "2")
+    if gic not in {"2", "3"}:
+        raise ValueError("BNDROID_GIC_VERSION 仅支持 2 或 3")
     accel = env.get("BNDROID_ART_ACCEL")
+    # The Apple HVF CPU can boot a v3 DTB without exposing ICC_* at EL1.
+    # Select the CPU model with the matching system registers by default.
+    if gic == "3" and not accel:
+        accel = "tcg"
     if not accel:
         accel = "tcg"
         if platform.system() == "Darwin" and platform.machine() == "arm64":

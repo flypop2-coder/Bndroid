@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+case "${BNDROID_GIC_VERSION:-2}" in
+  2|3) GIC_VERSION="${BNDROID_GIC_VERSION:-2}" ;;
+  *) echo "BNDROID_GIC_VERSION must be 2 or 3" >&2; exit 2 ;;
+esac
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 source "$ROOT/scripts/lib/storage-evidence.sh"
@@ -109,7 +114,7 @@ BNDROID_STORAGE_IMAGE="$ARTIFACTS/storage.raw" "$ROOT/scripts/build-storage-imag
 build_storage_qemu_args "$ARTIFACTS/storage.raw" modern writable-temporary
 echo "Starting $BNDROID_ART_MODE in QEMU (${BNDROID_ART_ACCEL:-tcg}) with temporary storage"
 python3 "$ROOT/scripts/art_runtime_evidence.py" "$ARTIFACTS" \
-  qemu-system-aarch64 -machine virt,gic-version=2,secure=off,virtualization=off \
+  qemu-system-aarch64 -machine "virt,gic-version=$GIC_VERSION,secure=off,virtualization=off" \
   "${CPU_ARGS[@]}" -smp 1 -m "$MEMORY" "${DISPLAY_ARGS[@]}" -monitor none -nic none \
   -serial "file:$ARTIFACTS/serial.log" -no-reboot \
   -kernel "$ROOT/target/art-build/aarch64-unknown-none/release/bndroid-kernel.img" -device ramfb \

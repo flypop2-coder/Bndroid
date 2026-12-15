@@ -77,6 +77,24 @@ Bndroid 桌面从应用图标打开。随身工具有相机、电话、录音和
 [相机设备树](https://github.com/MiCode/vendor_qcom_proprietary_camera-devicetree/blob/14353809ff81b861aaf7a8aa6bc06cd6a7b75ced/chenfeng-sm8635-camera-sensor.dtsi)
 和[显示设备树](https://github.com/MiCode/vendor_qcom_proprietary_display-devicetree/blob/e65ed7e04fca0e7f9a94acea2c3e227a1a24aed8/display/chenfeng-sde-display.dtsi)。
 
+### 验证 GICv3 中断路径
+
+```bash
+BNDROID_GIC_VERSION=3 ./Bndroid.command --demo counter --locale zh-CN --capture
+```
+
+启动器默认继续用 GICv2。选择 3 时自动使用 QEMU TCG，因为此开发机的 HVF 没有向 EL1
+开放所需的系统寄存器。两种模式由同一份 Rust 内核解析设备树选择驱动。
+可以在当次记录的 `serial.log` 中检查 `irq: GICv3`、`timer: physical PPI 30`、
+`VIRTIO_IRQ_OK controller=gicv3`、`BLOCK_IRQ_OK`、`VIRTIO_INPUT_OK` 以及
+`APK_SCREEN_CLOSED`。演示覆盖单核定时、存储、键盘和触摸输入，磁盘会在结束后释放。
+
+[QEMU virt](https://www.qemu.org/docs/master/system/arm/virt.html) 的分发器和重分发器
+位于 `0x08000000` 和 `0x080a0000`。Cliffs 的对应地址为 `0x17100000` 和 `0x17180000`，
+重分发器步长为 `0x40000`。内核的地址检查只放行当前平台的范围。主机单元测试覆盖
+Cliffs 的八个带间隔的 CPU 帧，实机还需要独立的平台入口、总线映射、安全世界配置和多核启动。
+目前仅处理有线中断，未启用 MSI、LPI 和 ITS。
+
 **尚无可供这部手机刷写的 Bndroid 镜像。** 仍缺少经验证的设备启动链、厂商分区和固件配套，
 以及显示、触摸、存储、电源管理、调制解调器、音频、相机和 GNSS 的实际驱动与适配。
 不能把 `virt` 的内核、模拟器镜像或 APK 写入手机分区。即使 Bootloader 已解锁，

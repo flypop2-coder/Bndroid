@@ -10,7 +10,7 @@ const HEADER_SIZE: usize = 40;
 const MAX_FDT_SIZE: usize = 16 * 1024 * 1024;
 pub const MAX_RESERVED_REGIONS: usize = 64;
 pub const MAX_VIRTIO_MMIO_REGIONS: usize = 32;
-const MAX_GICV2_CONTROLLERS: usize = 8;
+const MAX_GIC_CONTROLLERS: usize = 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoryRegion {
@@ -270,8 +270,8 @@ pub enum FdtError {
     InvalidFwCfgMmioReg,
     InvalidVirtioMmioInterrupts,
     InvalidInterruptParent,
-    InvalidGicV2InterruptController,
-    TooManyGicV2InterruptControllers,
+    InvalidGicInterruptController,
+    TooManyGicInterruptControllers,
     DynamicReservedMemoryUnsupported,
     MissingPsciNode,
     MultiplePsciNodes,
@@ -304,8 +304,8 @@ impl FdtError {
             Self::InvalidFwCfgMmioReg => "invalid fw_cfg MMIO reg property",
             Self::InvalidVirtioMmioInterrupts => "invalid virtio-mmio interrupts property",
             Self::InvalidInterruptParent => "invalid interrupt-parent reference",
-            Self::InvalidGicV2InterruptController => "invalid GICv2 interrupt controller",
-            Self::TooManyGicV2InterruptControllers => "too many GICv2 interrupt controllers",
+            Self::InvalidGicInterruptController => "invalid GIC interrupt controller",
+            Self::TooManyGicInterruptControllers => "too many GIC interrupt controllers",
             Self::DynamicReservedMemoryUnsupported => {
                 "dynamic /reserved-memory allocation is not implemented"
             }
@@ -404,9 +404,16 @@ impl PendingVirtioMmioNode {
     };
 }
 
+use crate::gic::{GicLayout, GicVersion};
+
 #[derive(Clone, Copy)]
-struct PendingGicV2Node {
-    compatible: bool,
+struct PendingGicNode {
+    version: Option<GicVersion>,
+    compatible_seen: bool,
+    status_seen: bool,
+    reg: Option<[u64; 4]>,
+    stride: Option<u64>,
+    rd_regions: Option<u32>,
     disabled: bool,
     interrupt_controller: bool,
     interrupt_cells: Option<u32>,
@@ -415,9 +422,14 @@ struct PendingGicV2Node {
     invalid: bool,
 }
 
-impl PendingGicV2Node {
+impl PendingGicNode {
     const EMPTY: Self = Self {
-        compatible: false,
+        version: None,
+        compatible_seen: false,
+        status_seen: false,
+        reg: None,
+        stride: None,
+        rd_regions: None,
         disabled: false,
         interrupt_controller: false,
         interrupt_cells: None,
@@ -430,7 +442,9 @@ impl PendingGicV2Node {
 #[derive(Clone, Copy)]
 struct InterruptTopology {
     root_parent: Option<u32>,
-    controllers: [u32; MAX_GICV2_CONTROLLERS],
+    two_cell_layout: [Option<bool>; 2],
+    controllers: [u32; MAX_GIC_CONTROLLERS],
+    layouts: [Option<GicLayout>; MAX_GIC_CONTROLLERS],
     controller_count: usize,
 }
 
@@ -438,24 +452,41 @@ impl InterruptTopology {
     const fn new() -> Self {
         Self {
             root_parent: None,
-            controllers: [0; MAX_GICV2_CONTROLLERS],
+            two_cell_layout: [None; 2],
+            controllers: [0; MAX_GIC_CONTROLLERS],
+            layouts: [None; MAX_GIC_CONTROLLERS],
             controller_count: 0,
         }
     }
 
-    fn push_controller(&mut self, phandle: u32) -> Result<(), FdtError> {
+    fn push_controller(
+        &mut self,
+        phandle: u32,
+        node: PendingGicNode,
+        version: GicVersion,
+    ) -> Result<(), FdtError> {
         if self.controllers[..self.controller_count].contains(&phandle) {
-            return Err(FdtError::InvalidGicV2InterruptController);
+            return Err(FdtError::InvalidGicInterruptController);
         }
-        if self.controller_count == MAX_GICV2_CONTROLLERS {
-            return Err(FdtError::TooManyGicV2InterruptControllers);
+        if self.controller_count == MAX_GIC_CONTROLLERS {
+            return Err(FdtError::TooManyGicInterruptControllers);
         }
         self.controllers[self.controller_count] = phandle;
+        self.layouts[self.controller_count] = node.reg.map(
+            |[distributor, distributor_bytes, local, local_bytes]| GicLayout {
+                version,
+                distributor,
+                distributor_bytes,
+                local,
+                local_bytes,
+                stride: node.stride.unwrap_or(0),
+            },
+        );
         self.controller_count += 1;
         Ok(())
     }
 
-    fn contains_controller(self, phandle: u32) -> bool {
+    fn contains_controller(&self, phandle: u32) -> bool {
         self.controllers[..self.controller_count].contains(&phandle)
     }
 }
@@ -621,7 +652,27 @@ impl Fdt {
         memory_region.ok_or(FdtError::MissingMemory)
     }
 
-    /// Collects the root interrupt parent and enabled, direct-root GICv2
+    /// Resolve the wired interrupt controller used by the boot CPU. Only
+    /// direct-root, two-range layouts are understood here. The platform must
+    /// check the resulting addresses against its own device map before use.
+    pub fn primary_gic(&self) -> Result<GicLayout, FdtError> {
+        let topology = self.interrupt_topology()?;
+        if topology.two_cell_layout != [Some(true); 2] {
+            return Err(FdtError::UnsupportedCells);
+        }
+        let parent = topology
+            .root_parent
+            .ok_or(FdtError::InvalidInterruptParent)?;
+        let index = topology.controllers[..topology.controller_count]
+            .iter()
+            .position(|&phandle| phandle == parent)
+            .ok_or(FdtError::InvalidInterruptParent)?;
+        topology.layouts[index]
+            .filter(|layout| layout.valid())
+            .ok_or(FdtError::InvalidGicInterruptController)
+    }
+
+    /// Collects the root interrupt parent and enabled, direct-root GIC
     /// controllers. This separate pass makes controller and property order
     /// irrelevant to virtio device discovery.
     fn interrupt_topology(&self) -> Result<InterruptTopology, FdtError> {
@@ -640,7 +691,7 @@ impl Fdt {
                     depth += 1;
                     let _name = self.structure_cstr(&mut cursor)?;
                     if depth == 1 {
-                        pending = Some(PendingGicV2Node::EMPTY);
+                        pending = Some(PendingGicNode::EMPTY);
                     }
                 }
                 FDT_END_NODE => {
@@ -649,12 +700,15 @@ impl Fdt {
                     }
                     if depth == 1 {
                         let node = pending.take().ok_or(FdtError::InvalidToken)?;
-                        if node.compatible && !node.disabled {
+                        if let Some(version) = node.version.filter(|_| !node.disabled) {
                             if node.invalid
+                                || (version == GicVersion::V2
+                                    && (node.stride.is_some() || node.rd_regions.is_some()))
+                                || node.rd_regions.is_some_and(|n| n != 1)
                                 || !node.interrupt_controller
                                 || node.interrupt_cells != Some(3)
                             {
-                                return Err(FdtError::InvalidGicV2InterruptController);
+                                return Err(FdtError::InvalidGicInterruptController);
                             }
                             let phandle = match (node.phandle, node.linux_phandle) {
                                 (Some(phandle), None) | (None, Some(phandle)) => phandle,
@@ -663,12 +717,12 @@ impl Fdt {
                                 {
                                     phandle
                                 }
-                                _ => return Err(FdtError::InvalidGicV2InterruptController),
+                                _ => return Err(FdtError::InvalidGicInterruptController),
                             };
                             if phandle == 0 || phandle == u32::MAX {
-                                return Err(FdtError::InvalidGicV2InterruptController);
+                                return Err(FdtError::InvalidGicInterruptController);
                             }
-                            topology.push_controller(phandle)?;
+                            topology.push_controller(phandle, node, version)?;
                         }
                     }
                     depth -= 1;
@@ -683,7 +737,18 @@ impl Fdt {
                     }
                     let name = self.string_at(name_offset)?;
 
-                    if depth == 0 && bytes_equal(name, b"interrupt-parent") {
+                    if depth == 0
+                        && (bytes_equal(name, b"#address-cells")
+                            || bytes_equal(name, b"#size-cells"))
+                    {
+                        let index = usize::from(bytes_equal(name, b"#size-cells"));
+                        let slot = &mut topology.two_cell_layout[index];
+                        *slot = Some(
+                            slot.is_none()
+                                && length == 4
+                                && unsafe { read_be_u32(structure, value_start) } == 2,
+                        );
+                    } else if depth == 0 && bytes_equal(name, b"interrupt-parent") {
                         if saw_root_parent || length != 4 {
                             return Err(FdtError::InvalidInterruptParent);
                         }
@@ -699,13 +764,46 @@ impl Fdt {
                             let value = unsafe {
                                 core::slice::from_raw_parts(structure.add(value_start), length)
                             };
-                            node.compatible |= string_list_contains(value, b"arm,cortex-a15-gic")
+                            let v3 = string_list_contains(value, b"arm,gic-v3");
+                            let v2 = string_list_contains(value, b"arm,cortex-a15-gic")
                                 || string_list_contains(value, b"arm,gic-400");
+                            node.invalid |= node.compatible_seen || (v2 && v3);
+                            node.compatible_seen = true;
+                            if v3 {
+                                node.version = Some(GicVersion::V3);
+                            } else if v2 {
+                                node.version = Some(GicVersion::V2);
+                            }
+                        } else if bytes_equal(name, b"reg") {
+                            if node.reg.is_some() || length != 32 {
+                                node.invalid = true;
+                            } else {
+                                node.reg = Some(core::array::from_fn(|i| unsafe {
+                                    read_be_u64(structure, value_start + 8 * i)
+                                }));
+                            }
+                        } else if bytes_equal(name, b"#redistributor-regions") {
+                            if node.rd_regions.is_some() || length != 4 {
+                                node.invalid = true;
+                            } else {
+                                node.rd_regions =
+                                    Some(unsafe { read_be_u32(structure, value_start) });
+                            }
+                        } else if bytes_equal(name, b"redistributor-stride") {
+                            if node.stride.is_some() || length != 8 {
+                                node.invalid = true;
+                            } else {
+                                node.stride = Some(unsafe { read_be_u64(structure, value_start) });
+                                node.invalid |= node.stride == Some(0);
+                            }
                         } else if bytes_equal(name, b"status") {
                             let value = unsafe {
                                 core::slice::from_raw_parts(structure.add(value_start), length)
                             };
-                            node.disabled = dt_string_equals(value, b"disabled");
+                            node.invalid |= node.status_seen;
+                            node.status_seen = true;
+                            node.disabled |= !(dt_string_equals(value, b"okay")
+                                || dt_string_equals(value, b"ok"));
                         } else if bytes_equal(name, b"interrupt-controller") {
                             if node.interrupt_controller || length != 0 {
                                 node.invalid = true;
@@ -793,7 +891,7 @@ impl Fdt {
                                 node,
                                 address_cells,
                                 size_cells,
-                                interrupt_topology,
+                                &interrupt_topology,
                             )?;
                             regions.push(region)?;
                         }
@@ -1390,7 +1488,7 @@ fn virtio_mmio_region_from_node(
     node: PendingVirtioMmioNode,
     address_cells: u32,
     size_cells: u32,
-    interrupt_topology: InterruptTopology,
+    interrupt_topology: &InterruptTopology,
 ) -> Result<VirtioMmioRegion, FdtError> {
     let (value_start, length) = node.reg.ok_or(FdtError::MissingVirtioMmioReg)?;
     if node.duplicate_reg {
@@ -1974,6 +2072,111 @@ mod tests {
         );
     }
 
+    fn gic3() -> GicNodeSpec {
+        GicNodeSpec {
+            compatible: b"arm,gic-v3\0",
+            reg: vec![0x8000000, 0x10000, 0x80a0000, 0xf60000],
+            regions: Some(1),
+            ..gic_node(0x8001)
+        }
+    }
+
+    #[test]
+    fn selects_boot_controller_and_resolves_virtio_spis_for_both_generations() {
+        use crate::gic::GicVersion;
+        for (controller, version) in [(gic_node(0x8001), GicVersion::V2), (gic3(), GicVersion::V3)]
+        {
+            let mut node = virtio_node(0x0a00_0000);
+            node.interrupts = Some(vec![0, 47, 1]);
+            let blob = build_virtio_fdt_with_topology(
+                2,
+                2,
+                &[node],
+                Some(0x8001),
+                Some(&controller),
+                true,
+            );
+            let fdt = unsafe { Fdt::from_ptr(blob.as_ptr() as usize) }.unwrap();
+            let layout = fdt.primary_gic().unwrap();
+            assert_eq!(layout.version, version);
+            assert_eq!(layout.distributor, controller.reg[0]);
+            assert_eq!(layout.local, controller.reg[2]);
+            assert_eq!(layout.local_bytes, controller.reg[3]);
+            assert_eq!(
+                fdt.virtio_mmio_regions().unwrap().as_slice()[0]
+                    .interrupts
+                    .unwrap()
+                    .id,
+                79
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_ambiguous_inactive_or_incomplete_gic_ranges() {
+        for controller in [
+            GicNodeSpec {
+                compatible: b"arm,gic-v3\0arm,gic-400\0",
+                ..gic3()
+            },
+            GicNodeSpec {
+                status: Some(b"disabled\0"),
+                ..gic3()
+            },
+            GicNodeSpec {
+                status: Some(b"fail\0"),
+                ..gic3()
+            },
+            GicNodeSpec {
+                regions: Some(2),
+                ..gic3()
+            },
+            GicNodeSpec {
+                reg: vec![],
+                ..gic3()
+            },
+            GicNodeSpec {
+                reg: vec![0x8000000, 0x10000],
+                ..gic3()
+            },
+            GicNodeSpec {
+                reg: vec![0x8000000, 0x10000, 0x8000000, 0x20000],
+                ..gic3()
+            },
+            GicNodeSpec {
+                stride: Some(0x10000),
+                ..gic3()
+            },
+            GicNodeSpec {
+                stride: Some(0x20000),
+                ..gic_node(0x8001)
+            },
+        ] {
+            let blob =
+                build_virtio_fdt_with_topology(2, 2, &[], Some(0x8001), Some(&controller), false);
+            let fdt = unsafe { Fdt::from_ptr(blob.as_ptr() as usize) }.unwrap();
+            assert!(fdt.primary_gic().is_err());
+        }
+    }
+
+    #[test]
+    fn accepts_padded_gicr_stride_but_requires_matching_root_parent_and_widths() {
+        let gic = GicNodeSpec {
+            stride: Some(0x40000),
+            status: Some(b"okay\0"),
+            ..gic3()
+        };
+        for (width, parent, ok) in [(2, 0x8001, true), (1, 0x8001, false), (2, 0x8002, false)] {
+            let blob =
+                build_virtio_fdt_with_topology(width, 2, &[], Some(parent), Some(&gic), true);
+            let fdt = unsafe { Fdt::from_ptr(blob.as_ptr() as usize) }.unwrap();
+            assert_eq!(
+                fdt.primary_gic().ok().map(|g| g.stride),
+                ok.then_some(0x40000)
+            );
+        }
+    }
+
     #[test]
     fn resolves_controller_after_virtio_linux_phandle_and_local_parent_override() {
         let mut node = virtio_node(0x0a00_0000);
@@ -2063,7 +2266,7 @@ mod tests {
             let fdt = unsafe { Fdt::from_ptr(blob.as_ptr() as usize) }.expect("valid FDT");
             assert_eq!(
                 fdt.virtio_mmio_regions(),
-                Err(FdtError::InvalidGicV2InterruptController)
+                Err(FdtError::InvalidGicInterruptController)
             );
         }
     }
@@ -2100,7 +2303,7 @@ mod tests {
         let fdt = unsafe { Fdt::from_ptr(blob.as_ptr() as usize) }.expect("valid FDT");
         assert_eq!(
             fdt.virtio_mmio_regions(),
-            Err(FdtError::InvalidGicV2InterruptController)
+            Err(FdtError::InvalidGicInterruptController)
         );
 
         let mut mismatched_aliases = gic_node(0x8001);
@@ -2116,7 +2319,7 @@ mod tests {
         let fdt = unsafe { Fdt::from_ptr(blob.as_ptr() as usize) }.expect("valid FDT");
         assert_eq!(
             fdt.virtio_mmio_regions(),
-            Err(FdtError::InvalidGicV2InterruptController)
+            Err(FdtError::InvalidGicInterruptController)
         );
     }
 
@@ -2360,6 +2563,10 @@ mod tests {
     #[derive(Clone)]
     struct GicNodeSpec {
         compatible: &'static [u8],
+        reg: Vec<u64>,
+        regions: Option<u32>,
+        stride: Option<u64>,
+        status: Option<&'static [u8]>,
         phandle: Option<u32>,
         linux_phandle: Option<u32>,
         interrupt_cells: Option<Vec<u32>>,
@@ -2369,6 +2576,10 @@ mod tests {
     fn gic_node(phandle: u32) -> GicNodeSpec {
         GicNodeSpec {
             compatible: b"arm,cortex-a15-gic\0",
+            reg: vec![0x8000000, 0x10000, 0x8010000, 0x10000],
+            regions: None,
+            stride: None,
+            status: None,
             phandle: Some(phandle),
             linux_phandle: None,
             interrupt_cells: Some(vec![3]),
@@ -2398,7 +2609,7 @@ mod tests {
         gic_after_virtio: bool,
     ) -> Vec<u8> {
         const HEADER_SIZE: usize = 40;
-        let strings = b"#address-cells\0#size-cells\0compatible\0reg\0status\0dma-coherent\0interrupts\0interrupt-parent\0interrupt-controller\0#interrupt-cells\0phandle\0linux,phandle\0";
+        let strings = b"#address-cells\0#size-cells\0compatible\0reg\0status\0dma-coherent\0interrupts\0interrupt-parent\0interrupt-controller\0#interrupt-cells\0phandle\0linux,phandle\0#redistributor-regions\0redistributor-stride\0";
 
         let mut structure = Vec::new();
         push_u32(&mut structure, 1); // FDT_BEGIN_NODE
@@ -2530,6 +2741,27 @@ mod tests {
         push_u32(structure, 1); // FDT_BEGIN_NODE
         push_aligned_bytes(structure, b"intc@8000000");
 
+        if !gic.reg.is_empty() {
+            let bytes: Vec<_> = gic.reg.iter().flat_map(|n| n.to_be_bytes()).collect();
+            push_property(structure, property_name_offset(strings, b"reg"), &bytes);
+        }
+        if let Some(n) = gic.regions {
+            push_property(
+                structure,
+                property_name_offset(strings, b"#redistributor-regions"),
+                &n.to_be_bytes(),
+            );
+        }
+        if let Some(n) = gic.stride {
+            push_property(
+                structure,
+                property_name_offset(strings, b"redistributor-stride"),
+                &n.to_be_bytes(),
+            );
+        }
+        if let Some(status) = gic.status {
+            push_property(structure, property_name_offset(strings, b"status"), status);
+        }
         // Deliberately mix aliases and emit `compatible` last so controller
         // recognition cannot depend on property order.
         if let Some(phandle) = gic.phandle {

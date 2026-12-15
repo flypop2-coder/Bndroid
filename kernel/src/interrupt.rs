@@ -3,11 +3,10 @@ use core::sync::atomic::AtomicBool;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::arch::aarch64::{self, exceptions::TrapFrame, timer};
-use crate::driver::interrupt::gicv2::{GicV2, IrqId, SpiError, Trigger};
-use crate::platform::qemu_virt::{GICC_BASE, GICD_BASE, TIMER_IRQ};
+use crate::driver::interrupt::{IrqId, SpiError, Trigger};
+use crate::platform::qemu_virt::{TIMER_IRQ, gic, init_controller};
 use bndroid_kernel::virtio_input::InputDeviceKind;
 
-static GIC: GicV2 = unsafe { GicV2::new(GICD_BASE, GICC_BASE) };
 static BLOCK_IRQ_CONFIG: AtomicU32 = AtomicU32::new(0);
 #[cfg(feature = "storage-server-repeated-recovery-runtime")]
 static ABORT_NEXT_BLOCK_IRQ_REARM_COMMIT: AtomicBool = AtomicBool::new(false);
@@ -58,6 +57,7 @@ impl InterruptError {
 }
 
 pub fn init(
+    layout: bndroid_kernel::gic::GicLayout,
     ticks_per_second: u32,
     block: BlockIrqConfig,
     inputs: [Option<InputIrqConfig>; 2],
@@ -65,10 +65,13 @@ pub fn init(
     if BLOCK_IRQ_CONFIG.load(Ordering::Acquire) != 0 {
         return Err(InterruptError::DuplicatePeripheralIrq);
     }
-    let interrupt_count = GIC.init_boot_cpu();
-    GIC.enable(TIMER_IRQ, 0x80);
+    let interrupt_count = init_controller(layout).map_err(InterruptError::Spi)?;
+    gic()
+        .enable_ppi(TIMER_IRQ, 0x80)
+        .map_err(InterruptError::Spi)?;
     let block_irq = IrqId::new(block.id);
-    GIC.configure_enable_spi(block_irq, block.trigger, 0, 0x90)
+    gic()
+        .configure_enable_spi(block_irq, block.trigger, 0, 0x90)
         .map_err(InterruptError::Spi)?;
     crate::storage::arm_irq(block.id).map_err(InterruptError::Storage)?;
     BLOCK_IRQ_CONFIG.store(encode_block_irq_config(block), Ordering::Release);
@@ -85,7 +88,8 @@ pub fn init(
         if slot.is_some() {
             return Err(InterruptError::DuplicatePeripheralIrq);
         }
-        GIC.configure_enable_spi(IrqId::new(input.id), input.trigger, 0, priority)
+        gic()
+            .configure_enable_spi(IrqId::new(input.id), input.trigger, 0, priority)
             .map_err(InterruptError::Spi)?;
         crate::input::arm_irq(input.kind, input.id).map_err(InterruptError::Input)?;
         *slot = Some(input.id);
@@ -122,7 +126,7 @@ pub(crate) fn disable_block_irq_masked(block: BlockIrqConfig) -> Result<(), Inte
             crate::storage::StorageError::IrqMustBeMasked,
         ));
     }
-    let gic_result = GIC
+    let gic_result = gic()
         .disable_and_clear_pending(IrqId::new(block.id))
         .map_err(InterruptError::Spi);
     let storage_result = crate::storage::disarm_irq(block.id).map_err(InterruptError::Storage);
@@ -146,7 +150,7 @@ pub(crate) fn reenable_block_irq_masked(block: BlockIrqConfig) -> Result<(), Int
     }
     let result = match crate::storage::prepare_irq_rearm(block.id).map_err(InterruptError::Storage)
     {
-        Ok(()) => match GIC
+        Ok(()) => match gic()
             .reconfigure_enable_spi_preserving_pending(IrqId::new(block.id), block.trigger, 0, 0x90)
             .map_err(InterruptError::Spi)
         {
@@ -187,7 +191,7 @@ pub(crate) fn rollback_block_irq_rearm_masked(block: BlockIrqConfig) -> Result<(
             crate::storage::StorageError::IrqMustBeMasked,
         ));
     }
-    let gic_result = GIC
+    let gic_result = gic()
         .disable_and_clear_pending(IrqId::new(block.id))
         .map_err(InterruptError::Spi);
     let logical_result =
@@ -257,7 +261,7 @@ const _: () = {
 
 #[unsafe(no_mangle)]
 extern "C" fn irq_dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
-    let Some(acknowledge) = GIC.acknowledge() else {
+    let Some(acknowledge) = gic().acknowledge() else {
         return frame;
     };
 
@@ -270,7 +274,7 @@ extern "C" fn irq_dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
     }
     // The device-specific source is ACKed and its used ring drained above;
     // only then may the GIC deactivate this interrupt.
-    GIC.end(acknowledge);
+    gic().end(acknowledge);
 
     // A keyboard SYN_REPORT may have raised the bound Surface's KEY_READY
     // level while the virtio-input queue was reaped above. Wake authenticated

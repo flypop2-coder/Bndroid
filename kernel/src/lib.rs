@@ -17,6 +17,7 @@ pub mod fdt;
 pub mod frame_clock;
 pub mod framebuffer;
 pub mod fw_cfg;
+pub mod gic;
 pub mod gpt;
 pub mod graphics_buffer;
 pub mod handles;

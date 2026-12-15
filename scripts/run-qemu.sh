@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+case "${BNDROID_GIC_VERSION:-2}" in
+  2|3) GIC_VERSION="${BNDROID_GIC_VERSION:-2}" ;;
+  *) echo "BNDROID_GIC_VERSION must be 2 or 3" >&2; exit 2 ;;
+esac
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$WORKSPACE_ROOT"
@@ -32,7 +37,7 @@ fi
 build_storage_qemu_args "$STORAGE_IMAGE" modern writable-persistent
 
 exec qemu-system-aarch64 \
-  -machine virt,gic-version=2,secure=off,virtualization=off \
+  -machine "virt,gic-version=$GIC_VERSION,secure=off,virtualization=off" \
   -cpu cortex-a72 \
   -smp 1 \
   -m 128M \
