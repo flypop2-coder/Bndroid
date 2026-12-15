@@ -8,7 +8,9 @@ use core::{
 };
 
 use bndroid_kernel::linux_fs::{Archive, Kind, Node, Path};
-const ROOTFS_BYTES: usize = if cfg!(feature = "apk-expanded-rootfs") {
+const ROOTFS_BYTES: usize = if cfg!(feature = "apk-extended-rootfs") {
+    960 * 1024 * 1024
+} else if cfg!(feature = "apk-expanded-rootfs") {
     640 * 1024 * 1024
 } else if cfg!(feature = "apk-large-rootfs") {
     352 * 1024 * 1024
@@ -23,6 +25,28 @@ struct Catalog(UnsafeCell<Archive<'static>>);
 unsafe impl Sync for Catalog {}
 static CATALOG: Catalog = Catalog(UnsafeCell::new(Archive::empty()));
 static READY: AtomicBool = AtomicBool::new(false);
+
+#[cfg(feature = "apk-runtime")]
+static INITRD_START: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+#[cfg(feature = "apk-runtime")]
+static INITRD_SIZE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Partial pages and synthetic files must be copied. Only a complete
+/// page of a single immutable file in the reserved direct map can be
+/// borrowed into a userspace translation.
+#[cfg(feature = "apk-runtime")]
+pub fn immutable_page(bytes: &'static [u8]) -> Option<usize> {
+    use bndroid_kernel::memory::PAGE_SIZE;
+    let address = bytes.as_ptr() as usize;
+    if bytes.len() != PAGE_SIZE
+        || !address.is_multiple_of(PAGE_SIZE)
+        || !READY.load(Ordering::Acquire)
+    {
+        return None;
+    }
+    let offset = address.checked_sub(INITRD_START.load(Ordering::Relaxed))?;
+    (offset.checked_add(PAGE_SIZE)? <= INITRD_SIZE.load(Ordering::Relaxed)).then_some(address)
+}
 
 #[cfg(feature = "apk-runtime")]
 mod apk {
@@ -234,6 +258,11 @@ pub unsafe fn init(
     #[cfg(feature = "apk-tcp")]
     crate::linux_tcp::configure(inputs)?;
     let files = catalog.len();
+    #[cfg(feature = "apk-runtime")]
+    {
+        INITRD_START.store(image.start, Ordering::Relaxed);
+        INITRD_SIZE.store(image.size, Ordering::Relaxed);
+    }
     READY.store(true, Ordering::Release);
     crate::kprintln!(
         "LINUX_ROOTFS_OK files={} bytes={} writable=0 capacity={}",

@@ -6,8 +6,16 @@ use bndroid_kernel::linux_vm::{
 };
 
 use bndroid_kernel::linux_pages;
-const MAX_PAGES: usize = linux_pages::MAX_PAGES;
-const MAX_TABLES: usize = if cfg!(feature = "apk-runtime") {
+// File-backed aliases require translation metadata but no new physical
+// pages. The page allocator enforces the independent ownership budget.
+const MAX_PAGES: usize = if cfg!(feature = "apk-expanded-rootfs") {
+    384 * 1024
+} else {
+    linux_pages::MAX_PAGES
+};
+const MAX_TABLES: usize = if cfg!(feature = "apk-expanded-rootfs") {
+    2048
+} else if cfg!(feature = "apk-runtime") {
     768
 } else if cfg!(feature = "framework-runtime") {
     512
@@ -62,9 +70,8 @@ pub fn linux_memory_snapshot() -> LinuxMemorySnapshot {
     }
 }
 
-// Physical frames are page aligned. Keep ownership in the low bit rather than
-// a two-word enum: each of up to 131072 mapping records stays 24 bytes, avoiding
-// large vector reallocations that fragment the bounded 8 MiB kernel heap.
+// Physical frames are page aligned. Keep ownership in the low bit to
+// fit the mapping records and their temporary copies in the bounded heap.
 struct Frame(usize);
 impl Frame {
     fn private(page: linux_pages::Page) -> Self {
@@ -118,7 +125,7 @@ struct Prepared {
 }
 #[derive(Clone, Copy)]
 enum Source<'a> {
-    File(&'a [u8]),
+    File(&'static [u8]),
     #[cfg(feature = "art-runtime")]
     Memory(&'a bndroid_kernel::linux_memfd::MemoryFile),
     #[cfg(feature = "art-runtime")]
@@ -262,7 +269,8 @@ impl LinuxMappings {
         let Some(region) = self.layout.region_at(address as u64) else {
             return Ok(false);
         };
-        if !region.private_memory()
+        if region.shared
+            || !region.file.is_some_and(|f| f.memory || !f.may_write)
             || region.protection != Protection::ReadWrite
             || address as u64 >= region.file_page_end
         {
@@ -403,18 +411,28 @@ impl LinuxMappings {
         self.pages.try_reserve(1).map_err(|_| ENOMEM)?;
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         assert_eq!(unsafe { ptr::read_volatile(leaf) }, 0);
-        let frame = Frame::private(linux_pages::Page::allocate()?);
-        if let Some(source) = bytes {
-            // The boot archive lives outside the frame allocator. Copy only
-            // the bytes that belong to this file into a fresh zeroed page.
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    source.as_ptr(),
-                    frame.start_address() as *mut u8,
-                    source.len(),
-                );
+        #[cfg(feature = "apk-runtime")]
+        let borrowed = bytes
+            .filter(|_| !write)
+            .and_then(crate::linux_rootfs::immutable_page);
+        #[cfg(not(feature = "apk-runtime"))]
+        let borrowed: Option<usize> = None;
+        let frame = if let Some(physical) = borrowed {
+            // No ownership tag: the initrd outlives every user mapping.
+            Frame(physical)
+        } else {
+            let owned = Frame::private(linux_pages::Page::allocate()?);
+            if let Some(source) = bytes {
+                unsafe {
+                    ptr::copy_nonoverlapping(
+                        source.as_ptr(),
+                        owned.start_address() as *mut u8,
+                        source.len(),
+                    );
+                }
             }
-        }
+            owned
+        };
         if protection == Protection::ReadExecute {
             crate::userboot::synchronize_instruction_cache(frame.start_address(), PAGE_SIZE);
         }
@@ -422,7 +440,9 @@ impl LinuxMappings {
             address,
             frame,
             protection,
-            cow: false,
+            // A later mprotect can grant logical write access. The leaf
+            // must remain read-only until a private copy has been installed.
+            cow: borrowed.is_some(),
         };
         unsafe {
             ptr::write_volatile(leaf, page_descriptor(&page));
@@ -618,11 +638,23 @@ impl LinuxMappings {
             if count > MAX_PAGES {
                 return Err(ENOMEM);
             }
-            if !(change.replace
-                && change
-                    .layout
-                    .region_at(change.start)
-                    .is_some_and(|r| r.deferred.is_some()))
+            // Reserving the entire stack for each worker, and the entire
+            // Java heap before its first write, competes with DEX loading.
+            // Keep the VMA and leaf tables, reuse resident pages, and let
+            // demand_private supply a zeroed page on the first access.
+            let lazy_zero = cfg!(feature = "apk-expanded-rootfs")
+                && source.is_none()
+                && count >= 16
+                && matches!(
+                    change.protection,
+                    Some(Protection::Read | Protection::ReadWrite)
+                );
+            if !lazy_zero
+                && !(change.replace
+                    && change
+                        .layout
+                        .region_at(change.start)
+                        .is_some_and(|r| r.deferred.is_some()))
             {
                 pending.pages.try_reserve_exact(count).map_err(|_| ENOMEM)?;
             }
@@ -630,6 +662,9 @@ impl LinuxMappings {
                 .tables
                 .try_reserve_exact(MAX_TABLES)
                 .map_err(|_| ENOMEM)?;
+            // Walk each L2/L3 key once, including tables just prepared for
+            // this mapping. A large APK spans tens of thousands of leaves.
+            let mut prepared = [None; 2];
             for address in (start..end).step_by(PAGE_SIZE) {
                 let region = change.layout.region_at(address as u64).ok_or(ENOMEM)?;
                 if region.file_backed && address as u64 >= region.file_page_end {
@@ -638,7 +673,13 @@ impl LinuxMappings {
                 if !change.replace && self.resident(address).is_some() {
                     continue;
                 }
-                for (level, key) in [(2, address >> 30), (3, address >> 21)] {
+                for (slot, (level, key)) in prepared
+                    .iter_mut()
+                    .zip([(2, address >> 30), (3, address >> 21)])
+                {
+                    if slot.replace(key) == Some(key) {
+                        continue;
+                    }
                     if self
                         .tables
                         .iter()
@@ -658,7 +699,8 @@ impl LinuxMappings {
                 }
                 // Reserve page tables at map time. Faults can only fill a
                 // validated leaf. Preserve any private edits on mprotect.
-                if region.deferred.is_some() {
+                if region.deferred.is_some() || (lazy_zero && !region.file_backed && !region.shared)
+                {
                     continue;
                 }
                 #[cfg(feature = "art-runtime")]
@@ -685,6 +727,23 @@ impl LinuxMappings {
                 }
                 if remaining + pending.pages.len() >= MAX_PAGES {
                     return Err(ENOMEM);
+                }
+                // MAP_POPULATE needs every leaf installed immediately, not a
+                // second physical copy of each immutable APK or ELF page.
+                // The image stays pinned. Keep even writable private mappings
+                // read-only until the first store, as for a deferred fault.
+                #[cfg(feature = "apk-runtime")]
+                if let Some(Source::File(bytes)) = source
+                    && let Some(full) = bytes.get(address - start..address - start + PAGE_SIZE)
+                    && let Some(physical) = crate::linux_rootfs::immutable_page(full)
+                {
+                    pending.pages.push(Page {
+                        address,
+                        frame: Frame(physical),
+                        protection: change.protection.unwrap(),
+                        cow: !region.shared,
+                    });
+                    continue;
                 }
                 #[cfg(feature = "art-runtime")]
                 let shared = region.file.filter(|file| file.memory).map(|file| {
@@ -1428,7 +1487,7 @@ impl UserAddressSpace {
                 inode: node.inode,
                 memory: false,
                 may_write: false,
-                may_execute: true,
+                may_execute: node.mode & 0o111 != 0,
             }),
         )?;
         #[cfg(feature = "apk-runtime")]

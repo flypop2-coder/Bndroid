@@ -117,6 +117,8 @@ pub fn dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
         167 => prctl(&registers),
         172 | 178 => crate::process::current_live_user_process_id().unwrap() & 0xffff_ffff,
         173 => 1, // This entry profile is spawned only by Init.
+        #[cfg(feature = "art-runtime")]
+        179 => sysinfo(registers[0]),
         174 | 175 => crate::process::linux_current_credentials().uid as u64,
         176 | 177 => crate::process::linux_current_credentials().gid as u64,
         148 | 150 => {
@@ -543,6 +545,23 @@ fn getrlimit(resource: u64, address: u64) -> u64 {
     bytes[..8].copy_from_slice(&limit.to_le_bytes());
     bytes[8..].copy_from_slice(&limit.to_le_bytes());
     copy_out(address, &bytes)
+}
+
+#[cfg(feature = "art-runtime")]
+fn sysinfo(address: u64) -> u64 {
+    // Linux arm64 struct sysinfo. This guest has no swap or highmem.
+    // Do not expose uninitialized padding or invent load averages.
+    let mut data = [0u8; 112];
+    let ticks = aarch64::timer::counter_value();
+    let seconds = ticks.div_ceil(aarch64::timer::frequency_hz());
+    let (total, free) = bndroid_kernel::memory::usable_and_free_bytes();
+    let tasks = crate::scheduler::linux_threads::task_count();
+    data[..8].copy_from_slice(&seconds.to_le_bytes());
+    data[32..40].copy_from_slice(&total.to_le_bytes());
+    data[40..48].copy_from_slice(&free.to_le_bytes());
+    data[80..82].copy_from_slice(&tasks.to_le_bytes());
+    data[104..108].copy_from_slice(&1u32.to_le_bytes());
+    copy_out(address, &data)
 }
 
 fn uname(address: u64) -> u64 {

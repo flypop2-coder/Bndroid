@@ -481,6 +481,18 @@ pub fn deallocate_frame(frame: OwnedFrame) -> Result<(), DeallocateError> {
     FRAME_ALLOCATOR.deallocate(frame)
 }
 
+/// The scheduler serializes guest sysinfo with frame mutations. Avoid
+/// rescanning the physical bitmap for every library memory query.
+#[cfg(feature = "art-runtime")]
+pub fn usable_and_free_bytes() -> (u64, u64) {
+    let free = FRAME_ALLOCATOR.free_count.load(Ordering::Acquire);
+    let allocated = FRAME_ALLOCATOR.allocated_count.load(Ordering::Acquire);
+    (
+        ((free + allocated) * PAGE_SIZE) as u64,
+        (free * PAGE_SIZE) as u64,
+    )
+}
+
 pub fn frame_allocator_stats() -> FrameAllocatorStats {
     FRAME_ALLOCATOR.stats()
 }

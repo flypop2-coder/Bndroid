@@ -233,6 +233,13 @@ pub(super) fn selection_counter(context: usize) -> &'static AtomicU64 {
 fn owner(context: usize) -> u64 {
     CONTEXT_PROCESS_IDS[context].load(Ordering::Relaxed)
 }
+#[cfg(feature = "art-runtime")]
+pub fn task_count() -> u16 {
+    // Linux includes each thread in sysinfo.procs.
+    (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT)
+        .filter(|&c| owner(c) != 0 && CONTEXTS[c].state.load(Ordering::Relaxed) != STATE_INACTIVE)
+        .count() as u16
+}
 fn leader(process: u64) -> usize {
     (DYNAMIC_USER_CONTEXT_START..DYNAMIC_USER_CONTEXT_END)
         .find(|context| owner(*context) == process)
@@ -423,7 +430,23 @@ fn clone_thread(frame: *mut TrapFrame, r: &[u64; 31]) -> Result<u64, i64> {
             return Err(14);
         }
     }
-    let context = (DYNAMIC_USER_CONTEXT_END..CONTEXT_COUNT)
+    // Binder's service manager may start a worker while a large app
+    // is initializing. Prefer reserved slots for system services and
+    // never assign them to an application.
+    let service =
+        cfg!(feature = "apk-runtime") && crate::process::linux_current_credentials().uid < 10000;
+    let end = if cfg!(feature = "apk-runtime") {
+        CONTEXT_COUNT - 8
+    } else {
+        CONTEXT_COUNT
+    };
+    let reserve = if service {
+        end..CONTEXT_COUNT
+    } else {
+        end..end
+    };
+    let context = reserve
+        .chain(DYNAMIC_USER_CONTEXT_END..end)
         .find(|i| CONTEXTS[*i].state.load(Ordering::Relaxed) == STATE_INACTIVE)
         .ok_or_else(|| {
             THREAD_LIMIT_HITS.fetch_add(1, Ordering::Relaxed);
@@ -732,34 +755,33 @@ fn block(frame: *mut TrapFrame, state: ThreadState) -> *mut TrapFrame {
     BLOCK_DISPATCHES.fetch_add(1, Ordering::Relaxed);
     select_next_context(context)
 }
-fn wake(mut selected: linux_sync::WakeMask, result: u64) {
-    while selected != 0 {
-        let context = selected.trailing_zeros() as usize;
-        selected &= selected - 1;
-        assert!(context >= USER_INIT_CONTEXT);
-        let state = &CONTEXTS[context];
-        assert_eq!(state.state.load(Ordering::Relaxed), STATE_WAITING);
-        let frame = state.saved_frame.load(Ordering::Relaxed);
-        validate_frame_storage_or_panic(context, frame);
-        unsafe {
-            (*frame).x[0] = result;
-        }
-        #[cfg(feature = "art-runtime")]
-        signals::clear_wait(context);
-        transition_state(context, ThreadState::Waiting, ThreadState::Runnable);
+fn wake(selected: linux_sync::WakeMask, result: u64) {
+    for context in selected {
+        wake_one(context, result);
     }
+}
+
+fn wake_one(context: usize, result: u64) {
+    assert!(context >= USER_INIT_CONTEXT);
+    let state = &CONTEXTS[context];
+    assert_eq!(state.state.load(Ordering::Relaxed), STATE_WAITING);
+    let frame = state.saved_frame.load(Ordering::Relaxed);
+    validate_frame_storage_or_panic(context, frame);
+    unsafe {
+        (*frame).x[0] = result;
+    }
+    #[cfg(feature = "art-runtime")]
+    signals::clear_wait(context);
+    transition_state(context, ThreadState::Waiting, ThreadState::Runnable);
 }
 pub(super) fn wake_expired(now: u64) {
     #[cfg(feature = "art-runtime")]
     io::wake_ready(now);
     #[cfg(feature = "art-runtime")]
     binder::wake_ready();
-    let mut selected = queue().expire(now);
-    while selected != 0 {
-        let context = selected.trailing_zeros() as usize;
-        selected &= selected - 1;
+    for context in queue().expire(now) {
         let result = local(context).timeout_result;
-        wake(1 << context, result);
+        wake_one(context, result);
         if result == 0 {
             SLEEP_COMPLETIONS.fetch_add(1, Ordering::Relaxed);
         } else {

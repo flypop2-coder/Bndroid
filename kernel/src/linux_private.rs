@@ -12,7 +12,15 @@ use alloc::vec::Vec;
 mod locks;
 pub mod state;
 
-pub const MAX_ENTRIES: usize = 256;
+// Checkpoints retain their versioned entry budget. A temporary volume
+// for a large app also holds cache indices and per-SDK preference files.
+pub const MAX_ENTRIES: usize = if cfg!(feature = "apk-expanded-rootfs")
+    && !cfg!(any(feature = "apk-checkpoint", feature = "apk-pair"))
+{
+    2048
+} else {
+    256
+};
 // The checkpoint format is shared with the 8 MiB host-side file store.
 // Only an expanded, single-app, ephemeral VM has the additional resident
 // budget for offline maps and databases. Pages remain charged on demand.

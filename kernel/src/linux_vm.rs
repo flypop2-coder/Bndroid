@@ -16,7 +16,9 @@ pub const LOW_START: u64 = if RAM == 1 << 30 {
 };
 pub const LOW_END: u64 = if RAM == 1 << 30 { 1 << 32 } else { RAM };
 const _: () = assert!(LOW_END - LOW_START >= 1 << 30);
-pub const MAX_REGIONS: usize = if cfg!(feature = "framework-runtime") {
+pub const MAX_REGIONS: usize = if cfg!(feature = "apk-expanded-rootfs") {
+    8192
+} else if cfg!(feature = "framework-runtime") {
     4096
 } else if cfg!(feature = "art-runtime") {
     1024

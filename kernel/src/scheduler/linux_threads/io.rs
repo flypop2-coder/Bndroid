@@ -17,6 +17,8 @@ struct Segment {
 }
 enum Operation {
     Transfer(local::Transfer),
+    #[cfg(feature = "apk-runtime")]
+    Flock(u32),
     #[cfg(feature = "apk-tcp")]
     Connect,
     #[cfg(feature = "apk-runtime")]
@@ -77,6 +79,24 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         20 => FileRef::try_epoll(r[0] as u32).and_then(|f| insert(f, r[0])),
         21 => control(r),
         22 | 441 => return Some(wait_epoll(frame, r)),
+        #[cfg(feature = "apk-runtime")]
+        32 => match file(r[0]) {
+            Err(error) => Err(error),
+            Ok(f) => {
+                let _ = signals::restart_deadline(frame, r);
+                return Some(run(
+                    frame,
+                    Call {
+                        file: Some(f),
+                        operation: Operation::Flock(r[1] as u32),
+                        deadline: None,
+                        args: r[..6].try_into().unwrap(),
+                        owner: owner(current_running_context()),
+                        tid: current_tid() as u32,
+                    },
+                ));
+            }
+        },
         72 | 73 => return Some(wait_pollfds(frame, r)),
         #[cfg(feature = "art-runtime")]
         85 => FileRef::try_timerfd(r[0] as u32, r[1] as u32).and_then(|f| insert(f, r[1])),
@@ -552,6 +572,10 @@ fn pollfds_ready(
     Ok(count)
 }
 fn ready(call: &Call) -> Result<bool, i64> {
+    #[cfg(feature = "apk-runtime")]
+    if let Operation::Flock(op) = call.operation {
+        return call.file.as_ref().ok_or(9)?.flock_ready(op);
+    }
     if let Operation::PollFds { entries, select } = &call.operation {
         return pollfds_ready(call, entries, *select, |_, _| Ok(())).map(|count| count != 0);
     }
@@ -564,6 +588,8 @@ fn ready(call: &Call) -> Result<bool, i64> {
         });
     }
     match &call.operation {
+        #[cfg(feature = "apk-runtime")]
+        Operation::Flock(_) => unreachable!(),
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { .. } => poll::with(|h| h.can_read(id)),
         Operation::Read(_) => poll::with(|h| h.can_read(id)),
@@ -614,6 +640,10 @@ fn read_inotify(id: u64, address: u64, count: u64) -> Result<Option<u64>, i64> {
 
 #[inline(never)]
 fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
+    #[cfg(feature = "apk-runtime")]
+    if let Operation::Flock(op) = call.operation {
+        return call.file.as_ref().ok_or(9)?.flock(op);
+    }
     advance_timers();
     if let Operation::PollFds { entries, select } = &call.operation {
         let expired = call
@@ -648,6 +678,8 @@ fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     }
     let id = call.file.as_ref().unwrap().poll().unwrap().id;
     match &mut call.operation {
+        #[cfg(feature = "apk-runtime")]
+        Operation::Flock(_) => unreachable!(),
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { address, count } => read_inotify(id, *address, *count),
         #[cfg(feature = "apk-tcp")]
@@ -736,6 +768,9 @@ fn run(frame: *mut TrapFrame, mut call: Call) -> *mut TrapFrame {
     let result = attempt(&mut call);
     wake_ready(crate::arch::aarch64::timer::counter_value());
     let result = match result {
+        // flock uses LOCK_NB on this call, independent of O_NONBLOCK.
+        #[cfg(feature = "apk-runtime")]
+        Ok(None) if matches!(call.operation, Operation::Flock(_)) => return suspend(frame, call),
         Ok(None) if call.file.as_ref().is_some_and(|f| f.flags() & 0x800 != 0) => Err(11),
         Ok(None) => return suspend(frame, call),
         Ok(Some(value)) => Ok(value),
@@ -795,7 +830,7 @@ pub(super) fn wake_ready(now: u64) {
         let expired = call.deadline.is_some_and(|end| deadline_reached(now, end));
         if ready || expired {
             assert!(queue().cancel(c));
-            wake(1 << c, 0);
+            wake_one(c, 0);
             WAKES.fetch_add(1, Ordering::Relaxed);
             if ready {
                 READY.fetch_add(1, Ordering::Relaxed);

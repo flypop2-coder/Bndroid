@@ -23,6 +23,8 @@ static NEXT_INODE: AtomicU64 = AtomicU64::new(0x10_0000);
 struct State {
     length: u64,
     seals: u32,
+    #[cfg(feature = "apk-runtime")]
+    flock: crate::linux_fd::flock::Locks,
     pages: Vec<Page>,
 }
 pub struct MemoryFile {
@@ -76,6 +78,8 @@ impl MemoryFile {
             state: UnsafeCell::new(State {
                 length: 0,
                 seals: if flags & 2 == 0 { SEAL_SEAL } else { 0 },
+                #[cfg(feature = "apk-runtime")]
+                flock: Default::default(),
                 pages: Vec::new(),
             }),
         })
@@ -95,6 +99,15 @@ impl MemoryFile {
         }
         let _unlock = Unlock(&self.locked);
         operation(unsafe { &mut *self.state.get() })
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub(crate) fn flock(
+        &self,
+        held: &core::sync::atomic::AtomicU32,
+        op: u32,
+        apply: bool,
+    ) -> Result<Option<u64>, i64> {
+        self.with(|s| s.flock.request(held, op, apply))
     }
     pub fn inode(&self) -> u64 {
         self.inode

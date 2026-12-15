@@ -299,7 +299,7 @@ fn send(r: &[u64; 31]) -> Result<u64, i64> {
                 output(destination, &info.encode(false))
             };
             queue().cancel(c);
-            wake(1 << c, result.map(|_| signal as u64).unwrap_or_else(errno));
+            wake_one(c, result.map(|_| signal as u64).unwrap_or_else(errno));
             return Ok(0);
         }
     }
@@ -395,7 +395,7 @@ pub(super) fn interrupt(context: usize) {
         }
         _ => {}
     }
-    wake(1 << context, result);
+    wake_one(context, result);
     INTERRUPTED.fetch_add(1, Ordering::Relaxed);
 }
 fn wait_signal(frame: *mut TrapFrame, r: &[u64; 31]) -> *mut TrapFrame {

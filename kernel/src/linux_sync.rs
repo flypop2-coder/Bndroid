@@ -3,9 +3,9 @@
 pub const EINVAL: i64 = 22;
 pub const EAGAIN: i64 = 11;
 
-/// Allow Android's foreground HandlerThread priority inside a thread group.
-/// RLIMIT_NICE uses the same 20 - nice representation as raw getpriority.
-pub const MIN_NICE: i8 = -2;
+/// Android init sets RLIMIT_NICE to 40. Only threads in the caller's
+/// process participate. No nice value selects a realtime scheduling class.
+pub const MIN_NICE: i8 = -20;
 pub const NICE_LIMIT: u64 = (20 - MIN_NICE) as u64;
 
 #[derive(Clone, Copy, Default)]
@@ -25,10 +25,7 @@ impl Niceness {
     }
 
     pub fn set(&mut self, requested: i32) -> Result<(), i64> {
-        if requested < i32::from(MIN_NICE) {
-            return Err(13); // EACCES, outside the guest's RLIMIT_NICE.
-        }
-        let value = requested.min(19) as i8;
+        let value = requested.clamp(i32::from(MIN_NICE), 19) as i8;
         if self.value != value {
             self.value = value;
             self.credit = 0;
@@ -170,10 +167,43 @@ pub struct Wait {
     pub deadline: Option<u64>,
 }
 
-// Context numbers include kernel workers and process leaders. The APK
-// profile can use slots above bit 63. Wait masks are internal to EL1.
-pub type WakeMask = u128;
-pub const APK_THREAD_SLOTS: usize = 96;
+// Context numbers include kernel workers and process leaders. Walk just
+// the selected contexts in ascending order without allocating on wake.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WakeMask([u64; 4]);
+
+impl WakeMask {
+    const BITS: usize = 256;
+
+    fn insert(&mut self, context: usize) {
+        self.0[context / 64] |= 1 << (context % 64);
+    }
+
+    pub fn count_ones(self) -> u32 {
+        self.0.into_iter().map(u64::count_ones).sum()
+    }
+}
+
+impl Iterator for WakeMask {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        let (index, word) = self
+            .0
+            .iter_mut()
+            .enumerate()
+            .find(|(_, word)| **word != 0)?;
+        let offset = word.trailing_zeros() as usize;
+        *word &= *word - 1;
+        Some(index * 64 + offset)
+    }
+}
+
+pub const APK_THREAD_SLOTS: usize = if cfg!(feature = "apk-expanded-rootfs") {
+    224
+} else {
+    96
+};
 
 pub struct FutexQueue<const N: usize> {
     slots: [Option<Wait>; N],
@@ -185,7 +215,7 @@ impl<const N: usize> Default for FutexQueue<N> {
 }
 impl<const N: usize> FutexQueue<N> {
     pub const fn new() -> Self {
-        assert!(N <= WakeMask::BITS as usize);
+        assert!(N <= WakeMask::BITS);
         Self { slots: [None; N] }
     }
     pub fn insert(&mut self, context: usize, wait: Wait) -> Result<(), i64> {
@@ -207,7 +237,7 @@ impl<const N: usize> FutexQueue<N> {
     }
     pub fn wake_key(&mut self, key: (bool, u64, u64), count: u32, bitset: u32) -> WakeMask {
         let (shared, process, address) = key;
-        let mut selected = 0;
+        let mut selected = WakeMask::default();
         let mut remaining = count;
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if remaining == 0 {
@@ -220,7 +250,7 @@ impl<const N: usize> FutexQueue<N> {
                     && w.bitset & bitset != 0
             }) {
                 *slot = None;
-                selected |= 1 << index;
+                selected.insert(index);
                 remaining -= 1;
             }
         }
@@ -264,14 +294,14 @@ impl<const N: usize> FutexQueue<N> {
         (selected, moved)
     }
     pub fn expire(&mut self, now: u64) -> WakeMask {
-        let mut selected = 0;
+        let mut selected = WakeMask::default();
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.is_some_and(|w| {
                 w.deadline
                     .is_some_and(|end| crate::time::deadline_reached(now, end))
             }) {
                 *slot = None;
-                selected |= 1 << index;
+                selected.insert(index);
             }
         }
         selected
@@ -288,19 +318,28 @@ impl<const N: usize> FutexQueue<N> {
 mod tests {
     use super::*;
 
+    fn selected(indices: &[usize]) -> WakeMask {
+        let mut mask = WakeMask::default();
+        for &i in indices {
+            mask.insert(i);
+        }
+        assert_eq!(mask.count_ones() as usize, indices.len());
+        assert!(mask.eq(indices.iter().copied()));
+        mask
+    }
+
     #[test]
     fn niceness_caps_weight_and_allows_restoring_normal() {
         let mut nice = Niceness::NORMAL;
-        assert_eq!(NICE_LIMIT, 22);
-        assert_eq!(nice.set(-8), Err(13));
-        assert_eq!(nice.set(-3), Err(13));
+        assert_eq!(NICE_LIMIT, 40);
         let mut foreground = Niceness::NORMAL;
         foreground.set(-2).unwrap();
         assert_eq!(foreground.value(), -2);
         assert!(foreground.eligible(Niceness::NORMAL));
         assert_eq!((0..26).filter(|_| nice.eligible(foreground)).count(), 20);
-        assert_eq!(foreground.set(i32::MIN), Err(13));
-        assert_eq!(foreground.value(), -2);
+        foreground.set(i32::MIN).unwrap();
+        assert_eq!(foreground.value(), -20);
+        assert_eq!((0..80).filter(|_| nice.eligible(foreground)).count(), 20);
         assert!(nice.eligible(Niceness::NORMAL));
         nice.set(40).unwrap();
         assert_eq!(nice.value(), 19);
@@ -337,10 +376,13 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(q.requeue_keys((true, 9, 4), (true, 10, 8), 0, 3), (0, 1));
-        assert_eq!(q.wake_key((true, 9, 4), 4, !0), 0);
-        assert_eq!(q.wake_key((true, 10, 8), 4, !0), 1);
-        assert_eq!(q.wake(9, 4, 4, !0), 2);
+        assert_eq!(
+            q.requeue_keys((true, 9, 4), (true, 10, 8), 0, 3),
+            (selected(&[]), 1)
+        );
+        assert_eq!(q.wake_key((true, 9, 4), 4, !0), selected(&[]));
+        assert_eq!(q.wake_key((true, 10, 8), 4, !0), selected(&[0]));
+        assert_eq!(q.wake(9, 4, 4, !0), selected(&[1]));
         assert!(q.is_empty());
     }
     #[test]
@@ -407,17 +449,17 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(q.wake(0x100000002, 4096, 0, !0), 0);
-        assert_eq!(q.wake(0x100000002, 4096, 8, 1), 1 << 1);
-        assert_eq!(q.wake(0x100000002, 4096, 8, 1), 0);
-        assert_eq!(q.wake(0x100000002, 4096, 1, !0), 1 << 3);
+        assert_eq!(q.wake(0x100000002, 4096, 0, !0), selected(&[]));
+        assert_eq!(q.wake(0x100000002, 4096, 8, 1), selected(&[1]));
+        assert_eq!(q.wake(0x100000002, 4096, 8, 1), selected(&[]));
+        assert_eq!(q.wake(0x100000002, 4096, 1, !0), selected(&[3]));
         assert_eq!(q.len(), 1);
         assert!(q.cancel(2));
         assert!(q.is_empty());
     }
     #[test]
     fn high_contexts_remain_distinct_during_wake_requeue_timeout_and_reuse() {
-        let mut q = FutexQueue::<128>::new();
+        let mut q = FutexQueue::<256>::new();
         let wait = Wait {
             shared: false,
             process: 2,
@@ -425,14 +467,14 @@ mod tests {
             bitset: 3,
             deadline: Some(100),
         };
-        for i in [0, 63, 64, 95, 127] {
+        for i in [0, 63, 64, 95, 127, 128, 223, 255] {
             q.insert(i, wait).unwrap();
         }
-        assert_eq!(q.insert(128, wait), Err(EINVAL));
-        assert_eq!(q.requeue(2, 4096, 8192, 2, 2), (1 | (1 << 63), 2));
-        assert_eq!(q.wake(2, 8192, 4, 2), (1 << 64) | (1 << 95));
-        assert_eq!(q.expire(99), 0);
-        assert_eq!(q.expire(100), 1 << 127);
+        assert_eq!(q.insert(256, wait), Err(EINVAL));
+        assert_eq!(q.requeue(2, 4096, 8192, 2, 2), (selected(&[0, 63]), 2));
+        assert_eq!(q.wake(2, 8192, 4, 2), selected(&[64, 95]));
+        assert_eq!(q.expire(99), selected(&[]));
+        assert_eq!(q.expire(100), selected(&[127, 128, 223, 255]));
         q.insert(127, wait).unwrap();
         assert!(q.cancel(127));
         assert!(q.is_empty());
@@ -457,9 +499,9 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(q.expire(99), 0);
-        assert_eq!(q.expire(100), 2);
-        assert_eq!(q.expire(101), 0);
+        assert_eq!(q.expire(99), selected(&[]));
+        assert_eq!(q.expire(100), selected(&[1]));
+        assert_eq!(q.expire(101), selected(&[]));
         q.insert(
             1,
             Wait {
@@ -472,7 +514,7 @@ mod tests {
         )
         .unwrap();
         assert!(q.cancel(1));
-        assert_eq!(q.expire(102), 0);
+        assert_eq!(q.expire(102), selected(&[]));
     }
     #[test]
     fn requeue_keeps_owner_deadline_bitset_and_counts_each_waiter_once() {
@@ -490,11 +532,11 @@ mod tests {
             )
             .unwrap();
         }
-        assert_eq!(q.requeue(2, 4096, 8192, 1, 2), (2, 2));
-        assert_eq!(q.wake(2, 4096, 8, !0), 0);
-        assert_eq!(q.wake(2, 8192, 8, 2), 1 << 2);
-        assert_eq!(q.expire(99), 0);
-        assert_eq!(q.expire(100), (1 << 3) | (1 << 4));
+        assert_eq!(q.requeue(2, 4096, 8192, 1, 2), (selected(&[1]), 2));
+        assert_eq!(q.wake(2, 4096, 8, !0), selected(&[]));
+        assert_eq!(q.wake(2, 8192, 8, 2), selected(&[2]));
+        assert_eq!(q.expire(99), selected(&[]));
+        assert_eq!(q.expire(100), selected(&[3, 4]));
         assert!(q.is_empty());
         q.insert(
             0,
@@ -507,7 +549,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(q.requeue(2, 4096, 4096, 0, 8), (0, 1));
-        assert_eq!(q.wake(2, 4096, 8, !0), 1);
+        assert_eq!(q.requeue(2, 4096, 4096, 0, 8), (selected(&[]), 1));
+        assert_eq!(q.wake(2, 4096, 8, !0), selected(&[0]));
     }
 }

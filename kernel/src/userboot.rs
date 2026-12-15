@@ -456,6 +456,17 @@ pub fn linux_cmdline() -> Result<alloc::vec::Vec<u8>, i64> {
     #[cfg(not(feature = "linux-launch-runtime"))]
     let index = 0;
     let profile = linux_launch(index).ok_or(3)?;
+    // A package starts directly through the dynamic linker, without
+    // zygote to set argv[0]. Expose the bound main process name only to
+    // its own /proc/self/cmdline, preserving the real launcher stack.
+    #[cfg(feature = "apk-runtime")]
+    if let Some(name) = profile.data_package {
+        let mut bytes = alloc::vec::Vec::new();
+        bytes.try_reserve_exact(name.len() + 1).map_err(|_| 12)?;
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.push(0);
+        return Ok(bytes);
+    }
     let range = bndroid_kernel::linux_abi::argument_range(
         profile.arguments,
         profile.environment,

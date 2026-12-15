@@ -63,7 +63,7 @@ pub(super) fn wake_ready() {
         *slot(context) = Some(pending);
         if ready {
             assert!(queue().cancel(context));
-            wake(1 << context, 0);
+            wake_one(context, 0);
             WAKES.fetch_add(1, Ordering::Relaxed);
         }
     }

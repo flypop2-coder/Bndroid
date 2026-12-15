@@ -18,6 +18,8 @@ pub const CAPACITY: usize = if cfg!(feature = "framework-runtime") {
 } else {
     64
 };
+#[cfg(feature = "apk-runtime")]
+pub(crate) mod flock;
 pub const EBADF: i64 = 9;
 pub const ENOMEM: i64 = 12;
 pub const EINVAL: i64 = 22;
@@ -73,6 +75,8 @@ struct Description {
     socket_timeouts_us: [AtomicU64; 2],
     memory: Option<crate::linux_memfd::MemoryFile>,
     native_backing: Option<FileRef>,
+    #[cfg(feature = "apk-runtime")]
+    flock: AtomicU32,
     binder: Option<BinderFile>,
     poll: Option<PollFile>,
     control: Option<Box<crate::linux_control::Control>>,
@@ -373,6 +377,8 @@ impl FileRef {
                 socket_timeouts_us: [const { AtomicU64::new(0) }; 2],
                 memory,
                 native_backing: None,
+                #[cfg(feature = "apk-runtime")]
+                flock: AtomicU32::new(0),
                 binder,
                 poll,
                 control,
@@ -595,6 +601,8 @@ impl Drop for FileRef {
     fn drop(&mut self) {
         if self.inner().strong.fetch_sub(1, Ordering::Release) == 1 {
             fence(Ordering::Acquire);
+            #[cfg(feature = "apk-runtime")]
+            self.release_flock();
             LIVE_DESCRIPTIONS.fetch_sub(1, Ordering::Relaxed);
             unsafe {
                 self.0.as_ptr().drop_in_place();
@@ -746,6 +754,7 @@ impl Table {
                         .as_ref()
                         .is_some_and(|e| d.file.same_description(&e.file))
             }) {
+                d.file.release_flock();
                 self.private.closed(inode, d.file.writable());
             }
         }
