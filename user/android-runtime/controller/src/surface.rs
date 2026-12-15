@@ -262,8 +262,12 @@ impl Broker {
             if start.elapsed().as_secs() >= limit {
                 s.focus.stopping = true
             }
+            // F12 is delivered to the main looper. Interpreted applications
+            // can spend tens of seconds in service shutdown, onStop and
+            // onDestroy under GC pressure. Keep servicing Binder throughout.
+            let drain = if interactive { 90 } else { 15 };
             if s.focus.stopping
-                && closing.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(15)
+                && closing.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(drain)
             {
                 return Err(-libc::ETIMEDOUT);
             }

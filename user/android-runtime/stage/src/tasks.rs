@@ -1,6 +1,7 @@
 //! Immutable lifecycle transactions. The manager owns the actual stack,
 //! tokens, routing policy and any permitted extras or result substitutions.
 use super::*;
+mod recent;
 use bndr_abi::android::installer::ENDPOINTS;
 
 const LAUNCH: &str = concat!(
@@ -94,6 +95,7 @@ struct Task<'a, 'b, 'j> {
     target: &'a Wire<'b, 'j>,
     token: Obj,
     client: Obj,
+    container: Obj,
     code: i32,
     spec: &'a Spec,
 }
@@ -101,17 +103,8 @@ impl Task<'_, '_, '_> {
     fn launch(&self, info: &Obj, intent: &Obj, ident: i32) -> Result<Obj> {
         let vm = self.target.vm;
         let info = software(vm, info)?;
-        let config = display::configuration(vm, self.spec)?;
+        let config = self.window_configuration()?;
         let bounds = display::bounds(vm)?;
-        let window = vm.field(
-            &config,
-            "windowConfiguration",
-            "Landroid/app/WindowConfiguration;",
-        )?;
-        for method in ["setBounds", "setAppBounds", "setMaxBounds"] {
-            vm.void(&window, method, "(Landroid/graphics/Rect;)V", &[o(&bounds)])?
-        }
-        vm.void(&window, "setWindowingMode", "(I)V", &[n(1)])?;
         let details = vm.empty("android/window/ActivityWindowInfo")?;
         vm.void(
             &details,
@@ -355,6 +348,7 @@ impl Task<'_, '_, '_> {
         }
         let destinations = destinations(vm, pkg)?;
         target.count(destinations.len())?;
+        self.recent(pkg, entry)?;
         for step in [&self.pause(false)?, &stop, resume] {
             self.transaction(0, &[step])?
         }
@@ -497,6 +491,7 @@ pub fn write(
     let token = reply.binder()?;
     let controller = reply.binder()?;
     let provider = reply.binder()?;
+    let container = reply.binder()?;
     reply.end()?;
     let client = vm.factory(
         "android/app/IActivityClientController$Stub",
@@ -508,6 +503,7 @@ pub fn write(
         target,
         token,
         client,
+        container,
         code: spec.num("transaction")?,
         spec,
     };

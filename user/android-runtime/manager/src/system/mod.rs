@@ -5,6 +5,7 @@ mod channels;
 mod clipboard;
 mod content;
 mod location;
+mod media_router;
 mod network;
 mod notifications;
 mod power;
@@ -54,6 +55,7 @@ pub enum Service {
     Volumes,
     StorageStats,
     Audio,
+    MediaRouter,
     Sensors,
     Location,
     Battery,
@@ -110,6 +112,11 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
     (c"location", c"android.location.ILocationManager", Location),
     (c"audio", c"android.media.IAudioService", Audio),
     (
+        c"media_router",
+        c"android.media.IMediaRouterService",
+        MediaRouter,
+    ),
+    (
         c"storagestats",
         c"android.app.usage.IStorageStatsManager",
         StorageStats,
@@ -144,6 +151,7 @@ pub struct System {
     response: Class,
     power: power::Power,
     players: audio::Players,
+    routes: media_router::Routes,
     network: network::Connectivity,
     content: content::Content,
     pub notifications: notifications::Notifications,
@@ -155,6 +163,7 @@ impl System {
             response: Class::define(c"android.accounts.IAccountManagerResponse")?,
             power: power::Power::new()?,
             players: audio::Players::new()?,
+            routes: media_router::Routes::new()?,
             network: network::Connectivity::new()?,
             content: content::Content::new()?,
             notifications: notifications::Notifications::new()?,
@@ -185,6 +194,7 @@ impl System {
             Volumes => storage::volumes(q),
             StorageStats => storage::stats(q),
             Audio => self.players.query(q),
+            MediaRouter => self.routes.query(q, self.players.active()),
             Sensors => sensors::query(q),
             Location => location::query(q),
             Widgets => registry::widgets(q),
@@ -213,6 +223,7 @@ impl Service {
     pub fn after_destroy(self, code: u32) -> Option<&'static str> {
         match (self, code) {
             (Self::Audio, AUDIO_RELEASE) => Some("AUDIO_RELEASE"),
+            (Self::MediaRouter, ROUTER_UNREGISTER) => Some("ROUTER_UNREGISTER"),
             (Self::Content, CONTENT_UNREGISTER | CONTENT_SYNC_REMOVE) => Some("UNREGISTER"),
             (
                 Self::Notification,
@@ -239,6 +250,7 @@ impl Service {
             Volumes => "STORAGE",
             StorageStats => "STORAGE_STATS",
             Audio => "AUDIO",
+            MediaRouter => "MEDIA_ROUTER",
             Sensors => "SENSORS",
             Location => "LOCATION",
             Battery | Properties => "BATTERY",

@@ -89,6 +89,12 @@ pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64
         out.success()?;
         return out.copy(&display.config);
     }
+    if code == ACTIVITY_PROCESS_ERRORS {
+        p.finish()?;
+        // Only the calling application is visible. Fatal app exits close
+        // its Binder session instead of retaining a crashed process record.
+        return answer(out, -1); // No ProcessErrorStateInfo records.
+    }
     if code == ACTIVITY_MEMORY_INFO {
         p.finish()?;
         let (free, total) = crate::kernel::memory()?;

@@ -4,6 +4,7 @@ mod client;
 pub use client::oneway;
 mod overview;
 mod permissions;
+mod recent;
 mod reorder;
 mod transitions;
 use crate::{
@@ -97,6 +98,8 @@ pub struct Stack {
     #[cfg(feature = "paired")]
     inbox_kind: i32,
     description: Option<Frame>,
+    last_visible: i64,
+    excluded: bool,
     sizes: Option<Frame>,
 }
 pub struct Context<'a> {
@@ -141,6 +144,8 @@ impl Stack {
             #[cfg(feature = "paired")]
             inbox_kind: 0,
             description: None,
+            last_visible: 0,
+            excluded: false,
             sizes: None,
         })
     }
@@ -189,11 +194,7 @@ impl Stack {
             event,
         )
     }
-    pub fn start(&mut self, cx: &mut Context, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
-        if code != TASK_START {
-            eprintln!("APK_TASK_UNSUPPORTED code={code}");
-            return Err(UNKNOWN);
-        }
+    pub fn start(&mut self, cx: &mut Context, p: &Parcel, out: &mut Parcel) -> Result {
         // A splash Activity can finish before its replacement calls
         // onCreate. That replacement owns a fresh token and can request
         // permissions before the first presentation, too. Only the

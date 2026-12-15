@@ -160,15 +160,21 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
         )?;
     }
     // Pick the heap after verifying the installed package. Only large
-    // packages on the 2 GiB guest need the larger managed heap. Publish
-    // one value for the property area, both VM arguments and the receipt.
+    // packages on expanded guests need the larger managed heap. Publish
+    // the same app limit for the property area, VM and session receipt.
     if !props.is_empty() {
-        if result["package"]["installed_bytes"]
-            .as_u64()
-            .is_some_and(|size| size >= (128 * MIB) as u64)
+        if let Some(size) = result["package"]["installed_bytes"].as_u64()
+            && size >= (128 * MIB) as u64
             && let Some(heap) = props.get_mut("dalvik.vm.heapsize")
         {
-            *heap = "128m".to_owned();
+            // The largest multi-DEX apps can retain over 120 MiB before
+            // the first window is drawn. This is a ceiling, not a prefill.
+            *heap = if size >= (384 * MIB) as u64 {
+                "192m"
+            } else {
+                "128m"
+            }
+            .to_owned();
             result["boot_properties"]["dalvik.vm.heapsize"] = json!(heap);
         }
         tree.add("dev/__properties__", properties::encode(&props, &mutable)?)?;

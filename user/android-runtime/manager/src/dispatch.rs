@@ -48,7 +48,8 @@ impl Manager {
                 }
                 out.put_binder(Some(&self.stack.template))?;
                 out.put_binder(Some(&self.ports.client))?;
-                return out.put_binder(Some(&self.ports.settings));
+                out.put_binder(Some(&self.ports.settings))?;
+                return out.put_binder(Some(&self.ports.container));
             }
             return pkg.publish(
                 peer.pid,
@@ -209,7 +210,9 @@ impl Manager {
                         .stack
                         .grant(self.api, &cx, &mut self.system, code, p, out),
                     Route::Client => self.stack.client(&mut cx, &mut self.services, code, p, out),
-                    Route::Tasks => self.stack.start(&mut cx, code, p, out),
+                    Route::Tasks if code == TASK_START => self.stack.start(&mut cx, p, out),
+                    Route::Tasks => self.stack.query(&cx, &self.ports.app_task, code, p, out),
+                    Route::AppTask => self.stack.app_task(&cx, &mut self.system, code, p, out),
                     _ => Err(UNKNOWN),
                 }
             }
@@ -223,6 +226,7 @@ impl Manager {
             ACTIVITY_MEMORY
             | ACTIVITY_MEMORY_INFO
             | ACTIVITY_CONFIGURATION
+            | ACTIVITY_PROCESS_ERRORS
             | ACTIVITY_PROCESSES
             | ACTIVITY_HISTORY
             | ACTIVITY_START_HISTORY => system::process_state(

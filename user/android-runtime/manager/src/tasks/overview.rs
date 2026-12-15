@@ -6,7 +6,7 @@ use crate::kernel::share;
 use crate::system::System;
 
 impl Stack {
-    fn available(&self, cx: &Context) -> bool {
+    pub(super) fn available(&self, cx: &Context) -> bool {
         cx.started()
             && !self.draining
             && matches!(self.pending, Pending::Idle)
@@ -21,6 +21,7 @@ impl Stack {
     }
     pub(super) fn transition(&mut self, cx: &Context, park: bool) -> Result {
         self.overview = if park {
+            self.last_visible = time::uptime();
             Overview::Pausing
         } else {
             Overview::Resuming

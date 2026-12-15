@@ -89,6 +89,18 @@ fn services(
             "invalid graphics mapper"
         );
         publish(tree, receipt, "vendor/lib64/hw/mapper.bndroid.so", mapper)?;
+        let graphics = read(&dir.join("libbndroid_graphics.so"), 2 * MIB)?;
+        ensure!(
+            arm64(&graphics) && graphics[16..18] == [3, 0],
+            "invalid software EGL driver"
+        );
+        tree.directories.push("vendor/lib64/egl".into());
+        publish(
+            tree,
+            receipt,
+            "vendor/lib64/egl/libGLES_bndroid.so",
+            graphics,
+        )?;
         let hal = br#"<manifest version="9.0" type="device">
             <hal format="aidl"><name>android.hardware.graphics.allocator</name>
                 <version>2</version><fqname>IAllocator/default</fqname></hal>

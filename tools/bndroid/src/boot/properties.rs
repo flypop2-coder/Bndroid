@@ -254,6 +254,7 @@ impl Session {
                 // AndroidRuntime appends its own heap size after app_process.
                 // Both VMs share this ceiling and do not run concurrently.
                 put("dalvik.vm.heapsize", "40m");
+                put("ro.hardware.egl", "bndroid");
             }
         } else {
             ensure!(

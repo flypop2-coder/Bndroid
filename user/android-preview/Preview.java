@@ -3,6 +3,7 @@ package org.bndroid.preview;
 import android.app.Activity;
 import android.app.Application;
 import android.app.Instrumentation;
+import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -71,9 +72,25 @@ public final class Preview extends Instrumentation implements Application.Activi
     private final ToastOverlay toasts = new ToastOverlay();
     private final Runnable frame = this::tick;
 
+    @Override public Application newApplication(ClassLoader loader, String name, Context context)
+            throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+        Application app = super.newApplication(loader, name, context);
+        Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
+        // Follow activities directly even when the application installs
+        // its own Instrumentation adapter during attach().
+        app.registerActivityLifecycleCallbacks(this);
+        return app;
+    }
+
     @Override public void onCreate(Bundle options) {
         super.onCreate(options);
-        Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
+        configure(options);
+    }
+
+    private void configure(Bundle options) {
+        if (grant != null) return;
+        if (options == null || options.getBinder("surface") == null)
+            throw new IllegalStateException("Missing preview capability");
         grant = options.getBinder("surface");
         PreviewLanguage language = new PreviewLanguage(options.getString("locale", "en-US"));
         keyboard = new Keyboard(language, !options.containsKey("flow"));
@@ -97,7 +114,24 @@ public final class Preview extends Instrumentation implements Application.Activi
             LocalContacts.install(getTargetContext(), options.getParcelable("contacts",
                     android.content.pm.ProviderInfo.class), options.getInt("contactGrants"),
                     options.getString("vcard"), options.getBoolean("contactSearch"));
-        if (grant == null) throw new IllegalStateException("Missing preview capability");
+    }
+
+    private Bundle launchOptions() {
+        // Some application frameworks take over the Instrumentation
+        // callbacks during Application.attach(). Read the original session
+        // arguments from this process only, without changing the wrapper.
+        try {
+            Class<?> type = Class.forName("android.app.ActivityThread");
+            Object thread = type.getMethod("currentActivityThread").invoke(null);
+            java.lang.reflect.Field bound = type.getDeclaredField("mBoundApplication");
+            bound.setAccessible(true);
+            Object session = bound.get(thread);
+            java.lang.reflect.Field args = session.getClass().getDeclaredField("instrumentationArgs");
+            args.setAccessible(true);
+            return (Bundle)args.get(session);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Missing ActivityThread session", error);
+        }
     }
 
     @Override public boolean onException(Object source, Throwable failure) {
@@ -107,14 +141,13 @@ public final class Preview extends Instrumentation implements Application.Activi
         return super.onException(source, failure);
     }
 
-    @Override public void callActivityOnCreate(Activity activity, Bundle saved) {
+    @Override public void onActivityPreCreated(Activity activity, Bundle saved) {
+        if (grant == null) configure(launchOptions());
         if (entryDigest != null) {
             verifyEntry(activity, entryDigest);
             entryDigest = null;
         }
         panels.install(activity);
-        activity.registerActivityLifecycleCallbacks(this);
-        super.callActivityOnCreate(activity, saved);
     }
 
     // Check what ActivityThread actually delivered, before application
@@ -181,7 +214,9 @@ public final class Preview extends Instrumentation implements Application.Activi
             rootActivity = activity;
             if (shell != null) shell.bind(activity);
         }
-        if (resumePending) {
+        if (resumePending || parkedTask) {
+            // IAppTask.moveToFront can resume a parked process without
+            // a tap in the task switcher.
             resumePending = parking = parkedTask = false;
             handler.removeCallbacks(overview);
             shell.reset();

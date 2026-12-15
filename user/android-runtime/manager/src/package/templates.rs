@@ -160,6 +160,9 @@ impl Target {
     }
 }
 pub struct Tasks {
+    pub configuration: Frame,
+    pub recent: [Frame; 2],
+    pub base: [Frame; 2],
     pub cover: Step,
     pub stop: Step,
     pub resume: Step,
@@ -330,6 +333,9 @@ impl Share {
 impl Tasks {
     pub fn read(p: &Parcel, catalog: &Catalog, launcher: &str) -> Result<Self> {
         let n = bounded(p, 0, bndr_abi::android::installer::MAX_ACTIVITIES)?;
+        let configuration = item(p)?;
+        let recent = [item(p)?, item(p)?];
+        let base = [item(p)?, item(p)?];
         let cover = Step::read(p, 1)?;
         let stop = Step::read(p, 1)?;
         let resume = Step::read(p, 1)?;
@@ -375,6 +381,9 @@ impl Tasks {
             }
         }
         Ok(Self {
+            configuration,
+            recent,
+            base,
             cover,
             stop,
             resume,

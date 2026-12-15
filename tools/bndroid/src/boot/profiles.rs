@@ -32,6 +32,7 @@ const SERVICES: &[&str] = &[
     "mount",
     "storagestats",
     "audio",
+    "media_router",
     "sensorservice",
     "location",
     "batterystats",
@@ -225,7 +226,7 @@ pub fn plan(mode: Mode, package: Option<&Identity>) -> Result<Vec<Profile>> {
     for (index, p) in rows.iter_mut().enumerate() {
         p.index = index;
         ensure!(
-            p.service_grants.len() <= 41
+            p.service_grants.len() <= 42
                 && p.service_grants
                     .iter()
                     .map(|(_, s)| s)
@@ -308,9 +309,16 @@ pub fn launch(
                 "invalid heap"
             );
             for i in [2, 4] {
+                // The short-lived APK parser never builds the app's
+                // Activity tree. Keep its heap within its own budget.
+                let limit = if i == 4 && size == "192m" {
+                    "128m"
+                } else {
+                    size
+                };
                 for arg in &mut profiles[i].args {
                     if arg == "-Xmx16m" {
-                        *arg = format!("-Xmx{size}")
+                        *arg = format!("-Xmx{limit}")
                     }
                 }
             }

@@ -1,0 +1,378 @@
+//! Synchronous GLES framebuffer path. Unsupported shader and texture APIs
+//! are not advertised as extensions or supplied by eglGetProcAddress.
+#![allow(non_snake_case)]
+use super::{MAX_DIM, Surface, lock};
+use std::{ffi::c_void, ptr, thread};
+
+const INVALID_ENUM: u32 = 0x500;
+const INVALID_VALUE: u32 = 0x501;
+const INVALID_OPERATION: u32 = 0x502;
+const RGBA: u32 = 0x1908;
+const UNSIGNED_BYTE: u32 = 0x1401;
+const SCISSOR_TEST: u32 = 0x0c11;
+const DITHER: u32 = 0x0bd0;
+const COLOR_BUFFER_BIT: u32 = 0x4000;
+const GL_FRAMEBUFFER: u32 = 0x8d40;
+
+pub struct State {
+    error: u32,
+    clear: [f32; 4],
+    mask: [bool; 4],
+    scissor: [i32; 4],
+    viewport: [i32; 4],
+    dither: bool,
+    scissor_enabled: bool,
+    initialized: bool,
+    pack: usize,
+    unpack: usize,
+}
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            error: 0,
+            clear: [0.; 4],
+            mask: [true; 4],
+            scissor: [0; 4],
+            viewport: [0; 4],
+            dither: true,
+            scissor_enabled: false,
+            initialized: false,
+            pack: 4,
+            unpack: 4,
+        }
+    }
+}
+impl State {
+    pub fn initialize(&mut self, w: i32, h: i32) {
+        if !self.initialized {
+            self.scissor = [0, 0, w, h];
+            self.viewport = self.scissor;
+            self.initialized = true;
+        }
+    }
+    fn error(&mut self, code: u32) {
+        if self.error == 0 {
+            self.error = code;
+        }
+    }
+    fn enable(&mut self, cap: u32, value: bool) {
+        match cap {
+            SCISSOR_TEST => self.scissor_enabled = value,
+            DITHER => self.dither = value,
+            _ => self.error(INVALID_ENUM),
+        }
+    }
+    fn enabled(&mut self, cap: u32) -> bool {
+        match cap {
+            SCISSOR_TEST => self.scissor_enabled,
+            DITHER => self.dither,
+            _ => {
+                self.error(INVALID_ENUM);
+                false
+            }
+        }
+    }
+    fn box_state(&mut self, viewport: bool, x: i32, y: i32, w: i32, h: i32) {
+        if w < 0 || h < 0 {
+            return self.error(INVALID_VALUE);
+        }
+        if viewport {
+            self.viewport = [x, y, w.min(MAX_DIM), h.min(MAX_DIM)];
+        } else {
+            self.scissor = [x, y, w, h];
+        }
+    }
+    fn clear(&mut self, surface: &mut Surface, flags: u32) {
+        if flags & !(COLOR_BUFFER_BIT | 0x100 | 0x400) != 0 {
+            return self.error(INVALID_VALUE);
+        }
+        if flags & COLOR_BUFFER_BIT == 0 || surface.width == 0 {
+            return;
+        }
+        let [x, y, w, h] = if self.scissor_enabled {
+            self.scissor
+        } else {
+            [0, 0, surface.width, surface.height]
+        };
+        let left = x.clamp(0, surface.width) as usize;
+        let right = x.saturating_add(w).clamp(0, surface.width) as usize;
+        let top = y.saturating_add(h).clamp(0, surface.height) as usize;
+        let bottom = y.clamp(0, surface.height) as usize;
+        let rgba = self.clear.map(|f| (f * 255.).round() as u8);
+        let pitch = surface.width as usize;
+        for row in surface.pixels[bottom * pitch..top * pitch].chunks_exact_mut(pitch) {
+            let selected = &mut row[left..right];
+            if self.mask == [true; 4] {
+                selected.fill(rgba);
+            } else {
+                for pixel in selected {
+                    for i in 0..4 {
+                        if self.mask[i] {
+                            pixel[i] = rgba[i];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn integer(&mut self, name: u32) -> Option<([i32; 4], usize)> {
+        let value = match name {
+            0x0ba2 => return Some((self.viewport, 4)),
+            0x0c10 => return Some((self.scissor, 4)),
+            0x0c23 => return Some((self.mask.map(i32::from), 4)),
+            0x0d3a => return Some(([MAX_DIM, MAX_DIM, 0, 0], 2)),
+            SCISSOR_TEST | DITHER => self.enabled(name).into(),
+            0x0d05 => self.pack as i32,
+            0x0cf5 => self.unpack as i32,
+            0x0d52..=0x0d55 => 8,
+            0x0d56 | 0x0d57 | 0x80a8 | 0x80a9 | 0x8ca6 | 0x8ca7 | 0x8b8d | 0x8dfa | 0x8df9
+            | 0x86a2 | 0x8b4d | 0x8872 | 0x0d33 | 0x84e8 => 0,
+            0x8b9a => UNSIGNED_BYTE as i32,
+            0x8b9b => RGBA as i32,
+            _ => {
+                self.error(INVALID_ENUM);
+                return None;
+            }
+        };
+        Some(([value, 0, 0, 0], 1))
+    }
+}
+
+fn current<R: Default>(read: bool, f: impl FnOnce(&mut State, &mut Surface) -> R) -> R {
+    let mut d = lock();
+    let Some((id, b)) = d.bound(thread::current().id()) else {
+        return R::default();
+    };
+    let surface = if read { b.read } else { b.draw };
+    if d.surfaces[&surface].presenting {
+        return R::default();
+    }
+    let d = &mut *d;
+    f(
+        &mut d.contexts.get_mut(&id).unwrap().gl,
+        d.surfaces.get_mut(&surface).unwrap(),
+    )
+}
+fn state<R: Default>(f: impl FnOnce(&mut State) -> R) -> R {
+    current(false, |s, _| f(s))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn glGetError() -> u32 {
+    state(|s| std::mem::take(&mut s.error))
+}
+#[unsafe(no_mangle)]
+extern "C" fn glGetString(name: u32) -> *const u8 {
+    state(|s| match name {
+        0x1f00 => c"Bndroid".as_ptr().cast(),
+        0x1f01 => c"Bndroid CPU framebuffer".as_ptr().cast(),
+        0x1f02 => c"OpenGL ES 2.0 Bndroid software subset".as_ptr().cast(),
+        0x1f03 => c"".as_ptr().cast(),
+        0x8b8c => c"".as_ptr().cast(),
+        _ => {
+            s.error(INVALID_ENUM);
+            ptr::null()
+        }
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn glClearColor(r: f32, g: f32, b: f32, a: f32) {
+    state(|s| s.clear = [r, g, b, a].map(|f| f.clamp(0., 1.)));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glColorMask(r: u8, g: u8, b: u8, a: u8) {
+    state(|s| s.mask = [r, g, b, a].map(|n| n != 0));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glViewport(x: i32, y: i32, w: i32, h: i32) {
+    state(|s| s.box_state(true, x, y, w, h));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glScissor(x: i32, y: i32, w: i32, h: i32) {
+    state(|s| s.box_state(false, x, y, w, h));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glEnable(cap: u32) {
+    state(|s| s.enable(cap, true));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glDisable(cap: u32) {
+    state(|s| s.enable(cap, false));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glIsEnabled(cap: u32) -> u8 {
+    state(|s| s.enabled(cap) as u8)
+}
+#[unsafe(no_mangle)]
+extern "C" fn glClear(flags: u32) {
+    current(false, |s, surface| s.clear(surface, flags));
+}
+#[unsafe(no_mangle)]
+extern "C" fn glPixelStorei(key: u32, value: i32) {
+    state(|s| {
+        if !matches!(value, 1 | 2 | 4 | 8) {
+            return s.error(INVALID_VALUE);
+        }
+        match key {
+            0x0d05 => s.pack = value as usize,
+            0x0cf5 => s.unpack = value as usize,
+            _ => s.error(INVALID_ENUM),
+        }
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn glGetIntegerv(key: u32, out: *mut i32) {
+    state(|s| {
+        if out.is_null() {
+            return s.error(INVALID_VALUE);
+        }
+        if let Some((data, n)) = s.integer(key) {
+            unsafe {
+                ptr::copy_nonoverlapping(data.as_ptr(), out, n);
+            }
+        }
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn glGetFloatv(key: u32, out: *mut f32) {
+    state(|s| {
+        if out.is_null() {
+            return s.error(INVALID_VALUE);
+        }
+        let (values, n) = if key == 0x0c22 {
+            (s.clear, 4)
+        } else if let Some((v, n)) = s.integer(key) {
+            (v.map(|i| i as f32), n)
+        } else {
+            return;
+        };
+        unsafe {
+            ptr::copy_nonoverlapping(values.as_ptr(), out, n);
+        }
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn glGetBooleanv(key: u32, out: *mut u8) {
+    state(|s| {
+        if out.is_null() {
+            return s.error(INVALID_VALUE);
+        }
+        if let Some((data, n)) = s.integer(key) {
+            let values = data.map(|v| u8::from(v != 0));
+            unsafe {
+                ptr::copy_nonoverlapping(values.as_ptr(), out, n);
+            }
+        }
+    });
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn glReadPixels(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    format: u32,
+    kind: u32,
+    out: *mut u8,
+) {
+    current(true, |s, surface| {
+        if format != RGBA || kind != UNSIGNED_BYTE {
+            return s.error(INVALID_ENUM);
+        }
+        if width < 0 || height < 0 || width > MAX_DIM || height > MAX_DIM {
+            return s.error(INVALID_VALUE);
+        }
+        if width == 0 || height == 0 {
+            return;
+        }
+        if out.is_null() {
+            return s.error(INVALID_VALUE);
+        }
+        let stride = (width as usize * 4).next_multiple_of(s.pack);
+        let left = x.clamp(0, surface.width);
+        let right = x.saturating_add(width).clamp(0, surface.width);
+        if right == left {
+            return;
+        }
+        let bottom = y.clamp(0, surface.height);
+        let top = y.saturating_add(height).clamp(0, surface.height);
+        for row in bottom..top {
+            let start = (row * surface.width + left) as usize;
+            let dst = (row - y) as usize * stride + (left - x) as usize * 4;
+            // SAFETY: GLES requires an output region of at least
+            // (height-1)*stride+width*4 bytes. Only copy intersecting pixels.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    surface.pixels[start..].as_ptr().cast(),
+                    out.add(dst),
+                    (right - left) as usize * 4,
+                );
+            }
+        }
+    });
+}
+#[unsafe(no_mangle)]
+extern "C" fn glCheckFramebufferStatus(target: u32) -> u32 {
+    state(|s| {
+        if target == GL_FRAMEBUFFER {
+            0x8cd5
+        } else {
+            s.error(INVALID_ENUM);
+            0
+        }
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn glBindFramebuffer(target: u32, name: u32) {
+    state(|s| {
+        if target != GL_FRAMEBUFFER {
+            s.error(INVALID_ENUM)
+        } else if name != 0 {
+            s.error(INVALID_OPERATION)
+        }
+    });
+}
+#[unsafe(no_mangle)]
+extern "C" fn glCreateShader(_kind: u32) -> u32 {
+    state(|s| s.error(INVALID_OPERATION));
+    0
+}
+#[unsafe(no_mangle)]
+extern "C" fn glCreateProgram() -> u32 {
+    state(|s| s.error(INVALID_OPERATION));
+    0
+}
+#[unsafe(no_mangle)]
+extern "C" fn glFlush() {}
+#[unsafe(no_mangle)]
+extern "C" fn glFinish() {}
+
+pub fn address(name: &[u8]) -> Option<*const c_void> {
+    macro_rules! entries{
+        ($($function:ident),+)=>{ $(if name==stringify!($function).as_bytes(){return Some($function as *const c_void);})+ };
+    }
+    entries!(
+        glGetError,
+        glGetString,
+        glClearColor,
+        glColorMask,
+        glViewport,
+        glScissor,
+        glEnable,
+        glDisable,
+        glIsEnabled,
+        glClear,
+        glPixelStorei,
+        glGetIntegerv,
+        glGetFloatv,
+        glGetBooleanv,
+        glReadPixels,
+        glCheckFramebufferStatus,
+        glBindFramebuffer,
+        glCreateShader,
+        glCreateProgram,
+        glFlush,
+        glFinish
+    );
+    None
+}
