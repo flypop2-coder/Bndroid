@@ -169,9 +169,10 @@ fn chunks(boundaries: &[i32], capacity: i32) -> Result<Vec<(i32, i32)>> {
     ensure!(
         base >= 0
             && end > base
-            && end - base <= 4 * capacity
+            && end - base <= MAX_INSTALL
             && boundaries.windows(2).all(|w| w[0] <= w[1]),
-        "package handoff extent"
+        "package handoff extent base={base} end={end} records={}",
+        boundaries.len()
     );
     let mut start = base;
     let mut parts = Vec::new();
@@ -180,8 +181,10 @@ fn chunks(boundaries: &[i32], capacity: i32) -> Result<Vec<(i32, i32)>> {
         let limit = boundaries.partition_point(|&x| x - start <= capacity);
         let next = boundaries[limit.min(first + RECORDS_PER_PART) - 1];
         ensure!(
-            next > start && parts.len() < 8,
-            "record exceeds Binder window"
+            next > start && parts.len() < MAX_PARTS as usize,
+            "record exceeds Binder window at {start}/{end} next={} parts={}",
+            boundaries[first],
+            parts.len()
         );
         parts.push((start - base, next - start));
         start = next;
@@ -198,7 +201,7 @@ mod tests {
             chunks(&[12, 28, 28, 64, 68, 116], 52).unwrap(),
             vec![(0, 52), (52, 52)]
         );
-        for bad in [&[4, 32, 88][..], &[0, 5, 4, 12], &[0, 209], &[]] {
+        for bad in [&[4, 32, 88][..], &[0, 5, 4, 12], &[0, MAX_INSTALL + 4], &[]] {
             assert!(chunks(bad, 52).is_err())
         }
     }

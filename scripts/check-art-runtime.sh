@@ -75,7 +75,10 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   # and record padding. Keep the normal kernel layout for smaller sessions.
   if [[ "$ROOTFS_FEATURE" != default ]]; then
     FEATURES+=",$ROOTFS_FEATURE"
-    if [[ "$ROOTFS_FEATURE" == apk-expanded-rootfs ]]; then
+    if [[ "$ROOTFS_FEATURE" == apk-extended-rootfs ]]; then
+      MEMORY=2G
+      echo "本次会话启用 960 MiB 只读系统镜像和 2 GiB 临时内存。"
+    elif [[ "$ROOTFS_FEATURE" == apk-expanded-rootfs ]]; then
       MEMORY=2G
       echo "本次会话启用 640 MiB 只读系统镜像和 2 GiB 临时内存。"
     else

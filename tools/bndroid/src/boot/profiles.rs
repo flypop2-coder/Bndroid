@@ -264,9 +264,8 @@ pub fn template(mut rows: Vec<Profile>, package: &Identity) -> Result<Vec<Profil
         )
     }
     rows[2].data_package = None;
-    if package.screen.is_some() {
-        rows[3].args = args(["--screen"]);
-    }
+    // Keep the broker's capture/window mode. Its lifetime is part of
+    // the launch policy, independent of the application's identity.
     Ok(rows)
 }
 
@@ -431,7 +430,7 @@ mod tests {
         assert!(template(changed, &target).is_err());
     }
     #[test]
-    fn same_policy_for_window_and_capture_with_different_boot_identities() {
+    fn launch_policy_preserves_broker_mode_but_not_app_identity() {
         let first = fixture();
         let mut next = first.clone();
         next.package = "org.other".into();
@@ -459,6 +458,10 @@ mod tests {
         let flags = "BOOTCLASSPATH=/system/framework/framework.jar";
         let output = compile(&first, true, flags).unwrap();
         let text = output.manifest;
+        let window = compile(&next, true, flags).unwrap().manifest;
+        assert!(text.contains("arg=--capture\n"));
+        assert_eq!(text.replace("arg=--capture\n", "arg=--window\n"), window);
+        next.screen.clone_from(&first.screen);
         assert_eq!(text, compile(&next, true, flags).unwrap().manifest);
         assert_eq!(text.matches("arg=@bndroid-apk-v1\n").count(), 1);
         assert_eq!(text.matches("env=BOOTCLASSPATH=").count(), 2);

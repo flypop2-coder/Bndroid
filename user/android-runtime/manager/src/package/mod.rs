@@ -12,7 +12,7 @@ pub(crate) use intents::{BroadcastRoute, Call, authority};
 use std::{cell::Cell, rc::Rc};
 pub(crate) use templates::*;
 
-use bndr_abi::android::installer::{PART, VERSION};
+use bndr_abi::android::installer::{self, PART, VERSION};
 
 pub struct Identity {
     pub name: String,
@@ -51,16 +51,21 @@ pub struct Installed {
     pub tasks: Option<Tasks>,
 }
 pub struct Provider {
+    active: Cell<bool>,
     pub component: String,
     pub authorities: String,
     pub info: Frame,
 }
 impl Provider {
+    pub fn available(&self, authority: &str) -> bool {
+        self.active.get() && self.has(authority)
+    }
     pub fn has(&self, authority: &str) -> bool {
         !authority.is_empty() && self.authorities.split(';').any(|a| a == authority)
     }
 }
 pub struct Display {
+    pub config: Frame,
     pub info: Frame,
     pub insets: Frame,
     pub size: Frame,
@@ -168,7 +173,7 @@ impl Package {
     }
     fn part(&mut self, pid: u32, p: &Parcel) -> Result<Option<Frame>> {
         p.expect(VERSION)?;
-        let total = bounded(p, 4, 4 * PART)?;
+        let total = bounded(p, 4, installer::MAX_INSTALL)?;
         let offset = bounded(p, 0, total - 1)?;
         let len = p.remaining();
         check(
@@ -189,7 +194,7 @@ impl Package {
         check(
             pending.pid == pid
                 && pending.total == total
-                && pending.parts < 8
+                && pending.parts < installer::MAX_PARTS
                 && pending.data.size() == offset,
         )?;
         pending.data.append(p, p.pos(), len)?;
@@ -271,8 +276,9 @@ impl Installed {
         let catalog = Catalog::read(p, id.screen)?;
         let tick = item(p)?;
         let mut providers = Vec::new();
-        for _ in 0..bounded(p, 0, 16)? {
+        for _ in 0..bounded(p, 0, installer::MAX_PROVIDERS)? {
             providers.push(Provider {
+                active: Cell::new(false),
                 component: p.name()?,
                 authorities: p.name()?,
                 info: item(p)?,
@@ -301,6 +307,7 @@ impl Installed {
         };
         let display = if id.activity {
             Some(Display {
+                config: item(p)?,
                 info: item(p)?,
                 insets: item(p)?,
                 size: item(p)?,

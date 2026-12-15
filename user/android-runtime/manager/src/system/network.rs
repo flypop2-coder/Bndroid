@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     kernel,
-    package::{Network, matching},
+    package::{Message, Network, matching},
 };
 
 pub fn statistics(Query { code, p, out, .. }: Query<'_>) -> Result {
@@ -38,6 +38,13 @@ pub fn statistics(Query { code, p, out, .. }: Query<'_>) -> Result {
     }
     Ok(())
 }
+struct Registration<'a> {
+    callback: Handle,
+    owned: Handle,
+    message: &'a Message,
+    default_route: bool,
+}
+
 struct Tracker {
     _callback: Handle,
     _owner: Handle,
@@ -57,37 +64,76 @@ impl Connectivity {
             last_id: 0,
         })
     }
-    fn read(&self, network: &Network, pkg: &Package, p: &Parcel) -> Result<(Handle, Handle, bool)> {
-        let uid = p.int()?;
-        check(uid == -1 || uid == calling_uid() as i32)?;
-        let at = p.pos();
-        let internet = p.boolean()?;
-        if internet {
-            let (kind, caps, _) = network.internet.as_ref().ok_or(PERMISSION_DENIED)?;
-            p.seek(at)?;
-            matching(p, caps)?;
-            p.expect(*kind)?;
+    fn read<'a>(
+        &self,
+        network: &'a Network,
+        pkg: &Package,
+        p: &Parcel,
+        passive: bool,
+    ) -> Result<Registration<'a>> {
+        let mut default_route = false;
+        let message = if passive {
+            let mut found = None;
+            for (caps, message) in &network.listeners {
+                if matching(p, caps).is_ok() {
+                    found = Some(message);
+                    break;
+                }
+            }
+            found.ok_or(BAD_VALUE)?
         } else {
-            p.expect(network.track_default)?;
-        }
+            let uid = p.int()?;
+            check(uid == -1 || uid == calling_uid() as i32)?;
+            let at = p.pos();
+            if p.boolean()? {
+                let (kind, caps, request) = network.internet.as_ref().ok_or(PERMISSION_DENIED)?;
+                p.seek(at)?;
+                matching(p, caps)?;
+                p.expect(*kind)?;
+                request
+            } else {
+                p.expect(network.track_default)?;
+                default_route = true;
+                &network.request
+            }
+        };
         p.expect(1)?;
         let callback = p.object()?;
-        p.expect(0)?;
+        if !passive {
+            p.expect(0)?;
+        }
         let owned = p.object()?;
         check(callback.remote() && owned.remote())?;
-        p.expect(-1)?;
+        if !passive {
+            p.expect(-1)?;
+        }
         bit(p)?;
         check(owner(p, pkg))?;
         p.optional()?;
         p.int()?;
         p.finish()?;
-        if !internet && network.connection.is_some() {
-            callback.associate(self.messenger)?
-        }
-        Ok((callback, owned, internet))
+        callback.associate(self.messenger)?;
+        Ok(Registration {
+            callback,
+            owned,
+            message,
+            default_route,
+        })
     }
-    fn track(&mut self, network: &Network, pkg: &Package, p: &Parcel, out: &mut Parcel) -> Result {
-        let (callback, owned, internet) = match self.read(network, pkg, p) {
+    fn track(
+        &mut self,
+        network: &Network,
+        pkg: &Package,
+        p: &Parcel,
+        out: &mut Parcel,
+        passive: bool,
+    ) -> Result {
+        let Registration {
+            callback,
+            owned,
+            message,
+            default_route,
+        } = match self.read(network, pkg, p, passive) {
             Ok(registration) => registration,
             Err(PERMISSION_DENIED) => return out.status(Security),
             Err(_) => return out.status(IllegalArgument),
@@ -99,11 +145,7 @@ impl Connectivity {
         let id = self.last_id;
         // A private route never satisfies NET_CAPABILITY_INTERNET. Retain
         // the callback for unregister without advertising a public network.
-        let (message, link) = if internet {
-            (&network.internet.as_ref().ok_or(BAD_VALUE)?.2, None)
-        } else {
-            (&network.request, network.connection.as_ref())
-        };
+        let link = network.connection.as_ref().filter(|_| default_route);
         let message = message.encode(id)?;
         let request = message.flat(0, message.size())?;
         out.success()?;
@@ -119,7 +161,9 @@ impl Connectivity {
             id,
         });
         println!("APK_NETWORK_TRACK id={id} uid={}", calling_uid());
-        if internet {
+        if passive {
+            println!("APK_NETWORK_LISTEN id={id}");
+        } else if !default_route {
             println!("APK_NETWORK_REQUEST id={id} internet=1 available=0")
         }
         if link.is_some() {
@@ -159,7 +203,9 @@ impl Connectivity {
         let link = network.and_then(|n| n.connection.as_ref());
         let mut result = 0;
         let item = match code {
-            NET_REQUEST => return self.track(network.ok_or(BAD_VALUE)?, pkg, p, out),
+            NET_REQUEST | NET_LISTEN => {
+                return self.track(network.ok_or(BAD_VALUE)?, pkg, p, out, code == NET_LISTEN);
+            }
             NET_RELEASE => return self.release(p, out),
             NET_ACTIVE | NET_ALL => link.map(|n| &n.network),
             NET_INFO | NET_ALL_INFO => link.map(|n| &n.info),

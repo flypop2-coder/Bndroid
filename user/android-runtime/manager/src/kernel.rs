@@ -36,6 +36,22 @@ pub fn image_file(bytes: usize) -> Result<std::os::fd::OwnedFd> {
     Ok(fd)
 }
 
+/// One packet per display event. Both endpoints are nonblocking, so a
+/// stalled renderer cannot stall the application manager's Binder loop.
+pub fn display_channel() -> Result<[std::os::fd::OwnedFd; 2]> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let mut raw = [-1; 2];
+    let flags = libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
+    // SAFETY: socketpair fills both slots on success and leaves neither
+    // descriptor owned by the caller on failure.
+    if unsafe { libc::socketpair(libc::AF_UNIX, flags, 0, raw.as_mut_ptr()) } != 0 {
+        return Err(-std::io::Error::last_os_error()
+            .raw_os_error()
+            .unwrap_or(libc::EIO));
+    }
+    Ok(raw.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
 pub fn enable_loopback(pid: u32, enabled: bool) -> Result {
     if call(android::SET_APP_LOOPBACK, pid.into(), enabled.into(), 0, 0)? != 0 {
         Err(FAILED)
@@ -43,6 +59,23 @@ pub fn enable_loopback(pid: u32, enabled: bool) -> Result {
         Ok(())
     }
 }
+/// Available and total usable RAM from the same allocator snapshot as
+/// native app sysinfo(2). No host statistics enter the guest.
+pub fn memory() -> Result<(i64, i64)> {
+    let mut data = std::mem::MaybeUninit::<libc::sysinfo>::zeroed();
+    // SAFETY: sysinfo writes a single native struct and retains no pointer.
+    if unsafe { libc::sysinfo(data.as_mut_ptr()) } != 0 {
+        return Err(FAILED);
+    }
+    let data = unsafe { data.assume_init() };
+    let bytes = |n: u64| {
+        n.checked_mul(data.mem_unit.into())
+            .and_then(|n| i64::try_from(n).ok())
+            .ok_or(FAILED)
+    };
+    Ok((bytes(data.freeram)?, bytes(data.totalram)?))
+}
+
 pub fn storage() -> Result<[i64; 2]> {
     snapshot(android::GET_APP_STORAGE)
 }

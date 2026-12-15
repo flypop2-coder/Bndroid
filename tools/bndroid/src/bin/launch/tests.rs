@@ -22,6 +22,28 @@ fn invalid(args: &[&str]) {
     assert!(parse(args).is_err(), "{args:?}")
 }
 #[test]
+fn qemu_window_only_accepts_desktop_or_one_local_apk() {
+    let plan = |args: &[&str]| {
+        QemuWindow::try_parse_from(args)
+            .unwrap()
+            .options()
+            .plan(false)
+            .unwrap()
+    };
+    let desktop = plan(&["qemu"]);
+    assert_eq!(desktop.route, Route::Guest);
+    assert_eq!(desktop.args["name"], "desktop");
+    assert_eq!(desktop.args["locale"], "zh-CN");
+    let app = plan(&["qemu", "下载/外部应用.apk", "--locale", "ja-JP"]);
+    assert_eq!(app.route, Route::Guest);
+    assert_eq!(app.args["name"], "apk");
+    assert_eq!(app.args["locale"], "ja-JP");
+    assert_eq!(app.args["apk"], "下载/外部应用.apk");
+    assert!(QemuWindow::try_parse_from(["qemu", "--android"]).is_err());
+    assert!(QemuWindow::try_parse_from(["qemu", "one.apk", "two.apk"]).is_err());
+}
+
+#[test]
 fn shortcut_forwards_one_or_more_paths_in_order() {
     let shortcut = "--bndroid-sdk-shortcut";
     assert_eq!(valid(&[shortcut], Route::Android).args["phone"], true);

@@ -211,6 +211,12 @@ pub struct Session {
 
 impl Session {
     pub fn compile(&self, tzdata: &[u8]) -> Result<(Values, Vec<u8>)> {
+        let (values, mutable) = self.prepare(tzdata)?;
+        let bytes = encode(&values, &mutable)?;
+        Ok((values, bytes))
+    }
+
+    pub(crate) fn prepare(&self, tzdata: &[u8]) -> Result<(Values, BTreeSet<String>)> {
         let mut values = runtime(&self.source)?;
         let mut mutable = BTreeSet::new();
         let mut put = |name: &str, value: &str| {
@@ -260,8 +266,7 @@ impl Session {
                 "APK-only boot options without an app"
             );
         }
-        let bytes = encode(&values, &mutable)?;
-        Ok((values, bytes))
+        Ok((values, mutable))
     }
 }
 

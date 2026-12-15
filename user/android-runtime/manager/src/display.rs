@@ -9,6 +9,7 @@ pub struct Display {
     touch_mode: bool,
     inputs: [bool; 2],
     input_listener: Option<Handle>,
+    recording_observers: Vec<Handle>,
     ime: Option<(Handle, Handle)>,
 }
 impl Default for Display {
@@ -19,6 +20,7 @@ impl Default for Display {
             touch_mode: true,
             inputs: [false; 2],
             input_listener: None,
+            recording_observers: Vec::new(),
             ime: None,
         }
     }
@@ -103,6 +105,31 @@ impl Display {
         let d = pkg.data()?.display()?;
         match code {
             WINDOW_ANIMATOR_SCALE | WINDOW_ROTATION => (),
+            WINDOW_RECORDING_REGISTER | WINDOW_RECORDING_UNREGISTER => {
+                if !pkg.data()?.catalog.grants.detect_recording {
+                    return out.status(Security);
+                }
+                let observer = p.object()?;
+                p.finish()?;
+                if !observer.remote() {
+                    return out.status(IllegalArgument);
+                }
+                if code == WINDOW_RECORDING_UNREGISTER {
+                    self.recording_observers.retain(|h| h != &observer);
+                    return out.success();
+                }
+                if !self.recording_observers.contains(&observer) {
+                    if self.recording_observers.len() >= 8 {
+                        return out.status(IllegalState);
+                    }
+                    observer
+                        .associate(Class::define(c"android.window.IScreenRecordingCallback")?)?;
+                    self.recording_observers.push(observer);
+                }
+                // This broker never projects a window to another display.
+                out.success()?;
+                return out.put_bool(false);
+            }
             WINDOW_SET_TOUCH_MODE => {
                 let (value, id) = (p.int()?, p.int()?);
                 if !p.end() || id != 0 || !matches!(value, 0 | 1) || !pkg.id.screen {

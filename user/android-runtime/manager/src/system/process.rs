@@ -83,9 +83,31 @@ pub fn legacy(Query { code, p, out, .. }: Query<'_>) -> Result {
 }
 pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64) -> Result {
     let name = &pkg.id.name;
-    if code == ACTIVITY_HISTORY {
+    if code == ACTIVITY_CONFIGURATION {
+        p.finish()?;
+        let display = pkg.data()?.display()?;
+        out.success()?;
+        return out.copy(&display.config);
+    }
+    if code == ACTIVITY_MEMORY_INFO {
+        p.finish()?;
+        let (free, total) = crate::kernel::memory()?;
+        let threshold = total / 16;
+        answer(out, 1)?;
+        // ActivityManager.MemoryInfo, SDK 36.1. No separate OEM-advertised
+        // capacity or per-process-class low-memory killer in this guest.
+        for bytes in [total, free, total, threshold] {
+            out.put_long(bytes)?;
+        }
+        out.put_bool(free <= threshold)?;
+        for _ in 0..4 {
+            out.put_long(threshold)?;
+        }
+        return Ok(());
+    }
+    if matches!(code, ACTIVITY_HISTORY | ACTIVITY_START_HISTORY) {
         if !p.optional().is_ok_and(|n| n.is_none_or(|n| &n == name))
-            || !matches!(p.int(), Ok(0..))
+            || (code == ACTIVITY_HISTORY && !matches!(p.int(), Ok(0..)))
             || !matches!(p.int(), Ok(0..))
             || p.int() != Ok(0)
             || !p.end()

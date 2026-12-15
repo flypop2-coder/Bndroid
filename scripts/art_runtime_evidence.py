@@ -133,14 +133,23 @@ def apk_status(text, package, attached, client, exits):
         return "invalid-apk-entrypoints"
     count = int(registered["providers"])
     providers = parse_marker(text, "APK_PROVIDERS_READY")
-    if not 0 <= count <= 16 or (package["counter_demo"] and count != 1):
+    omitted = parse_marker(text, "APK_PROVIDERS_OMITTED")
+    if not 0 <= count <= 96 or (package["counter_demo"] and count != 1):
         return "invalid-provider-registration"
     if count:
-        if (not providers or providers.get("count") != str(count)
+        if (not providers or not re.fullmatch(r"[1-9][0-9]?", providers.get("count", ""))
+                or int(providers["count"]) > count
                 or any(providers.get(k) != attached[k] for k in ("pid", "uid", "seq"))):
             return "invalid-provider-publication"
+        missing = count - int(providers["count"])
+        if missing:
+            if omitted != dict(pid=attached["pid"], registered=str(count), missing=str(missing)):
+                return "invalid-provider-publication"
+            ordered.append("APK_PROVIDERS_OMITTED ")
+        elif omitted is not None:
+            return "invalid-provider-publication"
         ordered.append("APK_PROVIDERS_READY ")
-    elif providers:
+    elif providers or omitted is not None:
         return "unexpected-provider-publication"
     if package["counter_demo"]:
         demo = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=4 tag=bndroid-counter message=(COUNTER_APPLICATION_OK .*)\n", text, re.MULTILINE)
@@ -475,7 +484,7 @@ def apk_thread_pool(text, created, required=False):
         pool = parse_marker(text, "LINUX_THREAD_POOL")
         if pool is None:
             return not required  # older receipts
-        return (pool["capacity"] == "96" and pool["exhausted"] == "0"
+        return (pool["capacity"] in ("96", "224") and pool["exhausted"] == "0"
                 and 0 < int(pool["peak"]) <= min(int(created), int(pool["capacity"])))
     except (KeyError, TypeError, ValueError):
         return False
@@ -792,7 +801,7 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
     capture = package is not None and package.get("screen") == "capture"
     window = package is not None and package.get("screen") == "window"
     if window and "BNDROID_QEMU_TIMEOUT_SECONDS" not in os.environ:
-        timeout += 600
+        timeout += 6 * 3600  # Interactive broker lifetime plus boot and clean shutdown.
     screenshots = {}
     capture_error = None
     command = sys.argv[2:]
@@ -820,7 +829,7 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
             if not kernel_sha256 or not (capture or window):
                 raise ValueError("存档需要已验证的 APK 窗口或截图会话。")
             files.prepare(command, Path(temporary))
-        if capture or files:
+        if capture or files or (window and os.environ.get("BNDROID_QEMU_INPUT") == "1"):
             socket = Path(temporary) / "qmp.sock"
             command += ["-qmp", f"unix:{socket},server=on,wait=off"]
         entropy.write(os.urandom(65536))

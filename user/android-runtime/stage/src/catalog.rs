@@ -118,6 +118,7 @@ impl Catalog {
             g.loopback,
             g.notifications,
             g.change_network,
+            g.detect_recording,
         ] {
             data.int(i32::from(flag))?
         }
@@ -127,31 +128,41 @@ impl Catalog {
             data.item(info)?
         }
         data.count(pkg.declared.len())?;
-        for class in &pkg.declared {
+        for (i, class) in pkg.declared.iter().enumerate() {
+            if i.is_multiple_of(512) {
+                boundaries.push(data.pos()?);
+            }
             data.string(class)?
         }
         discovery::widgets(data, spec, pkg)?;
         data.int(i32::from(g.wake_lock))?;
-        ensure!(pkg.services.len() <= 64, "too many declared services");
+        ensure!(
+            pkg.services.len() <= installer::MAX_SERVICES as usize,
+            "too many declared services"
+        );
         data.count(pkg.services.len())?;
-        for service in &pkg.services {
+        for (i, service) in pkg.services.iter().enumerate() {
+            if i.is_multiple_of(16) {
+                boundaries.push(data.pos()?);
+            }
             data.string(&vm.label(service, "name")?)?;
             data.item(service)?;
         }
         boundaries.push(data.pos()?);
-        discovery::callbacks(data, spec, pkg)?;
+        discovery::callbacks(data, spec, pkg, boundaries)?;
         data.int(i32::from(g.network_state))?;
         if g.network_state {
             self.routes = network::write(
                 data,
                 spec.opt("tcp_addresses"),
-                g.change_network.then(|| spec.num("uid")).transpose()?,
+                spec.num("uid")?,
+                g.change_network,
             )?
         }
         boundaries.push(data.pos()?);
         discovery::write(data, pkg, boundaries)?;
         boundaries.push(data.pos()?);
-        discovery::list(data, std::slice::from_ref(&pkg.pkg))?;
+        discovery::list(data, std::slice::from_ref(&pkg.summary))?;
         boundaries.push(data.pos()?);
         discovery::list(data, std::slice::from_ref(&pkg.app))?;
         let origin=vm.construct("android/content/pm/InstallSourceInfo","(Ljava/lang/String;Landroid/content/pm/SigningInfo;Ljava/lang/String;Ljava/lang/String;)V",&[nil(),nil(),nil(),nil()])?;
@@ -174,7 +185,10 @@ impl Catalog {
             }
         }
         data.count(g.permissions.len())?;
-        for (name, permission) in &g.permissions {
+        for (i, (name, permission)) in g.permissions.iter().enumerate() {
+            if i.is_multiple_of(64) {
+                boundaries.push(data.pos()?);
+            }
             data.string(name)?;
             data.item(permission)?;
             data.int(i32::from(g.runtime.contains(name)))?;

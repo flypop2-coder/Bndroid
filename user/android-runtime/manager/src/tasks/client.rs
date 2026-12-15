@@ -324,6 +324,27 @@ impl Stack {
                 p.finish()?;
                 return self.resumed(cx, out);
             }
+            CLIENT_ORIENTATION | CLIENT_SET_ORIENTATION => {
+                let i = self.index();
+                let prefs = if i == 0 {
+                    &mut self.root_display
+                } else {
+                    &mut self.visits[i - 1].display
+                };
+                // The physical software display is portrait-only. Keep the
+                // requested orientation per Activity, distinct from rotation.
+                if code == CLIENT_SET_ORIENTATION {
+                    let orientation = p.int()?;
+                    if !(-2..=14).contains(&orientation) || !p.end() {
+                        return out.status(IllegalArgument);
+                    }
+                    prefs.orientation = Some(orientation);
+                    return out.success();
+                }
+                p.finish()?;
+                out.success()?;
+                return out.put_int(prefs.orientation.unwrap_or(-1));
+            }
             CLIENT_SHOW_LOCKED | CLIENT_TURN_ON => {
                 let value = bit(p)?;
                 p.finish()?;

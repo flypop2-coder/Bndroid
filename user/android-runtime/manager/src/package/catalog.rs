@@ -51,6 +51,7 @@ pub struct Network {
     pub track_default: i32,
     pub internet: Option<(i32, Frame, Message)>,
     pub request: Message,
+    pub listeners: Vec<(Frame, Message)>,
     pub connection: Option<VirtualNetwork>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,6 +89,7 @@ pub struct Grants {
     pub loopback: bool,
     pub notifications: bool,
     pub change_network: bool,
+    pub detect_recording: bool,
     pub media: i32,
     pub contacts: i32,
     pub wake_lock: bool,
@@ -154,6 +156,10 @@ impl Network {
                 Ok((kind, network_item(p)?, Message::read(p)?))
             })
             .transpose()?;
+        let mut listeners = Vec::new();
+        for _ in 0..bounded(p, 1, 8)? {
+            listeners.push((network_item(p)?, Message::read(p)?));
+        }
         let connection = match p.int()? {
             0 => None,
             100 if screen && grants.loopback && grants.contacts == 0 && grants.media == 0 => {
@@ -176,6 +182,7 @@ impl Network {
             track_default,
             internet,
             request,
+            listeners,
             connection,
         })
     }
@@ -188,7 +195,7 @@ fn index(components: &[Component], name: &str) -> Result<usize> {
 }
 fn read_components(p: &Parcel) -> Result<Vec<Component>> {
     let mut components = Vec::new();
-    for _ in 0..bounded(p, 1, 512)? {
+    for _ in 0..bounded(p, 1, installer::MAX_COMPONENTS)? {
         let name = p.name()?;
         check(index(&components, &name).is_err())?;
         components.push(Component {
@@ -218,7 +225,7 @@ fn widgets(p: &Parcel, components: &[Component], screen: bool) -> Result<Vec<Wid
     Ok(widgets)
 }
 fn receivers(p: &Parcel, components: &[Component], screen: bool) -> Result<Vec<Rc<Receiver>>> {
-    let count = bounded(p, 0, if screen { 64 } else { 0 })?;
+    let count = bounded(p, 0, if screen { installer::MAX_RECEIVERS } else { 0 })?;
     let mut receivers = Vec::<Rc<Receiver>>::new();
     if count > 0 {
         let compatibility = Rc::new(item(p)?);
@@ -298,6 +305,7 @@ impl Catalog {
             loopback: p.boolean()?,
             notifications: p.boolean()?,
             change_network: p.boolean()?,
+            detect_recording: p.boolean()?,
             media: bounded(p, 0, 7)?,
             contacts: bounded(p, 0, 7)?,
             wake_lock: false,
@@ -309,7 +317,7 @@ impl Catalog {
         let components = read_components(p)?;
         let widgets = widgets(p, &components, screen)?;
         grants.wake_lock = p.boolean()?;
-        let services = named(p, 64)?;
+        let services = named(p, installer::MAX_SERVICES)?;
         let n = bounded(p, 0, if screen { services.len() as i32 } else { 0 })?;
         let compatibility = (n != 0).then(|| item(p)).transpose()?;
         let mut local = Vec::new();
@@ -340,7 +348,7 @@ impl Catalog {
             let digest = p.bytes(32)?.filter(|v| v.len() == 32).ok_or(BAD_VALUE)?;
             signers.push(Signer { raw, digest })
         }
-        let count = bounded(p, 0, 128)? as usize;
+        let count = bounded(p, 0, installer::MAX_PERMISSIONS)? as usize;
         let mut permissions = Vec::with_capacity(count);
         let mut runtime_permissions = Vec::new();
         for i in 0..count {

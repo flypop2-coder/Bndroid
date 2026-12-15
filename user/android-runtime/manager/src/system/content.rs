@@ -29,7 +29,7 @@ impl Change {
         Ok(!write && name == "settings"
             || name == "com.android.contacts"
                 && data.catalog.grants.contacts & if write { 2 } else { 1 } != 0
-            || data.providers.iter().any(|pr| pr.has(name)))
+            || data.providers.iter().any(|pr| pr.available(name)))
     }
 }
 pub struct Content {

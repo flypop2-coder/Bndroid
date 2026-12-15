@@ -24,7 +24,7 @@ ERRORS = {
     "Invalid APK container": "分包压缩文件损坏、加密、含非常规路径或超出容量。请使用可信来源的未加密单版本安装包。",
     "Unsupported APK container payload": "压缩文件含有不支持的内容。仅 XAPK 可包含放在 Android/obb/包名/ 下的扩展文件。",
     "Invalid Android expansion file": "OBB 与 APK 包名、版本或文件路径不符。每个 XAPK 最多一个 main 和一个 patch 扩展文件。",
-    "APK and expansion files exceed the session budget": "APK 加上 OBB 最多 128 MiB，提取原生库后最多 160 MiB。",
+    "APK and expansion files exceed the session budget": f"APK 加上 OBB 最多 {MAX_APK_BYTES // MIB} MiB，提取原生库后最多 {MAX_INSTALLED // MIB} MiB。",
     "Multiple APK variants": "请先选好一组适用于 arm64-v8a 的 APK，确保只有一个基础包，所有分包都在同一层目录。",
     "Unreadable APK archive": "文件损坏、已加密或使用了不支持的压缩格式。",
     "Split APK requires the full application": "这是分包。请提供包含 base.apk 和配套分包的文件夹。",
@@ -75,8 +75,9 @@ def components(xml, package, splits=(), *, filters=None):
         if kind == "provider" and attrs.get("enabled") != "false":
             process = attrs.get("process", package)
             if process != package and not (
-                    attrs.get("exported") == "false" and process.startswith(":") and len(process) > 1):
-                reasons.append("暂不支持导出或共享进程中的远程内容提供程序。")
+                    process.startswith(":") and len(process) > 1 and ":" not in process[1:]
+                    and attrs.get("authorities")):
+                reasons.append("内容提供程序的独立进程或授权名称无效，无法在本地启动。")
         if kind not in ("activity", "activity-alias"):
             continue
         if (attrs.get("enabled") == "false" or attrs.get("exported") == "false"

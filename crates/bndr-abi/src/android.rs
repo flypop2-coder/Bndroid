@@ -74,9 +74,16 @@ pub mod display {
 pub mod installer {
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
-    pub const VERSION: i32 = 35;
+    pub const VERSION: i32 = 37;
     // Independent of the depth of the live Activity stack.
     pub const MAX_ACTIVITIES: i32 = 128;
+    pub const MAX_COMPONENTS: i32 = 4096;
+    pub const MAX_SERVICES: i32 = 512;
+    pub const MAX_RECEIVERS: i32 = 256;
+    pub const MAX_PROVIDERS: i32 = 96;
+    pub const MAX_PERMISSIONS: i32 = 512;
+    pub const MAX_PARTS: u8 = 32;
+    pub const MAX_INSTALL: i32 = 8 * 1024 * 1024;
     /// Activity.requestPermissions targets the local permission broker.
     pub const PERMISSION_CONTROLLER: &str = "org.bndroid.permissioncontroller";
     pub const PERMISSION_WHO: &str = "@android:requestPermissions:";

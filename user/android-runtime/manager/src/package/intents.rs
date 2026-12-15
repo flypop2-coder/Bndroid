@@ -396,7 +396,7 @@ impl Package {
                 || data
                     .providers
                     .iter()
-                    .any(|pr| pr.has(authority) && !data.catalog.disabled(&pr.component)),
+                    .any(|pr| pr.available(authority) && !data.catalog.disabled(&pr.component)),
         )?;
         Ok(bytes)
     }

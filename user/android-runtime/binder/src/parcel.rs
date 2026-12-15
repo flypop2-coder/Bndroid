@@ -250,6 +250,20 @@ impl Parcel {
     pub fn put_fd(&mut self, fd: &impl AsFd) -> Result {
         check(unsafe { AParcel_writeParcelFileDescriptor(self.ptr_mut(), fd.as_fd().as_raw_fd()) })
     }
+    /// Native BitTube writes binder_fd_object directly, unlike Java's
+    /// ParcelFileDescriptor. Append the complete object so libbinder
+    /// duplicates the descriptor and owns its lifetime and object offset.
+    pub fn put_native_fd(&mut self, fd: &impl AsFd) -> Result {
+        let mut value = Frame::new()?;
+        value.put_fd(fd)?;
+        if value.size() != 32 {
+            return Err(BAD_VALUE);
+        }
+        value.seek(0)?;
+        value.expect(1)?; // non-null Parcelable
+        value.expect(0)?; // no secondary communication fd
+        self.append(&value, 8, 24)
+    }
     pub fn append(&mut self, src: &Parcel, start: i32, len: i32) -> Result {
         if start < 0 || len < 0 || start > src.size() - len {
             return Err(BAD_VALUE);

@@ -10,7 +10,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     path::{Path, PathBuf},
 };
@@ -19,6 +19,7 @@ const SMALL: usize = 96 * MIB;
 const STANDARD: usize = 320 * MIB;
 const LARGE: usize = 352 * MIB;
 const EXPANDED: usize = 640 * MIB;
+const EXTENDED: usize = 960 * MIB;
 fn capacity(bytes: usize, work: Work) -> Result<usize> {
     let budget = if !work.framework() {
         SMALL
@@ -26,8 +27,10 @@ fn capacity(bytes: usize, work: Work) -> Result<usize> {
         STANDARD
     } else if bytes <= LARGE {
         LARGE
-    } else {
+    } else if bytes <= EXPANDED {
         EXPANDED
+    } else {
+        EXTENDED
     };
     ensure!(
         bytes <= budget,
@@ -39,15 +42,13 @@ fn image_capacity(bytes: usize, work: Work, record: &Value) -> Result<usize> {
     let normal = capacity(bytes, work)?;
     if record["package"].get("seed").is_some() {
         ensure!(work.app(), "unexpected initial files");
-        return Ok(EXPANDED);
+        return Ok(normal.max(EXPANDED));
     }
     Ok(normal)
 }
 fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
-    let (reserved, limit) = if mapped {
+    let (reserved, limit) = if mapped || work.app() {
         (24, 896)
-    } else if work.app() {
-        (24, 640)
     } else if work.framework() {
         (24, 512)
     } else {
@@ -66,14 +67,15 @@ fn local_zone() -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+type BootProperties = (BTreeMap<String, String>, BTreeSet<String>);
 fn properties(
     tree: &mut Catalog,
     result: &mut Value,
     work: Work,
     mode: &str,
-) -> Result<BTreeMap<String, String>> {
+) -> Result<BootProperties> {
     if !work.framework() && work != Work::Properties {
-        return Ok(BTreeMap::new());
+        return Ok(BootProperties::default());
     }
     let source = result["source"]["source"]["package_properties"]
         .as_str()
@@ -100,10 +102,9 @@ fn properties(
     } else {
         &[]
     };
-    let (values, bytes) = session.compile(tzdata)?;
-    tree.add("dev/__properties__", bytes)?;
+    let (values, mutable) = session.prepare(tzdata)?;
     result["boot_properties"] = serde_json::to_value(&values)?;
-    Ok(values)
+    Ok((values, mutable))
 }
 
 fn bind(result: &mut Value, launch: &str) -> Result<String> {
@@ -141,7 +142,7 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
         result["apk_bound"] = json!(false);
     }
     result["source"] = source;
-    let props = properties(&mut tree, &mut result, work, mode)?;
+    let (mut props, mutable) = properties(&mut tree, &mut result, work, mode)?;
     payload::add(
         &mut tree,
         &mut result,
@@ -157,6 +158,20 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
             mapped,
             active("BNDROID_APK_PAIR"),
         )?;
+    }
+    // Pick the heap after verifying the installed package. Only large
+    // packages on the 2 GiB guest need the larger managed heap. Publish
+    // one value for the property area, both VM arguments and the receipt.
+    if !props.is_empty() {
+        if result["package"]["installed_bytes"]
+            .as_u64()
+            .is_some_and(|size| size >= (128 * MIB) as u64)
+            && let Some(heap) = props.get_mut("dalvik.vm.heapsize")
+        {
+            *heap = "128m".to_owned();
+            result["boot_properties"]["dalvik.vm.heapsize"] = json!(heap);
+        }
+        tree.add("dev/__properties__", properties::encode(&props, &mutable)?)?;
     }
     if let Some(raw) = env::var_os("BNDROID_APK_FILES") {
         ensure!(
@@ -239,6 +254,7 @@ pub fn cache_launch(output: &Path, cache: &Path) -> Result<(PathBuf, &'static st
     Ok((
         destination,
         match capacity {
+            EXTENDED => "apk-extended-rootfs",
             EXPANDED => "apk-expanded-rootfs",
             LARGE => "apk-large-rootfs",
             _ => "default",
@@ -261,14 +277,16 @@ mod tests {
             (LARGE, LARGE),
             (LARGE + 1, EXPANDED),
             (EXPANDED, EXPANDED),
+            (EXPANDED + 1, EXTENDED),
+            (EXTENDED, EXTENDED),
         ] {
             assert_eq!(capacity(size, Work::Application)?, expected);
         }
-        assert!(capacity(EXPANDED + 1, Work::Application).is_err());
+        assert!(capacity(EXTENDED + 1, Work::Application).is_err());
         for (work, tcp, count) in [
             (Work::Basic, false, 117),
             (Work::Thread, false, 488),
-            (Work::Application, false, 616),
+            (Work::Application, false, 872),
             (Work::Application, true, 872),
         ] {
             check_count(count, work, tcp)?;

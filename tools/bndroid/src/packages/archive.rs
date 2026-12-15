@@ -14,6 +14,7 @@ use std::{
 };
 use zip::{CompressionMethod, ZipArchive};
 
+const APK_ENTRIES: usize = u16::MAX as usize;
 const INVALID: &str = "Unreadable APK archive";
 const MISSING: &str = "Missing DEX/manifest, duplicate entries or oversized APK";
 pub(super) const PACKED: &str = "APK exceeds the temporary rootfs budget";
@@ -83,6 +84,19 @@ pub(super) struct Member {
     pub native: Vec<(String, u64)>,
     pub unpacked: u64,
 }
+fn standalone_dex(header: &[u8; 44], size: u64) -> bool {
+    // DEX 041 containers use a different header and may hold many files.
+    header.starts_with(b"dex\n")
+        && matches!(
+            &header[4..8],
+            b"035\0" | b"037\0" | b"038\0" | b"039\0" | b"040\0"
+        )
+        && (112..=u32::MAX as u64).contains(&size)
+        && header[32..36] == (size as u32).to_le_bytes()
+        && header[36..40] == 112u32.to_le_bytes()
+        && header[40..44] == 0x1234_5678u32.to_le_bytes()
+}
+
 impl Member {
     pub fn inspect(
         original: String,
@@ -90,7 +104,7 @@ impl Member {
         profile: Profile,
         remaining: u64,
     ) -> Result<Self> {
-        let mut archive = open(File::open(&snapshot.path)?, profile.entries(), INVALID)?;
+        let mut archive = open(File::open(&snapshot.path)?, APK_ENTRIES, INVALID)?;
         ensure!(
             archive.index_for_name("AndroidManifest.xml").is_some(),
             MISSING
@@ -159,7 +173,7 @@ impl Member {
         expected.sort_unstable();
         actual.sort_unstable();
         ensure!(expected == actual, "Invalid feature DEX");
-        let mut apk = open(File::open(&self.snapshot.path)?, 65535, INVALID)?;
+        let mut apk = open(File::open(&self.snapshot.path)?, APK_ENTRIES, INVALID)?;
         for path in actual {
             let mut header = [0; 4];
             apk.by_name(&path)
@@ -181,7 +195,7 @@ impl Member {
         if base {
             self.check_code("base")?
         }
-        let mut archive = open(File::open(&self.snapshot.path)?, 16384, INVALID)?;
+        let mut archive = open(File::open(&self.snapshot.path)?, APK_ENTRIES, INVALID)?;
         let mut buffer = vec![0u8; 128 * 1024];
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).context(INVALID)?;
@@ -195,15 +209,25 @@ impl Member {
                     !libs.contains_key(name),
                     "Duplicate split or native library"
                 );
-                let mut head = [0u8; 20];
+                // Some apps store an extra DEX module under an ABI path.
+                // Preserve its signed bytes as read-only app data, never as
+                // a host library. Wrong-ABI and malformed ELF still fail.
+                let mut header = [0u8; 44];
                 let error = "Expected little-endian AArch64 shared library";
-                entry.read_exact(&mut head).context(error)?;
-                ensure!(
-                    &head[..6] == b"\x7fELF\x02\x01" && head[16..] == [3, 0, 183, 0],
-                    error
-                );
+                entry.read_exact(&mut header[..20]).context(error)?;
+                let prefix = if header.starts_with(b"dex\n") {
+                    entry.read_exact(&mut header[20..]).context(error)?;
+                    ensure!(standalone_dex(&header, left), error);
+                    &header[..]
+                } else {
+                    ensure!(
+                        &header[..6] == b"\x7fELF\x02\x01" && header[16..20] == [3, 0, 183, 0],
+                        error
+                    );
+                    &header[..20]
+                };
                 let library = snapshot::copy(
-                    head.as_slice().chain(entry),
+                    prefix.chain(entry),
                     left,
                     &root.join(format!("native-{}.bin", libs.len())),
                 )?;

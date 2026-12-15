@@ -24,20 +24,48 @@ impl Package {
         if application(p, app).is_err() {
             return out.status(Security);
         }
-        let count = data.providers.len();
-        if p.expect(count as i32).is_err() {
+        // ActivityThread may omit providers which failed to instantiate.
+        // Only accept distinct byte-for-byte copies of metadata installed
+        // for this UID. Nothing becomes visible until the whole list checks.
+        let registered = data.providers.len();
+        let count = p.int()?;
+        if !(1..=registered as i32).contains(&count) {
+            eprintln!("APK_PROVIDER_COUNT supplied={count} registered={registered}");
             return out.status(IllegalArgument);
         }
-        for (i, provider) in data.providers.iter().enumerate() {
-            if holder(p, &provider.info).is_err() {
-                eprintln!("APK_PROVIDER_MISMATCH index={i}");
+        let mut seen = vec![false; registered];
+        for index in 0..count {
+            let start = p.pos();
+            let mut matched = false;
+            for (i, provider) in data.providers.iter().enumerate() {
+                if !seen[i] && holder(p, &provider.info).is_ok() {
+                    seen[i] = true;
+                    matched = true;
+                    break;
+                }
+                p.seek(start)?;
+            }
+            if !matched {
+                eprintln!(
+                    "APK_PROVIDER_MISMATCH index={index} supplied={count} registered={registered}"
+                );
                 return out.status(IllegalArgument);
             }
         }
         if !p.end() {
             return out.status(IllegalArgument);
         }
+        for (provider, active) in data.providers.iter().zip(seen) {
+            provider.active.set(active);
+        }
         data.published.set(true);
+        if count as usize != registered {
+            println!(
+                "APK_PROVIDERS_OMITTED pid={} registered={registered} missing={}",
+                state[1],
+                registered - count as usize
+            );
+        }
         println!(
             "APK_PROVIDERS_READY pid={} uid={} seq={} count={count}",
             state[1], state[2], state[4]

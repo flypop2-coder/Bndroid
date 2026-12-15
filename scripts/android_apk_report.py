@@ -8,7 +8,7 @@ import re
 import sys
 
 from android_properties import SUPPORTED_LOCALES
-from android_catalog import catalog_proof
+from android_catalog import catalog_proof, preview_heap_mib
 from android_vcard import valid_facts
 
 
@@ -43,7 +43,7 @@ def runtime_progress(text):
             if pool is not None or not hit:
                 raise ValueError("invalid thread pool record")
             capacity, peak, exhausted = map(int, hit.groups())
-            if not 0 <= peak <= capacity == 96 or exhausted >= 2**64:
+            if capacity not in (96, 224) or not 0 <= peak <= capacity or exhausted >= 2**64:
                 raise ValueError("invalid thread pool counts")
             pool = dict(capacity=capacity, peak=peak, exhausted=exhausted)
     stage = STAGES[phase - 1][1] if phase else None
@@ -260,7 +260,7 @@ def inspect(folder, *, pending_summary=None):
                     or seed["bytes"] != sum(f["bytes"] for f in entries)
                     or seed["bytes"] + sizes["installed_bytes"] > root["bytes"]):
                 raise ValueError("inconsistent initial data size")
-            capacity = EXPANDED_ROOTFS
+            capacity = max(capacity, EXPANDED_ROOTFS)
             sizes["initial_bytes"] = seed["bytes"]
         if (root.get("rootfs_capacity") != capacity or not 0 < sizes["size"] <= MAX_APK_BYTES
                 or not 0 <= sizes["native_bytes"] < sizes["unpacked_bytes"] <= MAX_UNPACKED
@@ -326,9 +326,9 @@ def inspect(folder, *, pending_summary=None):
                 checks.append("multipart")
             heap = root.get("boot_properties", {}).get("dalvik.vm.heapsize")
             if heap is not None or "message=PREVIEW_HEAP " in text:
-                if heap != "40m" or "message=PREVIEW_HEAP " not in text or mode not in ("capture", "window"):
+                if heap != f"{preview_heap_mib(package)}m" or "message=PREVIEW_HEAP " not in text or mode not in ("capture", "window"):
                     raise ValueError("inconsistent managed heap evidence")
-                checks.append("heap-40m")
+                checks.append("heap-" + heap)
             if package.get("temporary_contacts"):
                 checks.append("temporary-contacts")
                 if "vcard" in package:

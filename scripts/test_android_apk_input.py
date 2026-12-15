@@ -57,9 +57,9 @@ class PackageTests(unittest.TestCase):
         from android_apk_input import MIB, archive_capacity
         for size, expected in ((96, 320), (320, 320), (321, 352), (352, 352), (353, 640), (640, 640)):
             self.assertEqual(archive_capacity(size * MIB, framework=True, apk=True), expected * MIB)
-        for size, expected in ((320, 352), (352, 640)):
+        for size, expected in ((320, 352), (352, 640), (640, 960)):
             self.assertEqual(archive_capacity(size * MIB + 1, framework=True, apk=True), expected * MIB)
-        for limit, framework, apk in ((96, False, False), (320, True, False), (640, True, True)):
+        for limit, framework, apk in ((96, False, False), (320, True, False), (960, True, True)):
             with self.assertRaises(ValueError):
                 archive_capacity(limit * MIB + 1, framework=framework, apk=apk)
             self.assertEqual(archive_capacity(limit * MIB, framework=framework, apk=apk), limit * MIB)
@@ -133,18 +133,23 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn((2, "u:object_r:bndroid_application_service:s0"), profiles[2]["service_grants"])
         self.assertNotIn((2, "u:object_r:activity_service:s0"), profiles[4]["service_grants"])
 
-    def test_kernel_profile_is_independent_of_the_apk_and_host_input_source(self):
+    def test_kernel_profile_binds_the_broker_mode_independently_of_apk_identity(self):
         from android_boot import record, template
         first = dict(manifest(BADGING), sha256="a" * 64, activity=True, screen="capture")
         second = dict(first, package="org.other", launcher="org.other.Entry$Page", sha256="b" * 64,
                       version=42, target=33, screen="window")
         profiles = builder.service_profiles("framework-apk", first)
         compiled = template(profiles, first)
-        self.assertEqual(compiled, template(builder.service_profiles("framework-apk", second), second))
+        same_mode = dict(second, screen="capture")
+        self.assertEqual(compiled, template(builder.service_profiles("framework-apk", same_mode), same_mode))
+        window = template(builder.service_profiles("framework-apk", second), second)
+        self.assertEqual(window[3]["args"], ["--window"])
+        window[3]["args"] = ["--capture"]
+        self.assertEqual(compiled, window)
         self.assertNotEqual(record(first), record(second))
         self.assertEqual(profiles[2]["data_package"], "org.example.demo")
         self.assertEqual(compiled[1]["args"][-2:], ["@bndroid-apk-v1", "--screen"])
-        self.assertEqual(compiled[3]["args"], ["--screen"])
+        self.assertEqual(compiled[3]["args"], ["--capture"])
         for original, app in zip(profiles, compiled):
             self.assertNotIn("data_package", app)
             for key in ("uid", "gid", "executable", "binder_managers", "device_grants",
@@ -173,8 +178,8 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         manager, app, broker, parser = profiles[1:]
         for profile in profiles:
-            self.assertLessEqual(len(profile["service_grants"]), 40)
-        for service in ("role", "textservices"):
+            self.assertLessEqual(len(profile["service_grants"]), 41)
+        for service in ("role", "textservices", "surfaceflinger", "hal_graphics_allocator"):
             target = f"u:object_r:{service}_service:s0"
             grants = [(p["uid"], rights) for p in profiles for rights, name in p["service_grants"] if name == target]
             self.assertEqual(grants, [(1001, 3), (10000, 2)])

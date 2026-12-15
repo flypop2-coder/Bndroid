@@ -200,7 +200,12 @@ pub fn write(data: &Wire, pkg: &Installed, boundaries: &mut Vec<i32>) -> Result<
     }
     data.patch(at, count)
 }
-pub fn callbacks(data: &Wire, spec: &Spec, pkg: &Installed) -> Result<()> {
+pub fn callbacks(
+    data: &Wire,
+    spec: &Spec,
+    pkg: &Installed,
+    boundaries: &mut Vec<i32>,
+) -> Result<()> {
     let vm = data.vm;
     for (kind, items) in [(Service, &pkg.services), (Receiver, &pkg.receivers)] {
         let mut eligible = Vec::new();
@@ -224,7 +229,15 @@ pub fn callbacks(data: &Wire, spec: &Spec, pkg: &Installed) -> Result<()> {
                     continue;
                 }
                 eligible.push((index, item));
-                ensure!(eligible.len() <= 64, "too many eligible callbacks");
+                let limit = if kind == Service {
+                    installer::MAX_SERVICES
+                } else {
+                    installer::MAX_RECEIVERS
+                };
+                ensure!(
+                    eligible.len() <= limit as usize,
+                    "too many eligible callbacks"
+                );
             }
         }
         data.count(eligible.len())?;
@@ -236,7 +249,10 @@ pub fn callbacks(data: &Wire, spec: &Spec, pkg: &Installed) -> Result<()> {
             &pkg.app,
             &display::configuration(vm, spec)?,
         )?)?;
-        for (index, item) in eligible {
+        for (i, (index, item)) in eligible.into_iter().enumerate() {
+            if i.is_multiple_of(16) {
+                boundaries.push(data.pos()?);
+            }
             if kind == Service {
                 data.count(index)?
             } else {

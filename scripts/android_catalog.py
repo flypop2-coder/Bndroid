@@ -392,18 +392,23 @@ def assembly_proof(text, parser_pid):
     rows = [line for line in text.splitlines() if line.startswith("APK_PACKAGE_ASSEMBLED ")]
     if not rows:
         return True
-    match = re.fullmatch(r"APK_PACKAGE_ASSEMBLED pid=(\d+) parts=([1-8]) bytes=([1-9]\d{0,6})", rows[0])
+    match = re.fullmatch(r"APK_PACKAGE_ASSEMBLED pid=(\d+) parts=([1-9]|[12]\d|3[0-2]) bytes=([1-9]\d{0,6})", rows[0])
     if not match or len(rows) != 1 or match[1] != parser_pid:
         return False
     length = int(match[3])
-    return (length % 4 == 0 and length <= min(2 * 1024 * 1024, int(match[2]) * 512 * 1024)
+    return (length % 4 == 0 and length <= min(8 * 1024 * 1024, int(match[2]) * 512 * 1024)
             and 0 <= text.find(rows[0]) < text.find("APK_REGISTERED pid=" + parser_pid + " "))
 
 
-def heap_proof(text, pid):
+def preview_heap_mib(package):
+    installed = package.get("installed_bytes")
+    return 128 if isinstance(installed, int) and installed >= 128 * 1024 * 1024 else 40
+
+
+def heap_proof(text, pid, mib=40):
     rows = [line for line in text.splitlines() if "message=PREVIEW_HEAP " in line]
     marker = (f"ANDROID_LOG pid={pid} buffer=0 priority=4 tag=bndroid-preview "
-              "message=PREVIEW_HEAP max_bytes=41943040")
+              f"message=PREVIEW_HEAP max_bytes={mib * 1024 * 1024}")
     return rows == [marker] and 0 <= text.find("APK_BIND_SENT ") < text.find(marker) < text.find("APK_BOUND ")
 
 
@@ -492,7 +497,7 @@ def catalog_proof(text, package, *, before_frame=False):
             or not verified_flags(stage, package)
             or "aconfig" in package and not loaded_packages(text, entries[0][0], entries[1][0])
             or not assembly_proof(text, stage.get("pid"))
-            or ("message=PREVIEW_HEAP " in text and not heap_proof(text, entries[1][0]))
+            or ("message=PREVIEW_HEAP " in text and not heap_proof(text, entries[1][0], preview_heap_mib(package)))
             or not contacts_proof(text, stage, entries[1][0], package)
             or not loopback_proof(text, stage, entries[1][0], package)):
         return False

@@ -110,6 +110,43 @@ impl Catalog {
         Ok((size, hash))
     }
 
+    /// USTAR requires 512-byte records. Fill gaps before large payloads
+    /// with ordinary small files so 4 KiB pages can refer to the original
+    /// initrd. Keep every byte, path and file count unchanged.
+    fn ordered_files(&self) -> Vec<(&String, &Vec<u8>)> {
+        const PAGE: usize = 4096;
+        const ALIGN: usize = PAGE / BLOCK;
+        const LARGE: usize = 1024 * 1024;
+        let mut large = Vec::new();
+        let mut small: [Vec<_>; ALIGN] = Default::default();
+        for file in &self.files {
+            if file.1.len() >= LARGE {
+                large.push(file);
+            } else {
+                small[(1 + file.1.len().div_ceil(BLOCK)) % ALIGN].push(file);
+            }
+        }
+        if large.is_empty() {
+            return self.files.iter().collect();
+        }
+        // The biggest APKs and DEX containers benefit most from alignment.
+        large.sort_by_key(|(_, data)| std::cmp::Reverse(data.len()));
+        let mut files = Vec::with_capacity(self.files.len());
+        let mut blocks = 0;
+        for file in large {
+            let gap = (ALIGN - 1) - blocks % ALIGN;
+            if gap != 0
+                && let Some(filler) = small[gap].pop()
+            {
+                files.push(filler);
+                blocks += gap;
+            }
+            files.push(file);
+            blocks += 1 + file.1.len().div_ceil(BLOCK);
+        }
+        files.extend(small.into_iter().flatten());
+        files
+    }
     fn encode(&self, mut writer: impl Write, size: usize) -> Result<String> {
         let mut hash = Sha256::new();
         let mut remaining = size;
@@ -121,8 +158,8 @@ impl Catalog {
             hash.update(bytes);
             Ok(())
         };
-        for (path, bytes) in &self.files {
-            write(&header(path, b'0', mode(path), bytes.len(), "")?)?;
+        for (path, bytes) in self.ordered_files() {
+            write(&header(path, b'0', mode(path, bytes), bytes.len(), "")?)?;
             write(bytes)?;
             write(&[0u8; BLOCK][..bytes.len().next_multiple_of(BLOCK) - bytes.len()])?;
         }
@@ -145,8 +182,9 @@ impl Catalog {
     }
 }
 
-fn mode(path: &str) -> u32 {
-    if path == "system/etc/runtime-data"
+fn mode(path: &str, bytes: &[u8]) -> u32 {
+    if (path.starts_with("data/app/") && path.ends_with(".so") && bytes.starts_with(b"dex\n"))
+        || path == "system/etc/runtime-data"
         || [
             "metadata/aconfig/",
             "apex/com.android.conscrypt/cacerts/",

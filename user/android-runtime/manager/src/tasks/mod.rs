@@ -18,6 +18,7 @@ use bndr_sm::application_lifecycle::{
 
 #[derive(Default)]
 struct Preferences {
+    orientation: Option<i32>,
     show_locked: bool,
     turn_on: bool,
 }

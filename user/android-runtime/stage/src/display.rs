@@ -210,8 +210,10 @@ fn instrumentation(target: &Wire, app: &Obj) -> Result<()> {
     }
     vm.set_num(&preview, "uid", vm.num(app, "uid")?)?;
     vm.set_name(&preview, "processName", &vm.label(app, "processName")?)?;
-    let flags = vm.constant("android/content/pm/ApplicationInfo", "FLAG_INSTALLED")?
-        | vm.constant("android/content/pm/ApplicationInfo", "FLAG_HAS_CODE")?;
+    // LoadedApk already prepends the instrumentation APK to the target
+    // class path. The instrumentation context inherits that loader. A second
+    // code loader here would unpack every DEX in both APKs a second time.
+    let flags = vm.constant("android/content/pm/ApplicationInfo", "FLAG_INSTALLED")?;
     vm.set_num(&preview, "flags", flags)?;
     vm.set_num(&preview, "targetSdkVersion", 36)?;
     target.item(&info)?;
@@ -224,6 +226,7 @@ pub fn write(target: &Wire, spec: &Spec, app: &Obj, provider: &Obj) -> Result<()
         input::write(target, WIDTH, HEIGHT)?;
     }
     let bars = spec.is("system_bars");
+    target.item(&configuration(vm, spec)?)?;
     target.item(&display(vm)?)?;
     target.item(&insets(vm, bars)?)?;
     target.item(&vm.construct("android/graphics/Point", "(II)V", &[n(WIDTH), n(HEIGHT)])?)?;

@@ -21,6 +21,7 @@ pub enum Route {
     Client,
     Display,
     Composer,
+    ComposerAidl,
     Allocator,
     Window,
     Settings,
@@ -114,6 +115,11 @@ impl Endpoints {
             if pkg.id.screen {
                 b.add(c"input", c"android.hardware.input.IInputManager", Input)?;
                 b.add(c"SurfaceFlinger", c"android.ui.ISurfaceComposer", Composer)?;
+                b.add(
+                    c"SurfaceFlingerAIDL",
+                    c"android.gui.ISurfaceComposer",
+                    ComposerAidl,
+                )?;
                 b.add(
                     c"android.hardware.graphics.allocator.IAllocator/default",
                     c"android.hardware.graphics.allocator.IAllocator",

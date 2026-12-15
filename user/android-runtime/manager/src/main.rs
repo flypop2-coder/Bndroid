@@ -2,6 +2,7 @@
 //! loop. Individual Android interfaces have no access to the service registry.
 #![deny(unsafe_code)]
 mod allocator;
+mod composer;
 mod dispatch;
 mod display;
 mod endpoints;
@@ -30,6 +31,7 @@ struct Manager {
     elapsed: i64,
     uptime: i64,
     display: display::Display,
+    vsync: composer::Vsync,
     stack: tasks::Stack,
     system: System,
     events: events::Events,
@@ -59,7 +61,10 @@ impl Manager {
             return -1;
         }
         match (&self.pkg, &self.app) {
-            (Some(pkg), Some(app)) => self.events.timeout(pkg, app, &self.ports.completion),
+            (Some(pkg), Some(app)) => {
+                let timeout = self.events.timeout(pkg, app, &self.ports.completion);
+                self.vsync.poll(timeout)
+            }
             _ => -1,
         }
     }
@@ -131,6 +136,7 @@ fn run() -> Result {
         elapsed: 0,
         uptime: 0,
         display: display::Display::default(),
+        vsync: composer::Vsync::new()?,
         stack: tasks::Stack::new()?,
         system: System::new()?,
         services: services::Services::new()?,

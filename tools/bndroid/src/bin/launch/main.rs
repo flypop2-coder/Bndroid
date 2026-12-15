@@ -28,6 +28,29 @@ fn root() -> PathBuf {
         .expect("Bndroid checkout")
 }
 
+/// Dedicated Finder entry. Both paths always start a visible Bndroid
+/// guest. Do not inherit an unattended session's display backend.
+#[derive(Parser)]
+#[command(
+    name = "Bndroid-QEMU.command",
+    about = "打开 Bndroid 桌面或 APK，使用 QEMU 临时磁盘"
+)]
+struct QemuWindow {
+    #[arg(value_name = "APK")]
+    apk: Option<String>,
+    #[arg(long, value_parser=bndroid_tools::LOCALES, default_value="zh-CN")]
+    locale: String,
+}
+impl QemuWindow {
+    fn options(self) -> Options {
+        Options {
+            demo: self.apk.is_none().then(|| "desktop".into()),
+            apk: self.apk,
+            locale: Some(self.locale),
+            ..Default::default()
+        }
+    }
+}
 fn arguments(args: Vec<String>) -> Vec<String> {
     let [base, marker, rest @ ..] = args.as_slice() else {
         return args;
@@ -71,6 +94,9 @@ fn guide() {
 // The request descriptor is inherited by one scenario adapter, which closes
 // it before starting children. The terminal stays available for user input.
 fn execute(plan: Plan, menu: bool) -> Result<u8> {
+    execute_with_display(plan, menu, false)
+}
+fn execute_with_display(plan: Plan, menu: bool, window: bool) -> Result<u8> {
     match plan.route {
         Route::DeviceTree => {
             let file = plan.args["device_tree"]
@@ -113,6 +139,9 @@ fn execute(plan: Plan, menu: bool) -> Result<u8> {
     data.rewind()?;
     fcntl_setfd(&data, FdFlags::empty())?;
     let mut cmd = Command::new("python3");
+    if window {
+        cmd.env_remove("BNDROID_QEMU_DISPLAY");
+    }
     cmd.arg(root().join("scripts/android_demo.py"))
         .arg("--scenario-fd")
         .arg(data.as_raw_fd().to_string());
@@ -135,7 +164,14 @@ fn main() -> ExitCode {
         eprintln!("请选择 UTF-8 编码的路径。");
         return ExitCode::from(2);
     };
-    let opts = Options::parse_from(arguments(args));
+    let window = args
+        .get(1)
+        .is_some_and(|marker| marker == "--bndroid-qemu-window");
+    let opts = if window {
+        QemuWindow::parse_from(&args[1..]).options()
+    } else {
+        Options::parse_from(arguments(args))
+    };
     let plan = match opts.plan(false) {
         Ok(plan) => plan,
         Err(err) => {
@@ -143,7 +179,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match execute(plan, false) {
+    match execute_with_display(plan, false, window) {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
             eprintln!("Bndroid  ·  {err:#}");

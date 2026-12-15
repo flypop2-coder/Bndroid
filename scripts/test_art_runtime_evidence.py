@@ -244,6 +244,9 @@ class EvidenceTests(unittest.TestCase):
         from art_runtime_evidence import apk_thread_pool
         log = "LINUX_THREAD_POOL capacity=96 peak=65 exhausted=0\n"
         self.assertTrue(apk_thread_pool(log, "98", True))
+        extended = log.replace("96", "224").replace("65", "126")
+        self.assertTrue(apk_thread_pool(extended, "127", True))
+        self.assertFalse(apk_thread_pool(extended.replace("126", "225"), "250", True))
         self.assertTrue(apk_thread_pool("", "24"))
         self.assertFalse(apk_thread_pool("", "24", True))
         self.assertFalse(apk_thread_pool(log, "64"))

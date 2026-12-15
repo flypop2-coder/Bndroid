@@ -81,6 +81,10 @@ class WindowTests(unittest.TestCase):
         heap = prefix("44", "preview") + "PREVIEW_HEAP max_bytes=41943040"
         text = "APK_BIND_SENT pid=4\n" + heap + "\nAPK_BOUND pid=4\n"
         self.assertTrue(heap_proof(text, "44"))
+        from android_catalog import preview_heap_mib
+        large = preview_heap_mib({"installed_bytes": 128 * 1024 * 1024})
+        self.assertFalse(heap_proof(text, "44", large))
+        self.assertTrue(heap_proof(text.replace("41943040", "134217728"), "44", large))
         for log in (text + heap, text.replace("44 ", "45 "), text.replace("41943040", "16777216"),
                     text.replace("APK_BOUND ", "MISSING ")):
             self.assertFalse(heap_proof(log, "44"))
@@ -90,7 +94,7 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(assembly_proof(registered, "4"))
         for log in (registered + part, part * 2 + registered, part.replace("parts=3", "parts=2") + registered,
                     part.replace("pid=4", "pid=5") + registered, part.replace("1119372", "1119375") + registered,
-                    part.replace("parts=3 bytes=1119372", "parts=8 bytes=2097156") + registered):
+                    part.replace("parts=3 bytes=1119372", "parts=32 bytes=8388612") + registered):
             self.assertFalse(assembly_proof(log, "4"))
 
     def test_first_frame_retries_only_a_live_blank_screen(self):

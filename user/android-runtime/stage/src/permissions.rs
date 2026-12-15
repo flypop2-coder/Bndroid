@@ -17,6 +17,7 @@ pub struct Grants {
     pub permissions: Vec<(String, Obj)>,
     pub runtime: BTreeSet<String>,
     pub network_state: bool,
+    pub detect_recording: bool,
     pub change_network: bool,
     pub loopback: bool,
     pub wake_lock: bool,
@@ -144,6 +145,7 @@ impl Grants {
             if level == normal {
                 match short {
                     "ACCESS_NETWORK_STATE" => grants.network_state = true,
+                    "DETECT_SCREEN_RECORDING" => grants.detect_recording = true,
                     "CHANGE_NETWORK_STATE" => grants.change_network = true,
                     "INTERNET" => grants.loopback = true,
                     "WAKE_LOCK" => grants.wake_lock = true,
@@ -228,7 +230,7 @@ impl Grants {
             }
         }
         ensure!(
-            grants.permissions.len() <= 128,
+            grants.permissions.len() <= installer::MAX_PERMISSIONS as usize,
             "permission catalog too large"
         );
         Ok(grants)

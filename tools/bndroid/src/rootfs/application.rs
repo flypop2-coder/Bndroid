@@ -82,7 +82,7 @@ fn stage(
     ensure!(status.success(), "unable to stage APK session inputs");
     let plan: Session = serde_json::from_value(json(&path.join("files.json"))?)?;
     ensure!(pair == plan.peer.is_some(), "unexpected peer configuration");
-    let mut remaining = 352 * MIB;
+    let mut remaining = 672 * MIB;
     let app = plan
         .app
         .verify(path, "app", 10000, permissions, &mut remaining)?;

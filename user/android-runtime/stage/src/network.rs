@@ -212,15 +212,35 @@ fn request_pair(vm: &Vm, kind: &str, caps: &Obj) -> Result<(i32, Obj, Obj)> {
     ))
 }
 
-fn internet(target: &Wire, uid: i32) -> Result<()> {
-    let vm = target.vm;
+fn capabilities(
+    vm: &Vm,
+    uid: i32,
+    internet: bool,
+    transport: Option<&str>,
+    validated: bool,
+) -> Result<Obj> {
     let builder = vm.empty("android/net/NetworkRequest$Builder")?;
-    vm.object(
-        &builder,
-        "addCapability",
-        "(I)Landroid/net/NetworkRequest$Builder;",
-        &[n(vm.constant(NC, "NET_CAPABILITY_INTERNET")?)],
-    )?;
+    for (enabled, capability) in [
+        (internet, "NET_CAPABILITY_INTERNET"),
+        (validated, "NET_CAPABILITY_VALIDATED"),
+    ] {
+        if enabled {
+            vm.object(
+                &builder,
+                "addCapability",
+                "(I)Landroid/net/NetworkRequest$Builder;",
+                &[n(vm.constant(NC, capability)?)],
+            )?;
+        }
+    }
+    if let Some(name) = transport {
+        vm.object(
+            &builder,
+            "addTransportType",
+            "(I)Landroid/net/NetworkRequest$Builder;",
+            &[n(vm.constant(NC, name)?)],
+        )?;
+    }
     let request = vm.object(&builder, "build", "()Landroid/net/NetworkRequest;", &[])?;
     let caps = vm.field(
         &request,
@@ -234,19 +254,38 @@ fn internet(target: &Wire, uid: i32) -> Result<()> {
         "(I)Landroid/net/NetworkCapabilities;",
         &[n(uid)],
     )?;
-    let (kind, one, two) = request_pair(vm, "REQUEST", &caps)?;
-    target.int(kind)?;
-    target.item(&caps)?;
-    template(target, None, &one, &two)
+    Ok(caps)
 }
 
-pub fn write(target: &Wire, addresses: Option<&str>, request_uid: Option<i32>) -> Result<i32> {
+pub fn write(target: &Wire, addresses: Option<&str>, uid: i32, change: bool) -> Result<i32> {
     let vm = target.vm;
     let (kind, one, two) = request_pair(vm, "TRACK_DEFAULT", &vm.empty(NC)?)?;
     target.int(kind)?;
     template(target, None, &one, &two)?;
-    if let Some(uid) = request_uid {
-        internet(target, uid)?
+    if change {
+        let caps = capabilities(vm, uid, true, None, false)?;
+        let (kind, a, b) = request_pair(vm, "REQUEST", &caps)?;
+        target.int(kind)?;
+        target.item(&caps)?;
+        template(target, None, &a, &b)?;
+    }
+    // Passive listeners may observe an offline network without holding
+    // CHANGE_NETWORK_STATE. Match complete framework parcels for this UID.
+    let filters = [
+        (false, None, false),
+        (true, None, false),
+        (true, None, true),
+        (false, Some("TRANSPORT_WIFI"), false),
+        (false, Some("TRANSPORT_CELLULAR"), false),
+        (true, Some("TRANSPORT_WIFI"), false),
+        (true, Some("TRANSPORT_CELLULAR"), false),
+    ];
+    target.count(filters.len())?;
+    for (internet, transport, validated) in filters {
+        let caps = capabilities(vm, uid, internet, transport, validated)?;
+        let (_, a, b) = request_pair(vm, "LISTEN", &caps)?;
+        target.item(&caps)?;
+        template(target, None, &a, &b)?;
     }
     let Some(addresses) = addresses else {
         target.int(0)?;

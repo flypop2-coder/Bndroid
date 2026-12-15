@@ -13,6 +13,7 @@ impl Catalog {
             Some("GET_ACCOUNTS") => g.contacts & 4 != 0,
             Some("ACCESS_NETWORK_STATE") => self.network.is_some(),
             Some("CHANGE_NETWORK_STATE") => g.change_network,
+            Some("DETECT_SCREEN_RECORDING") => g.detect_recording,
             Some("INTERNET") => g.loopback,
             Some("WAKE_LOCK") => g.wake_lock,
             Some("READ_SYNC_SETTINGS") => g.sync_settings,

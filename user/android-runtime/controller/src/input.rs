@@ -7,11 +7,41 @@ pub struct Pointer {
     pub y: Option<i32>,
     pressed: bool,
     reported: bool,
+    queued: Option<(i32, i32, i32)>,
     dirty: bool,
     pub touches: u32,
 }
 impl Pointer {
-    pub fn update(&mut self, e: Event) -> Option<(i32, i32, i32)> {
+    /// Apply backpressure at the display boundary. A slow frame should
+    /// follow the latest position, never replay an entire mouse history.
+    /// Keep the final move before UP for drag thresholds and velocity.
+    pub fn sample<E>(
+        &mut self,
+        mut next: impl FnMut() -> Result<Option<Event>, E>,
+    ) -> Result<Option<(i32, i32, i32)>, E> {
+        if let Some(release) = self.queued.take() {
+            self.touches += 1;
+            return Ok(Some(release));
+        }
+        let mut motion = None;
+        for _ in 0..96 {
+            let Some(event) = next()? else { break };
+            let Some(point) = self.update(event) else {
+                continue;
+            };
+            if point.0 == 2 {
+                motion = Some(point);
+            } else if point.0 == 1 && motion.is_some() {
+                self.queued = Some(point);
+                break;
+            } else {
+                self.touches += u32::from(point.0 == 1);
+                return Ok(Some(point));
+            }
+        }
+        Ok(motion)
+    }
+    fn update(&mut self, e: Event) -> Option<(i32, i32, i32)> {
         match (e.kind, e.code, e.value) {
             (3, axis @ 0..=1, v @ 0..=32767) => {
                 if axis == 0 {
@@ -30,10 +60,7 @@ impl Pointer {
                 let action = match (self.reported, self.pressed) {
                     (false, false) => return None,
                     (false, true) => 0,
-                    (true, false) => {
-                        self.touches += 1;
-                        1
-                    }
+                    (true, false) => 1,
                     (true, true) => 2,
                 };
                 self.reported = self.pressed;
@@ -112,7 +139,38 @@ mod tests {
         p.update(e(1, 330, 0));
         assert_eq!(p.update(sync), Some((1, 719, 1599)));
         assert_eq!(p.update(sync), None);
+    }
+    #[test]
+    fn drag_keeps_the_last_move_and_counts_only_delivered_releases() {
+        let mut p = Pointer::default();
+        let sync = Event::default();
+        let mut events = [
+            e(3, 0, 0),
+            e(3, 1, 32767),
+            e(1, 272, 1),
+            sync,
+            e(3, 1, 16384),
+            sync,
+            e(3, 1, 0),
+            sync,
+            e(1, 272, 0),
+            sync,
+            e(1, 272, 1),
+            sync,
+            e(1, 272, 0),
+            sync,
+        ]
+        .into_iter();
+        let mut next = || Ok::<_, ()>(events.next());
+        assert_eq!(p.sample(&mut next), Ok(Some((0, 0, 1599))));
+        assert_eq!(p.sample(&mut next), Ok(Some((2, 0, 0))));
+        assert_eq!(p.touches, 0);
+        assert_eq!(p.sample(&mut next), Ok(Some((1, 0, 0))));
         assert_eq!(p.touches, 1);
+        assert_eq!(p.sample(&mut next), Ok(Some((0, 0, 0))));
+        assert_eq!(p.sample(&mut next), Ok(Some((1, 0, 0))));
+        assert_eq!(p.sample(next), Ok(None));
+        assert_eq!(p.touches, 2);
     }
     #[test]
     fn modifiers_do_not_leak_between_tasks() {

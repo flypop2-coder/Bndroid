@@ -188,6 +188,7 @@ impl Manager {
             ),
             Route::Display => self.display.display(pkg, code, p, out),
             Route::Composer => display::compose_empty(code, p),
+            Route::ComposerAidl => self.vsync.query(self.api, peer, code, p, out),
             Route::Allocator => allocator::query(code, p, out),
             Route::Input => self.display.input(pkg, code, p, out),
             Route::Ime => self.display.ime(code, p, out),
@@ -219,7 +220,12 @@ impl Manager {
         let pkg = self.pkg.as_mut().ok_or(UNKNOWN)?;
         let app = self.app.as_ref().ok_or(INVALID_OPERATION)?;
         match code {
-            ACTIVITY_MEMORY | ACTIVITY_PROCESSES | ACTIVITY_HISTORY => system::process_state(
+            ACTIVITY_MEMORY
+            | ACTIVITY_MEMORY_INFO
+            | ACTIVITY_CONFIGURATION
+            | ACTIVITY_PROCESSES
+            | ACTIVITY_HISTORY
+            | ACTIVITY_START_HISTORY => system::process_state(
                 system::Query { pkg, code, p, out },
                 self.stack.resumed,
                 self.uptime,

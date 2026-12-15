@@ -19,7 +19,7 @@ mod thread;
 mod vm;
 
 use anyhow::{Context, Result, bail, ensure};
-use bndr_abi::android::installer::{CONTROL_SERVICE, VERSION};
+use bndr_abi::android::installer::{self, CONTROL_SERVICE, VERSION};
 use catalog::Catalog;
 use filters::filter;
 use intents::*;
@@ -49,7 +49,8 @@ fn publish(vm: &Vm, spec: &Spec, pkg: &Installed, catalog: &mut Catalog, fd: &Ob
     data.int(vm.num(&pkg.app, "targetSdkVersion")?)?;
     data.long(vm.long(&pkg.pkg, "getLongVersionCode", "()J", &[])?)?;
     data.item(&pkg.app)?;
-    data.item(&pkg.pkg)?;
+    boundaries.push(data.pos()?);
+    data.item(&pkg.summary)?;
     boundaries.push(data.pos()?);
     data.item(&pkg.launcher)?;
     catalog
@@ -66,7 +67,10 @@ fn publish(vm: &Vm, spec: &Spec, pkg: &Installed, catalog: &mut Catalog, fd: &Ob
     data.item(&tick)?;
     let providers = pkg.local_providers(vm)?;
     data.count(providers.len())?;
-    for info in &providers {
+    for (index, info) in providers.iter().enumerate() {
+        if index.is_multiple_of(16) {
+            boundaries.push(data.pos()?);
+        }
         data.string(&vm.label(info, "name")?)?;
         data.string(&vm.label(info, "authority")?)?;
         data.item(info)?;

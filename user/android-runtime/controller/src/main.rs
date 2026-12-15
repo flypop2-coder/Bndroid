@@ -38,8 +38,15 @@ fn run() -> Result {
     if args.len() != usize::from(apk) || uid() != 1002 {
         return Err(BAD_VALUE);
     }
+    let interactive = mode == Some("--window");
     let _watch = time::Watchdog::start(
-        if preview { 940 } else { 340 },
+        if interactive {
+            surface::WINDOW_SECONDS + 1320
+        } else if preview {
+            1320
+        } else {
+            340
+        },
         100,
         "ACTIVITY_THREAD_CLIENT",
     );
@@ -49,7 +56,7 @@ fn run() -> Result {
     if preview {
         let since = Instant::now();
         while !matches!(properties::get(READY).as_slice(), b"true" | b"finished") {
-            if since.elapsed().as_secs() >= 300 {
+            if since.elapsed().as_secs() >= 600 {
                 return Err(-libc::ETIMEDOUT);
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -100,7 +107,7 @@ fn run() -> Result {
         uid()
     );
     if let Some(broker) = broker {
-        broker.run(app as i32)?;
+        broker.run(app as i32, interactive)?;
         properties::wait(READY, c"finished", 30000)?;
         println!(
             "APK_LIFECYCLE_COMPLETE pid={} app_pid={app} seq={sequence}",

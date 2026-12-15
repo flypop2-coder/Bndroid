@@ -12,6 +12,10 @@ use std::{
 };
 
 use super::focus::{Focus, placement_valid};
+// A desktop session can stay open while the user reads or edits.
+// Short capture and startup deadlines remain independent.
+pub const WINDOW_SECONDS: u32 = 6 * 60 * 60;
+
 pub struct Surface {
     device: Device,
     api: Platform,
@@ -171,20 +175,15 @@ impl Surface {
         if !self.focus.foreground {
             return out.put_int(-1);
         }
-        for _ in 0..64 {
-            let Some(event) = self.device.next(POINTER)? else {
-                break;
-            };
-            if let Some((action, x, y)) = self.pointer.update(event) {
-                // Interactive pointer locations can reveal typed characters.
-                #[cfg(feature = "capture-pointers")]
-                if action != 2 {
-                    println!("APK_POINTER action={action} x={x} y={y}")
-                }
-                out.put_int(action)?;
-                out.put_int(x)?;
-                return out.put_int(y);
+        if let Some((action, x, y)) = self.pointer.sample(|| self.device.next(POINTER))? {
+            // Interactive pointer locations can reveal typed characters.
+            #[cfg(feature = "capture-pointers")]
+            if action != 2 {
+                println!("APK_POINTER action={action} x={x} y={y}")
             }
+            out.put_int(action)?;
+            out.put_int(x)?;
+            return out.put_int(y);
         }
         for _ in 0..32 {
             let Some(event) = self.device.next(KEYBOARD)? else {
@@ -241,7 +240,7 @@ impl Broker {
     pub fn uid(&self) -> u32 {
         self.state.borrow().uid
     }
-    pub fn run(self, app: i32) -> Result {
+    pub fn run(self, app: i32, interactive: bool) -> Result {
         self.state.borrow_mut().pid = app;
         let api = self.state.borrow().api;
         let start = Instant::now();
@@ -255,7 +254,12 @@ impl Broker {
             }
             api.dispatch(self.poll, 50)?;
             let mut s = self.state.borrow_mut();
-            if start.elapsed().as_secs() >= if s.sequence == 0 { 90 } else { 600 } {
+            let limit = match (s.sequence, interactive) {
+                (0, _) => 480,
+                (_, true) => u64::from(WINDOW_SECONDS),
+                _ => 600,
+            };
+            if start.elapsed().as_secs() >= limit {
                 s.focus.stopping = true
             }
             if s.focus.stopping

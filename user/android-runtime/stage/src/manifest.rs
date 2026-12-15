@@ -20,6 +20,7 @@ const PACKAGE_FLAGS: [&str; 10] = [
 
 pub struct Installed {
     pub pkg: Obj,
+    pub summary: Obj,
     pub app: Obj,
     pub launcher: Obj,
     pub activities: Vec<Obj>,
@@ -38,6 +39,7 @@ fn declarations(
     declared: &mut Vec<String>,
 ) -> Result<Vec<(Obj, Obj)>> {
     let mut activities = Vec::new();
+    let mut seen = BTreeSet::new();
     for (key, kind) in [
         ("activities", "ActivityInfo"),
         ("receivers", "ActivityInfo"),
@@ -58,10 +60,13 @@ fn declarations(
                 vm.set_name(&info, "processName", name)?
             }
             // The settings directory also contains disabled declarations.
-            if !declared.contains(&class) {
+            if seen.insert(class.clone()) {
                 declared.push(class)
             }
-            ensure!(declared.len() <= 512, "too many component declarations");
+            ensure!(
+                declared.len() <= installer::MAX_COMPONENTS as usize,
+                "too many component declarations"
+            );
             if key == "activities" {
                 activities.push((record, info))
             }
@@ -192,7 +197,10 @@ impl Installed {
         for flag in PACKAGE_FLAGS {
             options |= vm.constant("android/content/pm/PackageManager", flag)?
         }
-        let pkg=vm.factory(PARSER,"generatePackageInfo","(Landroid/content/pm/PackageParser$Package;Landroid/apex/ApexInfo;I)Landroid/content/pm/PackageInfo;",&[o(&parsed),nil(),n(options)])?;
+        let generate = |flags| {
+            vm.factory(PARSER,"generatePackageInfo","(Landroid/content/pm/PackageParser$Package;Landroid/apex/ApexInfo;I)Landroid/content/pm/PackageInfo;",&[o(&parsed),nil(),n(flags)])
+        };
+        let pkg = generate(options)?;
         let installed = vm.field(
             &pkg,
             "applicationInfo",
@@ -244,9 +252,55 @@ impl Installed {
             }
         }
         let launcher = launcher.context("missing installed launch activity")?;
+        // A flat PackageInfo containing thousands of components cannot fit
+        // in a single Android Binder reply. Keep the complete parsed arrays
+        // for local lookups and ask the platform to produce a summary for
+        // ordinary package queries. Signing/permission fields are retained.
+        let summary = if declared.len() > installer::MAX_ACTIVITIES as usize {
+            let mut flags = options;
+            for key in [
+                "GET_ACTIVITIES",
+                "GET_RECEIVERS",
+                "GET_SERVICES",
+                "GET_PROVIDERS",
+            ] {
+                flags &= !vm.constant("android/content/pm/PackageManager", key)?;
+            }
+            let compact = generate(flags)?;
+            restore_implicit(vm, &parsed, &compact)?;
+            compact
+        } else {
+            pkg.clone()
+        };
+        // ApplicationInfo metadata can include a whole SDK configuration.
+        // A basic component query must not duplicate that Bundle for every
+        // activity, receiver and service. Preserve each component's own
+        // metadata and the complete app identity used for bindApplication.
+        if declared.len() > installer::MAX_ACTIVITIES as usize {
+            let basic = vm.construct(
+                APP_INFO,
+                "(Landroid/content/pm/ApplicationInfo;)V",
+                &[o(&installed)],
+            )?;
+            vm.set(&basic, "metaData", "Landroid/os/Bundle;", nil())?;
+            for component in activities
+                .iter()
+                .chain(&receivers)
+                .chain(&services)
+                .chain(&providers)
+            {
+                vm.set(
+                    component,
+                    "applicationInfo",
+                    "Landroid/content/pm/ApplicationInfo;",
+                    o(&basic),
+                )?;
+            }
+        }
         vm.log(&format!("Parsed {name} data_dir={data}"))?;
         Ok(Self {
             pkg,
+            summary,
             app: installed,
             launcher,
             activities,
@@ -281,35 +335,51 @@ impl Installed {
             let private_process = process
                 .strip_prefix(&package)
                 .and_then(|suffix| suffix.strip_prefix(':'))
-                .is_some_and(|suffix| !suffix.is_empty())
-                && !vm.flag(info, "exported")?;
+                .is_some_and(|suffix| !suffix.is_empty() && !suffix.contains(':'));
             ensure!(
                 package == vm.label(info, "packageName")?
                     && (local_process || private_process)
                     && vm.num(&owner, "uid")? == vm.num(&self.app, "uid")?
                     && name.len() <= 255
                     && components.insert(name)
-                    && authority.len() <= 511
-                    && (!local_process || local.len() < 16),
+                    && authority.len() <= 511,
                 "unsupported provider identity or process"
             );
+            // A package can include multiple SDK providers claiming the
+            // same name. Android assigns each authority to its first owner.
+            // Reserve even deferred names, never replacing system settings.
+            let mut accepted = Vec::new();
             for id in authority.split(';') {
                 ensure!(
                     (1..=255).contains(&id.len())
                         && id
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-                        && authorities.insert(id.into()),
-                    "invalid or conflicting provider authority"
+                        && id != "settings",
+                    "invalid or reserved provider authority"
                 );
+                if authorities.insert(id.into()) {
+                    accepted.push(id);
+                }
             }
-            // Android installs providers for the process being bound. A private
-            // secondary process may be idle for the entire app session.
-            if local_process {
-                local.push((std::cmp::Reverse(vm.num(info, "initOrder")?), info.clone()));
-            } else {
+            // No cross-process handle or lookup is published, including for
+            // an exported provider that runs in a private process.
+            if !local_process {
                 println!("APK_PROVIDER_DEFERRED process=private");
+                continue;
             }
+            if accepted.is_empty() {
+                continue;
+            }
+            let granted = accepted.join(";");
+            if granted != authority {
+                vm.set_name(info, "authority", &granted)?;
+            }
+            ensure!(
+                local.len() < installer::MAX_PROVIDERS as usize,
+                "too many local providers"
+            );
+            local.push((std::cmp::Reverse(vm.num(info, "initOrder")?), info.clone()));
         }
         // initOrder ties retain manifest order.
         local.sort_by_key(|(order, _)| *order);
