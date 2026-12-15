@@ -2,6 +2,15 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Shared memory on the Android ABI — December 15, 2026
+
+The [Rust memfd workload](fixtures/art-runtime/native-probes/src/bin/memfd-probe.rs)
+passed twice in `check.8yXCHj`. Two views of test code and the four-view,
+64 MiB ART layout were exercised through Bionic. The peak was 17,541
+anonymous pages. The kernel observed ten copy-on-write faults including
+four user copies, six discarded pages and eight expected signal returns.
+The exit record reported zero live anonymous pages.
+
 ## Two native Rust Binder peers — December 15, 2026
 
 The independent [client and server](fixtures/art-runtime/native-probes/src/bin/binder-probe)
