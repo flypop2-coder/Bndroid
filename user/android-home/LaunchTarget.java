@@ -34,6 +34,7 @@ final class LaunchTarget {
     static final String SETTINGS = "com.android.settings";
     static final String[] CLOCK = {"com.google.android.deskclock", "com.android.deskclock"};
     static final String[] CALENDAR = {"com.google.android.calendar", "com.android.calendar"};
+    static final String[] CAMERA = {"com.android.camera2", "com.google.android.GoogleCamera", "com.android.camera"};
     static final String[] FILES = {"com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
     static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5, STYLE = 6, TOOLS = 7;

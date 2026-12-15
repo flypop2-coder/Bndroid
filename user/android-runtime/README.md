@@ -74,7 +74,12 @@ own [bounded input connection](../android-preview/FinderInput.java).
 No text, Android object or Activity pointer crosses these JNI calls.
 The Android views own touch events, accessibility and canvas drawing.
 The Rust crate owns gesture decisions, time arithmetic, motion curves,
-unit conversions and preference encoding.
+unit conversions and preference encoding. The [pull-down policy](../../crates/bndr-handset/src/shade.rs)
+uses coordinates, duration and boolean flags. Only the Home APK receives
+the user's notification access state or displays notification content.
+The SDK Notes provider shares one current version number and timestamp
+with the paired launcher. Its signature permission and provider are
+absent from AndroidBox boot images.
 
 The independent [Rust probe workspace](../../fixtures/art-runtime/native-probes)
 checks Bionic properties and timeouts. It is absent from APK images.

@@ -4,7 +4,9 @@
     <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.SET_WALLPAPER"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="org.bndroid.notes.permission.STATUS"/>
     <queries>
+        <provider android:authorities="org.bndroid.notes.status"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
@@ -12,6 +14,12 @@
     </queries>
     <application android:label="Bndroid" android:allowBackup="false" android:icon="@drawable/bndroid"
         android:enableOnBackInvokedCallback="true" android:theme="@style/Home">
+        <service android:name="org.bndroid.preview.NoticeListener" android:exported="false"
+            android:label="Bndroid" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
         <service android:name="org.bndroid.preview.BndroidInput" android:exported="true"
             android:process=":input" android:permission="android.permission.BIND_INPUT_METHOD" android:label="Bndroid">
             <intent-filter>

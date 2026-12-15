@@ -193,6 +193,28 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
             ),
         )?;
         path
+    } else if matches!(app, App::Notes) {
+        // The SDK Home and Notes APKs share only the current save receipt.
+        // Never register the provider in the AndroidBox notebook.
+        let xml = fs::read_to_string(&original)?;
+        let permission = r#"<queries><package android:name="org.bndroid.home"/></queries>
+    <permission android:name="org.bndroid.notes.permission.STATUS" android:protectionLevel="signature"/>"#;
+        let provider = r#"<provider android:name=".SaveStatus" android:authorities="org.bndroid.notes.status"
+            android:exported="true" android:permission="org.bndroid.notes.permission.STATUS"/>"#;
+        ensure!(
+            xml.matches("<application ").count() == 1 && xml.matches("</application>").count() == 1,
+            "ambiguous Notes declaration"
+        );
+        let path = dir.join("AndroidManifest.xml");
+        fs::write(
+            &path,
+            xml.replace("<application ", &format!("{permission}\n    <application "))
+                .replace(
+                    "</application>",
+                    &format!("    {provider}\n    </application>"),
+                ),
+        )?;
+        path
     } else {
         original
     };
@@ -257,6 +279,9 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
     } else if !matches!(name, "preview" | "home") {
         sources.push(generated.join(format!("org/bndroid/{name}/R.java")));
         if name == "notes" {
+            if matches!(app, App::Notes) {
+                sources.push(source.join("sdk/SaveStatus.java"));
+            }
             let config = generated.join("BuildConfig.java");
             let flags = if let App::GuestNotes(flags) = app {
                 flags

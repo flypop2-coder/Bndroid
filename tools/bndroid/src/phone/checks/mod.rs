@@ -74,6 +74,18 @@ impl<D: Device> Check<'_, D> {
     fn home_screen(&mut self, name: &str) -> Result<()> {
         self.report.screen(self.device, name, HOME)
     }
+    fn pull_notices(&mut self) -> Result<()> {
+        let label = self.words([
+            "Notification Center",
+            "通知中心",
+            "通知センター",
+            "알림 센터",
+        ]);
+        let (x, y) = self.control(label)?.center()?;
+        self.swipe([x, y, x + 10, 1150, 421])?;
+        ui::exactly(&tree(self.device)?, HOME, label, |n| n.text == label)?;
+        Ok(())
+    }
     fn open_notes(&mut self) -> Result<()> {
         self.tap(self.notes_title())?;
         wait_focus(self.device, NOTES, 20)?;

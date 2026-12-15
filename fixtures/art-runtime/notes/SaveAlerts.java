@@ -50,6 +50,7 @@ final class SaveAlerts extends BroadcastReceiver {
         Notification notice = new Notification.Builder(ctx, CHANNEL).setContentTitle(ctx.getString(R.string.app_name))
                 .setContentText(ctx.getString(R.string.saved_notice, revision)).setContentIntent(resume)
                 .setAutoCancel(true).setSmallIcon(android.R.drawable.ic_menu_save).build();
+        notice.extras.putInt("org.bndroid.notes.VERSION",revision);
         manager.notify(KEY, 7, notice);
     }
 

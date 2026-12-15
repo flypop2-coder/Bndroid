@@ -2,7 +2,6 @@ package org.bndroid.preview;
 
 import static org.bndroid.preview.ControlGlyphs.*;
 
-import android.animation.ValueAnimator;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -15,7 +14,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.SeekBar;
@@ -24,8 +22,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 
 /** The pull-down on Home. The OS edge remains available for Android's notification shade. */
-final class ControlCenter extends ViewGroup {
-    private final HomeActivity home;
+final class ControlCenter extends PullPanel {
     private final ControlGlyphs symbols = new ControlGlyphs();
     private final AudioManager audio;
     private final ArrayList<Cell> cells = new ArrayList<>();
@@ -34,11 +31,6 @@ final class ControlCenter extends ViewGroup {
     private final TextView playing, mode;
     private final Runnable poll = this::update;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private int top, bottom;
-    private float pull, start;
-    private boolean tracking;
-    private ValueAnimator animation;
-
     private static final class Cell {
         final View view;
         final float x, y, w, h;
@@ -49,7 +41,6 @@ final class ControlCenter extends ViewGroup {
 
     ControlCenter(HomeActivity home) {
         super(home);
-        this.home = home;
         this.audio = home.getSystemService(AudioManager.class);
         setWillNotDraw(false);
         setClipChildren(false);
@@ -109,8 +100,7 @@ final class ControlCenter extends ViewGroup {
                 home.t("Calculator", "计算器", "計算機", "계산기"));
         shortcut(2,4,PHOTO,home.t("Wallpaper", "壁纸", "壁紙", "배경화면"),
                 v -> home.show(LaunchTarget.WALL,false));
-        tool(3,CAMERA,new String[]{"com.android.camera2", "com.google.android.GoogleCamera",
-                "com.android.camera"}, null,home.t("Camera", "相机", "カメラ", "카메라"));
+        tool(3,CAMERA,LaunchTarget.CAMERA, null,home.t("Camera", "相机", "カメラ", "카메라"));
         shortcut(0,5,GLOBE,home.t("Language", "语言", "言語", "언어"), v -> home.show(LaunchTarget.LANGUAGE,false));
         shortcut(1,5,FIND,home.t("Search", "搜索", "検索", "검색"), v -> home.show(LaunchTarget.LIBRARY,true));
         shortcut(2,5,SLIDERS,home.t("Settings", "设置", "設定", "설정"),
@@ -374,12 +364,6 @@ final class ControlCenter extends ViewGroup {
         }
     }
 
-    void insets(int top, int bottom) {
-        this.top = top;
-        this.bottom = bottom;
-        requestLayout();
-    }
-
     private float pitch, inset, gap, origin;
     @Override protected void onMeasure(int ws, int hs) {
         int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
@@ -406,13 +390,7 @@ final class ControlCenter extends ViewGroup {
         c.drawColor(0x7e0b1028);
     }
 
-    void pull(float progress) {
-        pull = Math.max(0,Math.min(1,progress));
-        setAlpha(Math.min(1,pull*1.6f));
-        home.covered(pull >= .999f);
-        home.controlScale(1-.053f*pull);
-        if (home.motion.reduced()) return;
-        float rest = 1-pull;
+    @Override void reveal(float rest) {
         for (Cell cell : cells) {
             float phase = rest*Math.min(1,rest+.28f+Math.max(0,cell.y)*.105f);
             cell.view.setTranslationY(-home.px(116)*phase);
@@ -421,80 +399,5 @@ final class ControlCenter extends ViewGroup {
         }
     }
 
-    void settle(boolean open) {
-        stopMotion();
-        if (home.motion.reduced()) {
-            pull(open ? 1 : 0);
-            if (!open) home.closeControls(false);
-            return;
-        }
-        animation = ValueAnimator.ofFloat(pull,open ? 1 : 0);
-        animation.setDuration(open ? 395 : 231);
-        animation.setInterpolator(open ? Motion.SPRING : Motion.EASE);
-        animation.addUpdateListener(a -> pull((float)a.getAnimatedValue()));
-        animation.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator ended) {
-                if (animation != ended) return;
-                animation = null;
-                if (!open) home.closeControls(false);
-            }
-        });
-        animation.start();
-    }
-
-    private void stopMotion() {
-        if (animation != null) {
-            ValueAnimator old = animation;
-            animation = null;
-            old.cancel();
-        }
-    }
-
-    void stop() {
-        stopMotion();
-        removeCallbacks(poll);
-    }
-
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); update(); }
-    @Override protected void onWindowVisibilityChanged(int state) {
-        super.onWindowVisibilityChanged(state);
-        if (volume == null) return;
-        if (state == VISIBLE) update(); else removeCallbacks(poll);
-    }
-    @Override protected void onDetachedFromWindow() { stop(); super.onDetachedFromWindow(); }
-
-    @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            start = event.getY();
-            tracking = false;
-        } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE && start-event.getY()>home.px(15)) {
-            stopMotion();
-            tracking = true;
-        }
-        return tracking;
-    }
-
-    @Override public boolean onTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            start = event.getY();
-            tracking = false;
-        }
-        float dy = start-event.getY();
-        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && (tracking || dy>home.px(15))) {
-            stopMotion();
-            tracking = true;
-            pull(1-dy/(getHeight()*.42f));
-        }
-        if (tracking && event.getActionMasked() == MotionEvent.ACTION_UP) {
-            tracking = false;
-            settle(dy < home.px(68));
-            return true;
-        }
-        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            tracking = false;
-            settle(true);
-            return true;
-        }
-        return tracking || super.onTouchEvent(event);
-    }
+    @Override void pause() { removeCallbacks(poll); }
 }

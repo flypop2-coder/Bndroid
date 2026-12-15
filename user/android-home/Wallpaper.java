@@ -116,16 +116,22 @@ final class Wallpaper extends View {
         canvas.drawBitmap(low, crop, bounds, paint);
     }
 
-    View glass(float radius, int tint, int base) {
-        return new View(home) {
+    /** Wrap the content in a lens. A background child with MATCH_PARENT
+     * would request the entire viewport when a list measures with AT_MOST. */
+    android.widget.FrameLayout sheet(float radius, int tint, int base) {
+        return new android.widget.FrameLayout(home) {
             private final RectF panel = new RectF();
             private final int[] at = new int[2];
-
+            { setWillNotDraw(false); }
             @Override protected void onDraw(Canvas c) {
                 panel.set(0, 0, getWidth(), getHeight());
                 getLocationInWindow(at);
                 drawGlass(c, panel, home.px(radius), at[0], at[1], tint, base);
             }
         };
+    }
+
+    View glass(float radius, int tint, int base) {
+        return sheet(radius,tint,base);
     }
 }

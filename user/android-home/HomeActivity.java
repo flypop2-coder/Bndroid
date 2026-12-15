@@ -39,7 +39,7 @@ public final class HomeActivity extends Activity {
     SharedPreferences prefs;
     Appearance appearance;
     final Motion motion = new Motion(this);
-    private ControlCenter controls;
+    private PullPanel controls;
     private boolean leavingHome;
     PreviewLanguage language;
     DeskTools tools;
@@ -121,6 +121,11 @@ public final class HomeActivity extends Activity {
         refresh();
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && controls instanceof NotificationCenter) controls.update();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         active = true;
@@ -144,6 +149,7 @@ public final class HomeActivity extends Activity {
         if (actions != null) actions.dismiss();
         launcher.unregisterCallback(changes);
         root.removeCallbacks(reload);
+        if (controls != null) controls.stop();
         worker.shutdownNow();
         super.onDestroy();
     }
@@ -164,6 +170,10 @@ public final class HomeActivity extends Activity {
                 return true;
             }
             if (controls != null) return super.dispatchKeyEvent(event);
+            if (event.isCtrlPressed() && event.getKeyCode() == KeyEvent.KEYCODE_N) {
+                pullPanel(true).settle(true);
+                return true;
+            }
             if (event.isCtrlPressed() && event.getKeyCode() == KeyEvent.KEYCODE_SPACE) {
                 controlCenter().settle(true);
                 return true;
@@ -194,6 +204,7 @@ public final class HomeActivity extends Activity {
                 if (token != revision || isDestroyed()) return;
                 applications = items;
                 desktop.update();
+                if (controls instanceof NotificationCenter) controls.update();
                 if (panel != null && panel.kind == LaunchTarget.LIBRARY) panel.filter();
             });
         });
@@ -397,11 +408,13 @@ public final class HomeActivity extends Activity {
         else desktop.first();
     }
 
-    ControlCenter controlCenter() {
+    PullPanel controlCenter() { return pullPanel(false); }
+
+    PullPanel pullPanel(boolean notifications) {
         if (desktop.edit.active()) desktop.edit.finish();
         if (controls != null) return controls;
         if (panel != null) dismiss(false);
-        controls = new ControlCenter(this);
+        controls = notifications ? new NotificationCenter(this) : new ControlCenter(this);
         controls.insets(top, bottom);
         root.addView(controls);
         desktop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -412,7 +425,7 @@ public final class HomeActivity extends Activity {
         if (controls == null) return;
         if (animate) controls.settle(false);
         else {
-            ControlCenter old = controls;
+            PullPanel old = controls;
             controls = null;
             old.stop();
             root.removeView(old);

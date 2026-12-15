@@ -118,6 +118,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P3: Phone experience
 
+- [x] Share Rust pull-down and notification gesture rules in the Android launcher. Resume a countdown, open Notes from its current alert, and verify that dismissal also clears the Android notification.
+
 - [x] Switch virtual lenses, capture a JPEG and review it in the SDK camera. Pass large videos to a signed external player, pause and verify moving frames.
 
 - [x] Bring the Prism background to the offline Rust desktop. Show a live stopwatch on the AndroidBox Home screen and support return to Clock.

@@ -1,0 +1,103 @@
+//! Shared pull-down and notification gesture policy. Input is in dp.
+//! No Android objects, notification keys or notification text cross JNI.
+pub const NONE: i32 = 0;
+pub const NOTIFICATIONS: i32 = 1;
+pub const CONTROL_CENTER: i32 = 2;
+pub const OPEN: i32 = 1;
+pub const DISMISS: i32 = 2;
+pub const KEEP: i32 = 0;
+
+/// Leave the OS status/navigation insets alone. Only the first 52 dp
+/// below the status bar belong to Home, and not during rearrangement.
+pub fn panel(x: i32, y: i32, width: i32, editing: bool) -> i32 {
+    if editing || !(0..width).contains(&x) || !(0..52).contains(&y) {
+        NONE
+    } else if i64::from(x) * 100 >= i64::from(width) * 62 {
+        CONTROL_CENTER
+    } else {
+        NOTIFICATIONS
+    }
+}
+
+/// Finger travel is relative to the card, not to screen position.
+/// Short accidental drags cannot open an app, and a leftward swipe
+/// dismisses only a clearable notification. A cancelled gesture never
+/// opens the PendingIntent or clears anything.
+pub fn release(
+    dx: i32,
+    dy: i32,
+    width: i32,
+    elapsed: i64,
+    clearable: bool,
+    cancelled: bool,
+) -> i32 {
+    if cancelled || elapsed < 0 || !(64..=4096).contains(&width) {
+        return KEEP;
+    }
+    let (x, y) = (i64::from(dx).abs(), i64::from(dy).abs());
+    if x <= 9 && y <= 9 && elapsed < 600 {
+        return OPEN;
+    }
+    let threshold = (i64::from(width) * 35 / 100).clamp(48, 180);
+    if clearable && dx < 0 && x > y * 2 && (x >= threshold || (x >= 42 && elapsed <= 200)) {
+        DISMISS
+    } else {
+        KEEP
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn top_respects_insets_bounds_and_editor() {
+        for x in 0..360 {
+            for y in [0, 1, 39, 51] {
+                assert_eq!(
+                    panel(x, y, 360, false),
+                    if x >= 224 {
+                        CONTROL_CENTER
+                    } else {
+                        NOTIFICATIONS
+                    }
+                );
+                assert_eq!(panel(x, y, 360, true), NONE);
+            }
+        }
+        for (x, y, w) in [
+            (15, -1, 360),
+            (18, 52, 360),
+            (360, 21, 360),
+            (-1, 10, 720),
+            (0, 36, 0),
+        ] {
+            assert_eq!(panel(x, y, w, false), NONE);
+        }
+    }
+    #[test]
+    fn only_an_intentional_clear_can_remove_a_notice() {
+        for (dx, dy, time, expected) in [
+            (0, 0, 100, OPEN),
+            (-7, 4, 124, OPEN),
+            (2, 2, 920, KEEP),
+            (-116, 10, 333, DISMISS),
+            (-55, 9, 120, DISMISS),
+            (-64, 0, 344, KEEP),
+            (-140, 82, 120, KEEP),
+            (133, -11, 211, KEEP),
+            (10, 3, 112, KEEP),
+            (-43, 0, -100, KEEP),
+        ] {
+            assert_eq!(release(dx, dy, 320, time, true, false), expected);
+            assert_eq!(release(dx, dy, 320, time, true, true), KEEP);
+            assert_eq!(
+                release(dx, dy, 320, time, false, false),
+                if expected == DISMISS { KEEP } else { expected }
+            );
+        }
+        assert_eq!(
+            release(i32::MIN, i32::MIN, i32::MAX, i64::MAX, true, false),
+            KEEP
+        );
+    }
+}

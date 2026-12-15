@@ -1,4 +1,4 @@
-use super::{Check, Device, NOTES, device, ms, returned, tree, ui, wait_focus};
+use super::{Check, Device, HOME, NOTES, device, ms, returned, tree, ui, wait_focus};
 use anyhow::{Result, ensure};
 
 pub(super) const HISTORY: &str = "org.bndroid.notes.VersionSearchActivity";
@@ -103,6 +103,74 @@ impl<D: Device> Check<'_, D> {
         ui::go_home(self.device)?;
         Ok(expected)
     }
+    fn receipt(&self, version: u32) -> String {
+        self.words([
+            format!("Version {version} saved"),
+            format!("第 {version} 版已保存"),
+            format!("バージョン {version} を保存しました"),
+            format!("버전 {version} 저장됨"),
+        ])
+    }
+    fn card(&self, version: u32) -> String {
+        format!("{}, {}", self.notes_title(), self.receipt(version))
+    }
+    fn no_receipt(&mut self) -> Result<()> {
+        let empty = self.words([
+            "No Older Notifications",
+            "没有更早的通知",
+            "過去の通知はありません",
+            "이전 알림 없음",
+        ]);
+        let nodes = tree(self.device)?;
+        ui::exactly(&nodes, HOME, "notification center", |n| n.text == empty)?;
+        ensure!(
+            !nodes
+                .iter()
+                .any(|n| n.pkg == HOME && (1..=3).any(|i| n.desc == self.card(i))),
+            "已清除的提醒仍在桌面。"
+        );
+        Ok(())
+    }
+    fn center_to_notes(&mut self) -> Result<()> {
+        self.swipe([367, 947, 369, 371, 357])?;
+        self.open_notes()
+    }
+    fn home_notifications(&mut self, expected: &str) -> Result<()> {
+        println!("正在核对桌面通知中心的打开和清除操作。");
+        ui::go_home(self.device)?;
+        self.pull_notices()?;
+        self.no_receipt()?;
+        self.center_to_notes()?;
+        self.draft(expected)?;
+        self.report.check("home-notice-auto-cancel");
+        for version in 2..=3 {
+            ui::field(self.device, NOTES, "save")?;
+            ms(880);
+            ui::go_home(self.device)?;
+            self.pull_notices()?;
+            let card = self.card(version);
+            if version == 2 {
+                self.tap(&card)?;
+                wait_focus(self.device, NOTES, 20)?;
+                self.report.check("home-notice-open");
+            } else {
+                let (x, y) = self.control(&card)?.center()?;
+                self.swipe([x + 80, y, 73, y, 320])?;
+                self.no_receipt()?;
+                self.home_screen("notification-empty")?;
+                self.center_to_notes()?;
+                // Query again after the sheet and its adapter have been
+                // destroyed. A purely visual removal would now reappear.
+                ui::go_home(self.device)?;
+                self.pull_notices()?;
+                self.no_receipt()?;
+                self.center_to_notes()?;
+                self.report.check("home-notice-dismiss");
+            }
+            self.draft(expected)?;
+        }
+        Ok(())
+    }
     pub(super) fn save_and_find(&mut self, expected: &str) -> Result<()> {
         // The only permission requested here by the built-in editor is
         // POST_NOTIFICATIONS. This journey is never used on a user APK.
@@ -137,14 +205,16 @@ impl<D: Device> Check<'_, D> {
         wait_focus(self.device, NOTES, 20)?;
         self.draft(expected)?;
         self.report.check("revision-search");
+        ui::go_home(self.device)?;
+        self.pull_notices()?;
+        self.control(&self.card(1))?;
+        self.home_screen("notification-center")?;
+        self.report.check("home-notification-center");
+        self.center_to_notes()?;
+        self.draft(expected)?;
         ui::swipe(self.device, NOTES, [366, 3, 366, 1374, 420])?;
         ms(1200);
-        let message = self.words([
-            "Version 1 saved",
-            "第 1 版已保存",
-            "バージョン 1 を保存しました",
-            "버전 1 저장됨",
-        ]);
+        let message = self.receipt(1);
         let nodes = tree(self.device)?;
         let notice = ui::exactly(&nodes, SYSTEM, "notification", |n| {
             n.id == "android:id/text" && n.text == message
@@ -154,7 +224,7 @@ impl<D: Device> Check<'_, D> {
         wait_focus(self.device, NOTES, 20)?;
         self.draft(expected)?;
         self.checks(&["save-notification", "notification-open"]);
-        Ok(())
+        self.home_notifications(expected)
     }
 }
 const KEYS: &[(u32, u32, &str)] = &[

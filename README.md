@@ -16,8 +16,9 @@ keyboard, two virtual cameras and two sample photos. The launcher can also insta
 No APK download or account is required to try the built-in apps.
 Wait for the terminal to report that the desktop is ready.
 
-Swipe down on the short line below the battery for Home controls.
-The very top edge opens Android notifications. Hold empty space for
+Pull down below the time for **Notification Center** or below the battery
+for **Control Center**. Open a saved Notes reminder or swipe it left to
+dismiss it. The very top edge opens Android notifications. Hold empty space for
 **Customize** and try translucent icons, the glass tint slider, large
 icons, live widgets or reduced motion. Tap **Timer** in Control Center
 to start a countdown, compare eight world clocks or convert units.
@@ -49,7 +50,7 @@ also work with split packages.
   <img width="23%" src="docs/assets/bndroid-sdk-prism.png" alt="Prism wallpaper with live Calendar and Clock">
   <img width="23%" src="docs/assets/bndroid-sdk-controls.png" alt="Home control center">
   <img width="23%" src="docs/assets/bndroid-sdk-groups.png" alt="Grouped app library">
-  <img width="23%" src="docs/assets/bndroid-sdk-clear.png" alt="Translucent app icons and widgets">
+  <img width="23%" src="docs/assets/bndroid-sdk-center.png" alt="Notification Center on the Cove wallpaper">
 </p>
 
 ## Rust system components

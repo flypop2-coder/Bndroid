@@ -19,7 +19,8 @@ final class Desktop extends ViewGroup {
     private final HomeActivity home;
     final HomeApps apps;
     final HomeEdit edit;
-    private View glass, dock, search, dots, grip;
+    private View glass, dock, search, dots, grip, notices;
+    private boolean leftPull;
     View pages;
     int current;
     private float startX, startY;
@@ -111,6 +112,17 @@ final class Desktop extends ViewGroup {
             home.controlCenter().settle(true);
         });
         addView(grip);
+        notices = new View(home) {
+            private final android.graphics.Paint p = new android.graphics.Paint(1);
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                p.setColor(0x99ffffff);
+                c.drawRoundRect(px(18),px(4),px(66),px(6),px(1),px(1),p);
+            }
+        };
+        notices.setContentDescription(NotificationCenter.title(home));
+        notices.setFocusable(true);
+        notices.setOnClickListener(v -> home.pullPanel(true).settle(true));
+        addView(notices);
     }
 
     int px(float value) { return home.px(value); }
@@ -329,12 +341,13 @@ final class Desktop extends ViewGroup {
                 startY >= getHeight() - getPaddingBottom() - px(10)) return;
         if (edit.dragging()) return;
         if (tracking == IDLE) {
-            boolean corner = startX > getWidth()*.62f && startY < getPaddingTop()+px(52);
-            tracking = Handset.axis(dp(e.getX()-startX), dp(e.getY()-startY), corner && !edit.active());
+            int panel = Handset.panel(dp(startX), dp(startY-getPaddingTop()), dp(getWidth()), edit.active());
+            leftPull = panel == 1;
+            tracking = Handset.axis(dp(e.getX()-startX), dp(e.getY()-startY), panel != 0);
             if (tracking == HORIZONTAL) showDots();
         }
         if (tracking == HORIZONTAL) pull(e.getX() - startX);
-        else if (tracking == CONTROL) home.controlCenter().pull((e.getY()-startY)/(getHeight()*.49f));
+        else if (tracking == CONTROL) home.pullPanel(leftPull).pull((e.getY()-startY)/(getHeight()*.49f));
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -368,7 +381,7 @@ final class Desktop extends ViewGroup {
                     dp(getWidth()), e.getEventTime()-began, current == apps.last());
             int old = tracking;
             tracking = IDLE;
-            if (old == CONTROL) home.controlCenter().settle(action == CONTROLS);
+            if (old == CONTROL) home.pullPanel(leftPull).settle(action == CONTROLS);
             else if (home.panel == null) {
                 if (old == HORIZONTAL) page(action == FORWARD || action == BACKWARD ? action : 0);
                 if (!edit.active() && (action == SEARCH || action == LIBRARY))
@@ -392,6 +405,7 @@ final class Desktop extends ViewGroup {
         fit(glass, w - px(18), rail);
         fit(dock, w - px(24), rail);
         fit(grip, px(86), px(28));
+        fit(notices, px(105), px(28));
     }
     private void fit(View view, int w, int h) {
         view.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
@@ -415,6 +429,7 @@ final class Desktop extends ViewGroup {
             slots.offset(pages.getLeft(), pages.getTop());
         } else slots.setEmpty();
         if (adjacent != null) center(adjacent, pages.getTop());
+        notices.layout(0,getPaddingTop(),notices.getMeasuredWidth(),getPaddingTop()+notices.getMeasuredHeight());
         grip.layout(getWidth()-grip.getMeasuredWidth(), getPaddingTop(), getWidth(),
                 getPaddingTop()+grip.getMeasuredHeight());
     }

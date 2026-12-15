@@ -2,6 +2,24 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Home notifications and pull-down gestures — December 15, 2026
+
+[Home](docs/milestones/androidbox/ANDROID_SDK.md#notification-center)
+uses the [Rust policy](crates/bndr-handset/src/shade.rs) for pull-down
+regions and deliberate taps or dismissals. The two panels share one
+motion and visibility controller. The Notes provider is present only
+on the SDK route. External notification access is optional and was
+left off throughout these checks.
+
+The English session `run.ow72xz` and initial Chinese session `run.zhLlXT`
+passed 61 captures each, including a live countdown, saving, automatic
+removal after a system tap, opening a second receipt and dismissing the
+third. The English run includes the corrected timer height. All 122
+PNG digests and gallery links matched. The custom kernel passed the
+notification and paired-app runs (`check.v51XdN` and `check.bJRqrq`)
+with 55 and 26 captures. Host, handset and script suites passed 94, 17
+and 324 cases respectively.
+
 ## Rust SDK image reader and original applications — December 15, 2026
 
 [Five logical partition copies](tools/bndroid/README.md#read-a-local-system-image)

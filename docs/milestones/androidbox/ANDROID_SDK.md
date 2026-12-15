@@ -212,6 +212,36 @@ device. Playback keys go to Android's active media session and may have
 no player to control. Network, Bluetooth and sound controls open Android
 settings. The very top system edge still opens Android's own shade.
 
+### Notification Center
+
+Swipe down just below the clock or press Ctrl+N. The date, time and
+background follow the current device and Home settings. Tap a running
+countdown to return to it. Swipe up or use Back to close the panel.
+
+Save a draft in Notes and allow its Android notification prompt. The
+paired launcher can now show the current version number and save time.
+It gets those two values directly from Notes. The editor never sends
+the draft through this interface. Tap the card to return to Notes or
+swipe it left to dismiss the Android notification. Dismissing the alert
+in Android's system shade also removes it from the next Home view.
+
+For other apps the sliders button explains Android's **Notification
+Access** setting. It is off by default. That setting can give a listener
+access to **all** device notifications. Home displays up to 24 recent
+cards from launchable apps in the current profile. It hides secret
+notifications and uses only public text or a generic label. It keeps
+no notification log. Revoke access from the same Android settings page.
+The launcher works without this permission. The camera shortcut opens
+the installed camera, or a timer if no camera app is available.
+
+<p>
+  <img width="28%" src="../../assets/bndroid-sdk-center.png" alt="A current save receipt over the Cove wallpaper">
+  <img width="28%" src="../../assets/bndroid-sdk-live-timer.png" alt="Running countdown in Notification Center">
+  <img width="28%" src="../../assets/bndroid-sdk-notification.png" alt="Android system notification for the current save">
+</p>
+
+### Tools and appearance
+
 Tap **Timer** to choose a countdown, use a preset or pause and resume.
 Switch to **World Clock** to compare eight cities and select a local date
 and time, or **Convert** to pick a unit pair, swap the direction and copy
@@ -568,7 +598,11 @@ searches the app library and pulls up Recents using a drag and hold.
 It checks the Notes card and restores the draft before saving. This
 guided check accepts the notification prompt for the locally built Notes
 app only. It queries revision history, reopens a search match and taps
-the resulting Android notification. Use `--install` to include more launcher icons.
+the resulting Android notification. It also opens a live countdown
+from Home, verifies the Notes receipt and checks it disappears after
+opening the Android notification. It saves two further revisions to test
+opening and dismissing the card from Home. This journey never grants
+notification listener access. Use `--install` to include more launcher icons.
 
 Devices with different system images may expose different launchers,
 permissions and navigation implementations. Device attestation, DRM,

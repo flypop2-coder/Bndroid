@@ -1,4 +1,4 @@
-use super::{Check, Device, HOME, tree};
+use super::{Check, Device, HOME, ms, tree, ui};
 use anyhow::{Result, ensure};
 
 impl<D: Device> Check<'_, D> {
@@ -110,6 +110,16 @@ impl<D: Device> Check<'_, D> {
         self.control(begin)?;
         self.home_screen("timer")?;
         self.tap(begin)?;
+        self.tap(close)?;
+        self.pull_notices()?;
+        self.home_screen("notification-timer")?;
+        let clock = ui::exactly(&tree(self.device)?, HOME, "countdown", |n| {
+            n.text.starts_with(timer) && n.text.contains(':')
+        })?
+        .clone();
+        ui::press(self.device, &clock)?;
+        ms(550);
+        self.report.check("home-live-timer");
         self.tap(pause)?;
         self.control(resume)?;
         self.home_screen("timer-paused")?;
