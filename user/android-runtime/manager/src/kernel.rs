@@ -19,16 +19,15 @@ pub fn enable_loopback(pid: u32, enabled: bool) -> Result {
         Ok(())
     }
 }
+pub fn storage() -> Result<[i64; 2]> {
+    snapshot(android::GET_APP_STORAGE)
+}
 pub fn traffic() -> Result<[i64; 2]> {
+    snapshot(android::GET_APP_TRAFFIC)
+}
+fn snapshot(operation: u64) -> Result<[i64; 2]> {
     let mut counts = [0i64; 2];
-    if call(
-        android::GET_APP_TRAFFIC,
-        counts.as_mut_ptr() as u64,
-        0,
-        0,
-        0,
-    )? != 0
-    {
+    if call(operation, counts.as_mut_ptr() as u64, 0, 0, 0)? != 0 {
         Err(FAILED)
     } else {
         Ok(counts)

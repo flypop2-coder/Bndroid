@@ -99,7 +99,9 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "libandroid.so"):
             builder.public_libraries(private, True)
         names = ["libandroid.so", "libjnigraphics.so", "libstdc++.so", "libnativewindow.so", "libEGL.so",
-                 "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so"]
+                 "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+                 "libcamera2ndk.so", "libaaudio.so", "libOpenSLES.so", "libOpenMAXAL.so",
+                 "libmediandk.so", "libvulkan.so"]
         inputs = {**private, **{"system/lib64/" + name: b"verified" for name in names}}
         for name in names:
             with self.assertRaisesRegex(ValueError, re.escape(name)):

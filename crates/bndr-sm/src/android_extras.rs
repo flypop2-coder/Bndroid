@@ -14,6 +14,28 @@ pub fn valid(bytes: &[u8]) -> bool {
     bytes.len() <= MAX_BYTES && validate(Cursor(bytes), None).is_some()
 }
 
+/// In a session with no widget hosts Android returns an empty int[] for
+/// every provider. This exact Bundle cannot name a widget or carry any
+/// additional extras, nested objects or Intent capabilities.
+pub fn empty_widget_update(bytes: &[u8]) -> bool {
+    fn parse(mut input: Cursor<'_>) -> Option<()> {
+        let size = usize::try_from(input.word()?).ok()?;
+        if input.word()? != BUNDLE_MAGIC || size % 4 != 0 {
+            return None;
+        }
+        let mut map = Cursor(input.take(size)?);
+        (input.word()? == 0
+            && input.0.is_empty()
+            && map.word()? == 1
+            && units(map.string(32)?).eq("appWidgetIds".encode_utf16())
+            && map.word()? == 18
+            && map.word()? == 0
+            && map.0.is_empty())
+        .then_some(())
+    }
+    bytes.len() <= 96 && parse(Cursor(bytes)).is_some()
+}
+
 /// Only the text value crosses a paired task boundary. Validate the exact
 /// Framework Bundle shape, including its final hasIntent bit. The receiver
 /// supplies action, MIME type, flags, destination and referrer independently.
@@ -115,6 +137,27 @@ fn validate<'a>(
 mod tests {
     use super::*;
     use std::vec::Vec;
+
+    #[test]
+    fn widget_updates_are_typed_and_empty() {
+        let mut data = Vec::new();
+        for word in [44, BUNDLE_MAGIC, 1, 12] {
+            data.extend(word.to_le_bytes());
+        }
+        data.extend("appWidgetIds".encode_utf16().flat_map(u16::to_le_bytes));
+        for word in [0i32, 18, 0, 0] {
+            data.extend(word.to_le_bytes())
+        }
+        assert!(empty_widget_update(&data));
+        assert!(!valid(&data));
+        for index in 0..data.len() {
+            let mut changed = data.clone();
+            changed[index] ^= 1;
+            assert!(!empty_widget_update(&changed));
+        }
+        data.push(0);
+        assert!(!empty_widget_update(&data));
+    }
 
     #[test]
     fn share_is_one_string_with_no_extra_capabilities() {

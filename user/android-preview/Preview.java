@@ -482,6 +482,20 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (!keyboard.back() && !panels.back()) current.onBackPressed();
     }
 
+    private void endPreview() throws RemoteException {
+        Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(ToastOverlay.GRANT);
+            if (!grant.transact(16, data, reply, 0)) throw new RemoteException("Stop preview");
+            reply.readException();
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+        current.finish();
+        if (!current.isFinishing()) throw new RemoteException("Activity finish rejected");
+    }
+
     private boolean input() throws RemoteException, ReflectiveOperationException {
         Parcel data = Parcel.obtain(surface), reply = Parcel.obtain();
         try {
@@ -496,8 +510,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 }
                 // Use Android's normal completion path. The Activity keeps its
                 // window until its final onDestroy has returned.
-                current.finish();
-                if (!current.isFinishing()) throw new RemoteException("Activity finish rejected");
+                endPreview();
                 return false;
             }
             if (action == -1) {
@@ -631,7 +644,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             }
             if (finishOnResume) {
                 finishOnResume = false;
-                current.finish();
+                endPreview();
                 return;
             }
             if (parking || parkedTask) return;

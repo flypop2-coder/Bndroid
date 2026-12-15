@@ -378,6 +378,10 @@ impl Volume {
         (self.lock_updates, self.shared_maps, self.private_maps)
     }
 
+    pub fn capacity_bytes(&mut self) -> (u64, u64) {
+        let (blocks, _) = self.available();
+        (MAX_BYTES, blocks * PAGE)
+    }
     pub fn available(&mut self) -> (u64, usize) {
         self.collect();
         let blocks = self

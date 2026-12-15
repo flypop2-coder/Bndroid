@@ -45,6 +45,13 @@ ACTIVITYTHREAD_JNI_ENTRYPOINTS = ("/apex/com.android.conscrypt/lib64/libjavacryp
 APK_JNI_ENTRYPOINTS = (
     "/system/lib64/libjnigraphics.so",
     "/system/lib64/libstdc++.so",
+    "/system/lib64/libsoundpool.so",
+    "/system/lib64/libmedia_jni.so",
+    "/system/lib64/libaudioeffect_jni.so",
+    "/system/lib64/libcamera2ndk.so",
+    "/system/lib64/libaaudio.so",
+    "/system/lib64/libOpenSLES.so",
+    "/system/lib64/libOpenMAXAL.so",
     "/apex/com.android.os.statsd/lib64/libstats_jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
 )

@@ -2674,6 +2674,34 @@ pub fn linux_current_credentials() -> bndroid_kernel::linux_launch::Credentials 
 }
 
 #[cfg(feature = "apk-runtime")]
+pub fn app_storage() -> Result<[u8; 16], i64> {
+    assert!(crate::arch::aarch64::irq_is_masked());
+    let caller = (
+        linux_security_profile(None).ok_or(1)?,
+        linux_current_credentials(),
+    );
+    if !bndroid_kernel::linux_apk::is_manager(caller) {
+        return Err(1);
+    }
+    let target = slots_mut()
+        .iter_mut()
+        .filter_map(|s| s.process.as_deref_mut())
+        .find(|p| {
+            p.image_id == UserImageId::LinuxApp
+                && bndroid_kernel::linux_apk::owns_app(
+                    caller,
+                    (p.linux_profile, p.linux_credentials),
+                )
+        })
+        .ok_or(3)?;
+    let (total, free) = target.linux_files.private.capacity_bytes();
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&total.to_le_bytes());
+    bytes[8..].copy_from_slice(&free.to_le_bytes());
+    Ok(bytes)
+}
+
+#[cfg(feature = "apk-runtime")]
 pub fn set_app_loopback(pid: u64, value: u64) -> Result<u64, i64> {
     assert!(crate::arch::aarch64::irq_is_masked());
     let caller = (

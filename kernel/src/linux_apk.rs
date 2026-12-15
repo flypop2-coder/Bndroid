@@ -20,7 +20,7 @@ const PREFIX: [&[u8]; 6] = [
 pub use bndr_abi::android::SET_APP_LOOPBACK;
 
 /// Manager-only snapshot of this boot's application stream counters.
-pub use bndr_abi::android::GET_APP_TRAFFIC;
+pub use bndr_abi::android::{GET_APP_STORAGE, GET_APP_TRAFFIC};
 
 pub fn is_manager(caller: (usize, Credentials)) -> bool {
     let (index, credentials) = caller;
@@ -46,6 +46,22 @@ pub fn authorize_loopback(
     decision: &mut Option<bool>,
     value: u64,
 ) -> Result<(), i64> {
+    if !owns_app(manager, target) {
+        return Err(1);
+    }
+    if value > 1 {
+        return Err(22);
+    }
+    if decision.is_some() {
+        return Err(114);
+    }
+    *decision = Some(value == 1);
+    Ok(())
+}
+
+/// Every application manager can inspect and configure only its own
+/// application. Match the preauthorized profile and the credentials.
+pub fn owns_app(manager: (usize, Credentials), target: (usize, Credentials)) -> bool {
     let expected = if cfg!(feature = "apk-pair") && manager.0 == 6 {
         (
             7,
@@ -57,17 +73,7 @@ pub fn authorize_loopback(
     } else {
         (APPLICATION, Credentials::APPLICATION)
     };
-    if !is_manager(manager) || target != expected {
-        return Err(1);
-    }
-    if value > 1 {
-        return Err(22);
-    }
-    if decision.is_some() {
-        return Err(114);
-    }
-    *decision = Some(value == 1);
-    Ok(())
+    is_manager(manager) && target == expected
 }
 
 pub fn requires_record(profiles: &[Profile]) -> bool {
@@ -281,6 +287,9 @@ mod tests {
         let app = (APPLICATION, Credentials::APPLICATION);
         let mut decision = None;
         assert!(is_manager(manager));
+        assert!(owns_app(manager, app));
+        assert!(!owns_app(app, manager));
+        assert!(!owns_app(manager, (7, app.1)));
         for caller in [app, (MANAGER, app.1), (4, manager.1)] {
             assert!(!is_manager(caller));
             assert_eq!(authorize_loopback(caller, app, &mut decision, 1), Err(1));

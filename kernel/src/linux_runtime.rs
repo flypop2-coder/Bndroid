@@ -381,6 +381,13 @@ fn prctl(registers: &[u64; 31]) -> u64 {
             crate::process::set_app_loopback(registers[1], registers[2]).unwrap_or_else(errno)
         }
         #[cfg(feature = "apk-runtime")]
+        bndroid_kernel::linux_apk::GET_APP_STORAGE if registers[2..5] == [0; 3] => {
+            match crate::process::app_storage() {
+                Ok(bytes) => copy_out(registers[1], &bytes),
+                Err(error) => errno(error),
+            }
+        }
+        #[cfg(feature = "apk-runtime")]
         bndroid_kernel::linux_apk::GET_APP_TRAFFIC if registers[2..5] == [0; 3] => {
             let Some(profile) = crate::process::linux_security_profile(None) else {
                 return errno(1);

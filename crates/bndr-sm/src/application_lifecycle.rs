@@ -714,6 +714,12 @@ impl Application {
         Ok(())
     }
 
+    /// Only a destroyed child lets a parent queue work from its resume
+    /// callback. The ack for that callback still has to match the old pair.
+    pub fn returning_to_parent(&self) -> bool {
+        self.phase == Phase::Started && self.depth > 0 && self.expected == TaskEvent::ParentResumed
+    }
+
     pub fn snapshot(&self) -> (Phase, Option<LaunchPermit>, Option<Peer>) {
         (self.phase, self.permit, self.binding.map(|b| b.peer))
     }

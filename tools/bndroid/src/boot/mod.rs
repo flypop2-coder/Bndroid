@@ -94,6 +94,12 @@ pub fn public_libraries(available: &BTreeSet<String>, apk: bool) -> Result<Strin
             "libGLESv1_CM.so",
             "libGLESv2.so",
             "libGLESv3.so",
+            "libcamera2ndk.so",
+            "libaaudio.so",
+            "libOpenSLES.so",
+            "libOpenMAXAL.so",
+            "libmediandk.so",
+            "libvulkan.so",
         ] {
             ensure!(
                 available.contains(&format!("system/lib64/{lib}")),

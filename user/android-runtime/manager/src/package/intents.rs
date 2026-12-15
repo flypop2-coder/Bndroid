@@ -209,6 +209,53 @@ fn padded(p: &Parcel, max: i32) -> Result<(i32, i32)> {
 }
 
 impl Package {
+    // The public AppWidgetManager returns no IDs in this session. Match
+    // the complete explicit component against the parser-built filter,
+    // including the platform-specific tail. Never relay this system action.
+    pub fn empty_widget_update(&self, p: &Parcel, at: i32) -> Result {
+        let catalog = &self.data()?.catalog;
+        let action = b"android.appwidget.action.APPWIDGET_UPDATE";
+        let mut prefix = Vec::from(1i32.to_le_bytes());
+        prefix.extend((action.len() as i32).to_le_bytes());
+        prefix.extend(action);
+        prefix.resize((prefix.len() + 4) & !3, 0);
+        for word in [0i32, -1, -1] {
+            prefix.extend(word.to_le_bytes());
+        }
+        p.seek(at)?;
+        check(p.flat(at, prefix.len() as i32)? == prefix)?;
+        for receiver in &catalog.receivers {
+            if !catalog
+                .widgets
+                .iter()
+                .any(|entry| entry.component == receiver.component)
+            {
+                continue;
+            }
+            let filter = &receiver.filter;
+            let before = filter.before + prefix.len() as i32 - 20;
+            if filter.before < 20 || before > 4096 {
+                continue;
+            }
+            let Ok(extra) = extent(p, at, before) else {
+                continue;
+            };
+            if extra > 96 {
+                continue;
+            }
+            let bytes = p.flat(at + before, extra)?;
+            if !android_extras::empty_widget_update(&bytes) {
+                continue;
+            }
+            let body = filter.with_bundle(&bytes)?;
+            let frame = prefix_body(&body, &prefix)?;
+            p.seek(at)?;
+            if matching(p, &frame).is_ok() {
+                return Ok(());
+            }
+        }
+        Err(BAD_VALUE)
+    }
     pub fn broadcast(&self, p: &Parcel) -> Result<(BroadcastRoute, Frame)> {
         let catalog = &self.data()?.catalog;
         let start = p.pos();

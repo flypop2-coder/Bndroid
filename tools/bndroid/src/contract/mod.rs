@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn matching_owners_and_method_shapes_are_required() {
         let mut parsed = Inventory::new().unwrap();
-        assert_eq!(parsed.names.len(), 360);
+        assert_eq!(parsed.names.len(), 369);
         let owner = "Landroid/app/IActivityManager;";
         let stub = "Landroid/app/IActivityManager$Stub;";
         let key = "TRANSACTION_attachApplication";
@@ -245,6 +245,6 @@ mod tests {
                 assert!(sample.method(&class, key, sig).is_err());
             }
         }
-        assert_eq!(sample.finish().unwrap().len(), 360)
+        assert_eq!(sample.finish().unwrap().len(), 369)
     }
 }

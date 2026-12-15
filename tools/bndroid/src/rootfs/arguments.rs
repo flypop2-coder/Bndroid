@@ -90,6 +90,9 @@ fn args(source: &Value, mode: &str, work: Work, env: &mut Vec<String>) -> Result
         out.extend(OPTIONS.iter().map(|s| s.to_string()));
     }
     if work.framework() {
+        // Common Android framework clients inspect PATH before using
+        // File.canExecute. This list only names the guest's system trees.
+        env.push("PATH=/system/bin:/system/xbin:/vendor/bin".to_owned());
         classpath(source, work, env)?;
         out.extend(
             [
@@ -224,6 +227,12 @@ mod tests {
         let result = args(&data, "framework-apk", Work::Application, &mut env)?;
         assert!(result.ends_with(&["android.app.ActivityThread".into(), "seq=1".into()]));
         assert!(env.iter().all(|s| !s.starts_with("CLASSPATH=")));
+        assert_eq!(
+            env.iter()
+                .filter(|s| s.starts_with("PATH="))
+                .collect::<Vec<_>>(),
+            ["PATH=/system/bin:/system/xbin:/vendor/bin"]
+        );
         data["environment"]["DEX2OATBOOTCLASSPATH"] = json!("/app/unverified.jar");
         assert!(args(&data, "framework", Work::Framework, &mut env).is_err());
         Ok(())

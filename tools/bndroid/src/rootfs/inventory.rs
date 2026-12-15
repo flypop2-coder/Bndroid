@@ -27,6 +27,13 @@ const CRYPTO: &str = "/apex/com.android.conscrypt/lib64/libjavacrypto.so";
 const APK_JNI: &[&str] = &[
     "/system/lib64/libjnigraphics.so",
     "/system/lib64/libstdc++.so",
+    "/system/lib64/libsoundpool.so",
+    "/system/lib64/libmedia_jni.so",
+    "/system/lib64/libaudioeffect_jni.so",
+    "/system/lib64/libcamera2ndk.so",
+    "/system/lib64/libaaudio.so",
+    "/system/lib64/libOpenSLES.so",
+    "/system/lib64/libOpenMAXAL.so",
     "/apex/com.android.os.statsd/lib64/libstats_jni.so",
     "/apex/com.android.tethering/lib64/libframework-connectivity-jni.so",
 ];
@@ -304,7 +311,7 @@ mod tests {
     #[test]
     fn all_android_flag_inputs_are_accounted_for() {
         let entries = expected_apk_inputs();
-        assert_eq!(entries.len(), 125);
+        assert_eq!(entries.len(), 132);
         assert_eq!(entries.iter().collect::<BTreeSet<_>>().len(), entries.len());
     }
 }

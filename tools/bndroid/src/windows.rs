@@ -9,7 +9,8 @@ const STEP: &str = "APK_TASK_STEP ";
 const CLEAR: &str = "APK_CLEAR_TOP ";
 const MOVE: &str = "APK_REORDER_BEGIN ";
 fn relevant(row: &str) -> bool {
-    row.starts_with("APK_REORDER_")
+    row.starts_with("APK_SURFACE_COVERING")
+        || row.starts_with("APK_REORDER_")
         || row.starts_with("APK_CLEAR_")
         || row.starts_with(OPEN)
         || row.starts_with("APK_TASK_REPLACE")
@@ -213,7 +214,20 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
         visits: vec![],
         last: 0,
     };
+    // A child queued from onCreate can be admitted before the launcher's
+    // first draw. Require the authenticated grant and both attachments.
+    let queued = if state.rows.peek().is_some_and(|r| r.starts_with(OPEN)) {
+        let child = state.rows.next().unwrap().strip_prefix(OPEN).unwrap();
+        ensure!(child.ends_with(" visit=1"), "invalid initial child");
+        state.expect("APK_SURFACE_COVERING depth=1")?;
+        Some(child)
+    } else {
+        None
+    };
     state.attach(true, true)?;
+    if let Some(child) = queued {
+        state.open(child)?;
+    }
     while let Some(row) = state.rows.next() {
         if let Some(args) = row.strip_prefix(OPEN) {
             state.open(args)?
@@ -233,6 +247,28 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_visit_keeps_both_authenticated_windows() {
+        let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
+        let metrics = "METRICS width=720 height=1600 density=320 insets=0 child=";
+        let log = format!(
+            "APK_TASK_OPEN seq=1 visit=1\nAPK_SURFACE_COVERING depth=1\n\
+            {prefix}{metrics}0\n{prefix}ATTACHED display=0 focus=1\nAPK_FRAME seq=1 touches=0\n\
+            {prefix}{metrics}1\n{prefix}CHILD_ATTACHED\nAPK_TASK_STEP seq=1 visit=1 step=9\n"
+        );
+        verify(&log, 41, false).unwrap();
+        for field in [
+            "COVERING",
+            "depth=1",
+            "visit=1",
+            "child=1",
+            "pid=41",
+            "child=0",
+            "CHILD_ATTACHED",
+        ] {
+            assert!(verify(&log.replacen(field, "invalid", 1), 41, false).is_err());
+        }
+    }
     #[test]
     fn moves_must_reuse_the_exact_stopped_window_and_preserve_return_order() {
         let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";

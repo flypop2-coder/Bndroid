@@ -236,7 +236,11 @@ impl Stack {
             ParentResumed => {
                 self.visits.pop();
                 self.resumed = true;
-                Ok(())
+                if matches!(self.pending, Pending::Entry { .. }) {
+                    self.after_start(cx)
+                } else {
+                    Ok(())
+                }
             }
             _ => return Err(BAD_VALUE),
         };

@@ -1,5 +1,6 @@
 //! Session services. Each handler receives only its own persistent state,
 //! the validated package and the current request, never the manager.
+mod audio;
 mod channels;
 mod clipboard;
 mod content;
@@ -8,6 +9,7 @@ mod notifications;
 mod power;
 mod process;
 mod registry;
+mod sensors;
 mod storage;
 mod users;
 use crate::package::{Package, bit, bounded, check};
@@ -49,6 +51,9 @@ pub enum Service {
     Uri,
     Widgets,
     Volumes,
+    StorageStats,
+    Audio,
+    Sensors,
     Battery,
     Properties,
     Thermal,
@@ -99,6 +104,13 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
         Widgets,
     ),
     (c"mount", c"android.os.storage.IStorageManager", Volumes),
+    (c"sensorservice", c"android.gui.SensorServer", Sensors),
+    (c"audio", c"android.media.IAudioService", Audio),
+    (
+        c"storagestats",
+        c"android.app.usage.IStorageStatsManager",
+        StorageStats,
+    ),
     (
         c"batterystats",
         c"com.android.internal.app.IBatteryStats",
@@ -128,6 +140,7 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
 pub struct System {
     response: Class,
     power: power::Power,
+    players: audio::Players,
     network: network::Connectivity,
     content: content::Content,
     pub notifications: notifications::Notifications,
@@ -138,6 +151,7 @@ impl System {
         Ok(Self {
             response: Class::define(c"android.accounts.IAccountManagerResponse")?,
             power: power::Power::new()?,
+            players: audio::Players::new()?,
             network: network::Connectivity::new()?,
             content: content::Content::new()?,
             notifications: notifications::Notifications::new()?,
@@ -166,6 +180,9 @@ impl System {
             Clipboard => self.clipboard.query(&q.pkg.id.name, code, q.p, q.out),
             Uri => storage::uri(q),
             Volumes => storage::volumes(q),
+            StorageStats => storage::stats(q),
+            Audio => self.players.query(q),
+            Sensors => sensors::query(q),
             Widgets => registry::widgets(q),
             Jobs => registry::jobs(q),
             Shortcuts => registry::shortcuts(q),
@@ -186,8 +203,12 @@ impl System {
 impl Service {
     /// Only cleanup of this process's own handles and completion of
     /// channel initialization can outlive the last Activity.
+    pub fn oneway(self, code: u32) -> bool {
+        matches!(self, Audio) && audio::oneway(code)
+    }
     pub fn after_destroy(self, code: u32) -> Option<&'static str> {
         match (self, code) {
+            (Self::Audio, AUDIO_RELEASE) => Some("AUDIO_RELEASE"),
             (Self::Content, CONTENT_UNREGISTER | CONTENT_SYNC_REMOVE) => Some("UNREGISTER"),
             (
                 Self::Notification,
@@ -212,6 +233,9 @@ impl Service {
             Jobs => "JOB",
             Shortcuts => "SHORTCUT",
             Volumes => "STORAGE",
+            StorageStats => "STORAGE_STATS",
+            Audio => "AUDIO",
+            Sensors => "SENSORS",
             Battery | Properties => "BATTERY",
             Thermal => "THERMAL",
             Power => "POWER",

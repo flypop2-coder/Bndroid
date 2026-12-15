@@ -296,6 +296,15 @@ USER_UNLOCKING	android/os/IUserManager	isUserUnlockingOrUnlocked	(I)Z
 USER_VISIBLE	android/os/IUserManager	isUserVisible	(I)Z
 STORAGE_FIXUP	android/os/storage/IStorageManager	fixupAppDir	(Ljava/lang/String;)V
 STORAGE_DISKS	android/os/storage/IStorageManager	getDisks	()[Landroid/os/storage/DiskInfo;
+AUDIO_TRACK	android/media/IAudioService	trackPlayer	(Landroid/media/PlayerBase$PlayerIdCard;)I
+AUDIO_ATTRIBUTES	android/media/IAudioService	playerAttributes	(ILandroid/media/AudioAttributes;)V
+AUDIO_SESSION	android/media/IAudioService	playerSessionId	(II)V
+AUDIO_EVENT	android/media/IAudioService	playerEvent	(II[I)V
+AUDIO_RELEASE	android/media/IAudioService	releasePlayer	(I)V
+VOLUME_TOTAL	android/app/usage/IStorageStatsManager	getTotalBytes	(Ljava/lang/String;Ljava/lang/String;)J
+VOLUME_FREE	android/app/usage/IStorageStatsManager	getFreeBytes	(Ljava/lang/String;Ljava/lang/String;)J
+VOLUME_QUOTA	android/app/usage/IStorageStatsManager	isQuotaSupported	(Ljava/lang/String;Ljava/lang/String;)Z
+VOLUME_RESERVED	android/app/usage/IStorageStatsManager	isReservedSupported	(Ljava/lang/String;Ljava/lang/String;)Z
 STORAGE_LIST	android/os/storage/IStorageManager	getVolumeList	(ILjava/lang/String;I)[Landroid/os/storage/StorageVolume;
 STORAGE_RECORDS	android/os/storage/IStorageManager	getVolumeRecords	(I)[Landroid/os/storage/VolumeRecord;
 STORAGE_VOLUMES	android/os/storage/IStorageManager	getVolumes	(I)[Landroid/os/storage/VolumeInfo;

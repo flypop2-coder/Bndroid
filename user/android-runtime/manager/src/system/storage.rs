@@ -66,3 +66,28 @@ pub fn uri(Query { code, p, out, pkg }: Query<'_>) -> Result {
     println!("APK_URI_PERMISSIONS incoming={incoming} persisted={persisted} count=0");
     empty(out)
 }
+
+/// StorageManager.convert(UUID_DEFAULT) is null on the wire. There is
+/// exactly one session volume and no other package's data is enumerable.
+pub fn stats(Query { code, p, out, pkg }: Query<'_>) -> Result {
+    if !matches!(
+        code,
+        VOLUME_TOTAL | VOLUME_FREE | VOLUME_QUOTA | VOLUME_RESERVED
+    ) {
+        return Err(UNKNOWN);
+    }
+    if p.optional() != Ok(None) || !owner(p, pkg) || !p.end() {
+        return out.status(Security);
+    }
+    if matches!(code, VOLUME_QUOTA | VOLUME_RESERVED) {
+        return answer(out, 0);
+    }
+    let [total, free] = crate::kernel::storage()?;
+    check(total > 0 && (0..=total).contains(&free))?;
+    println!(
+        "APK_STORAGE_STATS free_query={}",
+        u8::from(code == VOLUME_FREE)
+    );
+    out.success()?;
+    out.put_long(if code == VOLUME_FREE { free } else { total })
+}

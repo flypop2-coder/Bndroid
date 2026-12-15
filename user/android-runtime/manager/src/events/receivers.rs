@@ -242,7 +242,8 @@ impl Receivers {
         }
         let at = p.pos();
         let broadcast = pkg.broadcast(p);
-        if broadcast.is_err() && absent(pkg, p, at).is_err() {
+        let widget = broadcast.is_err() && pkg.empty_widget_update(p, at).is_ok();
+        if broadcast.is_err() && !widget && absent(pkg, p, at).is_err() {
             return out.status(Security);
         }
         if tail(p).is_err() {
@@ -256,6 +257,8 @@ impl Receivers {
                 "APK_BROADCAST_SEND scoped={} delivered={sent}",
                 u8::from(route.scoped)
             );
+        } else if widget {
+            println!("APK_WIDGET_UPDATE hosts=0 delivered=0")
         } else {
             println!("APK_BROADCAST_ABSENT delivered=0")
         }

@@ -2,6 +2,8 @@
 //! internals. The kernel checks the active grant before dispatching each op.
 pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
 pub const GET_APP_TRAFFIC: u64 = 0x424e5453;
+/// The caller's assigned Android volume, in bytes (total, available).
+pub const GET_APP_STORAGE: u64 = 0x424e5354;
 pub mod clipboard {
     pub const TRANSFER: u64 = 0x424e434c;
     pub const VERSION: u64 = 0;

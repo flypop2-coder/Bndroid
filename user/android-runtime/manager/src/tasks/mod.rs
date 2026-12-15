@@ -75,6 +75,7 @@ pub struct Stack {
     pending: Pending,
     pub resumed: bool,
     pub draining: bool,
+    exiting: bool,
     overview: Overview,
     home_ready: bool,
     #[cfg(feature = "paired")]
@@ -118,6 +119,7 @@ impl Stack {
             pending: Pending::Idle,
             resumed: false,
             draining: false,
+            exiting: false,
             overview: Overview::Active,
             home_ready: false,
             #[cfg(feature = "paired")]
@@ -196,12 +198,39 @@ impl Stack {
             out.success()?;
             out.put_int(-92)
         };
-        if !matches!(self.pending, Pending::Idle) || !starting && !self.resumed {
+        let returning =
+            cx.owner.returning_to_parent() && !self.resumed && self.overview == Overview::Active;
+        if !matches!(self.pending, Pending::Idle) || !starting && !returning && !self.resumed {
             return reject(out);
         }
         let Ok(call) = cx.pkg.destination(cx.app, self.top(), p, starting) else {
             return reject(out);
         };
+        if self.exiting {
+            // Android's non-fatal START_ABORTED. Finishing a preview can
+            // resume several parents that try to reopen the same child.
+            // Validate the request above but admit no new work on exit.
+            println!("APK_TASK_ABORTED reason=session-stop");
+            out.success()?;
+            return out.put_int(102);
+        }
+        if returning {
+            if cx.peer.pid == 0
+                || call.launch != Launch::Push
+                || call.nested
+                || self.serial == u32::MAX
+                || self.visits.is_empty()
+            {
+                return reject(out);
+            }
+            self.pending = Pending::Entry {
+                call,
+                peer: cx.peer,
+            };
+            println!("APK_TASK_QUEUED reason=parent-resume");
+            out.success()?;
+            return out.put_int(0);
+        }
         let depth = self.visits.len();
         let root_name = self.name(cx.pkg, 0);
         let root = if call.launch == Launch::Reset {

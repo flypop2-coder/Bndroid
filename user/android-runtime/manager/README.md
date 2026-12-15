@@ -850,3 +850,33 @@ and launch sequence retain synchronous package, component and permission
 checks while the supervisor reaps the process. A dead process, a one-way
 sender or a stale launch cannot use that exception. It does not admit
 new starts, permission grants or changes to the component catalog.
+
+### Android volume, player and sensor services
+
+The Rust services for [volume statistics](src/system/storage.rs),
+[audio players](src/system/audio.rs) and [native sensor discovery](src/system/sensors.rs)
+share the same checked Binder caller. The [kernel](../../../kernel/src/process.rs)
+reports counts for the manager's assigned volume. A null storage UUID
+denotes the private internal volume. Android `getTotalBytes` and `getFreeBytes`
+use the same block accounting as `statfs`, bounded by the session quota.
+No client can ask this service to enumerate other packages.
+
+The player registry validates native references and the bounded
+`AudioAttributes` layout before assigning per-session player IDs. It
+tracks player events and release without opening an audio device.
+The QEMU profile exposes zero sensors using
+[Android's native sensor transaction format](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/main/libs/sensor/ISensorServer.cpp).
+No sensor samples or microphone grants are synthesized.
+
+A launch scheduled before the parent draws is allowed to cover the
+parent only after it has an authenticated initial surface. On return,
+a parent may queue one ordinary new child while its resume callback is
+in flight. A session stop suppresses a parent trying to reopen the
+same introduction screen during teardown. A normal Back remains separate.
+The host [checks both windows](../../../tools/bndroid/src/windows.rs)
+against the task steps, display dimensions and process identity.
+
+A provider can send an explicit app widget update with an empty
+`appWidgetIds` integer array. Only the exact installed receiver frame and
+empty array are accepted on this path. With zero hosted widgets there
+is nothing to refresh. The operation is never routed to another package.

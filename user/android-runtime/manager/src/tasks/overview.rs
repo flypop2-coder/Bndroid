@@ -59,6 +59,15 @@ impl Stack {
         if !cx.pkg.id.screen {
             return out.status(Security);
         }
+        if code == 16 {
+            // Session-wide stop, separate from a normal Back/finish. Only
+            // suppress future starts by the authenticated preview itself.
+            if !p.end() || !self.resumed || !cx.started() || self.overview != Overview::Active {
+                return out.status(IllegalState);
+            }
+            self.exiting = true;
+            return out.success();
+        }
         if code == 15 {
             if !p.end() {
                 return out.status(Security);
@@ -77,8 +86,20 @@ impl Stack {
         }
         match code {
             1 => {
-                if !p.end() || !self.resumed {
+                // Starting an Activity for result in onCreate schedules
+                // a child before the first posted draw. The parent still
+                // owns the display until its stop acknowledgement.
+                let covering = self.available(cx)
+                    && !cx.owner.returning_to_parent()
+                    && self.visits.len() == 1
+                    && self.serial == 1
+                    && self.overview == Overview::Active
+                    && self.visits.last().is_some_and(|visit| !visit.on_top);
+                if !p.end() || !(self.resumed || covering) {
                     return out.status(Security);
+                }
+                if covering {
+                    println!("APK_SURFACE_COVERING depth={}", self.visits.len());
                 }
                 let Some(surface) = api.find(PREVIEW_SERVICE) else {
                     return out.status(IllegalState);

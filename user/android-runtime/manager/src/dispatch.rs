@@ -144,6 +144,7 @@ impl Manager {
         }
         let oneway = match route {
             Route::Client => tasks::oneway(code),
+            Route::UserService(service) => service.oneway(code),
             Route::Activity => matches!(
                 code,
                 ACTIVITY_FROZEN | ACTIVITY_OPTIMIZATION | ACTIVITY_SERVICE_DONE
