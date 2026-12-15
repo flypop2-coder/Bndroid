@@ -104,6 +104,14 @@ impl Display {
     ) -> Result {
         let d = pkg.data()?.display()?;
         match code {
+            WINDOW_KEYGUARD_LOCKED | WINDOW_KEYGUARD_SECURE => {
+                if code == WINDOW_KEYGUARD_SECURE && p.int()? != 0 {
+                    return out.status(Security);
+                }
+                p.finish()?;
+                out.success()?;
+                return out.put_bool(false);
+            }
             WINDOW_ANIMATOR_SCALE | WINDOW_ROTATION => (),
             WINDOW_RECORDING_REGISTER | WINDOW_RECORDING_UNREGISTER => {
                 if !pkg.data()?.catalog.grants.detect_recording {

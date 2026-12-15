@@ -121,12 +121,32 @@ impl Notifications {
         {
             return out.status(IllegalArgument);
         }
+        if self.store(enabled, tag, id, p, at, len).is_err() {
+            return out.status(IllegalArgument);
+        }
+        out.success()
+    }
+
+    pub(crate) fn remove_service(&mut self, id: i32) {
+        self.alerts
+            .retain(|alert| alert.tag.is_some() || alert.id != id);
+    }
+
+    pub(crate) fn store(
+        &mut self,
+        enabled: bool,
+        tag: Option<String>,
+        id: i32,
+        p: &Parcel,
+        at: i32,
+        len: i32,
+    ) -> Result {
         if !enabled || self.channels.empty() {
             println!("APK_NOTIFICATION_BLOCKED id={id}");
-            return out.success();
+            return Ok(());
         }
         if len > LIMIT {
-            return out.status(IllegalArgument);
+            return Err(BAD_VALUE);
         }
         let slot = self.alerts.iter().position(|a| a.id == id && a.tag == tag);
         let total = self
@@ -138,10 +158,10 @@ impl Notifications {
             .sum::<i32>()
             + len;
         if total > LIMIT || slot.is_none() && self.alerts.len() >= 8 {
-            return out.success();
+            return Ok(());
         }
         let Ok(body) = p.slice(at, len) else {
-            return out.status(IllegalArgument);
+            return Err(BAD_VALUE);
         };
         if let Some(i) = slot {
             self.alerts.remove(i);
@@ -157,7 +177,7 @@ impl Notifications {
             u8::from(slot.is_some()),
             self.alerts.len()
         );
-        out.success()
+        Ok(())
     }
     fn list(&self, pkg: &str, out: &mut Parcel) -> Result {
         reply(out, 1)?;

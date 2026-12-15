@@ -16,6 +16,8 @@ impl Catalog {
             Some("DETECT_SCREEN_RECORDING") => g.detect_recording,
             Some("INTERNET") => g.loopback,
             Some("WAKE_LOCK") => g.wake_lock,
+            Some("FOREGROUND_SERVICE") => g.foreground,
+            Some("FOREGROUND_SERVICE_MEDIA_PLAYBACK") => g.media_playback,
             Some("READ_SYNC_SETTINGS") => g.sync_settings,
             Some("READ_SYNC_STATS") => g.sync_stats,
             _ => false,

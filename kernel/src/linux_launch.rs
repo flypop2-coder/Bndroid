@@ -13,7 +13,7 @@ pub const fn role(index: usize) -> usize {
     }
 }
 
-const MAX_SERVICE_GRANTS: usize = 42;
+const MAX_SERVICE_GRANTS: usize = 45;
 pub const SCANOUT: u8 = 1;
 pub const POINTER: u8 = 2;
 pub const KEYBOARD: u8 = 4;

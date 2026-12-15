@@ -187,6 +187,9 @@ impl Manager {
                 p,
                 out,
             ),
+            Route::Sessions | Route::Session | Route::Controller | Route::MediaQueue => self
+                .sessions
+                .query(route, id, system::Query { pkg, code, p, out }),
             Route::Display => self.display.display(pkg, code, p, out),
             Route::Composer => display::compose_empty(code, p),
             Route::ComposerAidl => self.vsync.query(self.api, peer, code, p, out),
@@ -226,6 +229,7 @@ impl Manager {
             ACTIVITY_MEMORY
             | ACTIVITY_MEMORY_INFO
             | ACTIVITY_CONFIGURATION
+            | ACTIVITY_BACKGROUND_RESTRICTED
             | ACTIVITY_PROCESS_ERRORS
             | ACTIVITY_PROCESSES
             | ACTIVITY_HISTORY
@@ -237,10 +241,24 @@ impl Manager {
             ACTIVITY_RECEIVER | ACTIVITY_UNREGISTER | ACTIVITY_BROADCAST => {
                 self.events.receivers.query(pkg, app, code, p, out)
             }
-            ACTIVITY_SENDER | ACTIVITY_CANCEL_SENDER | ACTIVITY_SENDER_INFO | ACTIVITY_SEND => self
-                .events
-                .senders
-                .query(&self.events.receivers, pkg, app, code, p, out),
+            ACTIVITY_SENDER | ACTIVITY_CANCEL_SENDER | ACTIVITY_SENDER_INFO | ACTIVITY_SEND => {
+                let mut cx = tasks::Context {
+                    pkg,
+                    app,
+                    owner: &mut self.owner,
+                    peer,
+                    seq: self.sequence,
+                    redirect: &self.ports.redirect,
+                };
+                self.events.senders.query(
+                    &self.events.receivers,
+                    &mut self.stack,
+                    &mut cx,
+                    code,
+                    p,
+                    out,
+                )
+            }
             ACTIVITY_PUBLISH_PROVIDERS => pkg.publish_providers(app, snapshot, p, out),
             ACTIVITY_PROVIDER => pkg.provider(app, p, out),
             ACTIVITY_CURRENT_USER | ACTIVITY_MONKEY => {
@@ -278,7 +296,8 @@ impl Manager {
                     app,
                     tokens: self.stack.tokens(),
                 };
-                self.services.query(&cx, code, p, out)?;
+                self.services
+                    .query(&cx, code, p, out, &mut self.system.notifications)?;
                 if self.services.failed {
                     return Err(FAILED);
                 }

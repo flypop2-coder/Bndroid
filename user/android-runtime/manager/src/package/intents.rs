@@ -273,6 +273,38 @@ impl Package {
     // The public AppWidgetManager returns no IDs in this session. Match
     // the complete explicit component against the parser-built filter,
     // including the platform-specific tail. Never relay this system action.
+    /// Android media clients announce audio effect sessions even when no
+    /// effects panel is installed. Check the complete, implicit Intent and
+    /// scalar extras. These actions are never delivered to local receivers.
+    pub fn media_announcement(&self, p: &Parcel, at: i32) -> Result {
+        p.seek(at)?;
+        p.expect(1)?;
+        let (size, padded) = padded(p, 255)?;
+        check(size > 0)?;
+        p.seek(at + 8 + padded)?;
+        p.expect(0)?;
+        p.expect(-1)?;
+        p.expect(-1)?;
+        let action = p.flat(at + 8, size)?;
+        check(matches!(
+            action.as_slice(),
+            b"android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION"
+                | b"android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION"
+                | b"com.android.music.metachanged"
+                | b"com.android.music.playstatechanged"
+                | b"com.android.music.playbackcomplete"
+                | b"com.android.music.queuechanged"
+        ))?;
+        let bytes = p.flat(at, 20 + padded)?;
+        check(
+            bytes[8 + size as usize..8 + padded as usize]
+                .iter()
+                .all(|b| *b == 0),
+        )?;
+        p.seek(at)?;
+        self.data()?.catalog.broadcast[0].prefixed(p, &bytes)?;
+        Ok(())
+    }
     pub fn empty_widget_update(&self, p: &Parcel, at: i32) -> Result {
         let catalog = &self.data()?.catalog;
         let action = b"android.appwidget.action.APPWIDGET_UPDATE";
@@ -400,6 +432,42 @@ impl Package {
         )?;
         Ok(bytes)
     }
+    /// Only immutable, explicit, same-package activities with a measured
+    /// launch template. No foreign URI, fill-in, result or permission grants.
+    pub fn pending_activity(&self, p: &Parcel) -> Result<(Call, Option<Vec<u8>>)> {
+        let data = self.data()?;
+        let prefix = explicit_action(p)?;
+        for target in &data.tasks()?.targets {
+            if !target.ordinary_task || data.catalog.disabled(&target.name) {
+                continue;
+            }
+            let Ok((intent, nested, launch)) =
+                trial(p, || target.decoded(p, prefix.as_deref(), None))
+            else {
+                continue;
+            };
+            check(
+                !nested
+                    && matches!(
+                        launch,
+                        Launch::Push | Launch::SingleTop | Launch::SingleTask
+                    ),
+            )?;
+            return Ok((
+                Call {
+                    target: target.clone(),
+                    intent,
+                    request: -1,
+                    nested: false,
+                    result: None,
+                    launch,
+                },
+                prefix,
+            ));
+        }
+        Err(BAD_VALUE)
+    }
+
     /// Return to the exact launcher, including its measured flags and
     /// categories. No incoming URI grants, foreign components or options.
     pub fn relaunch(&self, app: &Handle, caller: &Handle, p: &Parcel) -> Result<Call> {

@@ -2,7 +2,10 @@
 use crate::{check, kernel};
 use bndr_abi::android::buffer::Image;
 use bndr_binder::{IllegalArgument, Parcel, Result, UNKNOWN, Unsupported};
-use std::{os::fd::OwnedFd, sync::Once};
+use std::{
+    os::fd::OwnedFd,
+    sync::atomic::{AtomicU32, Ordering},
+};
 
 const VERSION: u32 = 0x00ff_ffff;
 const HASH: u32 = VERSION - 1;
@@ -26,12 +29,14 @@ fn descriptor(p: &Parcel) -> Result<Option<Image>> {
     if layers != 1 || reserved != 0 {
         return Ok(None);
     }
-    Ok(Image::new(
-        width as u32,
-        height as u32,
-        format as u32,
-        usage as u64,
-    ))
+    let image = Image::new(width as u32, height as u32, format as u32, usage as u64);
+    static REJECTIONS: AtomicU32 = AtomicU32::new(0);
+    if image.is_none() && REJECTIONS.fetch_add(1, Ordering::Relaxed) < 4 {
+        println!(
+            "APK_GRAPHICS_UNSUPPORTED width={width} height={height} format={format} usage={usage:#x}"
+        );
+    }
+    Ok(image)
 }
 
 fn parcelable(out: &mut Parcel, write: impl FnOnce(&mut Parcel) -> Result) -> Result {
@@ -96,13 +101,13 @@ pub fn query(code: u32, p: &Parcel, out: &mut Parcel) -> Result {
                 .map(|_| kernel::image_file(image.bytes()))
                 .collect::<Result<Vec<_>>>()?;
             result(out, image, files)?;
-            static FIRST: Once = Once::new();
-            FIRST.call_once(|| {
+            static ALLOCATIONS: AtomicU32 = AtomicU32::new(0);
+            if ALLOCATIONS.fetch_add(1, Ordering::Relaxed) < 8 {
                 println!(
                     "APK_GRAPHICS_ALLOC width={} height={} stride={} format={} count={count}",
                     image.width, image.height, image.stride, image.format
                 )
-            });
+            }
             Ok(())
         }
         _ => Err(UNKNOWN),

@@ -12,6 +12,7 @@ mod kernel;
 mod lifecycle;
 mod package;
 mod services;
+mod sessions;
 mod system;
 mod tasks;
 use bndr_binder::{codes::*, *};
@@ -36,6 +37,7 @@ struct Manager {
     system: System,
     events: events::Events,
     services: services::Services,
+    sessions: sessions::Sessions,
     failed: bool,
     dead: bool,
 }
@@ -140,6 +142,7 @@ fn run() -> Result {
         stack: tasks::Stack::new()?,
         system: System::new()?,
         services: services::Services::new()?,
+        sessions: sessions::Sessions::new(&state, api)?,
         events: events::Events::new()?,
         failed: false,
         dead: false,

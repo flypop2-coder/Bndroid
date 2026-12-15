@@ -122,7 +122,7 @@ class PackageTests(unittest.TestCase):
         for name in ("connectivity", "netstats", "appops", "legacy_permission", "clipboard",
                      "notification", "content", "alarm", "power", "thermal", "jobscheduler", "shortcut",
                      "mount", "batterystats", "batteryproperties", "account", "crossprofileapps",
-                     "restrictions", "uimode", "appwidget", "uri_grants", "media_router"):
+                     "restrictions", "uimode", "appwidget", "uri_grants", "media_router", "media_session", "trust", "audioserver"):
             service = f"u:object_r:{name}_service:s0"
             self.assertEqual([(p["uid"], mask) for p in profiles for mask, context in p["service_grants"]
                               if context == service], [(1001, 3), (10000, 2)])
@@ -178,7 +178,7 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         manager, app, broker, parser = profiles[1:]
         for profile in profiles:
-            self.assertLessEqual(len(profile["service_grants"]), 42)
+            self.assertLessEqual(len(profile["service_grants"]), 45)
         for service in ("role", "textservices", "surfaceflinger", "hal_graphics_allocator"):
             target = f"u:object_r:{service}_service:s0"
             grants = [(p["uid"], rights) for p in profiles for rights, name in p["service_grants"] if name == target]

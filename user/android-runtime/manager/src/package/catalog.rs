@@ -28,6 +28,7 @@ pub struct Widget {
 }
 pub struct LocalService {
     pub installed: usize,
+    pub foreground_types: i32,
     pub filter: Filter,
 }
 pub struct Receiver {
@@ -93,6 +94,8 @@ pub struct Grants {
     pub media: i32,
     pub contacts: i32,
     pub wake_lock: bool,
+    pub foreground: bool,
+    pub media_playback: bool,
 }
 pub struct Catalog {
     pub storage: Frame,
@@ -309,6 +312,8 @@ impl Catalog {
             media: bounded(p, 0, 7)?,
             contacts: bounded(p, 0, 7)?,
             wake_lock: false,
+            foreground: false,
+            media_playback: false,
         };
         check(screen || (!grants.notifications && grants.media == 0 && grants.contacts == 0))?;
         check(grants.media & 4 == 0 || grants.media & 1 != 0)?;
@@ -317,6 +322,9 @@ impl Catalog {
         let components = read_components(p)?;
         let widgets = widgets(p, &components, screen)?;
         grants.wake_lock = p.boolean()?;
+        grants.foreground = p.boolean()?;
+        grants.media_playback = p.boolean()?;
+        check(screen || (!grants.foreground && !grants.media_playback))?;
         let services = named(p, installer::MAX_SERVICES)?;
         let n = bounded(p, 0, if screen { services.len() as i32 } else { 0 })?;
         let compatibility = (n != 0).then(|| item(p)).transpose()?;
@@ -326,6 +334,7 @@ impl Catalog {
             let i = bounded(p, previous + 1, services.len() as i32 - 1)?;
             local.push(LocalService {
                 installed: i as usize,
+                foreground_types: p.int()?,
                 filter: Filter::read(p)?,
             });
             previous = i;

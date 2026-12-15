@@ -1,17 +1,43 @@
 //! Immutable, process-local PendingIntent tokens. A token's identity owns
 //! both the current payload and any scheduled one-shot delivery.
 use super::{Clocks, Deadline, Receivers};
-use crate::package::{self, BroadcastRoute, Package, check};
+use crate::package::{self, BroadcastRoute, Call, Package, check};
+use crate::tasks;
 use bndr_binder::{codes::*, *};
 const ONCE: i32 = 0x40000000;
 const NO_CREATE: i32 = 0x20000000;
 const CANCEL: i32 = 0x10000000;
 const UPDATE: i32 = 0x08000000;
 const IMMUTABLE: i32 = 0x04000000;
+enum Delivery {
+    Broadcast(BroadcastRoute, Frame),
+    Activity(Call, Option<Vec<u8>>),
+}
+impl Delivery {
+    fn kind(&self) -> i32 {
+        match self {
+            Self::Broadcast(..) => 1,
+            Self::Activity(..) => 2,
+        }
+    }
+    fn same_target(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Broadcast(a, _), Self::Broadcast(b, _)) => {
+                a.scoped == b.scoped
+                    && component(a) == component(b)
+                    && a.action == b.action
+                    && a.identifier == b.identifier
+            }
+            (Self::Activity(a, left), Self::Activity(b, right)) => {
+                left == right && a.target.name == b.target.name && a.launch == b.launch
+            }
+            _ => false,
+        }
+    }
+}
 struct Pending {
     token: Handle,
-    intent: Frame,
-    route: BroadcastRoute,
+    delivery: Delivery,
     request: i32,
     once: bool,
     alarm: Option<Deadline>,
@@ -24,13 +50,23 @@ fn answer(out: &mut Parcel, token: Option<&Handle>) -> Result {
     out.success()?;
     out.put_binder(token)
 }
-fn parse(pkg: &Package, p: &Parcel) -> Result<(i32, i32, BroadcastRoute, Frame)> {
+fn parse(pkg: &Package, p: &Parcel, kind: i32) -> Result<(i32, i32, Delivery)> {
     p.optional()?;
     check(p.binder()?.is_none())?;
     p.expect(-1)?;
     let request = p.int()?;
     p.expect(1)?;
-    let (route, intent) = pkg.broadcast(p)?;
+    let delivery = match kind {
+        1 => {
+            let (route, intent) = pkg.broadcast(p)?;
+            Delivery::Broadcast(route, intent)
+        }
+        2 if pkg.id.screen => {
+            let (call, action) = pkg.pending_activity(p)?;
+            Delivery::Activity(call, action)
+        }
+        _ => return Err(BAD_VALUE),
+    };
     p.expect(-1)?;
     let flags = p.int()?;
     check(
@@ -39,7 +75,7 @@ fn parse(pkg: &Package, p: &Parcel) -> Result<(i32, i32, BroadcastRoute, Frame)>
     p.expect(0)?;
     p.expect(0)?;
     p.finish()?;
-    Ok((request, flags, route, intent))
+    Ok((request, flags, delivery))
 }
 fn payload(p: &Parcel) -> Result<i32> {
     check(p.binder()?.is_none())?;
@@ -73,29 +109,25 @@ impl Senders {
         if owner != pkg.id.name {
             return out.status(Security);
         }
-        let Ok((request, flags, route, intent)) = (if kind == 1 {
-            parse(pkg, p)
-        } else {
-            Err(BAD_VALUE)
-        }) else {
-            println!("APK_SENDER_UNAVAILABLE type={kind}");
+        let at = p.pos();
+        let Ok((request, flags, delivery)) = parse(pkg, p, kind) else {
+            println!(
+                "APK_SENDER_UNAVAILABLE type={kind} consumed={} remaining={}",
+                p.pos() - at,
+                p.remaining()
+            );
             return answer(out, None);
         };
         let once = flags & ONCE != 0;
         let slot = self.slots.iter().position(|s| {
-            s.request == request
-                && s.once == once
-                && s.route.scoped == route.scoped
-                && component(&s.route) == component(&route)
-                && s.route.action == route.action
-                && s.route.identifier == route.identifier
+            s.request == request && s.once == once && s.delivery.same_target(&delivery)
         });
         if let Some(i) = slot
             && flags & CANCEL == 0
         {
             let item = &mut self.slots[i];
             if flags & UPDATE != 0 {
-                item.intent = intent
+                item.delivery = delivery
             }
             println!(
                 "APK_PENDING_REUSE updated={}",
@@ -117,8 +149,7 @@ impl Senders {
         answer(out, Some(&token))?;
         let item = Pending {
             token,
-            intent,
-            route,
+            delivery,
             request,
             once,
             alarm: None,
@@ -149,8 +180,11 @@ impl Senders {
         if alarm {
             item.alarm = None
         }
+        let Delivery::Broadcast(route, intent) = &item.delivery else {
+            return -1;
+        };
         let sent = receivers
-            .send(pkg, app, &item.route, &item.intent, result)
+            .send(pkg, app, route, intent, result)
             .unwrap_or(-1);
         if item.once {
             self.slots.remove(index);
@@ -165,12 +199,14 @@ impl Senders {
     pub fn query(
         &mut self,
         receivers: &Receivers,
-        pkg: &Package,
-        app: &Handle,
+        stack: &mut tasks::Stack,
+        cx: &mut tasks::Context,
         code: u32,
         p: &Parcel,
         out: &mut Parcel,
     ) -> Result {
+        let pkg = &*cx.pkg;
+        let app = cx.app;
         if code == ACTIVITY_SENDER {
             return self.obtain(pkg, p, out);
         }
@@ -183,6 +219,20 @@ impl Senders {
                 return out.status(Unsupported);
             };
             let value = if let Some(i) = slot {
+                if let Delivery::Activity(stored, _) = &self.slots[i].delivery {
+                    let call = Call {
+                        target: stored.target.clone(),
+                        intent: stored.intent.slice(0, stored.intent.size())?,
+                        request: -1,
+                        result: None,
+                        nested: false,
+                        launch: stored.launch,
+                    };
+                    if self.slots[i].once {
+                        self.slots.remove(i);
+                    }
+                    return stack.send_activity(cx, call, out);
+                }
                 self.dispatch(i, receivers, pkg, app, result, false)
             } else {
                 println!("APK_PENDING_CANCELED");
@@ -205,15 +255,15 @@ impl Senders {
             }
             return out.success();
         }
-        if slot.is_none() {
+        let Some(i) = slot else {
             return out.status(IllegalState);
-        }
+        };
         out.success()?;
         out.put_int(1)?;
         out.put_name(&pkg.id.name)?;
         out.put_int(calling_uid() as i32)?;
         out.put_bool(true)?;
-        out.put_int(1)
+        out.put_int(self.slots[i].delivery.kind())
     }
     fn scheduled(&self) -> usize {
         self.slots.iter().filter(|s| s.alarm.is_some()).count()
@@ -236,7 +286,8 @@ impl Senders {
         let Some(i) = slot else {
             return out.status(Unsupported);
         };
-        if !matches!(kind, 1 | 3)
+        if !matches!(self.slots[i].delivery, Delivery::Broadcast(..))
+            || !matches!(kind, 1 | 3)
             || p.int() != Ok(-1)
             || p.int() != Ok(0)
             || p.int() != Ok(0)

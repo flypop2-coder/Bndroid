@@ -21,6 +21,8 @@ pub struct Grants {
     pub change_network: bool,
     pub loopback: bool,
     pub wake_lock: bool,
+    pub foreground: bool,
+    pub media_playback: bool,
     pub sync_settings: bool,
     pub sync_stats: bool,
     pub notifications: bool,
@@ -149,6 +151,10 @@ impl Grants {
                     "CHANGE_NETWORK_STATE" => grants.change_network = true,
                     "INTERNET" => grants.loopback = true,
                     "WAKE_LOCK" => grants.wake_lock = true,
+                    "FOREGROUND_SERVICE" if spec.has("screen") => grants.foreground = true,
+                    "FOREGROUND_SERVICE_MEDIA_PLAYBACK" if spec.has("screen") => {
+                        grants.media_playback = true
+                    }
                     "READ_SYNC_SETTINGS" => grants.sync_settings = true,
                     "READ_SYNC_STATS" => grants.sync_stats = true,
                     _ => continue,

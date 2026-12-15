@@ -97,6 +97,14 @@ impl Class {
         let raw = unsafe { sys::AIBinder_Class_define(desc.as_ptr(), create, destroy, invoke) };
         NonNull::new(raw).map(Self).ok_or(NO_MEMORY)
     }
+    /// A fresh class for Android's raw ParcelableListBinder protocol.
+    /// This receiver is not an AIDL interface. The first word is a count.
+    pub fn parcelable_list() -> Result<Self> {
+        let class = Self::define(c"android.media.session.ParcelableListBinder")?;
+        // No instances or other references exist until we return.
+        unsafe { sys::AIBinder_Class_disableInterfaceTokenHeader(class.0.as_ptr()) };
+        Ok(class)
+    }
     pub fn endpoint(
         &self,
         handler: impl Fn(u64, u32, &Parcel, &mut Parcel) -> Result + 'static,

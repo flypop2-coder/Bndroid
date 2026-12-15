@@ -19,6 +19,10 @@ pub enum Route {
     Complete,
     Tasks,
     AppTask,
+    Sessions,
+    Session,
+    Controller,
+    MediaQueue,
     Client,
     Display,
     Composer,
@@ -36,10 +40,38 @@ struct Builder {
     api: Platform,
     registered: Vec<Handle>,
 }
-impl Builder {
-    fn local(&self, descriptor: &'static CStr, route: Route) -> Result<Handle> {
+pub(super) struct Factory {
+    owner: Weak<RefCell<Option<Manager>>>,
+    api: Platform,
+    class: Class,
+    route: Route,
+}
+impl Factory {
+    pub(super) fn new(
+        state: &State,
+        api: Platform,
+        descriptor: &'static CStr,
+        route: Route,
+    ) -> Result<Self> {
+        Ok(Self::with_class(
+            state,
+            api,
+            Class::define(descriptor)?,
+            route,
+        ))
+    }
+    pub(super) fn with_class(state: &State, api: Platform, class: Class, route: Route) -> Self {
+        Self {
+            owner: Rc::downgrade(state),
+            api,
+            class,
+            route,
+        }
+    }
+    pub(super) fn open(&self) -> Result<Handle> {
         let weak = self.owner.clone();
-        let handle = Class::define(descriptor)?.endpoint(move |id, code, input, out| {
+        let route = self.route;
+        let handle = self.class.endpoint(move |id, code, input, out| {
             let owner = weak.upgrade().ok_or(DEAD)?;
             let mut state = owner.try_borrow_mut().map_err(|_| INVALID_OPERATION)?;
             let manager = state.as_mut().ok_or(INVALID_OPERATION)?;
@@ -51,6 +83,17 @@ impl Builder {
         })?;
         self.api.require_sid(&handle);
         Ok(handle)
+    }
+}
+impl Builder {
+    fn local(&self, descriptor: &'static CStr, route: Route) -> Result<Handle> {
+        Factory {
+            owner: self.owner.clone(),
+            api: self.api,
+            class: Class::define(descriptor)?,
+            route,
+        }
+        .open()
     }
     fn add(&mut self, name: &'static CStr, descriptor: &'static CStr, route: Route) -> Result {
         let handle = self.local(descriptor, route)?;
@@ -112,6 +155,11 @@ impl Endpoints {
                 Permission,
             )?;
             b.add(c"alarm", c"android.app.IAlarmManager", Alarm)?;
+            b.add(
+                c"media_session",
+                c"android.media.session.ISessionManager",
+                Sessions,
+            )?;
             for &(name, descriptor, kind) in system::DIRECTORY {
                 b.add(name, descriptor, UserService(kind))?
             }

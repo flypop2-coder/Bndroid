@@ -1,7 +1,9 @@
 //! Local Android Service transport. The lifecycle and client count are
 //! owned by bndr-sm. This module owns the corresponding Binder references.
 use crate::package::{self, Package, check};
+use crate::system::notifications::Notifications;
 use bndr_binder::{codes::*, *};
+mod foreground;
 use bndr_sm::android_service::{Action, Service};
 
 struct Client {
@@ -20,6 +22,7 @@ struct Instance {
     clients: [Option<Client>; 8],
     state: Service,
     stopping: bool,
+    foreground: foreground::State,
 }
 pub struct Services {
     class: Class,
@@ -67,6 +70,8 @@ impl Services {
         matches!(
             code,
             ACTIVITY_START_SERVICE
+                | ACTIVITY_SERVICE_FOREGROUND
+                | ACTIVITY_FOREGROUND_TYPE
                 | ACTIVITY_STOP_SERVICE
                 | ACTIVITY_STOP_TOKEN
                 | ACTIVITY_SERVICE_DONE
@@ -114,6 +119,7 @@ impl Services {
             clients: std::array::from_fn(|_| None),
             state: Service::default(),
             stopping: false,
+            foreground: foreground::State::default(),
         };
         let catalog = &cx.pkg.data()?.catalog;
         let entry = &catalog.services[target];
@@ -196,11 +202,14 @@ impl Services {
         }
         .inspect_err(|_| self.failed = true)
     }
-    fn acknowledge(&mut self, cx: &Context, p: &Parcel) -> Result {
+    fn acknowledge(&mut self, cx: &Context, p: &Parcel, alerts: &mut Notifications) -> Result {
         let i = self.token(p)?;
         let (kind, id, result) = (p.int()?, p.int()?, p.int()?);
         p.finish()?;
         let action = self.slot(i)?.state.done(kind, id, result);
+        if action == Action::Destroyed {
+            self.slot(i)?.foreground.clear(alerts);
+        }
         if action == Action::Rejected {
             eprintln!("APK_SERVICE_REJECTED slot={i} kind={kind} id={id} result={result}");
             return Err(BAD_VALUE);
@@ -336,13 +345,18 @@ impl Services {
             .published
             .as_ref()
     }
-    fn stop(&mut self, cx: &Context, p: &Parcel) -> Result {
+    fn component_token(&mut self, cx: &Context, p: &Parcel) -> Result<usize> {
         p.expect(1)?;
         check(p.name()? == cx.pkg.id.name)?;
         let name = p.name()?;
         let i = self.token(p)?;
         let s = self.slot(i)?;
         check(cx.pkg.data()?.catalog.services[s.target].name == name)?;
+        Ok(i)
+    }
+    fn stop(&mut self, cx: &Context, p: &Parcel) -> Result {
+        let i = self.component_token(cx, p)?;
+        let s = self.slot(i)?;
         let id = p.int()?;
         p.finish()?;
         let action = s.state.stop(id);
@@ -352,8 +366,11 @@ impl Services {
         check(!self.ending)?;
         let (target, intent) = cx.pkg.data()?.catalog.service(p, !start)?;
         p.expect(-1)?;
+        let foreground = start && p.boolean()?;
         if start {
-            p.expect(0)?;
+            if foreground {
+                foreground::media_service(cx, target)?;
+            }
             check(p.name()? == cx.pkg.id.name)?;
             p.optional()?;
         }
@@ -380,9 +397,19 @@ impl Services {
         }
         Ok(target)
     }
-    pub fn query(&mut self, cx: &Context, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
+    pub fn query(
+        &mut self,
+        cx: &Context,
+        code: u32,
+        p: &Parcel,
+        out: &mut Parcel,
+        alerts: &mut Notifications,
+    ) -> Result {
         match code {
-            ACTIVITY_SERVICE_DONE => self.acknowledge(cx, p),
+            ACTIVITY_SERVICE_FOREGROUND | ACTIVITY_FOREGROUND_TYPE => {
+                self.foreground(cx, code, p, out, alerts)
+            }
+            ACTIVITY_SERVICE_DONE => self.acknowledge(cx, p, alerts),
             ACTIVITY_BIND_SERVICE | ACTIVITY_BIND_INSTANCE => {
                 if package::application(p, cx.app).is_err()
                     || !p

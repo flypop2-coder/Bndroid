@@ -3,6 +3,7 @@
 //! Tracking a player does not grant microphone access or produce PCM.
 use super::*;
 use std::collections::BTreeMap;
+mod focus;
 
 pub fn oneway(code: u32) -> bool {
     matches!(
@@ -21,13 +22,14 @@ pub struct Players {
     player: Class,
     routes: Class,
     observer: Option<Handle>,
+    focus: focus::Focus,
     ids: BTreeMap<i32, Player>,
     next: i32,
 }
 
 /// AudioAttributes written without a Bundle. Validate all tag and flag
 /// words before touching the following player reference.
-fn attributes(p: &Parcel) -> Result {
+pub(crate) fn attributes(p: &Parcel) -> Result {
     bounded(p, 0, 1004)?; // usage including system usages
     bounded(p, 0, 5)?;
     bounded(p, -1, 2000)?;
@@ -45,6 +47,7 @@ impl Players {
             player: Class::define(c"android.media.IPlayer")?,
             routes: Class::define(c"android.media.IAudioRoutesObserver")?,
             observer: None,
+            focus: focus::Focus::new()?,
             ids: BTreeMap::new(),
             next: 1,
         })
@@ -84,10 +87,13 @@ impl Players {
     pub(super) fn active(&self) -> bool {
         self.ids.values().any(|p| p.state == 2)
     }
-    pub fn query(&mut self, Query { code, p, out, .. }: Query<'_>) -> Result {
+    pub fn query(&mut self, Query { code, p, out, pkg }: Query<'_>) -> Result {
         match code {
             AUDIO_TRACK => return self.track(p, out),
-            AUDIO_MODE | AUDIO_MASTER_MUTE | AUDIO_BLUETOOTH => {
+            AUDIO_FOCUS | AUDIO_ABANDON | AUDIO_FORGET | AUDIO_CURRENT => {
+                return self.focus.query(Query { code, p, out, pkg });
+            }
+            AUDIO_MODE | AUDIO_MASTER_MUTE | AUDIO_BLUETOOTH | AUDIO_FIXED | AUDIO_SCO => {
                 p.finish()?;
                 return answer(out, 0);
             }

@@ -438,6 +438,43 @@ impl Stack {
         out.success()?;
         out.put_int(0)
     }
+    pub fn send_activity(&mut self, cx: &mut Context, call: Call, out: &mut Parcel) -> Result {
+        if !self.resumed
+            || self.exiting
+            || !cx.started()
+            || self.overview != Overview::Active
+            || !matches!(self.pending, Pending::Idle)
+            || cx.pkg.data()?.catalog.disabled(&call.target.name)
+        {
+            out.success()?;
+            return out.put_int(-1);
+        }
+        let depth = self.visits.len();
+        if call.launch.reuse() && call.target.name == self.name(cx.pkg, depth) {
+            return self.reuse(cx, call, out);
+        }
+        if call.launch == Launch::SingleTask
+            && let Some(target) = (0..=depth)
+                .rev()
+                .find(|&i| self.name(cx.pkg, i) == call.target.name)
+        {
+            if !call
+                .launch
+                .preserves_results(target, self.visits.iter().map(|v| v.call.result_slot()))
+            {
+                out.success()?;
+                return out.put_int(-1);
+            }
+            return self.begin_clear(cx, call, target, out);
+        }
+        if depth >= MAX_VISITS || self.serial == u32::MAX {
+            out.success()?;
+            return out.put_int(-1);
+        }
+        self.push(cx, call, cx.peer)?;
+        out.success()?;
+        out.put_int(0)
+    }
     fn push(&mut self, cx: &mut Context, call: Call, peer: Peer) -> Result {
         check(self.resumed && self.visits.len() < MAX_VISITS && self.serial < u32::MAX)?;
         let child = self.class.token()?;

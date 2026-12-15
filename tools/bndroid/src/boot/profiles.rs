@@ -32,7 +32,10 @@ const SERVICES: &[&str] = &[
     "mount",
     "storagestats",
     "audio",
+    "audioserver",
     "media_router",
+    "media_session",
+    "trust",
     "sensorservice",
     "location",
     "batterystats",
@@ -226,7 +229,7 @@ pub fn plan(mode: Mode, package: Option<&Identity>) -> Result<Vec<Profile>> {
     for (index, p) in rows.iter_mut().enumerate() {
         p.index = index;
         ensure!(
-            p.service_grants.len() <= 42
+            p.service_grants.len() <= 45
                 && p.service_grants
                     .iter()
                     .map(|(_, s)| s)

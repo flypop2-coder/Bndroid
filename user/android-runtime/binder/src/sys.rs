@@ -32,6 +32,7 @@ unsafe extern "C" {
         destroy: unsafe extern "C" fn(*mut c_void),
         callback: Callback,
     ) -> *mut Class;
+    pub fn AIBinder_Class_disableInterfaceTokenHeader(class: *mut Class);
     pub fn AIBinder_getCallingPid() -> i32;
     pub fn AIBinder_getCallingUid() -> u32;
     pub fn AIBinder_getUserData(b: *mut Binder) -> *mut c_void;

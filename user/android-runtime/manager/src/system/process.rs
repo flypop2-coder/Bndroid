@@ -89,6 +89,13 @@ pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64
         out.success()?;
         return out.copy(&display.config);
     }
+    if code == ACTIVITY_BACKGROUND_RESTRICTED {
+        if p.name()? != *name {
+            return out.status(Security);
+        }
+        p.finish()?;
+        return answer(out, 0);
+    }
     if code == ACTIVITY_PROCESS_ERRORS {
         p.finish()?;
         // Only the calling application is visible. Fatal app exits close

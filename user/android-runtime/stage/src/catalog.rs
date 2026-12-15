@@ -136,6 +136,8 @@ impl Catalog {
         }
         discovery::widgets(data, spec, pkg)?;
         data.int(i32::from(g.wake_lock))?;
+        data.int(i32::from(g.foreground))?;
+        data.int(i32::from(g.media_playback))?;
         ensure!(
             pkg.services.len() <= installer::MAX_SERVICES as usize,
             "too many declared services"

@@ -324,6 +324,16 @@ impl Stack {
                 p.finish()?;
                 return self.resumed(cx, out);
             }
+            CLIENT_PENDING_TRANSITION => {
+                if p.name()? != cx.pkg.id.name {
+                    return out.status(Security);
+                }
+                // These are app-local resource references for a pending
+                // transition. This display composites the task itself.
+                let (_enter, _exit, _background) = (p.int()?, p.int()?, p.int()?);
+                p.finish()?;
+                return out.success();
+            }
             CLIENT_ORIENTATION | CLIENT_SET_ORIENTATION => {
                 let i = self.index();
                 let prefs = if i == 0 {

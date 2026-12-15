@@ -1,13 +1,15 @@
 //! Session services. Each handler receives only its own persistent state,
 //! the validated package and the current request, never the manager.
 mod audio;
+mod audio_host;
+pub(crate) use audio::attributes;
 mod channels;
 mod clipboard;
 mod content;
 mod location;
 mod media_router;
 mod network;
-mod notifications;
+pub(crate) mod notifications;
 mod power;
 mod process;
 mod registry;
@@ -55,8 +57,11 @@ pub enum Service {
     Volumes,
     StorageStats,
     Audio,
+    AudioPolicy,
+    AudioFlinger,
     MediaRouter,
     Sensors,
+    Trust,
     Location,
     Battery,
     Properties,
@@ -112,6 +117,17 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
     (c"location", c"android.location.ILocationManager", Location),
     (c"audio", c"android.media.IAudioService", Audio),
     (
+        c"media.audio_policy",
+        c"android.media.IAudioPolicyService",
+        AudioPolicy,
+    ),
+    (
+        c"media.audio_flinger",
+        c"android.media.IAudioFlingerService",
+        AudioFlinger,
+    ),
+    (c"trust", c"android.app.trust.ITrustManager", Trust),
+    (
         c"media_router",
         c"android.media.IMediaRouterService",
         MediaRouter,
@@ -151,6 +167,7 @@ pub struct System {
     response: Class,
     power: power::Power,
     players: audio::Players,
+    native_audio: audio_host::Audio,
     routes: media_router::Routes,
     network: network::Connectivity,
     content: content::Content,
@@ -163,6 +180,7 @@ impl System {
             response: Class::define(c"android.accounts.IAccountManagerResponse")?,
             power: power::Power::new()?,
             players: audio::Players::new()?,
+            native_audio: audio_host::Audio::new()?,
             routes: media_router::Routes::new()?,
             network: network::Connectivity::new()?,
             content: content::Content::new()?,
@@ -194,6 +212,20 @@ impl System {
             Volumes => storage::volumes(q),
             StorageStats => storage::stats(q),
             Audio => self.players.query(q),
+            AudioPolicy => self.native_audio.policy(q, self.players.active()),
+            AudioFlinger => self.native_audio.flinger(q),
+            Trust => {
+                if !matches!(code, TRUST_LOCKED | TRUST_SECURE) {
+                    return Err(UNKNOWN);
+                }
+                if q.p.int()? != 0 || q.p.int()? != 0 {
+                    return q.out.status(Security);
+                }
+                q.p.finish()?;
+                // There is one unlocked virtual user, with no credential
+                // store. This service cannot unlock or change any user.
+                answer(q.out, 0)
+            }
             MediaRouter => self.routes.query(q, self.players.active()),
             Sensors => sensors::query(q),
             Location => location::query(q),
@@ -250,7 +282,10 @@ impl Service {
             Volumes => "STORAGE",
             StorageStats => "STORAGE_STATS",
             Audio => "AUDIO",
+            AudioPolicy => "AUDIO_POLICY",
+            AudioFlinger => "AUDIO_FLINGER",
             MediaRouter => "MEDIA_ROUTER",
+            Trust => "TRUST",
             Sensors => "SENSORS",
             Location => "LOCATION",
             Battery | Properties => "BATTERY",

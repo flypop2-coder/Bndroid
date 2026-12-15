@@ -254,7 +254,8 @@ pub fn callbacks(
                 boundaries.push(data.pos()?);
             }
             if kind == Service {
-                data.count(index)?
+                data.count(index)?;
+                data.int(vm.int(item, "getForegroundServiceType", "()I", &[])?)?;
             } else {
                 data.string(&vm.label(item, "name")?)?;
                 data.item(item)?
