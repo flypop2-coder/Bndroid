@@ -1,88 +1,82 @@
-"""SDK demos must use a fixed product or system file and verified bytes."""
-import hashlib
-import importlib.util
+"""Exercise the real Rust SDK command and cross-check the Python receipts."""
 from pathlib import Path
+import os
+import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
-from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("sdk_demo", Path(__file__).with_name("run-android-sdk-demo.py"))
-sdk = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(sdk)
+import android_clock
+import android_contacts
+import android_demo
+import android_paint
+from android_entry import encode
+from android_rust import tool
+from test_android_sdk_image import fixture
 
 
 class SdkTests(unittest.TestCase):
-    @patch.object(sdk, "read_demo", return_value=b"demo")
-    @patch.object(sdk.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
-    def test_original_contact_request_and_navigation_are_separate(self, run, read):
-        from android_entry import encode
-        import android_contacts as contacts
-        search = encode("search", "ada")
-        for option, target, wire in (("--contact-query", contacts.COMPONENT, search),
-                                     ("--contact-card", contacts.CARD_COMPONENT, contacts.card_wire())):
-            with patch("sys.argv", ["tool", "--app", "contacts", option, "--capture"]), \
-                    patch.dict("os.environ", BNDROID_APK_ENTRY=search, BNDROID_APK_SDK_CONTACTS="1",
-                               BNDROID_APK_CONTACT_SEARCH="1", BNDROID_APK_VCARD="file.vcf"):
-                self.assertEqual(sdk.main(), 0)
-            env = run.call_args.kwargs["env"]
-            self.assertNotIn("BNDROID_APK_SDK_CONTACTS", env)
-            self.assertNotIn("BNDROID_APK_CONTACT_SEARCH", env)
-            self.assertEqual(env["BNDROID_APK_ENTRY"], wire)
-            self.assertEqual(run.call_args.args[0][-2], target)
-            if option == "--contact-card":
-                self.assertEqual(env["BNDROID_APK_VCARD_SHA256"], contacts.EXAMPLE["sha256"])
-            else:
-                self.assertEqual(env["BNDROID_APK_VCARD"], "file.vcf")
+    def test_request_kinds_have_separate_commands(self):
+        for name in ("contact-card", "contact-query"):
+            command = android_demo.command(name, True)
+            self.assertEqual(command[-5:], ["sdk-demo", "--app", "contacts", "--" + name, "--capture"])
+        for name in ("clock", "contacts", "paint"):
+            command = android_demo.command(name, False)
+            self.assertEqual(command[-4:], ["sdk-demo", "--app", name, "--window"])
 
-    @patch.object(sdk, "read_demo", return_value=b"demo")
-    @patch.object(sdk.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
-    def test_contacts_requests_an_isolated_profile_only_for_its_own_guest(self, run, read):
-        for mode in ("--window", "--capture"):
-            with patch("sys.argv", ["tool", "--app", "contacts", mode]), \
-                    patch.dict("os.environ", BNDROID_APK_SDK_CLOCK="1", BNDROID_APK_FLOW="old"):
-                self.assertEqual(sdk.main(), 0)
-            env = run.call_args.kwargs["env"]
-            self.assertEqual(env["BNDROID_APK_SHA256"], sdk.android_contacts.EXPECTED)
-            self.assertNotIn("BNDROID_APK_FLOW", env)
-            self.assertNotIn("BNDROID_APK_SDK_CLOCK", env)
-            self.assertEqual(env["BNDROID_APK_TEMPORARY_CONTACTS"], "1")
-            self.assertEqual(env["BNDROID_ANDROID_LOCALE"], "zh-CN")
-            self.assertEqual("BNDROID_APK_SDK_CONTACTS" in env, mode == "--capture")
-            self.assertEqual(read.call_args.args[-1], "contacts")
-            self.assertFalse(run.call_args.args[0][-1].exists())
+    def test_contact_query_and_navigation_never_mix(self):
+        with tempfile.TemporaryDirectory() as empty:
+            for args, wire in [
+                (["--app", "contacts", "--contact-query"], encode("send", "text")),
+                (["--app", "clock", "--contact-card"], ""),
+                (["--app", "contacts", "--contact-query", "--contact-card"], encode("search", "Ada")),
+                (["--capture", "--window"], ""),
+            ]:
+                with self.subTest(args=args):
+                    process = subprocess.run([tool("sdk-demo"), *args], capture_output=True, text=True, timeout=10,
+                                             env=dict(os.environ, BNDROID_APK_ENTRY=wire, BNDROID_ANDROID_IMAGE=empty))
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertNotIn("missing local Android 16", process.stderr)
+                    self.assertFalse(process.stdout)
 
-    @patch.object(sdk, "Image")
-    @patch.object(sdk.subprocess, "run")
-    def test_clock_requires_its_own_contiguous_partition_and_digest(self, run, image):
-        partitions = {"system": [(12, 80)], "product": [(100, 40)]}
-        image.return_value.__enter__.return_value.partitions = partitions
-        metadata = subprocess.CompletedProcess([], 0, "regular file Size: 3")
-        blob = subprocess.CompletedProcess([], 0, b"apk")
-        run.side_effect = [metadata, blob] * 2
-        with self.assertRaisesRegex(ValueError, "differs"):
-            sdk.read_demo("system.img", "dump.erofs", "clock")
-        with patch.object(sdk.android_clock, "EXPECTED", hashlib.sha256(b"apk").hexdigest()):
-            self.assertEqual(sdk.read_demo("system.img", "dump.erofs", "clock"), b"apk")
-        for call in run.call_args_list:
-            self.assertIn("--offset=100", call.args[0])
-            self.assertIn("--path=/app/PrebuiltDeskClockGoogle/PrebuiltDeskClockGoogle.apk", call.args[0])
-        partitions["product"].append((180, 20))
-        with self.assertRaisesRegex(ValueError, "contiguous"):
-            sdk.read_demo("system.img", "dump.erofs", "clock")
-        self.assertEqual(run.call_count, 4)
+    def test_missing_partitions_and_unverified_apks_cannot_start(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            image = folder / "system.img"
+            image.write_bytes(fixture())
+            # The temporary fixture contains only system. Exercise selection
+            # and the external-tool boundary through the normal argv path.
+            dump = folder / "dump.erofs"
+            dump.write_text("""#!/bin/sh
+test "$1" = "--offset=65536" && test "$2" = "--path=/system/app/EasterEgg/EasterEgg.apk" || exit 2
+if [ "$3" = "--cat" ]; then printf 'apk'; else echo 'regular file Size: 3'; fi
+""")
+            dump.chmod(0o700)
+            for app, reason in [("clock", "contiguous"), ("contacts", "contiguous"), ("paint", "differs")]:
+                with self.subTest(app=app), tempfile.TemporaryDirectory() as tmp:
+                    env = dict(os.environ, PATH=str(folder), BNDROID_ANDROID_IMAGE=work, TMPDIR=tmp)
+                    process = subprocess.run([tool("sdk-demo"), "--app", app, "--inspect"],
+                                             env=env, capture_output=True, text=True, timeout=10)
+                    self.assertNotEqual(process.returncode, 0)
+                    self.assertIn(reason, process.stderr)
+                    self.assertFalse(process.stdout)
+                    self.assertFalse(list(Path(tmp).iterdir()))
+                    self.assertEqual(image.read_bytes(), fixture())
 
-    @patch.object(sdk, "read_demo", return_value=b"demo")
-    @patch.object(sdk.subprocess, "run", return_value=subprocess.CompletedProcess([], 0))
-    def test_clock_uses_separate_digest_and_removes_temporary_apk(self, run, read):
-        with patch("sys.argv", ["tool", "--app", "clock", "--capture"]), \
-                patch.dict("os.environ", BNDROID_APK_SDK_PAINT="1", BNDROID_APK_NATIVE="1"):
-            self.assertEqual(sdk.main(), 0)
-        self.assertEqual(read.call_args.args[-1], "clock")
-        env = run.call_args.kwargs["env"]
-        self.assertEqual(env["BNDROID_APK_SHA256"], sdk.android_clock.EXPECTED)
-        self.assertNotIn("BNDROID_APK_SDK_PAINT", env)
-        self.assertEqual(env["BNDROID_APK_SDK_CLOCK"], "1")
-        self.assertNotIn("BNDROID_APK_NATIVE", env)
-        cmd = run.call_args.args[0]
-        self.assertEqual(cmd[1:-1], ["--capture", "--component", sdk.android_clock.COMPONENT])
-        self.assertFalse(cmd[-1].exists())
+    def test_sdk_metadata_matches_original_capture_validators_when_present(self):
+        sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+                   or Path.home() / "Library/Android/sdk")
+        image = Path(os.environ.get("BNDROID_ANDROID_IMAGE")
+                     or sdk / "system-images/android-36.1/google_apis_playstore/arm64-v8a") / "system.img"
+        if not image.is_file() or not (shutil.which("dump.erofs") or
+                                      Path("/opt/homebrew/opt/erofs-utils/bin/dump.erofs").is_file()):
+            self.skipTest("no matching local Android 16 SDK tools")
+        wrapper = Path(__file__).with_name("run-android-sdk-demo.py")
+        for name, app in (("paint", android_paint), ("clock", android_clock), ("contacts", android_contacts)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                command = [sys.executable, str(wrapper)] if name == "paint" else [tool("sdk-demo")]
+                result = subprocess.run([*command, "--app", name, "--inspect"], env=dict(os.environ, TMPDIR=tmp),
+                                        capture_output=True, text=True, check=True, timeout=240)
+                self.assertIn(f"{app.COMPONENT} SHA-256 {app.EXPECTED}", result.stdout)
+                self.assertFalse(list(Path(tmp).glob("bndroid-android-sdk-demo-*")))

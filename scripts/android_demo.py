@@ -128,9 +128,9 @@ def preflight(env, sdk_demo, counter, *, relay=False):
 def command(name, capture, apk=None, component=None):
     mode = "--capture" if capture else "--window"
     if name in ("contact-card", "contact-query"):
-        return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", "contacts", "--" + name, mode]
+        return ["bash", ROOT / "tools/bndroid/host.sh", "sdk-demo", "--app", "contacts", "--" + name, mode]
     if name in ("paint", "clock", "contacts"):
-        return [sys.executable, ROOT / "scripts/run-android-sdk-demo.py", "--app", name, mode]
+        return ["bash", ROOT / "tools/bndroid/host.sh", "sdk-demo", "--app", name, mode]
     cmd = [ROOT / "scripts/run-android-apk.sh", mode]
     if name in ("apk", "opencalc", "bill", "address", "relay"):
         if component:

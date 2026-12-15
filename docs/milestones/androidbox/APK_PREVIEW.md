@@ -873,7 +873,7 @@ global window management remain out of scope.
 ## Original SDK Contacts
 
 Option 13 runs the unmodified Google Contacts APK from the local SDK
-image. The [SDK reader](../../../scripts/run-android-sdk-demo.py) reads
+image. The [Rust SDK reader](../../../tools/bndroid/src/sdk_image/originals.rs) reads
 the product partition without mounting it and verifies the APK digest.
 The APK is staged in a temporary directory. The guest checks the package
 signature and opens the public MAIN alias
@@ -1355,8 +1355,8 @@ The local SDK image contains a signed application with several public
 MAIN activities and no launcher icon. Its Paint Activity is useful for
 checking AndroidX startup, custom Views and continuous pointer input.
 
-    BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --window
-    BNDROID_ART_ACCEL=hvf python3 scripts/run-android-sdk-demo.py --capture
+    BNDROID_ART_ACCEL=hvf bash tools/bndroid/host.sh sdk-demo --app paint --window
+    BNDROID_ART_ACCEL=hvf bash tools/bndroid/host.sh sdk-demo --app paint --capture
 
 Draw in the white area. Press F12 to finish. The second command saves the
 initial screen and a second capture after a virtual tablet stroke. It

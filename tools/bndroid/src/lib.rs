@@ -11,6 +11,7 @@ pub mod finder;
 pub mod packages;
 pub mod phone;
 pub mod runtime;
+pub mod sdk_image;
 pub mod stopwatch;
 pub mod windows;
 

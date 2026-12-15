@@ -2,6 +2,21 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust SDK image reader and original applications — December 15, 2026
+
+[Five logical partition copies](tools/bndroid/README.md#read-a-local-system-image)
+matched the previous reader's catalog and digests on the local Android
+16 image. The source identity, time and size stayed unchanged. Host
+Rust tests passed 94 cases and script regressions passed 324. The
+independent ActivityThread configuration ran in `check.Cx641P`,
+and search, keyboard and alerts ran in `check.jRwMcA`.
+
+The new Rust launcher ran the original APKs on the custom kernel.
+Paint (`check.EdrUVn`), Clock (`check.ZJfn23`), Contacts (`check.jzznDv`),
+the sample contact (`check.VFTZ4R`) and the Contacts search Intent
+(`check.b9p69t`) passed. These five separate launches produced 21
+captures. Each receipt recorded an unchanged base disk.
+
 ## Boot properties and independent Bionic checks — December 15, 2026
 
 The [Rust compiler](tools/bndroid/src/boot/properties.rs) builds

@@ -17,6 +17,8 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | --- | --- | --- |
 | [launch](src/bin/launch/main.rs) | Parse the public CLI, Finder drops and four-language menu | Resolves one typed operation before a guest starts |
 | [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
+| [sdk-image](src/bin/sdk-image.rs) | Check GPT and logical metadata, copy one named partition | Inherits the open image on stdin, publishes a new output only on success |
+| [sdk-demo](src/bin/sdk-demo.rs) | Select and verify SDK Paint, Clock or Contacts, then run the custom guest | Reads a fixed member through dump.erofs, scopes the launch environment to the selected app |
 | [boot-host](src/bin/boot-host.rs) | Compile kernel launch records, role-specific manifests and Android defaults | Accepts bounded values and table bytes over a local pipe |
 | [build-shell](src/bin/build-shell.rs) | Build the AndroidBox processes, DEX entry point and Android example APKs | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
@@ -64,6 +66,24 @@ SDK-only route still uses the Rust linker and requires no NDK.
 Java and C example applications and ABI probes continue to exercise
 the underlying Android APIs and the NDK. Custom guest image setup,
 scenario drivers and host evidence checks still use Python and shell.
+
+## Read a local system image
+
+[The image reader](src/sdk_image/mod.rs) checks both GPT copies, the
+super partition, the two [liblp](https://android.googlesource.com/platform/system/core/+/refs/heads/main/fs_mgr/liblp/include/liblp/metadata_format.h)
+geometry copies and the two metadata copies for slot zero. It requires a
+single backing device with read-only linear extents. Partition copies
+have a 2 GiB limit, use a 1 MiB buffer and keep sparse zero runs.
+No mount or source write is needed. The Android SDK emulator path
+does not need this partition reader.
+
+Use `bash tools/bndroid/host.sh sdk-demo --app clock --inspect` to
+verify a pinned application without starting a guest. Replace `clock`
+with `paint` or `contacts` for the other two. The [originals table](src/sdk_image/originals.rs)
+provides the partition, application path, byte limit, SHA-256 and
+entry point. Only a single contiguous partition is accepted for
+direct EROFS reads. A vCard or query is forwarded only to Contacts.
+`scripts/run-android-sdk-demo.py` remains a compatibility entry.
 
 ## AndroidBox launch policy
 
