@@ -2,6 +2,16 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Two native Rust Binder peers — December 15, 2026
+
+The independent [client and server](fixtures/art-runtime/native-probes/src/bin/binder-probe)
+passed the original driver checks in `check.4iOXZL`. The guest reported
+25 submissions, 14 replies, six one-way deliveries, two nested calls,
+three peer deaths and five delivered descriptors. Two installations
+failed with a deliberately full file table. No pending descriptors,
+references, nodes, buffers, connections, transactions or call frames
+survived teardown. The kernel and acceptance thresholds were unchanged.
+
 ## Rust launch identity and original ServiceManager — December 15, 2026
 
 The [launch workload](fixtures/art-runtime/native-probes/src/bin/launch-probe)

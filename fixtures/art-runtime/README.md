@@ -57,6 +57,13 @@ receipt must show the wait and descriptor were reclaimed. Waits that
 exercise close and reuse pass numeric descriptors without borrowing a
 Rust file beyond its lifetime.
 
+The [two Rust Binder peers](native-probes/src/bin/binder-probe) separate
+[driver events](native-probes/src/bin/binder-probe/events.rs),
+[object translation and death](native-probes/src/bin/binder-probe/objects.rs)
+and [file transfer](native-probes/src/bin/binder-probe/files.rs).
+The independent tests derive ioctl numbers from the NDK's LP64 header.
+The guest kernel does not provide the decoder used by these clients.
+
 The `binder` mode adds matching `binder-runtime` kernel/init features and launches
 two concurrent native Bionic peers instead of two sequential generations. One
 registers as context manager; the other sends real byte transactions through

@@ -166,7 +166,8 @@ pub fn checks(sdk: &Path, out: &Path, mode: &str) -> Result<()> {
         }
         Poll => runtime::probe(sdk, out, "poll-probe")?,
         Launch => runtime::probe(sdk, out, "launch-probe")?,
-        Memory | Signals | Binder | Memfd => legacy(sdk, out, work)?,
+        Binder => runtime::probe(sdk, out, "binder-probe")?,
+        Memory | Signals | Memfd => legacy(sdk, out, work)?,
         Basic | Framework => {}
         Thread | Application => unreachable!(),
     }
@@ -182,7 +183,6 @@ fn legacy(sdk: &Path, out: &Path, work: Work) -> Result<()> {
             &[],
         ),
         Work::Signals => ("signals-probe", &["signals.c", "signals.S"], &[]),
-        Work::Binder => ("binder-probe", &["binder.c"], &[]),
         Work::Memfd => ("memfd-probe", &["memfd.c"], &[]),
         _ => bail!("unknown ABI fixture"),
     };
