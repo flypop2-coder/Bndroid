@@ -31,6 +31,31 @@ mod tests {
                 .unwrap_or_default();
             let relative = file.strip_prefix(base)?;
             match extension {
+                "java" if relative.starts_with("fixtures") => {
+                    // DEX clients are explicit test inputs, never service code.
+                    // APK sources must be within a manifest-bearing tree.
+                    let workload = matches!(
+                        relative.to_str(),
+                        Some(
+                            "fixtures/art-runtime/Main.java"
+                                | "fixtures/art-runtime/FrameworkMain.java"
+                                | "fixtures/art-runtime/FrameworkServiceMain.java"
+                                | "fixtures/art-runtime/framework-client/PlatformRuntime.java"
+                                | "fixtures/art-runtime/ManagedMain.java"
+                        )
+                    );
+                    let app = file
+                        .ancestors()
+                        .skip(1)
+                        .take_while(|folder| *folder != base.join("fixtures"))
+                        .filter(|folder| *folder != base.join("fixtures/art-runtime"))
+                        .any(|folder| folder.join("AndroidManifest.xml").is_file());
+                    ensure!(
+                        workload || app,
+                        "unpackaged Java source {}",
+                        relative.display()
+                    );
+                }
                 "java" | "kt" => {
                     let app = [
                         "user/android-home",
@@ -74,7 +99,7 @@ mod tests {
     #[test]
     fn system_logic_stays_in_rust() -> Result<()> {
         let base = root();
-        for folder in ["kernel", "crates", "user", "tools"] {
+        for folder in ["kernel", "crates", "user", "tools", "fixtures"] {
             inspect(&base, &base.join(folder))?
         }
         Ok(())

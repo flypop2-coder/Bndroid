@@ -1,0 +1,18 @@
+[package]
+name = "counter-jni"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+autobins = false
+
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+libc.workspace = true
+jni-sys = "=0.4.1"
+
+[features]
+crash-probe = []

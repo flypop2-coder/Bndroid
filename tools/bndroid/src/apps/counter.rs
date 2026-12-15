@@ -31,24 +31,23 @@ fn native(sdk: &Path, dir: &Path, mode: Counter) -> Result<Option<Vec<u8>>> {
     }
     let path = dir.join("libcounter.so");
     let compiler = super::ndk(sdk)?.join("aarch64-linux-android28-clang");
-    run(Command::new(compiler)
-        .arg(format!(
-            "-DBNDROID_CRASH_PROBE={}",
-            u8::from(mode == Counter::CrashProbe)
-        ))
-        .args([
-            "-O2",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-fPIC",
+    let features: &[&str] = if mode == Counter::CrashProbe {
+        &["crash-probe"]
+    } else {
+        &[]
+    };
+    super::native::link(
+        Command::new(compiler).args([
             "-shared",
             "-Wl,-z,relro,-z,now,-z,noexecstack",
             "-Wl,-z,max-page-size=16384,-z,separate-loadable-segments,-soname,libcounter.so",
-        ])
-        .arg(root().join("fixtures/art-runtime/app/native/counter.c"))
-        .args(["-landroid", "-ldl", "-o"])
-        .arg(&path))?;
+        ]),
+        dir,
+        "counter-jni",
+        features,
+        &path,
+        &["-landroid", "-ldl"],
+    )?;
     Ok(Some(fs::read(path)?))
 }
 pub fn build(sdk: &Path, out: &Path, mode: Counter) -> Result<()> {

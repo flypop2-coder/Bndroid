@@ -1,0 +1,25 @@
+# Minimal Rust objects linked by Android's NDK driver. Keep the ABI probes
+# independent from both system services and the Rust std-based ART workloads.
+[workspace]
+resolver = "2"
+members = [
+    "linux-arm64-probe",
+    "bionic-arm64",
+    "bionic-dynamic",
+    "bionic-dynamic/plugin",
+    "art-runtime/app/native",
+]
+exclude = ["art-runtime/native-probes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+libc = { version = "=0.2.189", default-features = false }
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1

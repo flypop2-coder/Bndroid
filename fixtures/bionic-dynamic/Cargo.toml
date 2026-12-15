@@ -1,0 +1,21 @@
+[package]
+name = "bionic-dynamic"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+autobins = false
+
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+libc.workspace = true
+
+[features]
+eof-fault = []
+threads = []
+leader-exit = ["threads"]
+group-exit = ["threads"]
+worker-fault = ["threads"]

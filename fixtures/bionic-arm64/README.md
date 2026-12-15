@@ -1,6 +1,6 @@
 # Static Bionic native program
 
-This is an ordinary C program linked by the installed Android NDK with its unmodified static CRT, Bionic libc, Scudo allocator, TLS implementation, constructors, and exit machinery. There is no replacement libc or custom `_start` in this fixture. It runs in a separate EL0 process on the Bndroid kernel, without a Linux guest.
+This [no_std Rust program](lib.rs) is linked by the installed Android NDK with its unmodified static CRT, Bionic libc, Scudo allocator, TLS implementation, constructors, and exit machinery. There is no replacement libc or custom `_start` in this fixture. It runs in a separate EL0 process on the Bndroid kernel, without a Linux guest.
 
 ## Run
 
@@ -22,7 +22,7 @@ The program checks standard startup arguments and auxv, initialized/zero ELF TLS
 Each run retains:
 
 - `bionic-probe.elf`, `elf.txt`, and `link.map` for the actual executable and linked components.
-- `compiler.txt` and `build-receipt.json` with NDK version, API target, and CRT/libc/libm/libdl input hashes.
+- `rustc.txt`, `compiler.txt` and `build-receipt.json` with NDK version, API target, and CRT/libc/libm/libdl input hashes.
 - Build/QEMU/serial logs and `summary.json`, including live/reclaimed mapping counts and unsupported syscall numbers.
 
 Debug sections are stripped by the linker to fit the loader's existing 2 MiB file limit; symbols and the link map remain available. The build never modifies the SDK or downloads dependencies. Generated linked binaries contain NDK components and remain local ignored artifacts; consult the installed NDK's `NOTICE` files before redistributing them.

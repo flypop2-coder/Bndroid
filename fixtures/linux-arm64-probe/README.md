@@ -1,6 +1,6 @@
 # Linux arm64 native entry probe
 
-This fixture is compiled with the locally installed Android NDK and executes as native AArch64 machine code in a separate Bndroid EL0 process. It uses NDK Linux UAPI declarations, its own small startup assembly, and direct syscalls. It does **not** link Bionic, run ART, or execute an APK.
+The [freestanding Rust program](lib.rs) executes in a separate Bndroid EL0 process. Rust's Android target provides the Linux UAPI constants and layouts through the libc crate. The only startup code is [the arm64 entry](start.S). Every system call uses the Linux arm64 register convention. It does **not** link Bionic, run ART, or execute an APK.
 
 ## Build and run
 
@@ -15,7 +15,7 @@ From the repository root:
 
 The first command produces `target/linux-arm64-probe/linux-probe.elf` and `elf.txt`. The second builds a fresh copy inside `target/linux-abi/check.*/`, builds the isolated `linux-abi-runtime` kernel/Init profile, and boots QEMU with a temporary disk overlay. It terminates its QEMU child after validation and preserves build logs, serial output, the ELF description, and `summary.json`. `BNDROID_QEMU_TIMEOUT_SECONDS` sets a finite positive guest timeout, defaulting to 60 seconds.
 
-The ELF uses standard NDK Clang/lld output: static `ET_EXEC`, a mapped program-header table, separate R/RX/RW LOAD segments, and a non-executable stack. Only the fixed image base and page separation are configured; there is no custom linker script. `-nostdlib` deliberately excludes Bionic startup from this first test.
+The ELF uses a Rust object linked with the installed NDK driver and lld, producing static `ET_EXEC`, a mapped program-header table, separate R/RX/RW LOAD segments, and a non-executable stack. The link command sets the fixed image base, page separation and entry, and disables the unwind header. The loader's original program-header policy stays in effect. `-nostdlib` deliberately excludes Bionic startup from this first test.
 
 ## What is checked
 
@@ -26,6 +26,6 @@ The ELF uses standard NDK Clang/lld output: static `ET_EXEC`, a mapped program-h
 - Invalid SVC immediates, null/overflow/kernel pointers, read-only output buffers, and bounded positive short writes.
 - Live-process accounting, both exits/reaps, no inherited Bndroid handles, and an unchanged storage base image.
 
-Each nonzero exit code identifies a `CHECK` in `main.c`. Successful runs emit two `LINUX_ARM64_PROBE_OK` lines and one kernel `LINUX_ABI_RUNTIME_OK` line; the host verifies their fields and the distinct generation-qualified kernel PIDs.
+Each nonzero exit code identifies a `check!` in [lib.rs](lib.rs). Successful runs emit two `LINUX_ARM64_PROBE_OK` lines and one kernel `LINUX_ABI_RUNTIME_OK` line; the host verifies their fields and the distinct generation-qualified kernel PIDs.
 
 The gate is a controlled native-entry validation profile, not a general executable launcher. See [the implementation record](../../docs/milestones/androidbox/LINUX_ARM64_ENTRY.md) for the current ABI and loader limits.

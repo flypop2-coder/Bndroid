@@ -70,6 +70,7 @@ gestures, capture and reports directly in Rust. It uses the SDK and JDK.
 [Rust boot tools](tools/bndroid/src/boot) select public NDK libraries,
 validate the factory flag tables and compile the Bionic property area
 and AndroidBox launch profiles.
+The [native ABI checks](fixtures/README.md) and APK JNI libraries also use Rust.
 The custom guest image adapter, some scenario controls and their
 host reports still use Python and shell.
 For the custom kernel, the pinned toolchain includes both

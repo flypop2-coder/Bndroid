@@ -85,6 +85,14 @@ entry point. Only a single contiguous partition is accepted for
 direct EROFS reads. A vCard or query is forwarded only to Contacts.
 `scripts/run-android-sdk-demo.py` remains a compatibility entry.
 
+## Native object builds
+
+[The native builder](src/apps/native.rs) compiles one no_std Rust object per
+target and uses the installed NDK to select the exact CRT, API and page layout.
+Each build uses a private object path, including variants from concurrent
+sessions. [The checks](../../fixtures/README.md) run with temporary storage.
+The Counter APK and its ABI split both use the [same JNI source](../../fixtures/art-runtime/app/native/lib.rs).
+
 ## ART workloads
 
 `BNDROID_ART_MODE=managed scripts/check-art-runtime.sh` runs a signed

@@ -1,8 +1,8 @@
 # Real Android dynamic linker fixture
 
-This ordinary NDK-built PIE runs on the Bndroid kernel through unmodified Android `linker64`, `libc.so`, `libdl.so`, and `libm.so`. It verifies constructors, shared-libc identity, `dlopen`/`dlsym`/`dlclose`, dynamically loaded ELF TLS across timer preemption, destructors, allocation, file descriptors, and private file mappings. It is a native-runtime check, not an APK/ART test.
+This [Rust PIE](lib.rs) linked by the NDK runs on the Bndroid kernel through unmodified Android `linker64`, `libc.so`, `libdl.so`, and `libm.so`. It verifies constructors, shared-libc identity, `dlopen`/`dlsym`/`dlclose`, dynamically loaded ELF TLS across timer preemption, destructors, allocation, file descriptors, and private file mappings. It is a native-runtime check, not an APK/ART test.
 
-Prerequisites are the repository Rust toolchain, QEMU, Python 3.10+, NDK r27b (`27.1.12297006`), and a locally installed arm64 Android SDK system image plus SDK emulator/ADB. No script downloads components. Set `ANDROID_SDK_ROOT` and optionally `BNDROID_NDK_ROOT` when they are not in the usual macOS SDK location. The recorded source is Android 16, API 36.1, image revision 3; the C fixture targets NDK API 35. See [the milestone](../../docs/milestones/androidbox/BIONIC_DYNAMIC_0.md) for the exact fingerprint and limitations.
+Prerequisites are the repository Rust toolchain, QEMU, Python 3.10+, NDK r27b (`27.1.12297006`), and a locally installed arm64 Android SDK system image plus SDK emulator/ADB. No script downloads components. Set `ANDROID_SDK_ROOT` and optionally `BNDROID_NDK_ROOT` when they are not in the usual macOS SDK location. The recorded source is Android 16, API 36.1, image revision 3; the Rust fixture targets NDK API 35. See [the milestone](../../docs/milestones/androidbox/BIONIC_DYNAMIC_0.md) for the exact fingerprint and limitations.
 
 From the repository root, extract the four runtime files into a **new** output directory:
 
@@ -38,7 +38,7 @@ BNDROID_DYNAMIC_FAULT_CHECK=1 ./scripts/check-bionic-dynamic-runtime.sh
 
 That negative gate expects `BIONIC_DYNAMIC_EOF_FAULT_CHECK_OK`; the supervisor intentionally reports the failed child afterward. This validates containment, not POSIX signal-handler delivery. For syscall diagnostics, add the kernel feature `linux-syscall-trace` to a manual build; keep it off for normal output assertions because tracing interleaves UART writes.
 
-The same dynamic profile also supports real Bionic threads. Run the normal, main-thread-exit, worker-group-exit, and worker-fault checks with:
+The [plugin](plugin/lib.rs) contains an ELF TLS descriptor resolved by the system linker. The [pthread workload](threads.rs) uses Bionic's own synchronization and stack cleanup. [Timeouts](threads/waits.rs) and [thread exit](threads/lifecycle.rs) have distinct checks. Run the normal, main-thread-exit, worker-group-exit, and worker-fault checks with:
 
 ```sh
 ./scripts/check-bionic-threads.sh

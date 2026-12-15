@@ -86,8 +86,10 @@ checks Bionic properties, Binder transport, event queues, timers, signal
 delivery, memory mapping, process metadata and JNI. Its JNI library belongs to
 the signed managed workload. No native probe is installed in a
 `framework-apk` application image.
-C and Java probes in `fixtures` exercise applications and compatibility
-interfaces. The [runtime build planner](../../tools/bndroid/src/runtime.rs)
+A separate [no_std workspace](../../fixtures/Cargo.toml) supplies the Linux
+entry, Bionic CRT, dynamic loading, pthread and Counter JNI workloads.
+The Java fixtures are Android applications or DEX clients of the upstream
+VM and Framework. The [runtime build planner](../../tools/bndroid/src/runtime.rs)
 and [APK builders](../../tools/bndroid/src/apps) select the target
 toolchains, generate application configurations, compile the DEX entry
 point and publish the needed Android ABI artifacts. Shell and Python
