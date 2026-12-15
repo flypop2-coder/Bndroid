@@ -105,10 +105,10 @@ impl Resident {
     }
 
     #[cfg(feature = "art-runtime")]
-    pub fn reserve_fault(&mut self, address: usize) -> Result<(), i64> {
+    pub fn reserve_fault(&mut self, address: usize, count: usize) -> Result<(), i64> {
         // A fault has a pre-existing translation table. At most one
         // bucket per L3 can ever be needed, even on allocation failure.
-        self.reserve(address, 1, &(0..0))
+        self.reserve(address, count, &(0..0))
     }
 
     pub fn reserve_map(&mut self, pages: &[Page], replace: &Range<usize>) -> Result<(), i64> {

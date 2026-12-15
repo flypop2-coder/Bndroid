@@ -247,6 +247,25 @@ impl LinuxMappings {
         }
     }
 
+    // Only an L3 leaf changed. Preserve translations for unrelated ART,
+    // DEX and heap pages belonging to this same process.
+    #[cfg(feature = "art-runtime")]
+    unsafe fn invalidate_leaf(asid: u8, address: usize) {
+        let operand =
+            (u64::from(asid) << TTBR_ASID_SHIFT) | ((address as u64 >> 12) & ((1 << 44) - 1));
+        unsafe {
+            asm!(
+                "dsb ishst",
+                "tlbi vale1is, {operand}",
+                "dsb ish",
+                "isb",
+                operand = in(reg) operand,
+                options(nostack, preserves_flags)
+            );
+        }
+        ADDRESS_SPACE_TLB_INVALIDATION_COUNT.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Break just one clean MAP_PRIVATE alias on an L3 write fault.
     /// The retained file still owns the source frame. No VMA split, heap
     /// growth or file lock is needed, including inside copy_to_user.
@@ -282,14 +301,14 @@ impl LinuxMappings {
                 PAGE_SIZE,
             );
             ptr::write_volatile(leaf, 0);
-            invalidate_asid(asid);
+            Self::invalidate_leaf(asid, address);
         }
         let page = self.pages.get_mut(address).expect("resident COW page");
         page.frame = copy;
         page.cow = false;
         unsafe {
             ptr::write_volatile(leaf, page_descriptor(page));
-            invalidate_asid(asid);
+            Self::invalidate_leaf(asid, address);
         }
         COW_PAGES.fetch_add(1, Ordering::Relaxed);
         if usercopy {
@@ -396,7 +415,15 @@ impl LinuxMappings {
         let Some(leaf) = self.leaf(address) else {
             return Ok(false);
         };
-        self.pages.reserve_fault(address)?;
+        #[cfg(feature = "apk-runtime")]
+        if protection == Protection::Read
+            && region.deferred.is_some()
+            && let Some(physical) = bytes.and_then(crate::linux_rootfs::immutable_page)
+            && self.borrow_run(asid, address, physical, *region, leaf)?
+        {
+            return Ok(true);
+        }
+        self.pages.reserve_fault(address, 1)?;
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         assert_eq!(unsafe { ptr::read_volatile(leaf) }, 0);
         #[cfg(feature = "apk-runtime")]
@@ -434,7 +461,7 @@ impl LinuxMappings {
         };
         unsafe {
             ptr::write_volatile(leaf, page_descriptor(&page));
-            invalidate_asid(asid);
+            Self::invalidate_leaf(asid, address);
         }
         self.pages.insert(page);
         drop(guard);
@@ -445,6 +472,62 @@ impl LinuxMappings {
         }
         Ok(true)
     }
+    // Batch sequential reads of page-aligned immutable data. Stay in the
+    // same L3 and VMA, stop at any resident or partial page, and fall back
+    // to an ordinary single fault if speculative metadata cannot fit.
+    #[cfg(feature = "apk-runtime")]
+    fn borrow_run(
+        &mut self,
+        asid: u8,
+        address: usize,
+        physical: usize,
+        region: linux_vm::Region,
+        leaf: *mut u64,
+    ) -> Result<bool, i64> {
+        const READ_AHEAD: usize = 32;
+        let limit = READ_AHEAD
+            .min(MAX_PAGES - self.pages.len())
+            .min((LEVEL_2_BLOCK_SIZE - address % LEVEL_2_BLOCK_SIZE) / PAGE_SIZE);
+        let mut count = 1;
+        while count < limit {
+            let delta = count * PAGE_SIZE;
+            let next = address + delta;
+            if region
+                .file_fault_bytes(next as u64)
+                .and_then(crate::linux_rootfs::immutable_page)
+                != Some(physical + delta)
+                || self.resident(next).is_some()
+            {
+                break;
+            }
+            count += 1;
+        }
+        if count == 1 || self.pages.reserve_fault(address, count).is_err() {
+            return Ok(false);
+        }
+        let _guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
+        for i in 0..count {
+            let offset = i * PAGE_SIZE;
+            let page = Page {
+                address: address + offset,
+                frame: Frame(physical + offset),
+                protection: Protection::Read,
+                cow: true,
+            };
+            // Each PTE is inside this one already-owned L3. The original
+            // file outlives the guest, and mprotect still needs COW.
+            unsafe {
+                let slot = leaf.add(i);
+                assert_eq!(ptr::read_volatile(slot), 0);
+                ptr::write_volatile(slot, page_descriptor(&page));
+            }
+            self.pages.insert(page);
+        }
+        unsafe { invalidate_asid(asid) };
+        DEMAND_FILE_PAGES.fetch_add(count as u64, Ordering::Relaxed);
+        Ok(true)
+    }
+
     #[cfg(feature = "art-runtime")]
     fn remap(&mut self, l1: &OwnedFrame, asid: u8, arguments: [u64; 5]) -> Result<u64, i64> {
         let [address, old_length, new_length, flags, destination] = arguments;
