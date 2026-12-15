@@ -19,6 +19,41 @@ def complete_lines(text, line):
     return len(re.findall("^" + re.escape(line + "\n"), text, re.MULTILINE))
 
 
+def finishing_parent(text, prefix, sequence, finish):
+    """Validate an already-stopped root closing inside its result handler."""
+    before, boundary, after = text.partition("\n" + finish + "\n")
+    marker = "APK_TASK_FINISH_ON_RETURN depth=0"
+    if (not boundary or complete_lines(text, marker) != 1 or not complete_lines(after, marker)
+            or any(complete_lines(text, prefix + m) for m in ("PREVIEW_PAUSED", "PREVIEW_STOPPED"))
+            or complete_lines(text, "APK_PERMISSION_FINISH depth=0")):
+        return False
+    rows = before.splitlines()
+    match = re.fullmatch(r"APK_TASK_STEP seq=(\d+) visit=(\d+) step=9", rows[-1]) if rows else None
+    if not match or match[1] != str(sequence):
+        return False
+    key = f"seq={sequence} visit={match[2]}"
+    step = f"APK_TASK_STEP {key} step="
+    opened = "APK_TASK_OPEN " + key
+    if rows.count(opened) != 1:
+        return False
+    records = rows[rows.index(opened):]
+    steps = [r for r in records if r.startswith(step)]
+    if steps != [step + str(i) for i in range(2, 10)]:
+        return False
+    required = [opened, prefix + "PREVIEW_PARENT_PAUSED", step + "2",
+                prefix + "PREVIEW_PARENT_STOPPED", step + "3", step + "4", step + "5",
+                prefix + "PREVIEW_CHILD_PAUSED", step + "6", prefix + "PREVIEW_CHILD_STOPPED",
+                step + "7", prefix + "PREVIEW_CHILD_DESTROYED", step + "8",
+                "APK_TASK_RESULT " + key, step + "9"]
+    pos = 0
+    for row in required:
+        try:
+            pos = records.index(row, pos) + 1
+        except ValueError:
+            return False
+    return True
+
+
 def apk_failure(text):
     """Classify supervised failures only after Init's complete teardown."""
     if "kernel panic:" in text or "panicked at" in text:
@@ -342,6 +377,17 @@ def apk_status(text, package, attached, client, exits):
             f"APK_LIFECYCLE_COMPLETE pid={client['pid']} app_pid={attached['pid']} seq={attached['seq']}",
             "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=0 profile=1",
         ]
+        return_finish = "APK_TASK_FINISH_ON_RETURN depth=0"
+        if complete_lines(text, return_finish):
+            # The stopped parent calls finish() in onActivityResult, before
+            # Android can invoke onResume. Require the *original* pause/stop,
+            # this exact child's destruction, delivery, and resume ack.
+            if not finishing_parent(text, prefix, attached["seq"], lifecycle[0]):
+                return "missing-return-finish"
+            lifecycle[1] = return_finish
+            lifecycle.remove(prefix + "PREVIEW_STOPPED")
+            lifecycle.remove(prefix + "PREVIEW_DESTROYED")
+            lifecycle.insert(lifecycle.index(disconnected) + 1, prefix + "PREVIEW_DESTROYED")
         permission_finish = "APK_PERMISSION_FINISH depth=0"
         if complete_lines(text, permission_finish):
             # The initial pause delivers the result. Android does not invoke

@@ -142,6 +142,12 @@ impl Target {
     }
 }
 impl Filter {
+    pub(crate) fn result_intent(&self, p: &Parcel) -> Result<Frame> {
+        match explicit_action(p)? {
+            Some(prefix) => self.prefixed(p, &prefix),
+            None => self.parse(p),
+        }
+    }
     pub fn parse(&self, p: &Parcel) -> Result<Frame> {
         self.deliver(p, self)
     }
@@ -671,7 +677,10 @@ impl Call {
         check((self.request < 0 || self.result.is_none()) && matches!(present, 0 | 1))?;
         let intent = if present != 0 {
             p.seek(p.pos() - 4)?;
-            Some(children.reply.parse(p)?)
+            // A result is delivered to the existing caller, never resolved
+            // as a new launch. Preserve a private action, matching all other
+            // fields to the measured empty Intent and scalar Bundle layout.
+            Some(children.reply.result_intent(p)?)
         } else {
             None
         };

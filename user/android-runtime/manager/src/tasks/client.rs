@@ -38,6 +38,65 @@ impl Stack {
         }
         callback.oneway(REQUEST_FINISH, |_| Ok(()))
     }
+    // Android can finish the parent inside onActivityResult, before
+    // ResumeActivityItem sends its final acknowledgement. Preserve the
+    // authenticated synchronous caller until that exact token returns.
+    fn finish_on_return(
+        &mut self,
+        cx: &mut Context,
+        p: &Parcel,
+        result: i32,
+        present: i32,
+        out: &mut Parcel,
+    ) -> Result {
+        if !matches!(self.pending, Pending::Idle)
+            || self.overview != Overview::Active
+            || cx.peer.pid == 0
+            || self.draining
+            || self
+                .visits
+                .last()
+                .is_none_or(|v| v.on_top || v.call.result_slot() < 0)
+        {
+            return out.status(IllegalState);
+        }
+        if let Some(i) = self.visits.len().checked_sub(2) {
+            let call = &mut self.visits[i].call;
+            let Ok(reply) = call.finish(cx.pkg.data()?.tasks()?.children()?, p, result, present)
+            else {
+                return out.status(Unsupported);
+            };
+            if reply.is_some() {
+                call.result = reply;
+            }
+        } else {
+            // The host does not receive an arbitrary result Intent. Validate
+            // the flat scalar shape and explicitly discard it at the root.
+            if present == 1 {
+                p.seek(p.pos() - 4)?;
+                if cx
+                    .pkg
+                    .data()?
+                    .tasks()?
+                    .children()?
+                    .reply
+                    .result_intent(p)
+                    .is_err()
+                {
+                    return out.status(Unsupported);
+                }
+            } else if present != 0 {
+                return out.status(IllegalArgument);
+            }
+            if p.int() != Ok(0) || !p.end() {
+                return out.status(IllegalArgument);
+            }
+        }
+        self.pending = Pending::FinishOnReturn(cx.peer);
+        out.success()?;
+        out.put_bool(true)
+    }
+
     fn finish_request(
         &mut self,
         cx: &mut Context,
@@ -47,6 +106,9 @@ impl Stack {
     ) -> Result {
         let result = p.int()?;
         let present = p.int()?;
+        if cx.owner.returning_to_parent() && !self.resumed {
+            return self.finish_on_return(cx, p, result, present, out);
+        }
         if let Some(visit) = self.visits.last_mut() {
             if !visit.on_top && !self.resumed {
                 return self.retire(cx, p, result, present, out);
@@ -175,9 +237,33 @@ impl Stack {
             _ => self.finish(cx, services, FinishEvent::Destroyed, out),
         }
     }
-    fn resumed(&mut self, cx: &mut Context, out: &mut Parcel) -> Result {
+    fn resumed(
+        &mut self,
+        cx: &mut Context,
+        services: &mut services::Services,
+        out: &mut Parcel,
+    ) -> Result {
         check(cx.pkg.id.screen && cx.pkg.data()?.preview()?.pause.is_some() && !self.resumed)?;
         match self.pending {
+            Pending::FinishOnReturn(peer) => {
+                check(cx.owner.returning_to_parent())?;
+                self.pending = Pending::Idle;
+                self.advance(cx, ParentResumed, out)?;
+                // The resume callback is one-way. Consume the original
+                // caller's validated request, without replying twice.
+                let mut sink = Frame::new()?;
+                let saved = std::mem::replace(&mut cx.peer, peer);
+                let accepted = if self.visits.is_empty() {
+                    self.finish(cx, services, FinishEvent::Request, &mut sink)
+                } else {
+                    self.advance(cx, Close, &mut sink)
+                };
+                cx.peer = saved;
+                accepted?;
+                check(!self.resumed)?;
+                println!("APK_TASK_FINISH_ON_RETURN depth={}", self.visits.len());
+                return acknowledge(out);
+            }
             Pending::PermissionFinishing => {
                 // ResumeActivityItem still acknowledges its transaction when
                 // onRequestPermissionsResult called finish(). It did not put
@@ -322,7 +408,7 @@ impl Stack {
             CLIENT_RESUMED => {
                 p.boolean()?;
                 p.finish()?;
-                return self.resumed(cx, out);
+                return self.resumed(cx, services, out);
             }
             CLIENT_PENDING_TRANSITION => {
                 if p.name()? != cx.pkg.id.name {

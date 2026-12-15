@@ -47,6 +47,7 @@ enum Pending {
     PermissionPausing(permissions::Request),
     PermissionReturning(Option<permissions::Request>),
     PermissionFinishing,
+    FinishOnReturn(Peer),
     Intent(Call),
     Reorder {
         call: Call,

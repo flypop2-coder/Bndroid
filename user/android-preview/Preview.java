@@ -74,6 +74,14 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     @Override public Application newApplication(ClassLoader loader, String name, Context context)
             throws InstantiationException, IllegalAccessException, ClassNotFoundException {
+        // Native libraries may load fontconfig during Application.attach.
+        // Each process uses the same read-only catalog and its own cache.
+        try {
+            android.system.Os.setenv("XDG_CACHE_HOME", context.getCacheDir().getAbsolutePath(), false);
+            android.system.Os.setenv("FONTCONFIG_FILE", "/system/etc/fonts.conf", false);
+        } catch (android.system.ErrnoException error) {
+            Log.w(TAG, "Native font cache unavailable", error);
+        }
         Application app = super.newApplication(loader, name, context);
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         // Follow activities directly even when the application installs
@@ -770,6 +778,19 @@ public final class Preview extends Instrumentation implements Application.Activi
                 Stopped stopped = stack.next();
                 if (stopped.activity != activity) continue;
                 stack.remove();
+                // A result callback may finish the stopped root before
+                // another onResume. It still owns the display attachment.
+                if (current == null && activity == rootActivity && parked.isEmpty() && !retiring) {
+                    window = stopped.window;
+                    rootActivity = null;
+                    try {
+                        releaseSurface();
+                    } catch (RemoteException error) {
+                        throw new IllegalStateException("Stopped root detach failed", error);
+                    }
+                    Log.i(TAG, "PREVIEW_DESTROYED");
+                    return;
+                }
                 try {
                     if (stopped.window != null) stopped.window.close();
                 } catch (ReflectiveOperationException error) {
