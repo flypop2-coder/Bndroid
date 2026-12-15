@@ -82,6 +82,19 @@ fn services(
     let mut overlay = service.to_owned();
     if work.app() && screen {
         overlay.push_str("bndroid.preview u:object_r:bndroid_preview_service:s0\n");
+        overlay.push_str("mapper/bndroid u:object_r:hal_graphics_allocator_service:s0\n");
+        let mapper = read(&dir.join("libbndroid_mapper.so"), 2 * MIB)?;
+        ensure!(
+            arm64(&mapper) && mapper[16..18] == [3, 0],
+            "invalid graphics mapper"
+        );
+        publish(tree, receipt, "vendor/lib64/hw/mapper.bndroid.so", mapper)?;
+        let hal = br#"<manifest version="9.0" type="device">
+            <hal format="aidl"><name>android.hardware.graphics.allocator</name>
+                <version>2</version><fqname>IAllocator/default</fqname></hal>
+            <hal format="native"><name>mapper</name><fqname>@5.0/bndroid</fqname></hal>
+        </manifest>"#;
+        publish(tree, receipt, "vendor/etc/vintf/manifest.xml", hal.to_vec())?;
     }
     publish(tree, receipt, OVERLAY, overlay.into_bytes())
 }

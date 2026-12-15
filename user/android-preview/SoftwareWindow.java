@@ -35,8 +35,10 @@ final class SoftwareWindow {
     private final boolean panel;
     private final Object root;
     private final Object info;
+    private final WindowIdentity identity;
     private final Object insetState;
     private boolean surfaceMissing;
+    private final CpuLayers layers;
     private int keyboardHeight;
     private Insets barInsets = Insets.NONE;
     Insets barInsets() { return barInsets; }
@@ -69,6 +71,7 @@ final class SoftwareWindow {
     SoftwareWindow(Activity activity, View view, WindowManager.LayoutParams attributes, int width, int height)
             throws ReflectiveOperationException {
         decor = view;
+        layers = new CpuLayers(view);
         panel = attributes != null;
         Display display = activity.getDisplay();
         if (display == null || display.getDisplayId() != Display.DEFAULT_DISPLAY
@@ -94,6 +97,7 @@ final class SoftwareWindow {
             prewarmed.setBoolean(null, previous);
         }
         info = field(root, "mAttachInfo").get(root);
+        identity = new WindowIdentity(info);
         dirty = (Rect)field(root, "mDirty").get(root);
         needsLayout = field(root, "mLayoutRequested");
         needsInsets = field(root, "mApplyInsetsRequested");
@@ -228,6 +232,7 @@ final class SoftwareWindow {
         Field visibility = field(info, "mWindowVisibility");
         int state = active ? View.VISIBLE : View.INVISIBLE;
         boolean changed = visibility.getInt(info) != state;
+        if (!active) layers.close();
         visibility.setInt(info, state);
         if (active && !panel) decor.setVisibility(View.VISIBLE);
         if (changed) {
@@ -241,6 +246,7 @@ final class SoftwareWindow {
         if (focus.getBoolean(info) == active) return;
         input.beforeFocus(active, params);
         focus.setBoolean(info, active);
+        identity.focus(active);
         if (active) {
             touchMode(inTouchMode());
             if (!decor.isInTouchMode() && !decor.hasFocus()) decor.restoreDefaultFocus();
@@ -291,24 +297,8 @@ final class SoftwareWindow {
     }
 
     boolean invalidated() throws IllegalAccessException {
-        return !dirty.isEmpty() || needsLayout.getBoolean(root) || needsInsets.getBoolean(root)
+        return layers.invalidated() || !dirty.isEmpty() || needsLayout.getBoolean(root) || needsInsets.getBoolean(root)
                 || decor.isLayoutRequested() || decor.isDirty();
-    }
-
-    private static boolean needsLayer(View view,int width,int height) {
-        if (view.getVisibility()!=View.VISIBLE || view.getAlpha()<=0) return false;
-        if (view instanceof android.view.SurfaceView) {
-            Rect area=new Rect();
-            return !((android.view.SurfaceView)view).getHolder().getSurface().isValid()
-                    && view.getGlobalVisibleRect(area)
-                    && (long)area.width()*area.height()>=(long)width*height/4;
-        }
-        if (view instanceof android.view.ViewGroup) {
-            android.view.ViewGroup group=(android.view.ViewGroup)view;
-            for (int i=0;i<group.getChildCount();i++)
-                if (needsLayer(group.getChildAt(i),width,height)) return true;
-        }
-        return false;
     }
 
     boolean prepare(int width, int height) throws ReflectiveOperationException {
@@ -332,14 +322,12 @@ final class SoftwareWindow {
             dirty.set(0, 0, width, height);
             return false;
         }
-        observer.dispatchOnDraw();
-        if (layout && !panel) {
-            boolean missing=needsLayer(decor,width,height);
-            if (missing!=surfaceMissing) {
-                surfaceMissing=missing;
-                android.util.Log.i("bndroid-preview","PREVIEW_LAYER_MISSING value="+(missing?1:0));
-            }
+        boolean missing = layers.prepare(width, height);
+        if (!panel && missing != surfaceMissing) {
+            surfaceMissing = missing;
+            android.util.Log.i("bndroid-preview", "PREVIEW_LAYER_MISSING value=" + (missing ? 1 : 0));
         }
+        observer.dispatchOnDraw();
         return true;
     }
 
@@ -347,6 +335,7 @@ final class SoftwareWindow {
         focus(false);
         if (surfaceMissing) android.util.Log.i("bndroid-preview","PREVIEW_LAYER_MISSING value=0");
         input.detach();
+        identity.close();
         dispatch(decor, "dispatchDetachedFromWindow", new Class<?>[0]);
         dispatch(decor, "assignParent", new Class<?>[]{ViewParent.class}, (Object)null);
         field(info, "mRootView").set(info, null);

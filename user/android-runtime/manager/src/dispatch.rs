@@ -188,6 +188,7 @@ impl Manager {
             ),
             Route::Display => self.display.display(pkg, code, p, out),
             Route::Composer => display::compose_empty(code, p),
+            Route::Allocator => allocator::query(code, p, out),
             Route::Input => self.display.input(pkg, code, p, out),
             Route::Ime => self.display.ime(code, p, out),
             Route::Settings => pkg.settings(code, p, out),

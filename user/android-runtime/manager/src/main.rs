@@ -1,6 +1,7 @@
 //! The privileged process owns one launch permit and a single Binder poll
 //! loop. Individual Android interfaces have no access to the service registry.
 #![deny(unsafe_code)]
+mod allocator;
 mod dispatch;
 mod display;
 mod endpoints;

@@ -58,6 +58,7 @@ impl Plan {
                     }
                     ("activitythread-client", &["activitythread-client"][..])
                 }
+                "mapper" => ("bndroid-mapper", &["libbndroid_mapper.so"][..]),
                 "stage" => ("bndroid-stage", &["libbndroid_stage.so"][..]),
                 _ => bail!("unknown Android process {role}"),
             };
@@ -167,7 +168,10 @@ pub fn framework(sdk: &Path, out: &Path, apk: bool) -> Result<()> {
     let mut roles = vec!["manager", "controller"];
     if apk {
         apps::application(sdk, out, Fixture::selected())?;
-        roles.push("stage")
+        roles.push("stage");
+        if env::var_os("BNDROID_APK_SCREEN").is_some_and(|value| !value.is_empty()) {
+            roles.push("mapper");
+        }
     }
     let runtime = env::var_os("BNDROID_ART_RUNTIME_DIR")
         .filter(|p| !p.is_empty())

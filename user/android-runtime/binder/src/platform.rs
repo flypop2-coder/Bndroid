@@ -37,6 +37,7 @@ pub struct Platform {
     commands: unsafe extern "C" fn() -> i32,
     pool: unsafe extern "C" fn(u32) -> bool,
     request: unsafe extern "C" fn(BinderPtr, bool),
+    stable: unsafe extern "C" fn(BinderPtr),
     sid: unsafe extern "C" fn() -> Str,
     access: Access,
     _local: std::marker::PhantomData<*mut ()>,
@@ -84,6 +85,11 @@ impl Platform {
                 c"AIBinder_setRequestingSid",
                 unsafe extern "C" fn(BinderPtr, bool)
             ),
+            stable: load!(
+                binder,
+                c"AIBinder_markVintfStability",
+                unsafe extern "C" fn(BinderPtr)
+            ),
             sid: load!(
                 binder,
                 c"AIBinder_getCallingSid",
@@ -99,6 +105,14 @@ impl Platform {
         } else {
             Err(FAILED)
         }
+    }
+    /// Mark an owned, unregistered endpoint implementing a frozen AIDL HAL.
+    pub fn declare_hal(self, b: &Handle) -> Result {
+        if b.remote() {
+            return Err(PERMISSION_DENIED);
+        }
+        unsafe { (self.stable)(b.raw()) };
+        Ok(())
     }
     pub fn require_sid(self, b: &Handle) {
         unsafe { (self.request)(b.raw(), true) }

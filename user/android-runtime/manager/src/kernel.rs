@@ -12,6 +12,30 @@ fn call(op: u64, a: u64, b: u64, c: u64, d: u64) -> Result<i32> {
         Ok(n)
     }
 }
+/// One anonymous image with stable length. Closing the sender or any
+/// recipient drops only that reference. No frame or device fd is shared.
+pub fn image_file(bytes: usize) -> Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let raw = unsafe {
+        libc::syscall(
+            libc::SYS_memfd_create,
+            c"bndroid-image".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        )
+    };
+    if raw < 0 {
+        return Err(bndr_binder::NO_MEMORY);
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+    let seals = libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL;
+    if unsafe { libc::ftruncate(fd.as_raw_fd(), bytes as libc::off_t) } != 0
+        || unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_ADD_SEALS, seals) } != 0
+    {
+        return Err(bndr_binder::NO_MEMORY);
+    }
+    Ok(fd)
+}
+
 pub fn enable_loopback(pid: u32, enabled: bool) -> Result {
     if call(android::SET_APP_LOOPBACK, pid.into(), enabled.into(), 0, 0)? != 0 {
         Err(FAILED)

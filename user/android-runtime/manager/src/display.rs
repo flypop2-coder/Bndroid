@@ -285,17 +285,16 @@ pub fn compose_empty(code: u32, p: &Parcel) -> Result {
         check(size % 4 == 0 && size <= p.size() - at)?;
         p.flat(at, size)?;
         p.seek(at + size)?;
-        // API 36.1 places cache evictions, merged IDs, listener presence
-        // and list, input commands, input listeners and early wakeups in
-        // ComplexTransactionState, before the per-process apply token.
-        for _ in 0..7 {
+        // The SDK 36.1 transport writes the complete state before its
+        // apply token. Reject nonempty cache, callback, input, wakeup,
+        // layer, display and frame-rate collections. A strong Binder
+        // includes the 24-byte object and its 4-byte stability field.
+        const EMPTY_FIELDS: i32 = 10;
+        check(p.remaining() == EMPTY_FIELDS * 4 + 28)?;
+        for _ in 0..EMPTY_FIELDS {
             p.expect(0)?;
         }
         check(p.object()?.remote())?;
-        // No buffers, call points, display or layer changes.
-        for _ in 0..4 {
-            p.expect(0)?;
-        }
         p.finish()
     })();
     if result.is_err() {

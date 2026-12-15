@@ -64,6 +64,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bndroid-mapper"
+version = "0.1.0"
+dependencies = [
+ "bndr-abi",
+ "libc",
+]
+
+[[package]]
 name = "bndroid-runtime-service"
 version = "0.1.0"
 dependencies = [

@@ -21,6 +21,7 @@ pub enum Route {
     Client,
     Display,
     Composer,
+    Allocator,
     Window,
     Settings,
     Input,
@@ -51,6 +52,9 @@ impl Builder {
     }
     fn add(&mut self, name: &'static CStr, descriptor: &'static CStr, route: Route) -> Result {
         let handle = self.local(descriptor, route)?;
+        if matches!(route, Route::Allocator) {
+            self.api.declare_hal(&handle)?;
+        }
         self.api.register(&handle, name).inspect_err(|e| {
             eprintln!(
                 "APK_SERVICE_REGISTRATION_FAILED name={} status={e}",
@@ -110,6 +114,11 @@ impl Endpoints {
             if pkg.id.screen {
                 b.add(c"input", c"android.hardware.input.IInputManager", Input)?;
                 b.add(c"SurfaceFlinger", c"android.ui.ISurfaceComposer", Composer)?;
+                b.add(
+                    c"android.hardware.graphics.allocator.IAllocator/default",
+                    c"android.hardware.graphics.allocator.IAllocator",
+                    Allocator,
+                )?;
                 b.add(c"activity_task", c"android.app.IActivityTaskManager", Tasks)?;
                 b.add(
                     c"input_method",

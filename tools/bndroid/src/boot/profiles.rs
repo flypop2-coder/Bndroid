@@ -144,7 +144,13 @@ fn application(package: Option<&Identity>) -> Result<Vec<Profile>> {
                 share(
                     &mut manager,
                     &mut app,
-                    &["activity_task", "input", "input_method", "surfaceflinger"],
+                    &[
+                        "activity_task",
+                        "input",
+                        "input_method",
+                        "surfaceflinger",
+                        "hal_graphics_allocator",
+                    ],
                 );
                 broker.device_grants = args(["scanout", "pointer", "keyboard"]);
                 broker.grant(PUBLISH, PREVIEW);
@@ -219,7 +225,7 @@ pub fn plan(mode: Mode, package: Option<&Identity>) -> Result<Vec<Profile>> {
     for (index, p) in rows.iter_mut().enumerate() {
         p.index = index;
         ensure!(
-            p.service_grants.len() <= 40
+            p.service_grants.len() <= 41
                 && p.service_grants
                     .iter()
                     .map(|(_, s)| s)

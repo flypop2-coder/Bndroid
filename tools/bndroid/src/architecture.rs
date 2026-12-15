@@ -125,7 +125,7 @@ mod tests {
         let packages = manifest["packages"]
             .as_array()
             .context("workspace packages")?;
-        let layers: [(&str, &[&str]); 7] = [
+        let layers: [(&str, &[&str]); 8] = [
             ("bndr-binder", &["bndr-abi"]),
             ("bndroid-runtime-service", &["bndr-binder"]),
             ("activitythread-client", &["bndr-abi", "bndr-binder"]),
@@ -136,6 +136,7 @@ mod tests {
             ("bndroid-stage", &["bndr-abi", "bndr-sm"]),
             ("bndroid-stage-loader", &[]),
             ("bndroid-handset", &["bndr-handset"]),
+            ("bndroid-mapper", &["bndr-abi"]),
         ];
         assert_eq!(packages.len(), layers.len());
         for (name, allowed) in layers {
