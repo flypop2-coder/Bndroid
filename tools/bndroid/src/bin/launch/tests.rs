@@ -292,3 +292,26 @@ fn one_or_many_attachments_are_a_single_android_action() {
     }
     invalid(&over);
 }
+
+#[test]
+fn usb_inventory_build_and_simulator_are_distinct_modes() {
+    valid(&["--device-check"], Route::DeviceCheck);
+    valid(&["--device-kit"], Route::DeviceKit);
+    for flag in ["--device-check", "--device-kit"] {
+        invalid(&[flag, "--android"]);
+        invalid(&[flag, "--apk", "clock.apk"]);
+        invalid(&[flag, "--capture"]);
+        invalid(&[flag, "--locale", "en-US"]);
+    }
+    invalid(&["--device-check", "--device-kit"]);
+    let sim = valid(
+        &["--demo", "hardware", "--locale", "ko-KR", "--capture"],
+        Route::Android,
+    );
+    assert_eq!(sim.args["hardware"], true);
+    assert_eq!(sim.args["capture"], true);
+    for mode in ["--online", "--camera", "--check-home"] {
+        invalid(&["--demo", "hardware", mode]);
+    }
+    invalid(&["--demo", "hardware", "--install", "other.apk"]);
+}

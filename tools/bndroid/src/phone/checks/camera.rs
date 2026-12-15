@@ -13,18 +13,20 @@ const ENTRY: &str = "com.android.camera.CameraActivity";
 const IMAGES: &str = "content://media/external/images/media";
 const FIELDS: &str = "_id:_size:mime_type:width:height:owner_package_name:is_pending";
 
-fn active(data: &str) -> Option<&str> {
+pub(super) fn client<'a>(data: &'a str, owner: &str) -> Option<&'a str> {
+    let marker = format!("Client Package Name: {owner},");
     let mut ids = data.lines().filter_map(|line| {
         let (id, client) = line.strip_prefix("(Camera ID: ")?.split_once(", ")?;
-        client
-            .contains("Client Package Name: com.android.camera2,")
-            .then_some(id)
+        client.contains(&marker).then_some(id)
     });
     let id = ids.next()?.parse::<u32>().ok()?;
     if ids.next().is_some() {
         return None;
     }
     device::facing(data).get(&id).copied()
+}
+fn active(data: &str) -> Option<&str> {
+    client(data, CAMERA)
 }
 fn lens(d: &mut impl Device, expected: Option<&str>) -> Result<String> {
     for _ in 0..15 {
@@ -98,17 +100,24 @@ fn switch(d: &mut impl Device, target: &str) -> Result<()> {
     Ok(())
 }
 
-type Photos = BTreeMap<u64, (u64, u32, u32)>;
+pub(super) type Photos = BTreeMap<u64, (u64, u32, u32)>;
+#[cfg(test)]
 fn photos(data: &str) -> Photos {
+    parse_photos(data, CAMERA)
+}
+fn parse_photos(data: &str, owner: &str) -> Photos {
     static ROW: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
         r"^Row: [0-9]+ _id=([0-9]+), _size=([0-9]+), mime_type=image/jpeg, width=([0-9]+), height=([0-9]+), ",
-        r"owner_package_name=com\.android\.camera2, is_pending=0$"
+        r"owner_package_name=([a-zA-Z0-9._]+), is_pending=0$"
     )).unwrap()
     });
     data.lines()
         .filter_map(|line| {
             let row = ROW.captures(line)?;
+            if &row[5] != owner {
+                return None;
+            }
             let (id, size, width, height) = (
                 row[1].parse().ok()?,
                 row[2].parse().ok()?,
@@ -120,25 +129,37 @@ fn photos(data: &str) -> Photos {
         })
         .collect()
 }
-fn images(d: &mut impl Device) -> Result<Photos> {
-    Ok(photos(&d.shell(&[
-        "content",
-        "query",
-        "--user",
-        "0",
-        "--uri",
-        IMAGES,
-        "--projection",
-        FIELDS,
-    ])?))
+pub(super) fn images(d: &mut impl Device, owner: &str) -> Result<Photos> {
+    Ok(parse_photos(
+        &d.shell(&[
+            "content",
+            "query",
+            "--user",
+            "0",
+            "--uri",
+            IMAGES,
+            "--projection",
+            FIELDS,
+        ])?,
+        owner,
+    ))
 }
 fn photograph(d: &mut impl Device, r: &mut Report) -> Result<()> {
-    let previous = images(d)?;
+    let previous = images(d, CAMERA)?;
     let shutter = ui::locate(d, CAMERA, "shutter_button", true)?;
     ensure!(lens(d, None)? == "Back", "当前镜头已变化。");
     press(d, &shutter)?;
+    new_photo(d, r, CAMERA, previous, "photo")
+}
+pub(super) fn new_photo(
+    d: &mut impl Device,
+    r: &mut Report,
+    owner: &str,
+    previous: Photos,
+    key: &str,
+) -> Result<()> {
     for _ in 0..20 {
-        let mut added = images(d)?;
+        let mut added = images(d, owner)?;
         added.retain(|id, _| !previous.contains_key(id));
         if let Some((id, (size, width, height))) = added.pop_first() {
             ensure!(added.is_empty(), "拍摄后媒体库中新增多张照片。");
@@ -162,7 +183,7 @@ fn photograph(d: &mut impl Device, r: &mut Report) -> Result<()> {
                 bytes.len() as u64 == size && (dims == (width, height) || dims == (height, width)),
                 "相机输出的 JPEG 与媒体记录不符。"
             );
-            r.data["photo"] =
+            r.data[key] =
                 json!({"bytes":size,"width":width,"height":height,"sha256":digest(&bytes)});
             r.check("camera-media-jpeg");
             return Ok(());

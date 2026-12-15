@@ -46,7 +46,7 @@ final class HomeApps {
         boolean widgets = home.appearance.widgets && calendar != null && timer != null;
         if (widgets) {
             LaunchTarget contacts = LaunchTarget.find(applications,"com.google.android.contacts","com.android.contacts");
-            LaunchTarget messages = LaunchTarget.find(applications,"com.google.android.apps.messaging","com.android.messaging");
+            LaunchTarget messages = LaunchTarget.find(applications,"com.google.android.apps.messaging","com.android.messaging","com.android.mms");
             grid.add(messages == null ? calendar : messages);
             grid.add(contacts == null ? timer : contacts);
         } else {
@@ -59,7 +59,11 @@ final class HomeApps {
         LaunchTarget notes = LaunchTarget.find(applications, LaunchTarget.NOTES);
         LaunchTarget files = LaunchTarget.find(applications, LaunchTarget.FILES);
         LaunchTarget settings = LaunchTarget.find(applications, LaunchTarget.SETTINGS);
-        if (notes != null) favorites.add(notes);
+        if (home.previewOnly()) {
+            LaunchTarget device = LaunchTarget.find(applications,LaunchTarget.DEVICE);
+            if (device != null) favorites.add(device);
+            else if (notes != null) favorites.add(notes);
+        } else if (notes != null) favorites.add(notes);
         if (files != null) favorites.add(files);
         favorites.add(new LaunchTarget(LaunchTarget.LIBRARY, library));
         if (settings != null) favorites.add(settings);
@@ -93,7 +97,9 @@ final class HomeApps {
         for (LaunchTarget app : pinned) seen.add(app.component.getPackageName());
         for (LaunchTarget app : fixed) if (app.component != null) seen.add(app.component.getPackageName());
         for (LaunchTarget app : applications) {
-            if (app.installedByUser && seen.add(app.component.getPackageName())) pinned.add(app);
+            // A preview can see hundreds of launcher entries. Keep them in
+            // the library until the user chooses which ones to put on Home.
+            if (!home.previewOnly() && app.installedByUser && seen.add(app.component.getPackageName())) pinned.add(app);
         }
         if (!customized && pinned.isEmpty()) {
             for (String group : new String[]{"com.google.android.calculator", "com.android.calculator",
@@ -104,11 +110,13 @@ final class HomeApps {
                 if (pinned.size() == 4) break;
             }
         }
-        extra(utilities, "com.android.camera2", "com.google.android.GoogleCamera", "com.android.camera");
-        extra(utilities, "com.google.android.apps.photos");
-        extra(utilities, "com.google.android.apps.maps");
-        extra(utilities, "com.android.chrome", "com.android.browser");
-        if (utilities.size() < 4) extra(utilities, "com.google.android.gm");
+        LaunchTarget camera = LaunchTarget.camera(applications,home.previewOnly());
+        if (camera != null && !fixed.contains(camera) && !pinned.contains(camera)) utilities.add(camera);
+        extra(utilities, "com.google.android.apps.photos", "com.miui.gallery");
+        extra(utilities, "com.google.android.apps.maps", "com.autonavi.minimap", "com.baidu.BaiduMap");
+        extra(utilities, "com.android.chrome", "com.android.browser", "com.mi.globalbrowser");
+        if (utilities.size() < 4) extra(utilities, "com.google.android.gm", "com.android.email");
+        if (utilities.size() < 4) extra(utilities, "com.miui.notes");
         if (utilities.size() < 4) extra(utilities, "com.google.android.dialer","com.android.dialer");
         for (int i = 0; i < 3; ++i) {
             locals.add(new LaunchTarget(LaunchTarget.TIMER + i, home.tools.title(i)));

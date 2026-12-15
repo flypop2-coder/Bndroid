@@ -67,6 +67,7 @@ pub struct Options {
     camera: bool,
     poster: Option<PathBuf>,
     camera_demo: bool,
+    hardware: bool,
     video: bool,
     postcards: bool,
 }
@@ -233,6 +234,9 @@ impl Prepared {
             if let Some(flow) = &self.flow {
                 flow.play(d, r)?
             }
+            if self.opts.hardware {
+                checks::hardware::capture(d, r)?;
+            }
             if self.opts.postcards {
                 media::postcards(r)?;
             }
@@ -297,6 +301,17 @@ pub fn run(options: Options) -> Result<()> {
             let result = prepared.interact(&mut session, &sdk, &mut report);
             if result.is_err() && report.folder.is_some() {
                 report.failure(&mut session);
+                if prepared.opts.hardware
+                    && let Ok(crashes) = session.shell(&["logcat", "-b", "crash", "-d", "-t", "60"])
+                {
+                    for row in crashes
+                        .lines()
+                        .filter(|line| line.contains("AndroidRuntime"))
+                        .take(45)
+                    {
+                        eprintln!("{row}");
+                    }
+                }
             }
             result
         });

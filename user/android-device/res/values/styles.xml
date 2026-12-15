@@ -1,0 +1,17 @@
+<resources>
+    <style name="Essentials" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F5FA</item>
+        <item name="android:windowSplashScreenBackground">#F4F5FA</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#0073FF</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+    <style name="Viewfinder" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:colorAccent">#FFE765</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

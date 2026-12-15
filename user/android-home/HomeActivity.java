@@ -105,7 +105,8 @@ public final class HomeActivity extends Activity {
             return bars;
         });
         setContentView(root);
-        launcher.registerCallback(changes);
+        try { launcher.registerCallback(changes); }
+        catch (RuntimeException unavailable) { /* Some launchers restrict app changes to the Home role. */ }
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 new android.window.OnBackAnimationCallback() {
                     @Override public void onBackProgressed(android.window.BackEvent event) {
@@ -147,7 +148,8 @@ public final class HomeActivity extends Activity {
     @Override protected void onDestroy() {
         ++revision;
         if (actions != null) actions.dismiss();
-        launcher.unregisterCallback(changes);
+        try { launcher.unregisterCallback(changes); }
+        catch (RuntimeException unavailable) { /* Callback was unavailable. */ }
         root.removeCallbacks(reload);
         if (controls != null) controls.stop();
         worker.shutdownNow();
@@ -199,6 +201,7 @@ public final class HomeActivity extends Activity {
         int token = ++revision;
         final PreviewLanguage pref = new PreviewLanguage(language.locale.toLanguageTag());
         worker.execute(() -> {
+            if (Thread.currentThread().isInterrupted()) return;
             List<LaunchTarget> items = LaunchTarget.query(getApplicationContext(), launcher, pref);
             root.post(() -> {
                 if (token != revision || isDestroyed()) return;
@@ -254,7 +257,14 @@ public final class HomeActivity extends Activity {
             int[] xy = new int[2];
             button.getLocationOnScreen(xy);
             icon.offset(xy[0], xy[1]);
-            launcher.startMainActivity(target.component, Process.myUserHandle(), icon, options.toBundle());
+            if (previewOnly()) {
+                Intent launch = Intent.makeMainActivity(target.component);
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                launch.setSourceBounds(icon);
+                startActivity(launch,options.toBundle());
+            } else {
+                launcher.startMainActivity(target.component, Process.myUserHandle(), icon, options.toBundle());
+            }
             if (controls != null) closeControls(false);
             if (!motion.reduced()) {
                 desktop.setPivotX(icon.centerX());
@@ -401,10 +411,16 @@ public final class HomeActivity extends Activity {
         else desktop.repaint();
     }
 
+    boolean previewOnly() {
+        return checkSelfPermission(android.Manifest.permission.SET_WALLPAPER)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     private void back() {
         if (controls != null) controls.settle(false);
         else if (panel != null) dismiss(true);
         else if (desktop.edit.active()) desktop.edit.finish();
+        else if (desktop.current == 0 && previewOnly()) finish();
         else desktop.first();
     }
 

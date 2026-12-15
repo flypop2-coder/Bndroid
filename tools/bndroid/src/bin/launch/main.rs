@@ -72,6 +72,14 @@ fn guide() {
 // it before starting children. The terminal stays available for user input.
 fn execute(plan: Plan, menu: bool) -> Result<u8> {
     match plan.route {
+        Route::DeviceCheck => {
+            bndroid_tools::device::check()?;
+            return Ok(0);
+        }
+        Route::DeviceKit => {
+            bndroid_tools::apps::device_kit()?;
+            return Ok(0);
+        }
         Route::Android => {
             bndroid_tools::phone::run(serde_json::from_value(serde_json::Value::Object(
                 plan.args,

@@ -42,6 +42,13 @@ statsd APEX's libstats_jni.so and checks the ELF dependency graph even
 though Android loads the entry point by name. No telemetry service or
 network endpoint is added.
 
+The APK closure also includes the platform's SoundPool, media and
+audio-effect JNI bridges. The system image supplies the public Camera2
+NDK, AAudio, OpenSL ES, OpenMAX AL, Media NDK and Vulkan client libraries.
+The launcher verifies the source and dependency graph before exposing
+public names. Loading a client library does not provide a working HAL.
+See [the current device checks](CHENFENG.md).
+
 With no supplied APK, the script compiles the small [Counter app](../../../fixtures/art-runtime/app)
 and signs it with the repository's test-only key. The app uses public SDK
 APIs. Its Application callback checks a localized resource, installed package

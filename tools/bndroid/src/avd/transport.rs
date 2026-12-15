@@ -103,6 +103,16 @@ fn confirm(name: &str, reply: &Reply) -> Result<bool> {
     );
     Ok(true)
 }
+fn console(args: &[String]) -> bool {
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    matches!(
+        args.as_slice(),
+        ["emu", "sensor", ..]
+            | ["emu", "geo", "fix", "139.6503", "35.6762"]
+            | ["emu", "gsm", "call" | "cancel" | "accept", "5550108"]
+            | ["emu", "gsm", "list"]
+    )
+}
 fn validate(args: &[String], timeout: u64) -> Result<()> {
     ensure!((1..=360).contains(&timeout), "设备命令超时参数无效。");
     let action = args.first().context("设备操作缺少参数。")?;
@@ -110,7 +120,7 @@ fn validate(args: &[String], timeout: u64) -> Result<()> {
         matches!(
             action.as_str(),
             "shell" | "exec-out" | "install" | "install-multiple" | "push"
-        ) || (action == "emu" && args.get(1).is_some_and(|key| key == "sensor")),
+        ) || console(args),
         "不支持的设备操作。"
     );
     ensure!(
@@ -189,6 +199,8 @@ mod tests {
             vec!["-s", "personal", "shell"],
             vec!["-d", "push"],
             vec!["emu", "kill"],
+            vec!["emu", "gsm", "call", "001234"],
+            vec!["emu", "geo", "fix", "1", "2"],
             vec!["kill-server"],
             vec!["shell", "bad\0"],
         ] {

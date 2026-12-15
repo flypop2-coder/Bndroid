@@ -15,7 +15,7 @@ fn positive(text: &str) -> Result<u32> {
     Ok(n)
 }
 
-pub(super) fn current(report: &str) -> Result<Vec<String>> {
+pub(crate) fn current(report: &str) -> Result<Vec<String>> {
     let mut count = None;
     let mut signers = BTreeMap::new();
     let mut ranges = Vec::new();

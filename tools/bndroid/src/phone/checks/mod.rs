@@ -3,6 +3,7 @@
 mod appearance;
 pub mod camera;
 mod gestures;
+pub mod hardware;
 mod notes;
 mod shortcuts;
 

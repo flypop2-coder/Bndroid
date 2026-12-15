@@ -7,6 +7,7 @@ pub mod avd;
 pub mod boot;
 mod command;
 pub mod contract;
+pub mod device;
 pub mod finder;
 pub mod packages;
 pub mod pair;

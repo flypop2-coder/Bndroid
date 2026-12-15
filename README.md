@@ -6,6 +6,25 @@ The repository contains a custom AArch64 kernel, supervised services, storage an
 
 The current system is a QEMU research prototype. General-purpose APK compatibility, a complete Android runtime, and production support for physical phones remain future work.
 
+## 小米 Civi 4 Pro 手机预览
+
+[国行机型说明和功能验证](docs/milestones/androidbox/CHENFENG.md) ·
+[Android 16 模拟器](docs/milestones/androidbox/ANDROID_SDK.md)
+
+~~~sh
+./Bndroid.command --demo hardware --locale zh-CN
+./Bndroid.command --device-kit
+./Bndroid.command --device-check
+~~~
+
+The first command launches a disposable Android SDK phone with Bndroid's
+Camera2 app, dial pad, voice recorder and one-shot location page. Add
+`--capture` for a simulated hardware check. The second command builds
+locally signed Android 15+ ARM64 applications. The third reads an authorized
+USB handset's hardware declarations. None of these commands flashes a phone.
+The Civi 4 Pro test confirmed installation and launch on stock firmware.
+Hardware operations were exercised separately on the SDK emulator.
+
 ## Start a temporary phone
 
 On an Apple Silicon Mac with the [required local SDK](docs/milestones/androidbox/ANDROID_SDK.md#run),

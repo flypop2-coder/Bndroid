@@ -2,6 +2,23 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Civi 4 Pro and Android service support — December 15, 2026
+
+The [Civi 4 Pro preview](docs/milestones/androidbox/CHENFENG.md) passed
+installation, package digest and foreground checks on the connected
+Android 15 handset. The stock launcher remained selected. Hardware
+checks on the disposable SDK device (`run.Q58HKj`) exercised the new
+Camera2 front and rear capture, JPEG review and release, AAC recording
+and playback, one synthetic location and a virtual ringing, active and
+idle call sequence. The test did not call a carrier.
+
+[Additional APKs](docs/milestones/androidbox/APK_MATRIX.md#larger-applications-and-permission-boundaries)
+exposed missing volume stats and player registration, a widget refresh
+with no hosts and a parent resuming under a pending shutdown.
+The 369-method Android 16 contract was extracted from verified SDK
+jars. The host passed 121 tests, handset rules 23, service manager 147,
+kernel 509 and script suite 324. The Rust runtime and host passed Clippy.
+
 ## Six additional signed releases — December 15, 2026
 
 The [compatibility matrix](docs/milestones/androidbox/APK_MATRIX.md#external-application-startup)

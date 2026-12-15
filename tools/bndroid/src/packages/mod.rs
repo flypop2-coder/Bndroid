@@ -5,7 +5,7 @@ mod container;
 mod index;
 mod manifest;
 mod sdk;
-mod signers;
+pub(crate) mod signers;
 mod snapshot;
 mod target;
 mod wire;

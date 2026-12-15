@@ -30,12 +30,14 @@ import java.util.List;
 
 /** A user-visible activity or one of the two local desktop controls. */
 final class LaunchTarget {
+    static final String DEVICE = "org.bndroid.device";
     static final String NOTES = "org.bndroid.notes";
     static final String SETTINGS = "com.android.settings";
     static final String[] CLOCK = {"com.google.android.deskclock", "com.android.deskclock"};
     static final String[] CALENDAR = {"com.google.android.calendar", "com.android.calendar"};
     static final String[] CAMERA = {"com.android.camera2", "com.google.android.GoogleCamera", "com.android.camera"};
-    static final String[] FILES = {"com.google.android.documentsui", "com.android.documentsui",
+    static final String[] FILES = {"com.android.fileexplorer","com.mi.android.globalFileexplorer",
+                                   "com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
     static final int SYSTEM = -1, WALL = 2, LANGUAGE = 3, LIBRARY = 4, PREVIEW = 5, STYLE = 6, TOOLS = 7;
     static final int TIMER = 8, WORLD = 9, UNITS = 10;
@@ -100,6 +102,9 @@ final class LaunchTarget {
             if (display != null) title = display.toString().replaceAll("[\\p{Cntrl}\\p{Cf}]", "").trim();
         } catch (RuntimeException ignored) {}
         if (name.equals("org.bndroid.bill")) title = language.text("Split", "一起算", "割り勘", "정산");
+        if (name.equals(DEVICE)) title = component.getClassName().equals(DEVICE+".CameraActivity")
+                ? language.text("Camera", "相机", "カメラ", "카메라")
+                : language.text("Essentials", "随身工具", "ツール", "도구");
         if (name.equals(NOTES)) title = language.text("Notes", "随手记", "メモ", "메모");
         if (name.equals("com.maxistar.textpad")) title = "TextPad";
         if (name.equals("com.darkempire78.opencalculator")) title = "OpenCalc";
@@ -118,9 +123,15 @@ final class LaunchTarget {
 
     static List<LaunchTarget> query(Context context, LauncherApps service, PreviewLanguage language) {
         List<LaunchTarget> apps = new ArrayList<>();
-        for (LauncherActivityInfo item : service.getActivityList(null, Process.myUserHandle())) {
-            if (item.getComponentName().getPackageName().equals("org.bndroid.home")) continue;
-            apps.add(new LaunchTarget(context, item, language));
+        List<LauncherActivityInfo> visible;
+        try { visible = service.getActivityList(null, Process.myUserHandle()); }
+        catch (RuntimeException denied) { return apps; }
+        for (LauncherActivityInfo item : visible) {
+            if (Thread.currentThread().isInterrupted()) break;
+            try {
+                if (item.getComponentName().getPackageName().equals("org.bndroid.home")) continue;
+                apps.add(new LaunchTarget(context, item, language));
+            } catch (RuntimeException removed) { /* Package changed during refresh. */ }
         }
         Collator sort = Collator.getInstance(language.locale);
         apps.sort((a, b) -> sort.compare(a.label, b.label));
@@ -141,16 +152,23 @@ final class LaunchTarget {
     }
 
     static LaunchTarget find(List<LaunchTarget> apps, String... packages) {
-        for (String name : packages) for (LaunchTarget item : apps) if (item.is(name)) return item;
+        for (String name : packages) for (LaunchTarget item : apps)
+            if (item.is(name) && (!name.equals(DEVICE)
+                    || item.component.getClassName().equals(DEVICE+".DeviceActivity"))) return item;
         return null;
+    }
+
+    static LaunchTarget camera(List<LaunchTarget> apps, boolean preview) {
+        LaunchTarget own = byId(apps, DEVICE+"/"+DEVICE+".CameraActivity");
+        return own != null || preview ? own : find(apps, CAMERA);
     }
 
     int atlasSlot() {
         if (kind == LIBRARY) return 4;
-        if (is("com.google.android.dialer", "com.android.dialer")) return 0;
-        if (is("com.google.android.apps.messaging", "com.android.messaging")) return 1;
+        if (is("com.google.android.dialer", "com.android.dialer", "com.android.contacts")) return 0;
+        if (is("com.google.android.apps.messaging", "com.android.messaging", "com.android.mms")) return 1;
         if (is(SETTINGS)) return 3;
-        if (is("com.google.android.calculator", "com.android.calculator")) return 2;
+        if (is("com.google.android.calculator", "com.android.calculator", "com.miui.calculator")) return 2;
         return -1;
     }
 

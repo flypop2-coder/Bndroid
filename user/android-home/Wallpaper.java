@@ -65,7 +65,7 @@ final class Wallpaper extends View {
         wall = frame;
         low = Glass.diffuse(wall);
         invalidate();
-        if (publish) {
+        if (publish && !home.previewOnly()) {
             Context app = home.getApplicationContext();
             disk.execute(() -> {
                 try {

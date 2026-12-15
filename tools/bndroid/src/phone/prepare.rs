@@ -41,6 +41,7 @@ impl Options {
             self.phone,
             self.reader,
             self.camera_demo,
+            self.hardware,
             self.video,
             self.postcards,
         ]
@@ -147,7 +148,8 @@ impl Prepared {
             println!("可从设备端确认保存一个不超过 6 MiB 的文件。")
         }
         opts.keyboard |= opts.phone || opts.postcards;
-        let camera = opts.phone || opts.camera_demo || opts.camera || opts.poster.is_some();
+        let camera =
+            opts.hardware || opts.phone || opts.camera_demo || opts.camera || opts.poster.is_some();
         if camera {
             println!("使用虚拟场景后置镜头和模拟前置镜头，不采集 Mac 摄像头或麦克风。")
         }
@@ -193,6 +195,11 @@ impl Prepared {
         if opts.phone {
             paths.push(apps::bill(&sdk.root, root, false)?)
         }
+        if opts.hardware {
+            apps::build(&sdk.root, root, apps::App::Device)?;
+            paths.push(root.join("device.apk"));
+            opts.entry = Some("org.bndroid.device.DeviceActivity".to_owned());
+        }
         let extra = catalog.stage(sdk, root, &paths, &avd.locale)?;
         for (pin, app) in pins.iter().zip(&extra) {
             pin.verify(app)?;
@@ -200,7 +207,8 @@ impl Prepared {
         if opts.phone {
             samples::check_bill(extra.last().context("未能构建分账应用。")?)?
         }
-        let start = opts.apk.is_some() || opts.video || opts.reader || opts.postcards;
+        let start =
+            opts.hardware || opts.apk.is_some() || opts.video || opts.reader || opts.postcards;
         let target = if start {
             &extra.first().context("缺少主应用。")?.identity.package
         } else {

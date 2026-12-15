@@ -78,6 +78,24 @@ after Activity destruction, with the process still alive. AndroidBox
 `check.Zqh1tW`, `check.QBwHAt` and `check.0AbQNd` preserve the failures
 that prompted the fixes.
 
+### Larger applications and permission boundaries
+
+These additional releases were checked using the same release digest
+and signature procedure. Entries that stop on a permission request are
+incomplete. No permissions were granted to third-party applications.
+
+| Release | Minimum / target | AndroidBox | SDK device | Observation |
+| --- | --- | --- | --- | --- |
+| [Markor 2026.10.0](https://github.com/gsantner/markor/releases/tag/v2026.10.0) | 21 / 35 | `check.gswQw4` | `run.e60fJQ` | Files page, welcome activity and parent restored during shutdown. Explicit entry `net.gsantner.markor.activity.MainActivity` |
+| [File Manager 1.6.5](https://github.com/FossifyOrg/File-Manager/releases/tag/1.6.5) | 26 / 36 | `check.mQ5V0w` | `run.Qel0ef` | Startup dialog, total and free volume space queried on AndroidBox |
+| [Phone 1.11.1](https://github.com/FossifyOrg/Phone/releases/tag/1.11.1) | 26 / 36 | `check.cImD7w` | `run.q81aOX` | Empty contact page on AndroidBox. SDK awaits a permission decision |
+| [KOReader 2026.07.1](https://github.com/koreader/koreader/releases/tag/v2026.07.1) | 18 / 30 | `check.idYwBX` | `run.bTsele` | Both show the storage access prompt. No book was opened in this check |
+| [Voice Recorder 1.7.5](https://github.com/FossifyOrg/Voice-Recorder/releases/tag/1.7.5) | 26 / 36 | `check.7mFEQn` | `run.AtzTKp` | AndroidBox closes before first draw on denial. SDK waits for a decision |
+| [Camera 1.5.0](https://github.com/FossifyOrg/Camera/releases/tag/1.5.0) | 29 / 36 | `check.n2Bc5n` | `run.yx3KbD` | SoundPool registration and empty sensor list on AndroidBox. Closes before first draw on denial. SDK waits for a decision |
+
+[The Bndroid hardware app](CHENFENG.md) has a separate, owned AVD
+exercise. Its successful checks do not establish Fossify hardware access.
+
 ## Reproduce the eight workflows
 
 Use the [local toolchain and SDK](APK_BINDING.md#running-the-profile) and

@@ -14,6 +14,8 @@ pub(super) enum Route {
     Guest,
     Android,
     Postcards,
+    DeviceCheck,
+    DeviceKit,
 }
 
 #[derive(Debug, Serialize)]
@@ -85,6 +87,16 @@ impl Options {
             route: Route::Guest,
             args,
         };
+        if self.device_check || self.device_kit {
+            let (route, option) = if self.device_check {
+                (Route::DeviceCheck, "device_check")
+            } else {
+                (Route::DeviceKit, "device_kit")
+            };
+            plan.only(&[option])?;
+            plan.route = route;
+            return Ok(plan);
+        }
         if self.guide {
             plan.route = Route::Guide;
             plan.only(&["guide", "locale"])?;
@@ -120,7 +132,7 @@ impl Options {
         if self.android
             || matches!(
                 self.demo.as_deref(),
-                Some("phone" | "camera" | "video" | "android")
+                Some("phone" | "camera" | "hardware" | "video" | "android")
             )
         {
             return self.android_plan(plan);
@@ -143,6 +155,10 @@ impl Options {
                     "--check-home 需要 --capture。"
                 );
                 plan.set("phone", json!(true));
+            }
+            Some("hardware") => {
+                plan.only(FIXED)?;
+                plan.set("hardware", json!(true));
             }
             Some("camera") => {
                 plan.only(&[FIXED, &["camera", "camera_poster", "share_out"]].concat())?;

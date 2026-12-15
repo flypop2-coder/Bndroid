@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.bndroid.home" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+    </queries>
+    <application android:label="Bndroid" android:allowBackup="false" android:icon="@drawable/bndroid"
+        android:enableOnBackInvokedCallback="true" android:theme="@style/Home">
+        <activity android:name="org.bndroid.preview.HomeActivity" android:exported="true"
+            android:clearTaskOnLaunch="true" android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

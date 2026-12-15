@@ -12,7 +12,9 @@ mod abi;
 mod bill;
 mod counter;
 mod guest;
+mod kit;
 mod native;
+pub use kit::device_kit;
 mod relay;
 mod selection;
 pub use abi::checks;
@@ -148,14 +150,22 @@ pub enum App<'a> {
     Address,
     Navigation { single_task: bool },
     Home(Option<&'a [String]>),
+    HomePreview,
+    Device,
     Transfer,
     Preview(&'a str),
     Notes,
     Postcards,
 }
 pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
+    compile_app(sdk, out, app, None)
+}
+
+fn compile_app(sdk: &Path, out: &Path, app: App<'_>, signing: Option<&kit::Signing>) -> Result<()> {
     let (name, package, names) = match app {
         App::Home(names) => ("home", None, names),
+        App::HomePreview => ("home", None, Some(&[] as &[String])),
+        App::Device => ("device", None, None),
         App::Transfer => ("transfer", None, None),
         App::Notes | App::GuestNotes(_) => ("notes", None, None),
         App::Relay => ("relay", None, None),
@@ -168,7 +178,7 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
         }
     };
     let repo = root();
-    let source = if !matches!(name, "home" | "transfer" | "preview") {
+    let source = if !matches!(name, "home" | "transfer" | "preview" | "device") {
         repo.join("fixtures/art-runtime").join(name)
     } else {
         repo.join(format!("user/android-{name}"))
@@ -182,7 +192,11 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
     fs::create_dir(&generated)?;
     let unsigned = dir.join("unsigned.apk");
     let res = dir.join("res.zip");
-    let original = source.join("AndroidManifest.xml");
+    let original = if matches!(app, App::HomePreview) {
+        source.join("preview/AndroidManifest.xml")
+    } else {
+        source.join("AndroidManifest.xml")
+    };
     let manifest = if matches!(app, App::Navigation { single_task: true }) {
         let xml = fs::read_to_string(&original)?;
         let anchor = r#"android:name=".Library""#;
@@ -260,11 +274,15 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
                 names.iter().all(|n| crate::packages::valid_package(n)),
                 "Invalid launcher package"
             );
-            let list = names
-                .iter()
-                .map(|name| format!("{name:?}"))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let list = if matches!(app, App::HomePreview) {
+                kit::PINNED
+                    .iter()
+                    .map(|p| format!("{p:?}"))
+                    .collect::<Vec<_>>()
+            } else {
+                names.iter().map(|name| format!("{name:?}")).collect()
+            }
+            .join(", ");
             let file = generated.join("Installed.java");
             fs::write(
                 &file,
@@ -305,7 +323,7 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
     };
     let code_package = if name == "home" { "preview" } else { name };
     let dex = compile(sdk, dir, code_package, api, &sources)?;
-    let rust = matches!(name, "home" | "preview")
+    let rust = matches!(name, "home" | "preview" | "device")
         .then(handset)
         .transpose()?;
     let assembled = dir.join("assembled.apk");
@@ -316,7 +334,7 @@ pub fn build(sdk: &Path, out: &Path, app: App<'_>) -> Result<()> {
         rust.as_deref().map(Library::Handset),
         false,
     )?;
-    sign(&tools, dir, &out.join(format!("{name}.apk")))
+    sign_apk(&tools, dir, &out.join(format!("{name}.apk")), &[], signing)
 }
 fn compile(
     sdk: &Path,
@@ -371,6 +389,15 @@ fn sign(tools: &Path, dir: &Path, destination: &Path) -> Result<()> {
     sign_with(tools, dir, destination, &[])
 }
 fn sign_with(tools: &Path, dir: &Path, destination: &Path, options: &[&str]) -> Result<()> {
+    sign_apk(tools, dir, destination, options, None)
+}
+fn sign_apk(
+    tools: &Path,
+    dir: &Path,
+    destination: &Path,
+    options: &[&str],
+    signing: Option<&kit::Signing>,
+) -> Result<()> {
     let repo = root();
     let assembled = dir.join("assembled.apk");
     let aligned = dir.join("aligned.apk");
@@ -379,12 +406,19 @@ fn sign_with(tools: &Path, dir: &Path, destination: &Path, options: &[&str]) -> 
         .arg(&assembled)
         .arg(&aligned))?;
     let signed = dir.join("signed.apk");
-    let keys = repo.join("fixtures/androidbox-resource-demo");
-    run(Command::new(tools.join("apksigner"))
-        .args(["sign", "--key"])
-        .arg(keys.join("test-only-apk-signing-key.pk8"))
-        .arg("--cert")
-        .arg(keys.join("test-only-apk-signing-cert.pem"))
+    let mut signer = Command::new(tools.join("apksigner"));
+    signer.arg("sign");
+    if let Some(local) = signing {
+        local.configure(&mut signer);
+    } else {
+        let keys = repo.join("fixtures/androidbox-resource-demo");
+        signer
+            .arg("--key")
+            .arg(keys.join("test-only-apk-signing-key.pk8"))
+            .arg("--cert")
+            .arg(keys.join("test-only-apk-signing-cert.pem"));
+    }
+    run(signer
         .args(options)
         .args(["--v4-signing-enabled", "false", "--out"])
         .arg(&signed)

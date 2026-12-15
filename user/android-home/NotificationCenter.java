@@ -121,7 +121,8 @@ final class NotificationCenter extends PullPanel {
 
         access=button(SLIDERS,accessLabel(),v->permissions());
         addView(access,new LayoutParams(h.px(55),h.px(55),Gravity.BOTTOM|Gravity.START));
-        LaunchTarget camera=LaunchTarget.find(h.applications,LaunchTarget.CAMERA);
+        if (home.previewOnly()) access.setVisibility(GONE);
+        LaunchTarget camera=LaunchTarget.camera(h.applications,h.previewOnly());
         shortcut=camera==null ? button(TIMER,h.tools.title(DeskTools.TIMER),v->openTimer())
                 : button(CAMERA,camera.label,v->h.open(camera,v));
         addView(shortcut,new LayoutParams(h.px(55),h.px(55),Gravity.BOTTOM|Gravity.END));
@@ -244,6 +245,7 @@ final class NotificationCenter extends PullPanel {
     }
     private void load() {
         if (!observing || home.worker.isShutdown()) return;
+        if (home.previewOnly()) { show(java.util.Collections.emptyList()); return; }
         int token=++generation;
         Context app=home.getApplicationContext();
         home.worker.execute(()-> {

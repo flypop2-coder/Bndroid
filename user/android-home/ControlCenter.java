@@ -96,7 +96,7 @@ final class ControlCenter extends PullPanel {
             home.show(LaunchTarget.TOOLS,false);
         });
         tool(1,CALCULATOR,new String[]{"com.darkempire78.opencalculator", "com.google.android.calculator",
-                "com.android.calculator", "org.bndroid.bill"}, null,
+                "com.android.calculator", "com.miui.calculator", "org.bndroid.bill"}, null,
                 home.t("Calculator", "计算器", "計算機", "계산기"));
         shortcut(2,4,PHOTO,home.t("Wallpaper", "壁纸", "壁紙", "배경화면"),
                 v -> home.show(LaunchTarget.WALL,false));
@@ -122,7 +122,8 @@ final class ControlCenter extends PullPanel {
     }
 
     private void tool(int x, int icon, String[] names, String fallback, String name, int row) {
-        LaunchTarget app = LaunchTarget.find(home.applications, names);
+        LaunchTarget app = icon == CAMERA ? LaunchTarget.camera(home.applications,home.previewOnly())
+                : LaunchTarget.find(home.applications, names);
         if (app != null) shortcut(x,row,icon,app.label,v -> home.open(app,v));
         else if (fallback != null) shortcut(x,row,icon,name,v -> settings(fallback));
         else if (icon == CALCULATOR)
@@ -283,7 +284,7 @@ final class ControlCenter extends PullPanel {
             if (brightness) home.brightness(Math.round(value*100));
             else try {
                 int channel = AudioManager.STREAM_MUSIC;
-                if (audio.isVolumeFixed()) {
+                if (home.previewOnly() || audio.isVolumeFixed()) {
                     if (!pressed) settings(Settings.Panel.ACTION_VOLUME);
                 } else audio.setStreamVolume(channel,Math.round(value*audio.getStreamMaxVolume(channel)),0);
             } catch (RuntimeException unavailable) {

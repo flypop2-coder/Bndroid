@@ -1,10 +1,10 @@
-//! Leaf JNI entry points for the two launcher APKs. No JNI calls, object
+//! Leaf JNI entry points for the launcher and hardware APKs. No JNI calls, object
 //! ownership, pointers to Java storage, mutable globals or platform services.
 //! Only primitive values cross this boundary. Java booleans use jboolean.
 #![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
 use bndr_handset::{
     clock::{self, Countdown},
-    desktop, finder, gesture, motion, preferences, recents, shade, units,
+    desktop, finder, gesture, hardware, motion, preferences, recents, shade, units,
 };
 use core::ffi::c_void;
 
@@ -94,3 +94,15 @@ bridge!(Java_org_bndroid_preview_Handset_swipe(track:i32,dx:i32,dy:i32,width:i32
 bridge!(Java_org_bndroid_preview_Handset_offset(delta:f32,width:f32,outer:u8)->f32{
     desktop::offset(delta,width,outer!=0)
 });
+
+bridge!(Java_org_bndroid_device_Hardware_stream(w:i32,h:i32,a:i32,b:i32,pixels:i32)->i64{hardware::stream_score(w,h,a,b,pixels)});
+bridge!(Java_org_bndroid_device_Hardware_rotation(sensor:i32,display:i32,front:u8)->i32{hardware::rotation(sensor,display,front!=0)});
+bridge!(Java_org_bndroid_device_Hardware_point(x:f32,y:f32,rotation:i32,front:u8,vertical:u8)->f32{let (u,v)=hardware::sensor_point(x,y,rotation,front!=0); if vertical!=0{v}else{u}});
+bridge!(Java_org_bndroid_device_Hardware_meter(value:f32,axis:i32,cross:i32,w:i32,h:i32,half:i32)->i32{hardware::meter_center(value,axis,cross,w,h,half)});
+bridge!(Java_org_bndroid_device_Hardware_zoom(low:f32,high:f32,value:f32)->f32{hardware::zoom(low,high,value)});
+bridge!(Java_org_bndroid_device_Hardware_fix(lat:f64,lon:f64,meters:f32,age:i64)->u8{u8::from(hardware::valid_fix(lat,lon,meters,age))});
+bridge!(Java_org_bndroid_device_Hardware_audio(duration:i64,bytes:i64)->u8{u8::from(hardware::valid_audio(duration,bytes))});
+bridge!(Java_org_bndroid_device_Hardware_limit()->i32{hardware::RECORD_LIMIT_MS});
+bridge!(Java_org_bndroid_device_Hardware_bytes()->i64{hardware::RECORD_BYTES});
+bridge!(Java_org_bndroid_device_Hardware_dial(length:i32,key:i32)->u8{u8::from(hardware::digit_allowed(length,key))});
+bridge!(Java_org_bndroid_device_Hardware_ease(t:f32)->f32{motion::ease(t)});

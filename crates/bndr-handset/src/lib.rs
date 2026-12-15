@@ -8,6 +8,7 @@ pub mod clock;
 pub mod desktop;
 pub mod finder;
 pub mod gesture;
+pub mod hardware;
 pub mod motion;
 pub mod preferences;
 pub mod recents;

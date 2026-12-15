@@ -59,6 +59,7 @@ mod tests {
                 "java" | "kt" => {
                     let app = [
                         "user/android-home",
+                        "user/android-device",
                         "user/android-preview",
                         "user/android-transfer",
                     ]
