@@ -9,6 +9,7 @@ mod command;
 pub mod contract;
 pub mod finder;
 pub mod packages;
+pub mod pair;
 pub mod phone;
 pub mod rootfs;
 pub mod runtime;

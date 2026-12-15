@@ -10,5 +10,6 @@ pub mod finder;
 pub mod gesture;
 pub mod motion;
 pub mod preferences;
+pub mod recents;
 pub mod shade;
 pub mod units;

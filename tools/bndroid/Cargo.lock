@@ -72,6 +72,7 @@ dependencies = [
  "bndroid-stage-loader",
  "clap",
  "crc32fast",
+ "flate2",
  "getrandom",
  "png",
  "quick-xml",

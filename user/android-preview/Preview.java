@@ -58,7 +58,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private int width, height, sequence;
     private long downTime;
     private SoftwareWindow window;
-    private boolean pendingInput, hiddenFrame;
+    private boolean pendingInput, hiddenFrame, completeFrame, sheetInFrame;
     private Flow flow;
     private PhoneShell shell;
     private boolean paired, retiring;
@@ -191,6 +191,8 @@ public final class Preview extends Instrumentation implements Application.Activi
             throw new IllegalStateException("Overlapping foreground activities");
         reusing = current == activity && window != null;
         current = activity;
+        // Never reuse a child, Home or old task buffer for another resume.
+        completeFrame = false;
         pendingInput = false;
         switching = needsActivation = true;
         handler.post(frame);
@@ -304,14 +306,43 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
+    private boolean protectedWindow() {
+        return (current.getWindow().getAttributes().flags
+                & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0 || panels.hasSecurePanel();
+    }
+
+    private int cardPolicy() {
+        return Handset.card(completeFrame, hiddenFrame || protectedWindow(), sheetInFrame,
+                share.visible() || picker.visible());
+    }
+
+    // A Binder pause can reach this looper before the frame posted by the
+    // share button. Only a fresh, complete app-only draw replaces that frame.
+    private void snapshot(Activity owner, boolean home) {
+        int decision = cardPolicy();
+        if (decision == Handset.REPAINT_CARD) {
+            try {
+                boolean drawn = paintWindow(owner.getWindow().getDecorView(), false);
+                decision = drawn ? cardPolicy() : 0;
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                // Previewing a card is optional. Do not fall back to the
+                // preceding buffer, which may still contain the chooser.
+                completeFrame = false;
+                decision = 0;
+            }
+            Log.i(TAG, "PREVIEW_CARD_REFRESH visible=" + (decision == Handset.REUSE_CARD ? 1 : 0));
+        }
+        shell.snapshot(owner, bitmap, decision != Handset.REUSE_CARD, home);
+    }
+
     private boolean paintWindow(View root, boolean includeShell) throws ReflectiveOperationException {
+        completeFrame = false;
         keyboard.refresh(current, panels.keyboardWindow());
         int ime = keyboard.bottomInset(panels.keyboardWindow());
         window.keyboardInset(keyboard.visible(), ime, width, height);
         if (!window.prepare(width, height)) return false;
-        hiddenFrame = (current.getWindow().getAttributes().flags
-                & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
-                || panels.hasSecurePanel() || (includeShell && (share.visible() || picker.visible()));
+        hiddenFrame = protectedWindow();
+        sheetInFrame = includeShell && (share.visible() || picker.visible());
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
@@ -328,9 +359,12 @@ public final class Preview extends Instrumentation implements Application.Activi
                 shell.overlay(canvas, bitmap.getPixel(width / 2, height - 25));
             }
             if (includeShell) {
+                sheetInFrame |= share.visible() || picker.visible();
                 share.draw(canvas);
                 picker.draw(canvas);
             }
+            hiddenFrame |= protectedWindow();
+            completeFrame = true;
             return true;
         } finally {
             canvas.setBitmap(null);
@@ -538,7 +572,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                             Log.w(TAG, "PREVIEW_HOME_DECLINED");
                     } else {
                         switchWhenStopped = decision == PhoneShell.QUICK_SWITCH;
-                        shell.snapshot(current, bitmap, hiddenFrame, false);
+                        snapshot(current, false);
                         parking = true;
                         shell.command(grant, PhoneShell.PARK_TASK);
                     }
@@ -604,6 +638,9 @@ public final class Preview extends Instrumentation implements Application.Activi
             View root = current.getWindow().getDecorView();
             boolean editorChanged = keyboard.refresh(current, panels.keyboardWindow());
             if (!switching && !pendingInput && input()) {
+                // Paired SEND already scheduled pause. Avoid a competing
+                // presentation between the chooser and the receiving task.
+                if (share.handingOff()) return;
                 // Let View's main-thread click and invalidation callbacks
                 // run before publishing the frame for this input packet.
                 pendingInput = true;
@@ -725,7 +762,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             // A normal child launch / singleTop delivery also pauses the top.
             // Only the manager knows if this pause is a move to the background.
             if (shell.command(grant, PhoneShell.APP_PARKING)) {
-                shell.snapshot(activity, bitmap, hiddenFrame || panels.hasSecurePanel() || share.visible() || picker.visible(), true);
+                snapshot(activity, true);
                 parking = true;
                 Log.i(TAG, "PREVIEW_HOME_PARK");
             }

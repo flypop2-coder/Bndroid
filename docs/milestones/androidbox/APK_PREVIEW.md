@@ -144,8 +144,17 @@ opens Recents. Scroll horizontally between the two live task previews
 and tap the selected card. You can also swipe sideways along the bottom
 handle in either direction to switch directly. The manager waits for the
 outgoing Activity to stop before resuming its peer. A secure window
-uses a placeholder. Closing a task removes it from the session.
+uses a placeholder. Sharing and document sheets never enter the thumbnail.
+If the last frame still contains a sheet after dismissal, [Rust](../../../crates/bndr-handset/src/recents.rs)
+requests a new app-only frame. A failed or incomplete draw keeps the
+placeholder. Closing a task removes it from the session.
 F12 requests normal Activity shutdown on both sides.
+
+The [capture verifier](../../../tools/bndroid/src/pair) checks the demo
+apps' screens independently of the input driver. It compares the two
+editor lines at their actual font baselines in each locale, ignoring only
+an intact blinking cursor at its expected insertion point. The text share
+and both image shares each require a new sender frame before the switch.
 
 The apps use UIDs 10000 and 10001 with separate temporary data, ART
 processes, package catalogs, property areas and Binder service managers.
@@ -1840,7 +1849,7 @@ The APK class loader can load the verified libandroid.so,
 libjnigraphics.so, libnativewindow.so, libEGL.so, libGLESv1_CM.so,
 libGLESv2.so and libGLESv3.so. A successful load does not establish
 GPU rendering support. The launch receipt records a digest
-of that list. [Counter JNI](../../../fixtures/art-runtime/app/native/counter.c)
+of that list. [Counter JNI](../../../fixtures/art-runtime/app/native/lib.rs)
 converts the Java AssetManager to an AAssetManager and reads
 `assets/counter.txt` from the installed APK. It checks the exact bytes,
 end of file and rejection of a missing asset before reporting JNI success.

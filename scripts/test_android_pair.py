@@ -2,7 +2,7 @@ import base64
 import unittest
 
 from android_boot import digest, record
-from android_pair import display_label, external_proof, file_proof, proof, send_proof, send_screens, transfer_proof
+from android_pair import display_label, external_proof, file_proof, proof, send_proof, transfer_proof
 
 
 class PairEvidence(unittest.TestCase):
@@ -122,25 +122,15 @@ class PairEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 file_proof(log.replace(old, new, 1))
 
-    def test_only_carets_may_differ_across_share_and_paste(self):
-        frames = {n: bytearray(2160*450) for n in ("pasted", "shared", "separate", "reference", "send-reference")}
-
-        def pixel(name, x, y):
-            frames[name][y*2160+x*3] ^= 255
-
-        pixel("pasted", 230, 340)
-        for name in ("shared", "separate", "send-reference"):
-            pixel(name, 90, 420)
-        pixel("shared", 124, 420)
-        pixel("separate", 167, 420)
-        for name in ("separate", "send-reference"):
-            pixel(name, 140, 420)
-        send_screens(frames)
-        for name, x, y in [("shared", 90, 420), ("separate", 140, 420), ("shared", 147, 345)]:
-            pixel(name, x, y)
-            with self.assertRaises(ValueError):
-                send_screens(frames)
-            pixel(name, x, y)
+    def test_carousel_review_rejects_missing_captures(self):
+        from android_rust import tool
+        import json
+        import subprocess
+        header = dict(package=dict(pair_demo=True, pair_recents=True), screenshots={})
+        result = subprocess.run([tool("check-pair"), "."], input=json.dumps(header)+"\n", text=True,
+                                capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected capture count", result.stderr)
 
     def test_single_boot_two_distinct_tasks(self):
         self.assertEqual(proof(self.log, self.package, True), 2)

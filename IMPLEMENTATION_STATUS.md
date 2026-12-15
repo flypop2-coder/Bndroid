@@ -2,6 +2,22 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Shared task previews across four languages — December 15, 2026
+
+[Task snapshot policy](crates/bndr-handset/src/recents.rs) handles the
+race between dismissing the share sheet and pausing its Activity. A
+protected, incomplete or still covered window keeps its placeholder.
+[The verifier](tools/bndroid/src/pair) reads the font-dependent rows of
+the two editor lines. The previous fixed row included the second cursor
+on an English phone. The original failed receipt remains unchanged.
+
+Fresh English `check.zYMI0v`, Japanese `check.18c1GD`, Korean `check.Z0RKon`
+and Chinese `check.9vTayo` sessions each passed ten switches, eleven visible
+task cards, three ordered sender repaints and 26 authenticated screenshots.
+All four base disks stayed unchanged and the temporary images were removed.
+The regression covered 115 host, 20 handset, 142 manager, 509 paired-kernel
+and 324 script tests.
+
 ## Guest catalog assembly in Rust — December 15, 2026
 
 The [guest builder](tools/bndroid/src/rootfs) and [permission compiler](tools/bndroid/src/boot/permissions.rs)

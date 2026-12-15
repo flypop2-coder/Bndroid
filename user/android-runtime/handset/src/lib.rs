@@ -4,7 +4,7 @@
 #![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
 use bndr_handset::{
     clock::{self, Countdown},
-    desktop, finder, gesture, motion, preferences, shade, units,
+    desktop, finder, gesture, motion, preferences, recents, shade, units,
 };
 use core::ffi::c_void;
 
@@ -26,6 +26,9 @@ macro_rules! bridge {
     };
 }
 
+bridge!(Java_org_bndroid_preview_Handset_card(complete:u8,protected:u8,drawn:u8,open:u8)->i32{
+    recents::card(complete!=0,protected!=0,drawn!=0,open!=0)
+});
 bridge!(Java_org_bndroid_preview_Handset_spring(t:f32)->f32{motion::spring(t)});
 bridge!(Java_org_bndroid_preview_Handset_ease(t:f32)->f32{motion::ease(t)});
 bridge!(Java_org_bndroid_preview_Handset_pull(distance:i32,full:i32)->f32{motion::pull(distance,full)});

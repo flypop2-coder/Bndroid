@@ -11,9 +11,6 @@ import time
 from android_boot import digest, record, verify_files
 from linux_runtime_evidence import parse_marker
 
-FRAMES = ("primary", "home", "second", "second-home", "restored")
-TRANSFER_FRAMES = ("source", "received", "pasted", "undo", "reference")
-SEND_FRAMES = ("send-home", "chooser", "shared", "separate", "send-reference")
 FILE_FRAMES = ("card-home", "card-sheet", "picture", "replace-home", "replace-sheet", "replacement", "closed")
 FAIL = ("kernel panic:", "message=NOTE_IMAGE_FAILED", "panicked at", "boot error:", "fatal exception:", "FATAL EXCEPTION",
         "APK_SESSION_FAILED ", "LINUX_RUNTIME_FAILURE_CLEANUP ", "PREVIEW_EXCEPTION ")
@@ -249,23 +246,6 @@ def file_proof(text):
     check("message=NOTE_IMAGE_CLOSED\n" in text[cursor:], "Missing attachment dismissal")
 
 
-def file_screens(images):
-    def region(name, left, top, width, height):
-        return b"".join(images[name][y*2160+left*3:y*2160+(left+width)*3] for y in range(top, top+height))
-
-    for name in ("picture", "replacement", "closed"):
-        check(region(name, 78, 330, 155, 46) == region("send-reference", 78, 330, 155, 46)
-              and region(name, 77, 401, 89, 43) == region("send-reference", 77, 401, 89, 43),
-              "Image delivery changed draft text")
-    # The illustrated sky must remain unchanged, the number must change.
-    sky = region("picture", 408, 960, 222, 195)
-    digits = region("picture", 106, 1010, 174, 110)
-    check(len(set(sky)) > 75 and sky == region("replacement", 408, 960, 222, 195)
-          and digits != region("replacement", 106, 1010, 174, 110)
-          and sky != region("closed", 408, 960, 222, 195) == region("send-reference", 408, 960, 222, 195),
-          "Missing, stale or undismissed image preview")
-
-
 def transfer_proof(text, shared=False):
     # Both callback delivery and visible changes must follow the handoff.
     markers = ("APK_KEY_FRAME", "APK_PAIR_SWITCH from=0 to=1", "message=COUNTER_CLIP_CHANGED",
@@ -283,115 +263,22 @@ def transfer_proof(text, shared=False):
           == list(range(1, 20 if shared else 16)), "Unexpected editor keystrokes")
 
 
-def transfer_screens(images):
-    # Exclude caret positions. A separately typed reference must yield the same digits.
-    def body(name, left, right):
-        return b"".join(images[name][y*2160+left*3:y*2160+right*3] for y in range(330, 377))
-    draft = body("primary", 84, 153)
-    digits = body("pasted", 191, 229)
-    check(all(body(n, 84, 153) == draft for n in ("restored", "pasted", "undo", "reference"))
-          and body("source", 84, 153) != draft
-          and digits == body("reference", 191, 229) != body("restored", 191, 229) == body("undo", 191, 229),
-          "Cross-app paste did not match the reference editor")
-    check(images["received"][2160*300:2160*700] != images["second"][2160*300:2160*700],
-          "Counter did not change after paste")
-
-
-def send_screens(images):
-    # The first caret occupies x=230..233. The second moves from x=123
-    # to x=167 after the paste. Compare only the separate glyph runs.
-    def line(name, y, left, right):
-        return b"".join(images[name][r*2160+left*3:r*2160+right*3] for r in range(y, y + 39))
-    draft = line("pasted", 337, 77, 230)
-    check(all(line(n, 337, 77, 230) == draft for n in ("shared", "separate", "send-reference")),
-          "Sharing changed the original line")
-    received = line("shared", 404, 76, 122)
-    check(received != line("reference", 404, 76, 122)
-          and received == line("separate", 404, 76, 122) == line("send-reference", 404, 76, 122),
-          "Missing or changed second line")
-    check(line("shared", 404, 127, 166) != line("separate", 404, 127, 166)
-          == line("send-reference", 404, 127, 166), "Sharing overwrote the clipboard")
-
-
-def recents_screens(images, demo):
-    def crop(name, left, top, width, height):
-        return b"".join(images[name][y*2160+left*3:y*2160+(left+width)*3] for y in range(top, top+height))
-
-    # The same card travels exactly 502 px. Verify clipped and centred
-    # graphics in both directions, independent of wallpaper and locale.
-    check(crop("overview", 630, 360, 90, 914) == crop("other-card", 128, 360, 90, 914)
-          and crop("overview", 502, 360, 90, 914) == crop("other-card", 0, 360, 90, 914)
-          and crop("overview", 136, 209, 450, 70) != crop("other-card", 136, 209, 450, 70),
-          "Card or icon did not travel with the gesture")
-    if not demo:
-        return
-    # Compare a sparse sample away from the insertion point. The software
-    # filter averages neighbouring colours, so compare flat runs only.
-    for screen, preview in (("primary", "other-card"), ("second", "overview")):
-        colors = set()
-        hits = total = 0
-        for y in range(64, 940, 7):
-            for x in range(38, 430, 5):
-                left, top = int((x + .5) / .65), int((y + .5) / .65)
-                area = crop(screen, left-1, top-1, 3, 3)
-                if area != area[:3] * 9:
-                    continue
-                colors.add(area[:3])
-                total += 1
-                hits += area[:3] == crop(preview, 126+x, 301+y, 1, 1)
-        check(total > 1500 and len(colors) > 3 and hits >= total * .97,
-              "Stale or hidden preview of " + screen)
-
-
 def review(folder, capture):
-    from android_preview import capture_pixels
+    from android_rust import tool
     summary = json.loads((folder / "summary.json").read_text())
     package = json.loads((folder / "rootfs.json").read_text())["package"]
     verify_files(folder, package)
     check(summary["disk_unchanged"] and summary["status"] == "framework-pair-passed"
           and capture == (package["screen"] == "capture"), "Unexpected pair summary")
-    switches = proof((folder / "serial.log").read_text(errors="replace"), package, capture)
+    log = (folder / "serial.log").read_text(errors="replace")
+    switches = proof(log, package, capture)
     check(switches == summary["switches"], "Switch count")
     if capture:
-        images = {}
-        names = tuple(n for n in FRAMES if n != "home" or not package.get("pair_action"))
-        if package.get("pair_clipboard"):
-            names += TRANSFER_FRAMES
-        if package.get("pair_action"):
-            names += ("file-chooser",)
-        if package.get("pair_recents"):
-            names += ("overview", "other-card")
-        if package.get("pair_quick"):
-            names += ("quick-other", "quick-back")
-        if package.get("pair_send"):
-            names += SEND_FRAMES
-        if package.get("pair_files"):
-            names += FILE_FRAMES
-        for name in names:
-            path = folder / (name + ".png")
-            check(digest(path.read_bytes()) == summary["screenshots"][path.name], "Screenshot digest")
-            images[name] = capture_pixels(path)
-        overlay = images["file-chooser" if package.get("pair_action") else "home"]
-        check(images["primary"] != images["second"] and images["primary"] != overlay
-              and images["second"] != images["second-home"], "Missing app screens")
-        if package.get("pair_recents"):
-            recents_screens(images, package.get("pair_demo"))
-        if package.get("pair_demo"):
-            # Ignore status, clock and a blinking caret. Compare the editor body.
-            original, restored = (images[k][2160*180:2160*880] for k in ("primary", "restored"))
-            check(sum(x != y for x, y in zip(original, restored)) < 1200, "Editor contents changed")
-        if package.get("pair_clipboard"):
-            transfer_screens(images)
-            if package.get("pair_quick"):
-                check(sum(a != b for a, b in zip(images["quick-back"][2160*250:2160*610],
-                                                 images["restored"][2160*250:2160*610])) < 1200,
-                      "Quick switch lost the draft")
-                check(images["quick-other"][2160*305:2160*655] == images["second"][2160*305:2160*655],
-                      "Quick switch lost the count")
-        if package.get("pair_send"):
-            send_screens(images)
-        if package.get("pair_files"):
-            file_screens(images)
+        header = dict(screenshots=summary["screenshots"], fresh_cards=summary.get("fresh_cards", False),
+                      package={key: value for key, value in package.items() if key.startswith("pair_")})
+        result = subprocess.run([tool("check-pair"), folder], text=True, input=json.dumps(header) + "\n" + log,
+                                capture_output=True, timeout=60)
+        check(result.returncode == 0, result.stderr.strip() or "Invalid pair frames")
     return switches
 
 
@@ -415,7 +302,8 @@ def supervise(folder, command, package, kernel, timeout, original_hash, temp):
     started = time.monotonic()
     deadline = started + timeout
     summary = dict(status="framework-pair-failed", kernel_sha256=kernel, mode="framework-pair",
-                   full_android_apps=False, screenshots={}, disk_unchanged=False, switches=0)
+                   full_android_apps=False, screenshots={}, disk_unchanged=False, switches=0,
+                   fresh_cards=bool(capture and package.get("pair_demo") and package.get("pair_files")))
 
     shown = set()
 

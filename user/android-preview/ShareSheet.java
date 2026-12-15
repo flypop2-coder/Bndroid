@@ -43,7 +43,7 @@ final class ShareSheet {
     private final boolean enabled;
     private final IBinder grant;
     private final String peerTitle;
-    private boolean offerPeer, sent, sendFailed;
+    private boolean offerPeer, sent, sendFailed, handingOff;
     private int fileType;
     private ParcelFileDescriptor attachment;
     private Activity owner;
@@ -222,6 +222,9 @@ final class ShareSheet {
 
     boolean visible() { return owner != null; }
     boolean changed() { return dirty; }
+    // A successful reply means the manager has already enqueued pause.
+    // Remain quiescent until that transaction consumes the last app frame.
+    boolean handingOff() { return handingOff; }
 
     private void signal(String value) {
         dirty = true;
@@ -237,6 +240,7 @@ final class ShareSheet {
     }
 
     void pause(Activity activity) {
+        handingOff = false;
         if (owner == activity) dismiss();
         tracking = false;
     }
@@ -326,6 +330,7 @@ final class ShareSheet {
             else if (choice == SEND) {
                 sent = shareRequest(text == null ? 11 : 10) == 1;
                 if (sent) {
+                    handingOff = true;
                     Log.i("bndroid-preview", "PREVIEW_SHARE_TO_TASK");
                     dismiss();
                 } else {

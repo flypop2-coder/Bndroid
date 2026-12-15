@@ -24,6 +24,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | [build-shell](src/bin/build-shell.rs) | Build the AndroidBox processes, DEX entry point and Android example APKs | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
 | [check-clock](src/bin/check-clock.rs) | Verify the SDK stopwatch state and visible digits | Checks six touch pairs, frame ordering and matching elapsed time across pause and reset |
+| [check-pair](src/bin/check-pair.rs) | Replay carousel movement, typed drafts, shared attachments and sender thumbnails | Verifies the hash and exact scanout bytes of each named frame before comparing content |
 | [check-windows](src/bin/check-windows.rs) | Validate ordering and ownership of window changes | Reads receipts from an AndroidBox run |
 | [check-navigation](src/bin/check-navigation.rs) | Check clear-top, `--reorder` or `--single-task` on the custom kernel or the `--sdk` device | Checks callbacks, depths, frame content and teardown |
 
