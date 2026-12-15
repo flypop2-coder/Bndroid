@@ -408,17 +408,15 @@ impl Task<'_, '_, '_> {
             target.int(i32::from(root_ordinary && ordinary(vm, &info, package)?))?;
             target.item(&info)?;
             filters::activity(target, &intent)?;
-            // A splash Activity may forward its MAIN Intent with a new
-            // in-package component and all task/grant flags stripped.
-            // Do not forward data, extras or caller-supplied categories.
+            // Preserve the installed MAIN action and categories. Measure
+            // task flags and scalar extras independently of the component.
             let can_forward = pkg.entry.is_none() && root_ordinary && ordinary(vm, &info, package)?;
             target.int(i32::from(can_forward))?;
             if can_forward {
                 let main = clone_intent(vm, entry)?;
                 set_component(vm, &main, &component_for(vm, &info)?)?;
                 vm.object(&main, "setFlags", "(I)Landroid/content/Intent;", &[n(0)])?;
-                vm.void(&main, "prepareToLeaveProcess", "(Z)V", &[z(false)])?;
-                target.item(&main)?;
+                filters::activity(target, &main)?;
             }
             let launch = self.launch(&info, &intent, 2)?;
             self.transaction(

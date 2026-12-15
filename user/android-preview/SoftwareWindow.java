@@ -36,6 +36,7 @@ final class SoftwareWindow {
     private final Object root;
     private final Object info;
     private final Object insetState;
+    private boolean surfaceMissing;
     private int keyboardHeight;
     private Insets barInsets = Insets.NONE;
     Insets barInsets() { return barInsets; }
@@ -294,6 +295,22 @@ final class SoftwareWindow {
                 || decor.isLayoutRequested() || decor.isDirty();
     }
 
+    private static boolean needsLayer(View view,int width,int height) {
+        if (view.getVisibility()!=View.VISIBLE || view.getAlpha()<=0) return false;
+        if (view instanceof android.view.SurfaceView) {
+            Rect area=new Rect();
+            return !((android.view.SurfaceView)view).getHolder().getSurface().isValid()
+                    && view.getGlobalVisibleRect(area)
+                    && (long)area.width()*area.height()>=(long)width*height/4;
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for (int i=0;i<group.getChildCount();i++)
+                if (needsLayer(group.getChildAt(i),width,height)) return true;
+        }
+        return false;
+    }
+
     boolean prepare(int width, int height) throws ReflectiveOperationException {
         drawingTime.setLong(info, SystemClock.uptimeMillis());
         if (needsInsets.getBoolean(root)) dispatchInsets.invoke(root, decor);
@@ -316,11 +333,19 @@ final class SoftwareWindow {
             return false;
         }
         observer.dispatchOnDraw();
+        if (layout && !panel) {
+            boolean missing=needsLayer(decor,width,height);
+            if (missing!=surfaceMissing) {
+                surfaceMissing=missing;
+                android.util.Log.i("bndroid-preview","PREVIEW_LAYER_MISSING value="+(missing?1:0));
+            }
+        }
         return true;
     }
 
     void close() throws ReflectiveOperationException {
         focus(false);
+        if (surfaceMissing) android.util.Log.i("bndroid-preview","PREVIEW_LAYER_MISSING value=0");
         input.detach();
         dispatch(decor, "dispatchDetachedFromWindow", new Class<?>[0]);
         dispatch(decor, "assignParent", new Class<?>[]{ViewParent.class}, (Object)null);

@@ -372,6 +372,8 @@ def run(name, env, capture=False, apk=None, component=None):
                 print(f"已核对联系人详情和返回后的列表。查看详情  {(folder / 'detail.png').as_uri()}")
         if name in ("apk", "opencalc", "bill", "address", "relay"):
             row = inspect(folder)
+            if row and row.get("blocker") == "SurfaceView 图形合成支持":
+                raise ValueError("应用已启动，但软件窗口缺少 SurfaceView 绘图层。请使用 --android 在临时 Android 模拟器中运行。")
             if row and row.get("blocker"):
                 raise ValueError(f"首屏要求 {row['blocker']}，应用无法继续。临时磁盘已释放。")
             if "BNDROID_APK_EXERCISE" in env:

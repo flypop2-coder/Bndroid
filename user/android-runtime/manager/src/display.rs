@@ -261,3 +261,49 @@ impl Display {
         }
     }
 }
+
+/// Android 16's SurfaceView releases its layers through ISurfaceComposer
+/// even when this software root has never supplied a display surface.
+/// An empty transaction completes immediately. Never acknowledge layer,
+/// buffer, focus or display changes which require a real producer.
+pub fn compose_empty(code: u32, p: &Parcel) -> Result {
+    const SET_TRANSACTION_STATE: u32 = 8;
+    if code != SET_TRANSACTION_STATE {
+        return Err(UNKNOWN);
+    }
+    let start = p.pos();
+    let result = (|| {
+        p.long()?; // transaction id
+        p.expect(0)?; // no privileged, synchronization or wakeup flags
+        p.long()?; // desired present time
+        p.boolean()?;
+        // FrameTimelineInfo is a size-prefixed parcelable. It carries only
+        // timing metadata and has no effect when there are no layers.
+        p.expect(1)?;
+        let at = p.pos();
+        let size = bounded(p, 4, 128)?;
+        check(size % 4 == 0 && size <= p.size() - at)?;
+        p.flat(at, size)?;
+        p.seek(at + size)?;
+        // API 36.1 places cache evictions, merged IDs, listener presence
+        // and list, input commands, input listeners and early wakeups in
+        // ComplexTransactionState, before the per-process apply token.
+        for _ in 0..7 {
+            p.expect(0)?;
+        }
+        check(p.object()?.remote())?;
+        // No buffers, call points, display or layer changes.
+        for _ in 0..4 {
+            p.expect(0)?;
+        }
+        p.finish()
+    })();
+    if result.is_err() {
+        eprintln!(
+            "APK_COMPOSER_UNSUPPORTED offset={} length={}",
+            p.pos() - start,
+            p.size() - start
+        );
+    }
+    result
+}

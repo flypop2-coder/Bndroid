@@ -117,14 +117,28 @@ impl Step {
         self.send(thread, root, token, Change::Lifecycle)
     }
 }
+pub struct IntentLayout {
+    pub filter: Filter,
+    pub flags: i32,
+}
+impl IntentLayout {
+    fn read(p: &Parcel) -> Result<Self> {
+        let filter = Filter::read(p)?;
+        let flags = bounded(p, 20, 16384)?;
+        check(flags % 4 == 0 && flags + 4 <= filter.before && flags + 4 <= filter.plain.size())?;
+        for frame in [&filter.plain, &filter.sample] {
+            check(frame.flat(flags, 4)? == [0; 4])?;
+        }
+        Ok(Self { filter, flags })
+    }
+}
 pub struct Target {
     pub name: String,
     pub mode: Mode,
     pub ordinary_task: bool,
     pub info: Frame,
-    pub normal: Filter,
-    pub flags: i32,
-    pub forwarded_main: Option<Frame>,
+    pub normal: IntentLayout,
+    pub forwarded_main: Option<IntentLayout>,
     launch: Step,
 }
 impl Target {
@@ -140,7 +154,7 @@ impl Target {
             thread,
             root,
             token,
-            Change::Intent(&self.normal.plain, intent),
+            Change::Intent(&self.normal.filter.plain, intent),
         )
     }
 }
@@ -321,29 +335,20 @@ impl Tasks {
                 ordinary_task,
                 name,
                 info: item(p)?,
-                normal: Filter::read(p)?,
-                flags: bounded(p, 20, 16384)?,
+                normal: IntentLayout::read(p)?,
                 forwarded_main: if bit(p)? {
                     check(ordinary_task)?;
-                    let main = item(p)?;
-                    check(main.size() <= 4096)?;
-                    main.flat(0, main.size())?;
+                    let main = IntentLayout::read(p)?;
+                    for frame in [&main.filter.plain, &main.filter.sample] {
+                        check(frame.size() <= 4096)?;
+                        frame.flat(0, frame.size())?;
+                    }
                     Some(main)
                 } else {
                     None
                 },
                 launch: Step::read(p, 3)?,
             }));
-            let target = targets.last().ok_or(BAD_VALUE)?;
-            let slot = target.flags;
-            check(
-                slot % 4 == 0
-                    && slot + 4 <= target.normal.before
-                    && slot + 4 <= target.normal.plain.size(),
-            )?;
-            for frame in [&target.normal.plain, &target.normal.sample] {
-                check(frame.flat(slot, 4)? == [0; 4])?;
-            }
         }
         for resolution in &catalog.resolutions {
             if matches!(resolution.query, Query::Action(_)) {

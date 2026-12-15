@@ -782,6 +782,10 @@ def inspect(folder, *, pending_summary=None):
                                              != shots[shot] for shot in required):
                 raise ValueError("missing or mismatched capture")
             blocker = inspected_blocker(package.get("install_sha256", digest), entry, shots["activity.png"])
+            layers = re.findall(r"^ANDROID_LOG pid=\d+ buffer=0 priority=4 tag=bndroid-preview "
+                                r"message=PREVIEW_LAYER_MISSING value=([01])$", text.partition("\nAPK_ACTIVITY_FINISH ")[0], re.MULTILINE)
+            if layers and layers[-1] == "1":
+                blocker = "SurfaceView 图形合成支持"
     contract = root["activitythread_contract"]["sha256"]
     if (not re.fullmatch("[0-9a-f]{64}", contract)
             or contract != root["source"]["files"]["/system/framework/framework.jar"]["sha256"]):

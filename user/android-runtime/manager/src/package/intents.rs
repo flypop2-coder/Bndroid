@@ -59,18 +59,27 @@ impl Target {
         prefix: Option<&[u8]>,
         startup: Option<&Filter>,
     ) -> Result<(Frame, bool, Launch)> {
-        let normal = &self.normal;
+        let normal = &self.normal.filter;
         if let Some(entry) = startup {
             let (mut intent, nested) = match normal.parse(p) {
                 Ok(body) => (body, false),
                 Err(_) => (normal.startup(p, entry)?, true),
             };
             let launch = self.mode.implicit();
-            self.deliver_flags(&mut intent, self.flags, 0, launch)?;
+            self.deliver_flags(&mut intent, self.normal.flags, 0, launch)?;
             return Ok((intent, nested, launch));
         }
+        self.flagged(p, &self.normal, prefix)
+    }
+    fn flagged(
+        &self,
+        p: &Parcel,
+        layout: &IntentLayout,
+        prefix: Option<&[u8]>,
+    ) -> Result<(Frame, bool, Launch)> {
+        let normal = &layout.filter;
         let shift = prefix.map_or(0, |v| v.len() as i32 - 20);
-        let at = p.pos() + self.flags + shift;
+        let at = p.pos() + layout.flags + shift;
         check(at >= p.pos() && at <= p.size() - 4)?;
         let flags = i32::from_le_bytes(p.flat(at, 4)?.try_into().map_err(|_| BAD_VALUE)?);
         let launch = Launch::explicit(flags, self.mode).ok_or(BAD_VALUE)?;
@@ -80,7 +89,7 @@ impl Target {
         } else {
             let patch = |template: &Parcel| -> Result<Frame> {
                 let mut out = template.slice(0, template.size())?;
-                out.seek(self.flags)?;
+                out.seek(layout.flags)?;
                 out.put_int(flags)?;
                 out.seek(0)?;
                 Ok(out)
@@ -97,7 +106,7 @@ impl Target {
             None => filter.parse(p)?,
             Some(bytes) => filter.prefixed(p, bytes)?,
         };
-        self.deliver_flags(&mut intent, self.flags + shift, flags, launch)?;
+        self.deliver_flags(&mut intent, layout.flags + shift, flags, launch)?;
         Ok((intent, false, launch))
     }
     fn deliver_flags(&self, intent: &mut Frame, slot: i32, flags: i32, launch: Launch) -> Result {
@@ -348,10 +357,9 @@ impl Package {
                 continue;
             }
             if let Some(example) = target.forwarded_main.as_ref()
-                && matching(p, example).is_ok()
+                && let Ok((body, _, launch)) = trial(p, || target.flagged(p, example, None))
             {
-                let body = example.slice(0, example.size())?;
-                let call = Call::read(p, caller, target, body, false, target.mode.implicit())?;
+                let call = Call::read(p, caller, target, body, false, launch)?;
                 check(call.request < 0)?;
                 println!("APK_MAIN_FORWARDED startup={}", u8::from(startup));
                 return Ok(call);

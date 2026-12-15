@@ -14,6 +14,7 @@ fn relevant(row: &str) -> bool {
         || row.starts_with("APK_CLEAR_")
         || row.starts_with(OPEN)
         || row.starts_with("APK_TASK_REPLACE")
+        || row.starts_with("APK_TASK_SKIPPED_RESUME")
         || row.starts_with(STEP)
             && matches!(
                 row.rsplit_once(" step="),
@@ -98,6 +99,18 @@ impl<'a> Check<'a> {
             ] {
                 self.preview(name)?;
                 self.expect(&format!("{STEP}{args} step={step}"))?;
+            }
+            // A forwarding splash can finish before its first resume.
+            // It has a live token and destruction callback but no window.
+            while self
+                .rows
+                .peek()
+                .is_some_and(|r| r.starts_with("APK_TASK_SKIPPED_RESUME"))
+            {
+                ensure!(depth == 1 && self.last < 7, "invalid root handoff");
+                self.expect(&format!("APK_TASK_SKIPPED_RESUME seq={seq}"))?;
+                self.last += 1;
+                self.expect(&format!("{STEP}seq={seq} visit={} step=16", self.last))?;
             }
             self.expect(&format!("APK_TASK_REPLACED seq={seq} depth={}", depth - 1))?;
             self.visits.pop();

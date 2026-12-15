@@ -73,7 +73,7 @@ pub mod display {
 pub mod installer {
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
-    pub const VERSION: i32 = 33;
+    pub const VERSION: i32 = 34;
     /// Activity.requestPermissions targets the local permission broker.
     pub const PERMISSION_CONTROLLER: &str = "org.bndroid.permissioncontroller";
     pub const PERMISSION_WHO: &str = "@android:requestPermissions:";

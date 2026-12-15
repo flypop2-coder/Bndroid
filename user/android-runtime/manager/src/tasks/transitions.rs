@@ -357,7 +357,7 @@ impl Stack {
         log(cx, self.visits.last().ok_or(FAILED)?.number, event);
         if event == ReplacingDestroyed {
             let mut child = self.visits.pop().ok_or(FAILED)?;
-            self.pending = Pending::Promoting;
+            self.pending = Pending::Promoting(None);
             child
                 .call
                 .target

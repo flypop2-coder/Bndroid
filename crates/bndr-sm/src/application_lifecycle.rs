@@ -73,6 +73,8 @@ pub enum TaskEvent {
     ReorderPaused,
     ReorderStopped,
     ReorderResumed,
+    ForwardRoot,
+    SkippedResume,
 }
 
 #[derive(Clone, Copy)]
@@ -363,6 +365,7 @@ impl Application {
                 | ReplacingStopped
                 | ReplacingDestroyed
                 | ReplacementResumed
+                | SkippedResume
                 | ClearStopped
                 | ClearDestroyed
                 | ClearResumed
@@ -492,6 +495,21 @@ impl Application {
             };
             return Ok(());
         }
+        // A promoted root may open its successor and finish in onCreate.
+        // Only this synchronous request installs a replacement token.
+        // The pending resume ack must still name the original root.
+        if event == ForwardRoot {
+            if self.expected != ReplacementResumed || self.depth != 0 {
+                return Err(Error::InvalidState);
+            }
+            if caller != root || child == 0 || child == root {
+                return Err(Error::Stale);
+            }
+            self.visits[0] = child;
+            self.depth = 1;
+            self.expected = SkippedResume;
+            return Ok(());
+        }
         if event == ReplacementResumed {
             if self.expected != event {
                 return Err(Error::InvalidState);
@@ -524,6 +542,7 @@ impl Application {
                 | ParentStopped
                 | ParentResumed
                 | ReplaceParent
+                | SkippedResume
                 | ReplacingPaused
                 | ReplacingStopped
                 | ReplacingDestroyed
@@ -549,7 +568,8 @@ impl Application {
             Open | NewIntent | IntentPaused | IntentResumed | ReplaceParent
             | ReplacementResumed | ClearTop | ClearPaused | ClearStopped | ClearDestroyed
             | ClearResumed | RecreateTop | ClearRecreated | Reorder | ReorderPaused
-            | ReorderStopped | ReorderResumed => unreachable!(),
+            | ReorderStopped | ReorderResumed | ForwardRoot => unreachable!(),
+            SkippedResume => ReplacingDestroyed,
             ReplacingPaused => ReplacingStopped,
             ReplacingStopped => ReplacingDestroyed,
             ReplacingDestroyed => {

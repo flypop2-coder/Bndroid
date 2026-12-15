@@ -20,6 +20,7 @@ pub enum Route {
     Tasks,
     Client,
     Display,
+    Composer,
     Window,
     Settings,
     Input,
@@ -108,6 +109,7 @@ impl Endpoints {
             }
             if pkg.id.screen {
                 b.add(c"input", c"android.hardware.input.IInputManager", Input)?;
+                b.add(c"SurfaceFlinger", c"android.ui.ISurfaceComposer", Composer)?;
                 b.add(c"activity_task", c"android.app.IActivityTaskManager", Tasks)?;
                 b.add(
                     c"input_method",

@@ -57,7 +57,14 @@ enum Pending {
     },
     Recreated,
     Retiring,
-    Promoting,
+    Promoting(Option<permissions::Request>),
+    Forwarding {
+        call: Call,
+        peer: Peer,
+    },
+    Skipping {
+        destroying: bool,
+    },
 }
 #[derive(Default, PartialEq, Eq)]
 enum Overview {
@@ -211,8 +218,12 @@ impl Stack {
             cx.owner.returning_to_parent() && !self.resumed && self.overview == Overview::Active;
         let child = cx.owner.launching_child() && !self.resumed;
         let chained = matches!(self.pending, Pending::PermissionReturning(None));
-        if !matches!(self.pending, Pending::Idle) && !chained
-            || !opening && !returning && !self.resumed && !child && !chained
+        let promoted =
+            matches!(self.pending, Pending::Promoting(None)) && !self.resumed && cx.started();
+        if !promoted
+            && !chained
+            && (!matches!(self.pending, Pending::Idle)
+                || !opening && !returning && !self.resumed && !child)
         {
             return reject(out);
         }
@@ -220,7 +231,9 @@ impl Stack {
         let permission = self.permission_request(cx, p);
         let permission_offset = p.pos() - at;
         if let Ok(request) = permission {
-            if chained {
+            if promoted {
+                self.pending = Pending::Promoting(Some(request));
+            } else if chained {
                 self.pending = Pending::PermissionReturning(Some(request));
             } else if opening || child || returning {
                 // Wait for first presentation. Client attachment must run
@@ -251,6 +264,29 @@ impl Stack {
             println!("APK_TASK_ABORTED reason=session-stop");
             out.success()?;
             return out.put_int(102);
+        }
+        if promoted {
+            if !self.visits.is_empty()
+                || self.serial >= MAX_VISITS as u32
+                || cx.peer.pid == 0
+                || !call.target.ordinary_task
+                || call.request != -1
+                || call.nested
+                || call.target.name == self.name(cx.pkg, 0)
+                || !matches!(
+                    call.launch,
+                    Launch::SingleTask | Launch::Push | Launch::SingleTop | Launch::Clear { .. }
+                )
+            {
+                return reject(out);
+            }
+            println!("APK_TASK_FORWARD seq={seq} component={}", call.target.name);
+            self.pending = Pending::Forwarding {
+                call,
+                peer: cx.peer,
+            };
+            out.success()?;
+            return out.put_int(0);
         }
         if returning {
             if cx.peer.pid == 0
@@ -371,14 +407,7 @@ impl Stack {
         cx.owner
             .task_event(peer, cx.seq, self.top().id(), child.id(), TaskEvent::Open)
             .map_err(|_| PERMISSION_DENIED)?;
-        self.serial += 1;
-        self.visits.push(Visit {
-            token: child,
-            call,
-            number: self.serial,
-            on_top: false,
-            display: Preferences::default(),
-        });
+        self.cover(call, child);
         self.resumed = false;
         println!("APK_TASK_OPEN seq={} visit={}", cx.seq, self.serial);
         cx.pkg
@@ -387,6 +416,16 @@ impl Stack {
             .cover
             .lifecycle(cx.app, &self.template, self.top())
             .map_err(|_| FAILED)
+    }
+    fn cover(&mut self, call: Call, child: Handle) {
+        self.serial += 1;
+        self.visits.push(Visit {
+            token: child,
+            call,
+            number: self.serial,
+            on_top: false,
+            display: Preferences::default(),
+        });
     }
     pub fn after_start(&mut self, cx: &mut Context) -> Result {
         match std::mem::take(&mut self.pending) {

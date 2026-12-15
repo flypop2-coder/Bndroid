@@ -144,7 +144,7 @@ fn application(package: Option<&Identity>) -> Result<Vec<Profile>> {
                 share(
                     &mut manager,
                     &mut app,
-                    &["activity_task", "input", "input_method"],
+                    &["activity_task", "input", "input_method", "surfaceflinger"],
                 );
                 broker.device_grants = args(["scanout", "pointer", "keyboard"]);
                 broker.grant(PUBLISH, PREVIEW);
