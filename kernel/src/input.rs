@@ -104,6 +104,10 @@ impl PermanentInputDevice {
                 }
                 self.irq_completions
                     .fetch_add(u64::from(completions), Ordering::Relaxed);
+                #[cfg(feature = "apk-display")]
+                if completions != 0 {
+                    crate::scheduler::linux_threads::interactive::input();
+                }
             }
             Ok(Err(_)) | Err(_) => self.irq_failed.store(true, Ordering::Release),
         }

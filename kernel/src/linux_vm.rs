@@ -334,7 +334,8 @@ impl Layout {
             return Err(EACCES);
         }
         let mut cursor = address;
-        for region in &self.regions {
+        let first = self.regions.partition_point(|region| region.end <= address);
+        for region in &self.regions[first..] {
             if region.start > cursor {
                 break;
             }
@@ -462,7 +463,8 @@ impl Layout {
         }
         let end = address.checked_add(rounded_length(length)?).ok_or(ENOMEM)?;
         let mut cursor = address;
-        for region in &self.regions {
+        let first = self.regions.partition_point(|region| region.end <= address);
+        for region in &self.regions[first..] {
             if region.start > cursor {
                 break;
             }

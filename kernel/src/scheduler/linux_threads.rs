@@ -277,6 +277,9 @@ fn group_thread(wanted: u32) -> Option<usize> {
     })
 }
 
+#[cfg(feature = "apk-display")]
+pub(crate) mod interactive;
+
 #[cfg(feature = "art-runtime")]
 pub(super) fn eligible(candidate: usize) -> bool {
     if candidate < DYNAMIC_USER_CONTEXT_START

@@ -2140,8 +2140,14 @@ fn select_next_context(previous: usize) -> *mut TrapFrame {
         if preferred < CONTEXT_COUNT {
             PREFERRED_STALE.fetch_add(1, Ordering::Relaxed);
         }
-        next_runnable(previous, CONTEXT_COUNT, |candidate| {
+        #[cfg(feature = "apk-display")]
+        let previous = linux_threads::interactive::resume_cursor(previous);
+        let next = next_runnable(previous, CONTEXT_COUNT, |candidate| {
             if CONTEXTS[candidate].state.load(Ordering::Relaxed) != STATE_RUNNABLE {
+                return false;
+            }
+            #[cfg(feature = "apk-display")]
+            if !linux_threads::interactive::eligible(candidate) {
                 return false;
             }
             #[cfg(feature = "art-runtime")]
@@ -2149,8 +2155,16 @@ fn select_next_context(previous: usize) -> *mut TrapFrame {
                 return false;
             }
             true
-        })
-        .unwrap_or_else(|| panic!("scheduler has no runnable context"))
+        });
+        #[cfg(feature = "apk-display")]
+        let next = next.or_else(linux_threads::interactive::idle);
+        next.unwrap_or_else(|| panic!("scheduler has no runnable context"))
+    };
+    #[cfg(feature = "apk-display")]
+    let next = if preferred >= CONTEXT_COUNT {
+        linux_threads::interactive::choose(previous, next)
+    } else {
+        next
     };
     let next_frame = CONTEXTS[next].saved_frame.load(Ordering::Relaxed);
     validate_frame_or_panic(next, next_frame);

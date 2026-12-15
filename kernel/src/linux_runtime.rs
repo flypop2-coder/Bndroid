@@ -589,6 +589,8 @@ fn uname(address: u64) -> u64 {
 }
 
 pub fn monitor() -> ! {
+    #[cfg(feature = "apk-display")]
+    crate::scheduler::linux_threads::interactive::activate();
     let start = aarch64::timer::tick_count();
     loop {
         crate::process::reap_terminal_children();

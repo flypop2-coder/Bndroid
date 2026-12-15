@@ -35,7 +35,10 @@ public final class Preview extends Instrumentation implements Application.Activi
     private static final int STOP = -2;
     private static final String TAG = "bndroid-preview";
     private static final String SURFACE = "org.bndroid.preview.ISurface";
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    // An asynchronous handler keeps input and control updates runnable
+    // across a View traversal's synchronization barrier. Activity and
+    // application callbacks still run on the original main looper.
+    private final Handler handler = Handler.createAsync(Looper.getMainLooper());
     private IBinder grant;
     private IBinder surface;
     private volatile Activity current;

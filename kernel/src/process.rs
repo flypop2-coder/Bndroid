@@ -1325,6 +1325,14 @@ fn commit_prepared_spawn(
         },
         if linux_entry { 0 } else { image_id.raw() },
     );
+    #[cfg(feature = "apk-display")]
+    if linux_entry && bndroid_kernel::linux_launch::role(info.linux_profile) == 2 {
+        scheduler::linux_threads::interactive::register(
+            dynamic_slot,
+            id.raw(),
+            info.linux_profile / 5,
+        );
+    }
     Ok(id)
 }
 
