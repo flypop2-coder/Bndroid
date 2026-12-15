@@ -120,14 +120,18 @@ fn cross(sdk: &Path, manifest: &str, target_dir: &str) -> Result<(Command, PathB
 /// Build the selected ABI consumer in a separate Cargo workspace.
 /// Never include its binaries in the service package list or APK profile.
 pub fn probe(sdk: &Path, out: &Path, name: &str) -> Result<()> {
-    ensure!(name == "properties-probe", "unknown native Android check");
+    let build: &[&str] = match name {
+        "properties-probe" => &["--bin", name],
+        "libbndroidjni.so" => &["-p", "bndroid-managed-jni", "--lib"],
+        _ => bail!("unknown native Android check"),
+    };
     let (mut cmd, release) = cross(
         sdk,
         "fixtures/art-runtime/native-probes/Cargo.toml",
         "android-probes",
     )?;
     ensure!(
-        cmd.args(["--bin", name]).status()?.success(),
+        cmd.args(build).status()?.success(),
         "Android ABI check build failed"
     );
     fs::copy(release.join(name), out.join(name))?;

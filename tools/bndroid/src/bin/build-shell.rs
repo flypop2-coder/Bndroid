@@ -17,6 +17,7 @@ fn main() -> Result<()> {
     let words = args.iter().map(String::as_str).collect::<Vec<_>>();
     let app = match words.as_slice() {
         [] => return apps::application(&sdk, &out, Fixture::selected()),
+        ["--abi", mode] => return apps::checks(&sdk, &out, mode),
         ["--probe", name] => return runtime::probe(&sdk, &out, name),
         ["--framework"] => return runtime::framework(&sdk, &out, false),
         ["--framework-apk"] => return runtime::framework(&sdk, &out, true),

@@ -82,7 +82,9 @@ with the paired launcher. Its signature permission and provider are
 absent from AndroidBox boot images.
 
 The independent [Rust probe workspace](../../fixtures/art-runtime/native-probes)
-checks Bionic properties and timeouts. It is absent from APK images.
+checks Bionic properties, timeouts and JNI. Its JNI library belongs to
+the signed managed workload. No native probe is installed in a
+`framework-apk` application image.
 C and Java probes in `fixtures` exercise applications and compatibility
 interfaces. The [runtime build planner](../../tools/bndroid/src/runtime.rs)
 and [APK builders](../../tools/bndroid/src/apps) select the target

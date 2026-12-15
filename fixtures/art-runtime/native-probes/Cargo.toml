@@ -1,6 +1,8 @@
 # Guest-only ABI checks. Keep test executables outside the Android service
 # workspace and out of every runtime application image.
 [workspace]
+members = ["jni"]
+resolver = "2"
 
 [package]
 name = "bndroid-abi-probes"

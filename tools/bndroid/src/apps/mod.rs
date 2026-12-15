@@ -8,11 +8,13 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+mod abi;
 mod bill;
 mod counter;
 mod guest;
 mod relay;
 mod selection;
+pub use abi::checks;
 pub use bill::bill;
 pub use guest::{application, permissions};
 pub use relay::relay_material;
@@ -95,6 +97,7 @@ fn handset() -> Result<Vec<u8>> {
 enum Library<'a> {
     Handset(&'a [u8]),
     Counter(&'a [u8]),
+    Managed(&'a [u8]),
 }
 fn assemble(
     resources: &Path,
@@ -126,6 +129,7 @@ fn assemble(
         let (path, bytes) = match lib {
             Library::Handset(data) => ("lib/arm64-v8a/libbndrdesk.so", data),
             Library::Counter(data) => ("lib/arm64-v8a/libcounter.so", data),
+            Library::Managed(data) => ("lib/arm64-v8a/libbndroidjni.so", data),
         };
         zip.start_file(path, method)?;
         zip.write_all(bytes)?;
@@ -362,6 +366,9 @@ pub(crate) fn ndk(sdk: &Path) -> Result<PathBuf> {
         .join("bin"))
 }
 fn sign(tools: &Path, dir: &Path, destination: &Path) -> Result<()> {
+    sign_with(tools, dir, destination, &[])
+}
+fn sign_with(tools: &Path, dir: &Path, destination: &Path, options: &[&str]) -> Result<()> {
     let repo = root();
     let assembled = dir.join("assembled.apk");
     let aligned = dir.join("aligned.apk");
@@ -376,6 +383,7 @@ fn sign(tools: &Path, dir: &Path, destination: &Path) -> Result<()> {
         .arg(keys.join("test-only-apk-signing-key.pk8"))
         .arg("--cert")
         .arg(keys.join("test-only-apk-signing-cert.pem"))
+        .args(options)
         .args(["--v4-signing-enabled", "false", "--out"])
         .arg(&signed)
         .arg(aligned))?;

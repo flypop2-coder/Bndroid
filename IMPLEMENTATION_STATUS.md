@@ -2,6 +2,17 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## ART workload builds and Rust JNI — December 15, 2026
+
+The [workload selector](tools/bndroid/src/apps/abi.rs) owns the 22 ART
+modes. The managed APK uses [Rust JNI](fixtures/art-runtime/native-probes/jni/src/lib.rs)
+and shares the normal APK assembler. In `check.M7m5rH` the v2 verifier
+accepted the signed APK. Both runs exercised GC, Java synchronization,
+array copy-back, the attached thread callback and JNI exception
+delivery. The runtime loaded the library from the APK and denied the
+system copy. The [Framework client](fixtures/art-runtime/FrameworkServiceMain.java)
+also passed in `check.aLxhVu`. The host passed 95 tests.
+
 ## Home notifications and pull-down gestures — December 15, 2026
 
 [Home](docs/milestones/androidbox/ANDROID_SDK.md#notification-center)

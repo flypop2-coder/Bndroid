@@ -2,6 +2,14 @@
 
 This fixture invokes the installed image's unmodified `dalvikvm64` and `libart.so` on Bndroid. The default `java` gate runs the standard DEX program twice, including collections, strings, arithmetic and a caught exception, and verifies normal exits and complete resource cleanup. The `help`, `memory` and `signals` gates separately verify the ART frontend and native kernel prerequisites. These are not APK, ActivityThread or Framework acceptance gates.
 
+[Rust build selection](../../tools/bndroid/src/apps/abi.rs) accepts
+an explicit list of ART workloads. It builds only the requested native
+probe. Each Java test compiles in its own scratch directory so old
+class files cannot enter a later DEX. The [managed JNI library](native-probes/jni/src/lib.rs)
+uses a scoped native thread, a global class reference and the worker's
+own VM attachment. No activity, service or AndroidBox installation
+depends on the ABI probe workspace.
+
 The `managed` gate loads DEX and an aligned JNI library directly from an owned, signed APK. Its command-line entry validates Java threads/monitors/interruption, moving GC and weak references, JNI arrays/exceptions and an attached native thread. It verifies classloader namespace isolation and complete cleanup in two generations. This exercises APK contents through ART and the linker; ActivityThread, package installation and app graphics remain separate work.
 
 Prerequisites are the existing arm64 SDK system image, emulator/ADB, NDK r27b, SDK build-tools 36.1.0, JDK, Rust and QEMU. Runtime acquisition uses the installed SDK. The optional service extension also requires host erofs-utils. [ADR 0001](../../docs/decisions/0001-android-runtime-baseline.md) records the frozen baseline and local-only distribution boundary.

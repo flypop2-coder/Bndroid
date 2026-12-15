@@ -85,6 +85,16 @@ entry point. Only a single contiguous partition is accepted for
 direct EROFS reads. A vCard or query is forwarded only to Contacts.
 `scripts/run-android-sdk-demo.py` remains a compatibility entry.
 
+## ART workloads
+
+`BNDROID_ART_MODE=managed scripts/check-art-runtime.sh` runs a signed
+APK containing a [Rust native library](../../fixtures/art-runtime/native-probes/jni/src/lib.rs).
+[The workload builder](src/apps/abi.rs) assembles the DEX and native
+library in stored ZIP entries, aligns the APK, requires a verified v2
+signature and records the SDK's manifest dump. Each variant uses fresh
+class directories. The host selects a specific target from a closed list
+before invoking the NDK, Cargo or the SDK.
+
 ## AndroidBox launch policy
 
 The [boot module](src/boot/mod.rs) validates a five-field identity and
