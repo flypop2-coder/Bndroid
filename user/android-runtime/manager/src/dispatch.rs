@@ -155,15 +155,22 @@ impl Manager {
         if !self.allowed(peer, oneway) {
             // Destruction can enqueue asynchronous cleanup on the process
             // main thread. The endpoint still validates the whole request.
-            if let Route::UserService(service) = route
-                && self.owner.finishing_process(peer, self.sequence)
-                && let Some(operation) = service.after_destroy(code)
-            {
-                let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
-                println!("APK_FINAL_{operation} code={code}");
-                return self
-                    .system
-                    .query(service, system::Query { pkg, code, p, out });
+            if self.owner.finishing_process(peer, self.sequence) {
+                // ProcessLifecycleOwner can dispatch its delayed ON_STOP
+                // after the last Activity was destroyed. Only allow the same
+                // process to drop its own registered receiver handles.
+                if matches!(route, Route::Activity) && code == ACTIVITY_UNREGISTER {
+                    return self.activity(peer, code, p, out);
+                }
+                if let Route::UserService(service) = route
+                    && let Some(operation) = service.after_destroy(code)
+                {
+                    let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
+                    println!("APK_FINAL_{operation} code={code}");
+                    return self
+                        .system
+                        .query(service, system::Query { pkg, code, p, out });
+                }
             }
             return if oneway {
                 Err(PERMISSION_DENIED)
