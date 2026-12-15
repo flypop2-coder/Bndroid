@@ -9,6 +9,8 @@ use bndroid_kernel::{
 
 #[cfg(feature = "apk-runtime")]
 mod private;
+#[cfg(feature = "apk-display")]
+mod repeats;
 
 const EBADF: i64 = 9;
 const EINVAL: i64 = 22;
@@ -223,6 +225,10 @@ fn log_datagram(bytes: &[u8]) -> Result<u64, i64> {
         let payload = &bytes[12..];
         let tag_end = payload.iter().position(|byte| *byte == 0).ok_or(EINVAL)?;
         let message = &payload[tag_end + 1..];
+        #[cfg(feature = "apk-display")]
+        if repeats::skip(pid, id, &bytes[11..], &payload[..tag_end]) {
+            return Ok(bytes.len() as u64);
+        }
         crate::kprint!(
             "ANDROID_LOG pid={} buffer={} priority={} tag=",
             pid,
@@ -361,6 +367,8 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         62 => file(r[0]).and_then(|f| f.seek(r[1] as i64, r[2])),
         63 => read(r[0], r[1], r[2], None),
         64 => write(r[0], r[1], r[2]),
+        #[cfg(feature = "art-runtime")]
+        65 => readv(r[0], r[1], r[2]),
         66 => writev(r[0], r[1], r[2]),
         67 => read(r[0], r[1], r[2], Some(r[3])),
         #[cfg(feature = "art-runtime")]
@@ -969,6 +977,49 @@ fn write(fd: u64, address: u64, count: u64) -> Result<u64, i64> {
         _ => Err(30),
     }
 }
+#[cfg(feature = "art-runtime")]
+#[inline(never)]
+fn readv(fd: u64, address: u64, count: u64) -> Result<u64, i64> {
+    if !file(fd)?.readable() {
+        return Err(EBADF);
+    }
+    if count > 1024 {
+        return Err(EINVAL);
+    }
+    // Copy the complete vector before writes. A destination can overlap
+    // the iovec array, including the description of a later buffer.
+    let mut segments = alloc::vec::Vec::new();
+    segments.try_reserve_exact(count as usize).map_err(|_| 12)?;
+    let mut left = 0x7fff_f000_u64;
+    for i in 0..count {
+        let mut raw = [0; 16];
+        input(address.checked_add(i * 16).ok_or(14)?, &mut raw)?;
+        let base = u64::from_le_bytes(raw[..8].try_into().unwrap());
+        let size = u64::from_le_bytes(raw[8..].try_into().unwrap());
+        if size > i64::MAX as u64 {
+            return Err(EINVAL);
+        }
+        let len = size.min(left);
+        if len > 0 {
+            segments.push((base, len));
+            left -= len;
+        }
+    }
+    let mut total = 0;
+    for (base, len) in segments {
+        match read(fd, base, len, None) {
+            Ok(n) => {
+                total += n;
+                if n < len {
+                    break;
+                }
+            }
+            Err(error) => return if total == 0 { Err(error) } else { Ok(total) },
+        }
+    }
+    Ok(total)
+}
+
 #[cfg_attr(feature = "art-runtime", inline(never))]
 fn writev(fd: u64, address: u64, count: u64) -> Result<u64, i64> {
     #[cfg(feature = "art-runtime")]

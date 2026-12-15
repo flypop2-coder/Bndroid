@@ -90,6 +90,47 @@ impl InputEvent {
     }
 }
 
+/// Merge only consecutive, complete XY motion reports at the tail of an
+/// input ring. The consumer may have read part of the first report, so both
+/// boundaries must still be buffered. Never cross a press, lift or wheel.
+/// Called before writing a SYN_REPORT. Returns the entries replaced by it.
+#[cfg(any(feature = "apk-display", test))]
+pub fn merge_motion(events: &mut [InputEvent], write: u16, buffered: u16) -> u16 {
+    let len = events.len();
+    if buffered < 5 || usize::from(buffered) > len || !len.is_power_of_two() {
+        return 0;
+    }
+    let at = |back: usize| (usize::from(write).wrapping_sub(back)) & (len - 1);
+    let mut axes = [None; 2];
+    let mut reports = 0;
+    let mut mask = 0;
+    for back in 1..=usize::from(buffered.min(6)) {
+        let event = events[at(back)];
+        if event.event_type == EV_ABS && event.code <= ABS_Y && (0..=32767).contains(&event.value) {
+            if mask & (1 << event.code) != 0 {
+                return 0;
+            }
+            mask |= 1 << event.code;
+            // We encounter the latest value first.
+            axes[event.code as usize].get_or_insert(event);
+        } else if event == InputEvent::syn_report() && mask != 0 {
+            reports += 1;
+            if reports == 2 {
+                let mut replaced = back - 1;
+                for axis in axes.into_iter().flatten() {
+                    events[at(replaced)] = axis;
+                    replaced -= 1;
+                }
+                return replaced as u16;
+            }
+            mask = 0;
+        } else {
+            break;
+        }
+    }
+    0
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct KeyTransition {
     code: u16,
@@ -546,6 +587,25 @@ const _: () = assert!(align_of::<AbsoluteAxisInfo>() == 4);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_backpressure_preserves_boundaries_and_incremental_axes() {
+        let mut ring = [InputEvent::syn_report(); 8];
+        ring[5] = InputEvent::absolute(ABS_X, 1);
+        ring[6] = InputEvent::absolute(ABS_Y, 9);
+        ring[0] = InputEvent::absolute(ABS_X, 7);
+        let original = ring;
+        assert_eq!(merge_motion(&mut ring, 1, 4), 0);
+        assert_eq!(merge_motion(&mut ring, 1, 5), 2);
+        assert_eq!([ring[5], ring[6]], [original[0], original[6]]);
+        for value in [0, 1] {
+            let mut tap = original;
+            tap[5] = InputEvent::key(BTN_TOUCH, value);
+            let expected = tap;
+            assert_eq!(merge_motion(&mut tap, 1, 5), 0);
+            assert_eq!(tap, expected);
+        }
+    }
 
     #[test]
     fn event_wire_round_trip_is_little_endian_and_exact_size() {

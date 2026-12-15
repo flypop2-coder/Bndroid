@@ -30,7 +30,12 @@ const CONFIG_SIZE_OFFSET: usize = 2;
 const CONFIG_DATA_OFFSET: usize = 8;
 const MIN_INPUT_MMIO_BYTES: usize = 0x100 + CONFIG_DATA_OFFSET + CONFIG_BITMAP_BYTES;
 const EVENT_BUFFER_ALIGN: usize = core::mem::align_of::<InputEvent>();
-const SOFTWARE_EVENT_CAPACITY: usize = 32;
+// A software-rendered frame can take longer than many host pointer samples.
+const SOFTWARE_EVENT_CAPACITY: usize = if cfg!(feature = "apk-display") {
+    128
+} else {
+    32
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InputError {
@@ -361,6 +366,19 @@ impl VirtioInput {
     }
 
     fn buffer_event(&mut self, event: InputEvent) {
+        #[cfg(feature = "apk-display")]
+        if self.info.kind == InputDeviceKind::AbsolutePointer
+            && event == InputEvent::syn_report()
+            && self.stats.buffered >= 16
+        {
+            let replaced = bndroid_kernel::virtio_input::merge_motion(
+                &mut self.events,
+                self.event_write,
+                self.stats.buffered,
+            );
+            self.event_write = self.event_write.wrapping_sub(replaced);
+            self.stats.buffered -= replaced;
+        }
         if usize::from(self.stats.buffered) == SOFTWARE_EVENT_CAPACITY {
             self.stats.dropped = self.stats.dropped.saturating_add(1);
             return;
