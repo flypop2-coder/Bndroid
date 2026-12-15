@@ -405,6 +405,8 @@ impl PendingVirtioMmioNode {
 }
 
 use crate::gic::{GicLayout, GicVersion};
+mod bus;
+use bus::SimpleBus;
 
 #[derive(Clone, Copy)]
 struct PendingGicNode {
@@ -652,9 +654,8 @@ impl Fdt {
         memory_region.ok_or(FdtError::MissingMemory)
     }
 
-    /// Resolve the wired interrupt controller used by the boot CPU. Only
-    /// direct-root, two-range layouts are understood here. The platform must
-    /// check the resulting addresses against its own device map before use.
+    /// Resolve the boot CPU's controller. The platform must still validate
+    /// the translated ranges against its own MMIO allowlist before use.
     pub fn primary_gic(&self) -> Result<GicLayout, FdtError> {
         let topology = self.interrupt_topology()?;
         if topology.two_cell_layout != [Some(true); 2] {
@@ -672,14 +673,15 @@ impl Fdt {
             .ok_or(FdtError::InvalidGicInterruptController)
     }
 
-    /// Collects the root interrupt parent and enabled, direct-root GIC
-    /// controllers. This separate pass makes controller and property order
-    /// irrelevant to virtio device discovery.
+    /// Accept root controllers and a single level of simple-bus children.
+    /// A child uses its parent bus's cells, never the cells of its own ITS.
     fn interrupt_topology(&self) -> Result<InterruptTopology, FdtError> {
         let structure = unsafe { self.base.add(self.structure_offset) };
         let mut cursor = 0_usize;
         let mut depth = -1_i32;
-        let mut pending = None;
+        let mut direct = None;
+        let mut nested = None;
+        let mut bus = SimpleBus::default();
         let mut topology = InterruptTopology::new();
         let mut saw_root_parent = false;
         let mut saw_end = false;
@@ -691,15 +693,22 @@ impl Fdt {
                     depth += 1;
                     let _name = self.structure_cstr(&mut cursor)?;
                     if depth == 1 {
-                        pending = Some(PendingGicNode::EMPTY);
+                        bus = SimpleBus::default();
+                        direct = Some(PendingGicNode::EMPTY);
+                    } else if depth == 2 {
+                        bus.children = true;
+                        if bus.simple && !bus.disabled {
+                            nested = Some(PendingGicNode::EMPTY);
+                        }
                     }
                 }
                 FDT_END_NODE => {
                     if depth < 0 {
                         return Err(FdtError::InvalidToken);
                     }
-                    if depth == 1 {
-                        let node = pending.take().ok_or(FdtError::InvalidToken)?;
+                    if depth == 1 || (depth == 2 && nested.is_some()) {
+                        let selected = if depth == 1 { &mut direct } else { &mut nested };
+                        let mut node = selected.take().ok_or(FdtError::InvalidToken)?;
                         if let Some(version) = node.version.filter(|_| !node.disabled) {
                             if node.invalid
                                 || (version == GicVersion::V2
@@ -721,6 +730,11 @@ impl Fdt {
                             };
                             if phandle == 0 || phandle == u32::MAX {
                                 return Err(FdtError::InvalidGicInterruptController);
+                            }
+                            if depth == 2 {
+                                node.reg = Some(bus.translate(
+                                    node.reg.ok_or(FdtError::InvalidGicInterruptController)?,
+                                )?);
                             }
                             topology.push_controller(phandle, node, version)?;
                         }
@@ -758,8 +772,17 @@ impl Fdt {
                             return Err(FdtError::InvalidInterruptParent);
                         }
                         topology.root_parent = Some(phandle);
-                    } else if depth == 1 {
-                        let node = pending.as_mut().ok_or(FdtError::InvalidToken)?;
+                    } else if depth == 1 || (depth == 2 && nested.is_some()) {
+                        let node = if depth == 1 {
+                            let bytes = unsafe {
+                                core::slice::from_raw_parts(structure.add(value_start), length)
+                            };
+                            bus.property(name, bytes)?;
+                            direct.as_mut()
+                        } else {
+                            nested.as_mut()
+                        }
+                        .ok_or(FdtError::InvalidToken)?;
                         if bytes_equal(name, b"compatible") {
                             let value = unsafe {
                                 core::slice::from_raw_parts(structure.add(value_start), length)
@@ -775,12 +798,25 @@ impl Fdt {
                                 node.version = Some(GicVersion::V2);
                             }
                         } else if bytes_equal(name, b"reg") {
-                            if node.reg.is_some() || length != 32 {
-                                node.invalid = true;
+                            let cells = if depth == 1 {
+                                Some([2, 2])
                             } else {
-                                node.reg = Some(core::array::from_fn(|i| unsafe {
-                                    read_be_u64(structure, value_start + 8 * i)
+                                bus.cells()
+                            };
+                            if let Some([address, size]) =
+                                cells.filter(|[a, b]| node.reg.is_none() && length == 8 * (a + b))
+                            {
+                                node.reg = Some(core::array::from_fn(|i| {
+                                    let word = i / 2 * (address + size)
+                                        + if i % 2 == 0 { 0 } else { address };
+                                    // SAFETY: exactly two complete tuples of 1 or 2 cells.
+                                    read_cells(
+                                        unsafe { structure.add(value_start + word * 4) },
+                                        if i % 2 == 0 { address } else { size },
+                                    )
                                 }));
+                            } else {
+                                node.invalid = true;
                             }
                         } else if bytes_equal(name, b"#redistributor-regions") {
                             if node.rd_regions.is_some() || length != 4 {
@@ -837,7 +873,7 @@ impl Fdt {
                 }
                 FDT_NOP => {}
                 FDT_END => {
-                    if depth != -1 || pending.is_some() {
+                    if depth != -1 || direct.is_some() || nested.is_some() {
                         return Err(FdtError::InvalidToken);
                     }
                     saw_end = true;
