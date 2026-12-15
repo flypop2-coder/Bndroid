@@ -90,6 +90,7 @@ pub struct Stack {
     serial: u32,
     pending: Pending,
     pub resumed: bool,
+    recreating: bool,
     pub draining: bool,
     exiting: bool,
     overview: Overview,
@@ -136,6 +137,7 @@ impl Stack {
             serial: 0,
             pending: Pending::Idle,
             resumed: false,
+            recreating: false,
             draining: false,
             exiting: false,
             overview: Overview::Active,
@@ -199,13 +201,14 @@ impl Stack {
         // A splash Activity can finish before its replacement calls
         // onCreate. That replacement owns a fresh token and can request
         // permissions before the first presentation, too. Only the
-        // original entry may redirect to another root.
+        // original entry may redirect to another root. A new root
+        // can queue a regular child for its first resumed callback.
         let opening = !self.resumed
-            && self.visits.is_empty()
             && matches!(self.pending, Pending::Idle)
             && cx.pkg.id.screen
-            && cx.owner.snapshot().0 == Phase::StartingActivity;
-        let starting = opening && self.root.is_none();
+            && (self.visits.is_empty() && cx.owner.snapshot().0 == Phase::StartingActivity
+                || self.recreating && cx.started());
+        let starting = opening && self.root.is_none() && !self.recreating;
         let seq = cx.seq;
         let reject = |out: &mut Parcel| -> Result {
             if starting {
@@ -276,7 +279,7 @@ impl Stack {
             out.success()?;
             return out.put_int(0);
         }
-        if opening && !starting || child || chained {
+        if child || chained {
             return reject(out);
         }
         p.seek(at)?;
@@ -322,12 +325,16 @@ impl Stack {
             out.success()?;
             return out.put_int(0);
         }
-        if returning {
+        let before_resume = opening && !starting;
+        if returning || before_resume {
             if cx.peer.pid == 0
                 || call.launch != Launch::Push
                 || call.nested
                 || self.serial == u32::MAX
-                || self.visits.is_empty()
+                || returning && self.visits.is_empty()
+                || before_resume
+                    && (self.visits.len() >= MAX_VISITS
+                        || call.target.name == self.name(cx.pkg, self.index()))
             {
                 return reject(out);
             }
@@ -335,7 +342,12 @@ impl Stack {
                 call,
                 peer: cx.peer,
             };
-            println!("APK_TASK_QUEUED reason=parent-resume");
+            let reason = if returning {
+                "parent-resume"
+            } else {
+                "root-start"
+            };
+            println!("APK_TASK_QUEUED reason={reason}");
             out.success()?;
             return out.put_int(0);
         }

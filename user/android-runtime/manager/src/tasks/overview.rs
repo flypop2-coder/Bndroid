@@ -60,6 +60,21 @@ impl Stack {
         if !cx.pkg.id.screen {
             return out.status(Security);
         }
+        if code == 18 {
+            // A local configuration relaunch keeps the current token but
+            // replaces the Activity instance and its software window.
+            let same = p.object().as_ref() == Ok(self.top());
+            if !same || !p.end() || cx.peer.pid == 0 {
+                return out.status(Security);
+            }
+            if !self.resumed || !self.available(cx) || self.overview != Overview::Active {
+                return out.status(IllegalState);
+            }
+            self.resumed = false;
+            self.recreating = true;
+            println!("APK_RECREATE_BEGIN seq={} depth={}", cx.seq, self.index());
+            return out.success();
+        }
         if code == 17 {
             p.finish()?;
             if matches!(self.pending, Pending::PermissionQueued(_)) {

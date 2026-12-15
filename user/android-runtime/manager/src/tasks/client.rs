@@ -244,6 +244,14 @@ impl Stack {
         out: &mut Parcel,
     ) -> Result {
         check(cx.pkg.id.screen && cx.pkg.data()?.preview()?.pause.is_some() && !self.resumed)?;
+        if self.recreating {
+            check(cx.started() && self.overview == Overview::Active && cx.peer.pid == 0)?;
+            self.recreating = false;
+            self.resumed = true;
+            println!("APK_RECREATE_RESUMED seq={} depth={}", cx.seq, self.index());
+            self.after_start(cx)?;
+            return acknowledge(out);
+        }
         match self.pending {
             Pending::FinishOnReturn(peer) => {
                 check(cx.owner.returning_to_parent())?;
@@ -365,7 +373,18 @@ impl Stack {
         p: &Parcel,
         out: &mut Parcel,
     ) -> Result {
-        if p.object().as_ref() != Ok(self.top()) {
+        let token = p.object();
+        if token.as_ref() != Ok(self.top()) {
+            // ActivityThread reports idle for all activities drained in
+            // this looper iteration. A just-covered parent's late report
+            // is informational only. Never apply it to the new top.
+            if code == CLIENT_IDLE
+                && cx.peer.pid == 0
+                && p.remaining() >= 8
+                && (0..self.index()).any(|i| token.as_ref() == Ok(self.token(i)))
+            {
+                return Ok(());
+            }
             eprintln!("APK_CLIENT_DENIED code={code} reason=token");
             return out.status(Security);
         }

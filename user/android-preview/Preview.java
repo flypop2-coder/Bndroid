@@ -236,6 +236,11 @@ public final class Preview extends Instrumentation implements Application.Activi
         if (current != null && current != activity)
             throw new IllegalStateException("Overlapping foreground activities");
         reusing = current == activity && window != null;
+        // A configuration change or a second launch can stop this Activity
+        // before the posted draw. Transfer ownership on resume so a stopped
+        // window cannot be pushed twice or left behind after recreation.
+        restoring = !reusing && !parked.isEmpty() && parked.peek().activity == activity;
+        if (restoring) window = parked.pop().window;
         current = activity;
         // Never reuse a child, Home or old task buffer for another resume.
         completeFrame = false;
@@ -282,7 +287,6 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     private void activate() throws ReflectiveOperationException {
-        restoring = !parked.isEmpty() && parked.peek().activity == current;
         if (reusing) {
             // A paused Activity that receives a new Intent keeps its original
             // hierarchy, including the editor selection and focused control.
@@ -290,7 +294,6 @@ public final class Preview extends Instrumentation implements Application.Activi
             window.focus(true);
             Log.i(TAG, "PREVIEW_TOP_RESTORED");
         } else if (restoring) {
-            window = parked.pop().window;
             if (window == null) window = new SoftwareWindow(current, width, height);
             else {
                 window.update(current.getWindow().getAttributes());
@@ -771,6 +774,21 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
+    private void recreating(Activity activity) {
+        Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(ToastOverlay.GRANT);
+            data.writeStrongBinder((IBinder) Activity.class.getMethod("getActivityToken").invoke(activity));
+            if (!grant.transact(18, data, reply, 0)) throw new RemoteException("Window recreation");
+            reply.readException();
+        } catch (RemoteException | ReflectiveOperationException failure) {
+            throw new IllegalStateException("Window recreation failed", failure);
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
     @Override public void onActivityPostDestroyed(Activity activity) {
         panels.destroy(activity);
         if (current != activity) {
@@ -780,10 +798,16 @@ public final class Preview extends Instrumentation implements Application.Activi
             while (stack.hasNext()) {
                 Stopped stopped = stack.next();
                 if (stopped.activity != activity) continue;
+                if (activity.isChangingConfigurations() && current == null && stopped == parked.peek())
+                    recreating(activity);
                 stack.remove();
                 // A result callback may finish the stopped root before
                 // another onResume. It still owns the display attachment.
-                if (current == null && activity == rootActivity && parked.isEmpty() && !retiring) {
+                // A configuration relaunch destroys the old instance with
+                // the same activity token. Keep the display session alive
+                // until the finishing instance actually retires.
+                if (current == null && activity == rootActivity && parked.isEmpty() && !retiring
+                        && activity.isFinishing() && !activity.isChangingConfigurations()) {
                     window = stopped.window;
                     rootActivity = null;
                     try {
@@ -805,7 +829,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             }
             return;
         }
-        if (retiring || activity != rootActivity) {
+        if (retiring || activity != rootActivity || activity.isChangingConfigurations()) {
             try {
                 if (window != null) window.close();
             } catch (ReflectiveOperationException error) {

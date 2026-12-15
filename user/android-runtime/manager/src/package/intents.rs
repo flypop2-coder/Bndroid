@@ -565,9 +565,29 @@ impl Package {
             } else {
                 None
             };
-            if let Ok((intent, nested, launch)) =
-                trial(p, || target.decoded(p, prefix.as_deref(), entry))
+            let decoded = trial(p, || target.decoded(p, prefix.as_deref(), entry));
+            if decoded.is_err()
+                && !startup
+                && prefix.is_none()
+                && target.mode.implicit() == Launch::Push
+                && target.ordinary_task
+                && let Ok(intent) = trial(p, || {
+                    // Only the measured explicit Intent with no flags,
+                    // URI or ClipData may contain app-private parcelables.
+                    let filter = &target.normal.filter;
+                    let bundle = filter.extras(p)?;
+                    check(android_extras::local_activity(&bundle, &self.id.name))?;
+                    filter.with_bundle(&bundle)
+                })
             {
+                let call = Call::read(p, caller, target, intent, false, Launch::Push)?;
+                println!(
+                    "APK_ACTIVITY_LOCAL_EXTRAS result={}",
+                    u8::from(call.request >= 0)
+                );
+                return Ok(call);
+            }
+            if let Ok((intent, nested, launch)) = decoded {
                 let call = Call::read(p, caller, target, intent, nested, launch)?;
                 if !startup && prefix.is_some() {
                     println!("APK_CONTENT_START result={}", u8::from(call.request >= 0))

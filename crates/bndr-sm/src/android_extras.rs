@@ -11,7 +11,7 @@ const BUNDLE_MAGIC: i32 = 0x4c44_4e42;
 /// Check an entire nonempty Java Bundle including its length, magic and
 /// trailing hasIntent bit. Null and empty Bundles have separate encodings.
 pub fn valid(bytes: &[u8]) -> bool {
-    bytes.len() <= MAX_BYTES && validate(Cursor(bytes), None).is_some()
+    bytes.len() <= MAX_BYTES && validate(Cursor(bytes), None, None).is_some()
 }
 
 /// In a session with no widget hosts Android returns an empty int[] for
@@ -67,12 +67,47 @@ pub fn startup<'a>(bytes: &'a [u8], prefix: &[u8], suffix: &[u8]) -> Option<&'a 
     if bytes.len() > MAX_BYTES || prefix.is_empty() || suffix.is_empty() {
         return None;
     }
-    validate(Cursor(bytes), Some((prefix, suffix)))?
+    validate(Cursor(bytes), Some((prefix, suffix)), None)?
+}
+
+/// Direct activity-to-activity delivery within one installed process.
+/// The manager never instantiates the app class. The caller must first
+/// verify an explicit destination, an object-free Parcel, and no grants.
+/// This validator must not be used for results, broadcasts or relays.
+pub fn local_activity(bytes: &[u8], package: &str) -> bool {
+    !package.is_empty()
+        && bytes.len() <= MAX_BYTES
+        && validate(Cursor(bytes), None, Some(package)).is_some()
+}
+
+fn application_class(raw: &[u8], package: &str) -> bool {
+    // Optimizers can move private Parcelable classes into the default
+    // package. Qualified names must use the installed package boundary.
+    let qualified = units(raw).any(|c| c == u16::from(b'.'));
+    let mut name = units(raw);
+    if qualified {
+        for expected in package.encode_utf16().chain([u16::from(b'.')]) {
+            if name.next() != Some(expected) {
+                return false;
+            }
+        }
+    }
+    let mut first = true;
+    for c in name {
+        match u8::try_from(c) {
+            Ok(b'.') if !first => first = true,
+            Ok(b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'$') => first = false,
+            Ok(b'0'..=b'9') if !first => (),
+            _ => return false,
+        }
+    }
+    !first
 }
 
 fn validate<'a>(
     mut input: Cursor<'a>,
     template: Option<(&[u8], &[u8])>,
+    local: Option<&str>,
 ) -> Option<Option<&'a [u8]>> {
     let size = usize::try_from(input.word()?).ok()?;
     if input.word()? != BUNDLE_MAGIC || size % 4 != 0 {
@@ -113,6 +148,18 @@ fn validate<'a>(
             6 | 8 => {
                 map.take(8)?;
             } // Long, Double
+            4 if local.is_some() => {
+                let length = usize::try_from(map.word()?).ok()?;
+                if !length.is_multiple_of(4) {
+                    return None;
+                }
+                let mut object = Cursor(map.take(length)?);
+                if !application_class(object.string(255)?, local?) {
+                    return None;
+                }
+                // Its remaining private data is length-delimited. Preserve
+                // those bytes for the exact same class loader.
+            }
             4 if nested.is_none() => {
                 let (prefix, suffix) = template?;
                 let length = usize::try_from(map.word()?).ok()?;
@@ -207,6 +254,45 @@ mod tests {
         words[0] = (words.len() as i32 - 2) * 4;
         words.push(0);
         words.into_iter().flat_map(i32::to_le_bytes).collect()
+    }
+
+    #[test]
+    fn app_objects_stay_in_explicit_local_deliveries() {
+        let make = |class: &str, adjust: i32| {
+            let mut bytes = (class.encode_utf16().count() as i32).to_le_bytes().to_vec();
+            bytes.extend(class.encode_utf16().flat_map(u16::to_le_bytes));
+            bytes.resize((bytes.len() + 5) & !3, 0);
+            bytes.extend(17i32.to_le_bytes());
+            let mut values = std::vec![bytes.len() as i32 + adjust];
+            values.extend(
+                bytes
+                    .chunks_exact(4)
+                    .map(|x| i32::from_le_bytes(x.try_into().unwrap())),
+            );
+            bundle(&[(97, 4, &values)])
+        };
+        for class in ["org.app.Options", "org.app.ui.State$Mode", "z4"] {
+            let data = make(class, 0);
+            assert!(local_activity(&data, "org.app"));
+            assert!(!valid(&data));
+            for end in 0..data.len() {
+                assert!(!local_activity(&data[..end], "org.app"));
+            }
+            for adjust in [-4, -1, 1, 4] {
+                assert!(!local_activity(&make(class, adjust), "org.app"));
+            }
+        }
+        for class in [
+            "",
+            "org.app.",
+            "org.application.Mode",
+            "org.app..State",
+            "android.content.Intent",
+            "java.util.Date",
+            "org.app.bad/name",
+        ] {
+            assert!(!local_activity(&make(class, 0), "org.app"));
+        }
     }
 
     #[test]

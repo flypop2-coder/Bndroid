@@ -8,9 +8,11 @@ const REPLACE: &str = "APK_TASK_REPLACE ";
 const STEP: &str = "APK_TASK_STEP ";
 const CLEAR: &str = "APK_CLEAR_TOP ";
 const MOVE: &str = "APK_REORDER_BEGIN ";
+const RECREATE: &str = "APK_RECREATE_BEGIN ";
 fn relevant(row: &str) -> bool {
     row.starts_with("APK_SURFACE_COVERING")
         || row.starts_with("APK_REORDER_")
+        || row.starts_with("APK_RECREATE_")
         || row.starts_with("APK_CLEAR_")
         || row.starts_with(OPEN)
         || row.starts_with("APK_TASK_REPLACE")
@@ -132,6 +134,18 @@ impl<'a> Check<'a> {
         );
         Ok(())
     }
+    fn recreate(&mut self, args: &str) -> Result<()> {
+        let (s, d) = args.split_once(' ').context("configuration relaunch")?;
+        self.seq(s)?;
+        let depth = self.visits.len();
+        ensure!(
+            number(d, "depth=")? as usize == depth,
+            "wrong relaunch depth"
+        );
+        self.preview(&format!("STOPPED_REMOVED depth={depth}"))?;
+        self.expect(&format!("APK_RECREATE_RESUMED {args}"))?;
+        self.attach(depth == 0, false)
+    }
     fn reorder(&mut self, args: &str) -> Result<()> {
         let mut fields = args.split(' ');
         let seq = self.seq(fields.next().context("missing move sequence")?)?;
@@ -246,6 +260,8 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
             state.open(args)?
         } else if let Some(args) = row.strip_prefix(STEP) {
             state.pop(args)?
+        } else if let Some(args) = row.strip_prefix(RECREATE) {
+            state.recreate(args)?
         } else if let Some(args) = row.strip_prefix(MOVE) {
             state.reorder(args)?
         } else if let Some(args) = row.strip_prefix(CLEAR) {
@@ -260,6 +276,28 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recreation_preserves_depth_and_requires_both_callback_pairs() {
+        let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
+        let metrics = "METRICS width=720 height=1600 density=320 insets=56,48 child=";
+        let start = format!(
+            "{prefix}{metrics}0\n{prefix}ATTACHED display=0 focus=1\nAPK_FRAME seq=1 touches=0\n"
+        );
+        let end = format!(
+            "APK_RECREATE_BEGIN seq=7 depth=0\n{prefix}STOPPED_REMOVED depth=0\n\
+            APK_RECREATE_RESUMED seq=7 depth=0\n{prefix}{metrics}0\n{prefix}ROOT_REPLACED\n"
+        );
+        verify(&format!("{start}{end}"), 41, true).unwrap();
+        for line in end.lines() {
+            let incomplete = end.replacen(line, "", 1);
+            assert!(verify(&format!("{start}{incomplete}"), 41, true).is_err());
+        }
+        for key in ["pid=41", "seq=7", "depth=0", "child=0"] {
+            let altered = end.replacen(key, "invalid", 1);
+            assert!(verify(&format!("{start}{altered}"), 41, true).is_err());
+        }
+    }
+
     #[test]
     fn startup_visit_keeps_both_authenticated_windows() {
         let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
