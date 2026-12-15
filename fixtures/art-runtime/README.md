@@ -41,6 +41,13 @@ Managed mode also uses the existing Android 36 platform jar, aapt2, zipalign and
 
 The ART-only gates build a verified immutable USTAR root, a standard DEX program, native probes, and a separate `art-runtime` kernel. QEMU receives 512 MiB RAM, one CPU, a temporary writable disk overlay, and fresh host entropy. A supervisor retains `serial.log`, input receipts, build logs and `summary.json`, then stops only its QEMU process. Tracing is off by default; `BNDROID_ART_SYSCALL_TRACE=1` enables per-syscall/abort diagnostics, which add substantial overhead and can interleave console output. ART has a 90-second guest limit and a 120-second default host timeout. A missing proof, unexpected exit, fault, panic or timeout fails the command.
 
+The [signal workload](native-probes/src/bin/signals-probe/main.rs)
+checks the ARM64 signal context and alternate stack. Rust owns
+[worker waits and clock checks](native-probes/src/bin/signals-probe/waits.rs).
+The [short register sequence](native-probes/src/bin/signals-probe/registers.S)
+is linked through Rust's integrated assembler. `scripts/check-art-signals.sh`
+runs normal delivery and the five isolated termination checks.
+
 The [memory workload](native-probes/src/bin/memory-probe/main.rs) checks
 [proc and log transport](native-probes/src/bin/memory-probe/process.rs),
 [paging and accounting](native-probes/src/bin/memory-probe/pages.rs)

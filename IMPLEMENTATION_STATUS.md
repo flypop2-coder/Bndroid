@@ -2,6 +2,17 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust ART signal checks — December 15, 2026
+
+All six modes from [the signal suite](scripts/check-art-signals.sh)
+passed with the [Rust signal workload](fixtures/art-runtime/native-probes/src/bin/signals-probe).
+The positive run `check.4gAYYt` delivered and returned 32 signals,
+interrupted eight waits, and reaped 24 workers with none pending.
+The five expected terminations were verified in `check.vqJMVb`,
+`check.dXobn2`, `check.q6iBBB`, `check.1CtZ4H` and `check.xeD5og`.
+The workload selector no longer invokes a C compiler to build ART
+ABI probes. Android application JNI is built separately.
+
 ## Notification gesture corrections — December 15, 2026
 
 The shared [Rust slide rules](crates/bndr-handset/src/shade.rs) now

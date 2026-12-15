@@ -169,42 +169,12 @@ pub fn checks(sdk: &Path, out: &Path, mode: &str) -> Result<()> {
         Binder => runtime::probe(sdk, out, "binder-probe")?,
         Memfd => runtime::probe(sdk, out, "memfd-probe")?,
         Memory => runtime::probe(sdk, out, "memory-probe")?,
-        Signals => legacy(sdk, out, work)?,
+        Signals => runtime::probe(sdk, out, "signals-probe")?,
         Basic | Framework => {}
         Thread | Application => unreachable!(),
     }
     println!("ART_DEX_BUILD_OK path={}", out.join("probe.dex").display());
     Ok(())
-}
-
-fn legacy(sdk: &Path, out: &Path, work: Work) -> Result<()> {
-    let (exe, files, libs): (&str, &[&str], &[&str]) = match work {
-        Work::Signals => ("signals-probe", &["signals.c", "signals.S"], &[]),
-        _ => bail!("unknown ABI fixture"),
-    };
-    run(
-        Command::new(super::ndk(sdk)?.join("aarch64-linux-android35-clang"))
-            .args([
-                "-O2",
-                "-g",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-pthread",
-                "-fPIE",
-                "-pie",
-                "-Wl,-z,max-page-size=4096",
-                "-Wl,-z,separate-loadable-segments",
-            ])
-            .args(
-                files
-                    .iter()
-                    .map(|file| root().join("fixtures/art-runtime").join(file)),
-            )
-            .args(libs)
-            .arg("-o")
-            .arg(out.join(exe)),
-    )
 }
 
 #[cfg(test)]
