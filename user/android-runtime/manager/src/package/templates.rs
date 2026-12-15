@@ -139,6 +139,7 @@ pub struct Target {
     pub info: Frame,
     pub normal: IntentLayout,
     pub forwarded_main: Option<IntentLayout>,
+    pub forwarded_document: Option<Filter>,
     launch: Step,
 }
 impl Target {
@@ -210,6 +211,7 @@ pub struct Children {
     new_intent: Step,
     pub share: Option<Share>,
     pub entry: Filter,
+    pub document: Option<(String, Frame)>,
 }
 impl Children {
     fn read(p: &Parcel) -> Result<Self> {
@@ -223,6 +225,15 @@ impl Children {
             new_intent: Step::read(p, 2)?,
             share: Share::read(p)?,
             entry: Filter::read(p)?,
+            document: if bit(p)? {
+                let mime = p.name()?;
+                let options = item(p)?;
+                check(options.size() <= 4096)?;
+                options.flat(0, options.size())?;
+                Some((mime, options))
+            } else {
+                None
+            },
         })
     }
     pub fn deliver(
@@ -318,7 +329,7 @@ impl Share {
 }
 impl Tasks {
     pub fn read(p: &Parcel, catalog: &Catalog, launcher: &str) -> Result<Self> {
-        let n = bounded(p, 0, 24)?;
+        let n = bounded(p, 0, bndr_abi::android::installer::MAX_ACTIVITIES)?;
         let cover = Step::read(p, 1)?;
         let stop = Step::read(p, 1)?;
         let resume = Step::read(p, 1)?;
@@ -344,6 +355,13 @@ impl Tasks {
                         frame.flat(0, frame.size())?;
                     }
                     Some(main)
+                } else {
+                    None
+                },
+                forwarded_document: if ordinary_task
+                    && children.as_ref().is_some_and(|c| c.document.is_some())
+                {
+                    Some(Filter::read(p)?)
                 } else {
                     None
                 },

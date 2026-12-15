@@ -130,7 +130,7 @@ fn local(vm: &Vm, pkg: &Installed, info: &Obj) -> Result<bool> {
             "uid",
         )? == vm.num(&pkg.app, "uid")?)
 }
-pub fn write(data: &Wire, pkg: &Installed) -> Result<()> {
+pub fn write(data: &Wire, pkg: &Installed, boundaries: &mut Vec<i32>) -> Result<()> {
     let vm = data.vm;
     let at = data.pos()?;
     data.int(0)?;
@@ -144,7 +144,12 @@ pub fn write(data: &Wire, pkg: &Installed) -> Result<()> {
     if !found {
         visible.push(pkg.launcher.clone())
     }
-    for info in visible {
+    // Resolution records are object-free. Group them independently of
+    // the Binder-heavy lifecycle records sent later.
+    for (index, info) in visible.into_iter().enumerate() {
+        if index.is_multiple_of(8) {
+            boundaries.push(data.pos()?);
+        }
         resolution(data, &explicit(vm, &info)?, Activity, &info, None)?;
         count += 1;
     }

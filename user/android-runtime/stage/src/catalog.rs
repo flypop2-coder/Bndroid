@@ -112,7 +112,13 @@ impl Catalog {
         )?;
         data.item(&accounts)?;
         let g = &self.grants;
-        for flag in [g.sync_settings, g.sync_stats, g.loopback, g.notifications] {
+        for flag in [
+            g.sync_settings,
+            g.sync_stats,
+            g.loopback,
+            g.notifications,
+            g.change_network,
+        ] {
             data.int(i32::from(flag))?
         }
         data.int(g.media)?;
@@ -136,10 +142,14 @@ impl Catalog {
         discovery::callbacks(data, spec, pkg)?;
         data.int(i32::from(g.network_state))?;
         if g.network_state {
-            self.routes = network::write(data, spec.opt("tcp_addresses"))?
+            self.routes = network::write(
+                data,
+                spec.opt("tcp_addresses"),
+                g.change_network.then(|| spec.num("uid")).transpose()?,
+            )?
         }
         boundaries.push(data.pos()?);
-        discovery::write(data, pkg)?;
+        discovery::write(data, pkg, boundaries)?;
         boundaries.push(data.pos()?);
         discovery::list(data, std::slice::from_ref(&pkg.pkg))?;
         boundaries.push(data.pos()?);

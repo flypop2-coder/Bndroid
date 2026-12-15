@@ -695,6 +695,42 @@ impl Application {
         Ok(())
     }
 
+    /// The root called finish() and immediately relaunched the app from
+    /// the same main-thread callback. Reuse the queued pause, but never
+    /// accept another start after the client acknowledges that pause.
+    pub fn replace_finishing_root(
+        &mut self,
+        peer: Peer,
+        sequence: u64,
+        root: u64,
+        next: u64,
+    ) -> Result<(), Error> {
+        if self.phase != Phase::Pausing
+            || self.depth != 0
+            || self.expected != TaskEvent::Open
+            || self.clearance.is_some()
+            || self.moving.is_some()
+        {
+            return Err(Error::InvalidState);
+        }
+        let binding = self.binding.ok_or(Error::InvalidState)?;
+        if peer != binding.peer || peer.pid == 0 {
+            return Err(Error::PermissionDenied);
+        }
+        if self.permit.is_none_or(|p| p.sequence != sequence)
+            || self.activity.is_none_or(|a| a.0 != root)
+        {
+            return Err(Error::Stale);
+        }
+        if next == 0 || next == root {
+            return Err(Error::InvalidArgument);
+        }
+        self.phase = Phase::Started;
+        self.visits[0] = next;
+        self.depth = 1;
+        self.expected = TaskEvent::ReplacingPaused;
+        Ok(())
+    }
     /// A destroyed task does not imply a dead process. A worker may still
     /// finish a synchronous package lookup or notification-channel setup.
     /// The service adapter must still restrict the operation and payload.

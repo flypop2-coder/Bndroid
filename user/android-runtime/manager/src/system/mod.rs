@@ -217,7 +217,7 @@ impl Service {
             (
                 Self::Notification,
                 NOTIFY_CREATE | NOTIFY_CHANNEL | NOTIFY_CHANNELS | NOTIFY_GROUPS
-                | NOTIFY_GROUPS_EMPTY,
+                | NOTIFY_GROUPS_EMPTY | NOTIFY_GROUPS_CREATE | NOTIFY_GROUP,
             ) => Some("CHANNEL"),
             _ => None,
         }

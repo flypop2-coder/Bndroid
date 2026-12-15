@@ -49,6 +49,7 @@ pub struct VirtualNetwork {
 }
 pub struct Network {
     pub track_default: i32,
+    pub internet: Option<(i32, Frame, Message)>,
     pub request: Message,
     pub connection: Option<VirtualNetwork>,
 }
@@ -86,6 +87,7 @@ pub struct Grants {
     pub sync_stats: bool,
     pub loopback: bool,
     pub notifications: bool,
+    pub change_network: bool,
     pub media: i32,
     pub contacts: i32,
     pub wake_lock: bool,
@@ -144,6 +146,14 @@ impl Network {
     fn read(p: &Parcel, screen: bool, grants: &Grants) -> Result<Self> {
         let track_default = bounded(p, 1, i32::MAX)?;
         let request = Message::read(p)?;
+        let internet = grants
+            .change_network
+            .then(|| -> Result<_> {
+                let kind = bounded(p, 1, i32::MAX)?;
+                check(kind != track_default)?;
+                Ok((kind, network_item(p)?, Message::read(p)?))
+            })
+            .transpose()?;
         let connection = match p.int()? {
             0 => None,
             100 if screen && grants.loopback && grants.contacts == 0 && grants.media == 0 => {
@@ -164,6 +174,7 @@ impl Network {
         };
         Ok(Self {
             track_default,
+            internet,
             request,
             connection,
         })
@@ -227,7 +238,11 @@ fn receivers(p: &Parcel, components: &[Component], screen: bool) -> Result<Vec<R
 fn resolutions(p: &Parcel, components: &[Component]) -> Result<Vec<Resolution>> {
     let mut routes = 0;
     let mut entries = Vec::new();
-    for _ in 0..bounded(p, 1, 24 + 5 + 3 * 16 + 16)? {
+    for _ in 0..bounded(
+        p,
+        1,
+        bndr_abi::android::installer::MAX_ACTIVITIES + 5 + 3 * 16 + 16,
+    )? {
         let raw = p.int()?;
         let kind = match raw {
             0 | 4 => Kind::Activity,
@@ -282,6 +297,7 @@ impl Catalog {
             sync_stats: p.boolean()?,
             loopback: p.boolean()?,
             notifications: p.boolean()?,
+            change_network: p.boolean()?,
             media: bounded(p, 0, 7)?,
             contacts: bounded(p, 0, 7)?,
             wake_lock: false,
@@ -369,11 +385,17 @@ impl Catalog {
         self.component(name).is_some_and(|c| c.state.get() == 2)
     }
     pub fn service(&self, p: &Parcel, stopping: bool) -> Result<(usize, Frame)> {
+        let action = super::intents::explicit_action(p)?;
         for target in &self.local {
             let installed = &self.services[target.installed];
-            if (stopping || !self.disabled(&installed.name))
-                && let Ok(intent) = target.filter.parse(p)
-            {
+            if !stopping && self.disabled(&installed.name) {
+                continue;
+            }
+            let result = match action.as_deref() {
+                Some(prefix) => target.filter.prefixed(p, prefix),
+                None => target.filter.parse(p),
+            };
+            if let Ok(intent) = result {
                 return Ok((target.installed, intent));
             }
         }

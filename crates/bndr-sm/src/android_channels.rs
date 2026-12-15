@@ -2,7 +2,7 @@
 //! Only accept fully inline records. Never follow a remote list retriever.
 use crate::android_parcel::{Cursor, units};
 
-pub const MAX_CHANNELS: usize = 16;
+pub const MAX_CHANNELS: usize = 64;
 pub const MAX_BYTES: usize = 48 * 1024;
 const CLASS: &str = "android.app.NotificationChannel";
 
@@ -12,9 +12,22 @@ pub struct Record {
     offset: u32,
     size: u32,
     bypass: u32,
+    // Offset of the optional group ID relative to this record.
+    group: u32,
 }
 
 impl Record {
+    pub fn group<'a>(&self, bytes: &'a [u8]) -> Option<impl Iterator<Item = u16> + 'a> {
+        let body = bytes
+            .get(self.offset as usize..)?
+            .get(..self.size as usize)?;
+        let mut c = Cursor(body.get(self.group as usize..)?);
+        if !flag(&mut c)? {
+            return None;
+        }
+        Some(units(c.string(127)?))
+    }
+
     /// Return just the channel body and clear its privileged DND bypass bit.
     /// Offsets are relative to the original inline list.
     pub fn normalized<'a>(&self, bytes: &'a mut [u8]) -> Option<&'a [u8]> {
@@ -70,7 +83,45 @@ fn audio(c: &mut Cursor<'_>) -> Option<()> {
     (c.word()? == -1977).then_some(()) // ATTR_PARCEL_IS_NULL_BUNDLE
 }
 
-fn channel(c: &mut Cursor<'_>) -> Option<usize> {
+// A NotificationChannel with a pattern may carry the corresponding
+// VibrationEffect.Composed. Only bounded, non-repeating StepSegments are
+// accepted. Never replay vendor effects or arbitrary Parcelables.
+fn vibration(c: &mut Cursor<'_>) -> Option<()> {
+    if c.word()? != 1 {
+        return None;
+    }
+    let count = c.word()?;
+    if !(1..=128).contains(&count) {
+        return None;
+    }
+    let mut total = 0i64;
+    for _ in 0..count {
+        if c.word()? != 4 {
+            return None;
+        } // VAL_PARCELABLE
+        let size = usize::try_from(c.word()?).ok()?;
+        let mut item = Cursor(c.take(size)?);
+        if !units(item.string(64)?).eq("android.os.vibrator.StepSegment".encode_utf16())
+            || item.word()? != 3
+        {
+            return None;
+        }
+        let amplitude = f32::from_bits(item.word()? as u32);
+        let frequency = f32::from_bits(item.word()? as u32);
+        let duration = item.word()?;
+        if !item.0.is_empty()
+            || (amplitude != -1.0 && !(0.0..=1.0).contains(&amplitude))
+            || frequency != 0.0
+            || duration < 0
+        {
+            return None;
+        }
+        total += i64::from(duration);
+    }
+    ((1..=60_000).contains(&total) && c.word()? == -1).then_some(())
+}
+
+fn channel(c: &mut Cursor<'_>) -> Option<(usize, usize)> {
     let size = c.0.len();
     if !flag(c)? {
         return None;
@@ -95,8 +146,15 @@ fn channel(c: &mut Cursor<'_>) -> Option<usize> {
     }
     flag(c)?; // vibrate
     flag(c)?; // badge
-    if flag(c)? || flag(c)? {
-        return None; // deleted or grouped
+    if flag(c)? {
+        return None; // deleted
+    }
+    let group = size - c.0.len();
+    if flag(c)? {
+        let id = c.string(127)?;
+        if id.is_empty() || units(id).any(|ch| ch == 0) {
+            return None;
+        }
     }
     if flag(c)? {
         audio(c)?;
@@ -120,9 +178,9 @@ fn channel(c: &mut Cursor<'_>) -> Option<usize> {
     }
     // notificationChannelVibrationEffectApi is enabled on this SDK.
     if flag(c)? {
-        return None; // no nested VibrationEffect
+        vibration(c)?;
     }
-    Some(bypass)
+    Some((bypass, group))
 }
 
 pub fn decode(data: &[u8], records: &mut [Record]) -> Option<usize> {
@@ -142,11 +200,12 @@ pub fn decode(data: &[u8], records: &mut [Record]) -> Option<usize> {
             return None;
         }
         let start = data.len() - c.0.len();
-        let bypass = channel(&mut c)?;
+        let (bypass, group) = channel(&mut c)?;
         *entry = Record {
             offset: start as u32,
             size: (data.len() - c.0.len() - start) as u32,
             bypass: bypass as u32,
+            group: group as u32,
         };
     }
     c.0.is_empty().then_some(count)
@@ -216,7 +275,7 @@ mod tests {
         }
         for (offset, byte) in [
             (0, 0),
-            (4, 17),
+            (4, (MAX_CHANNELS + 1) as u8),
             (12, b'z'),
             (start - 4, 0),
             (start, 0),

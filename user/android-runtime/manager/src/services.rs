@@ -421,6 +421,13 @@ impl Services {
             _ => Err(UNKNOWN),
         }
     }
+    pub fn resume_after_drain(&mut self) -> Result {
+        if self.ending {
+            check(self.empty())?;
+            self.ending = false;
+        }
+        Ok(())
+    }
     pub fn finish(&mut self, cx: &Context) -> Result {
         self.ending = true;
         for i in 0..self.slots.len() {

@@ -49,19 +49,22 @@ impl Stack {
         let present = p.int()?;
         if let Some(visit) = self.visits.last_mut() {
             if !visit.on_top && !self.resumed {
-                return self.retire(cx, p, present, out);
+                return self.retire(cx, p, result, present, out);
             }
             if !visit.on_top
                 || (!self.resumed && !matches!(self.pending, Pending::PermissionReturning(None)))
             {
                 return out.status(IllegalState);
             }
-            if visit
-                .call
-                .finish(cx.pkg.data()?.tasks()?.children()?, p, result, present)
-                .is_err()
-            {
+            let Ok(reply) =
+                visit
+                    .call
+                    .finish(cx.pkg.data()?.tasks()?.children()?, p, result, present)
+            else {
                 return out.status(Unsupported);
+            };
+            if reply.is_some() {
+                visit.call.result = reply;
             }
             return self.advance(cx, Close, out);
         }
@@ -163,6 +166,7 @@ impl Stack {
     ) -> Result {
         match self.pending {
             Pending::Retiring | Pending::Skipping { destroying: true } => {
+                services.resume_after_drain()?;
                 self.replacement_step(cx, ReplacingDestroyed, out)
             }
             Pending::Clear { .. } => self.clear(cx, ClearDestroyed, out),
@@ -218,7 +222,11 @@ impl Stack {
                     return Err(FAILED);
                 };
                 self.resumed = true;
-                self.push(cx, call, peer)?;
+                if call.launch == Launch::Reset {
+                    self.schedule_clear(cx, call, 0, peer)?;
+                } else {
+                    self.push(cx, call, peer)?;
+                }
             }
             Pending::Promoting(ref mut request) => {
                 let request = request.take();

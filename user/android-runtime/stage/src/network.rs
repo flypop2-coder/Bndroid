@@ -192,25 +192,62 @@ fn template(target: &Wire, snapshot: Option<&Snapshot>, one: &Obj, two: &Obj) ->
     target.append(&a, 0, size)
 }
 
-pub fn write(target: &Wire, addresses: Option<&str>) -> Result<i32> {
-    let vm = target.vm;
+fn request_pair(vm: &Vm, kind: &str, caps: &Obj) -> Result<(i32, Obj, Obj)> {
     let track = vm.static_field(
         "android/net/NetworkRequest$Type",
-        "TRACK_DEFAULT",
+        kind,
         "Landroid/net/NetworkRequest$Type;",
     )?;
-    let caps = vm.empty(NC)?;
     let create = |id| {
         vm.construct(
             "android/net/NetworkRequest",
             "(Landroid/net/NetworkCapabilities;IILandroid/net/NetworkRequest$Type;)V",
-            &[o(&caps), n(-1), n(id), o(&track)],
+            &[o(caps), n(-1), n(id), o(&track)],
         )
     };
-    let one = create(1)?;
-    let two = create(2)?;
-    target.int(vm.int(&track, "ordinal", "()I", &[])?)?;
+    Ok((
+        vm.int(&track, "ordinal", "()I", &[])?,
+        create(1)?,
+        create(2)?,
+    ))
+}
+
+fn internet(target: &Wire, uid: i32) -> Result<()> {
+    let vm = target.vm;
+    let builder = vm.empty("android/net/NetworkRequest$Builder")?;
+    vm.object(
+        &builder,
+        "addCapability",
+        "(I)Landroid/net/NetworkRequest$Builder;",
+        &[n(vm.constant(NC, "NET_CAPABILITY_INTERNET")?)],
+    )?;
+    let request = vm.object(&builder, "build", "()Landroid/net/NetworkRequest;", &[])?;
+    let caps = vm.field(
+        &request,
+        "networkCapabilities",
+        "Landroid/net/NetworkCapabilities;",
+    )?;
+    // The stage process is trusted, but it is not the UID of the caller.
+    vm.object(
+        &caps,
+        "setSingleUid",
+        "(I)Landroid/net/NetworkCapabilities;",
+        &[n(uid)],
+    )?;
+    let (kind, one, two) = request_pair(vm, "REQUEST", &caps)?;
+    target.int(kind)?;
+    target.item(&caps)?;
+    template(target, None, &one, &two)
+}
+
+pub fn write(target: &Wire, addresses: Option<&str>, request_uid: Option<i32>) -> Result<i32> {
+    let vm = target.vm;
+    let (kind, one, two) = request_pair(vm, "TRACK_DEFAULT", &vm.empty(NC)?)?;
+    target.int(kind)?;
     template(target, None, &one, &two)?;
+    if let Some(uid) = request_uid {
+        internet(target, uid)?
+    }
     let Some(addresses) = addresses else {
         target.int(0)?;
         return Ok(0);

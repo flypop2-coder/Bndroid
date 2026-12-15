@@ -1,7 +1,10 @@
 //! Object-free Intent matching. Untrusted callers may vary only the fields
 //! specified by the parser. A failed candidate always restores the cursor.
 use super::*;
-use bndr_sm::{android_broadcast, android_content, android_extras, android_navigation::Launch};
+use bndr_sm::{
+    android_broadcast, android_content, android_extras,
+    android_navigation::{self, Launch},
+};
 
 pub struct Call {
     pub target: Rc<Target>,
@@ -59,17 +62,47 @@ impl Target {
         prefix: Option<&[u8]>,
         startup: Option<&Filter>,
     ) -> Result<(Frame, bool, Launch)> {
+        let Some(entry) = startup else {
+            return self.flagged(p, &self.normal, prefix);
+        };
         let normal = &self.normal.filter;
-        if let Some(entry) = startup {
-            let (mut intent, nested) = match normal.parse(p) {
-                Ok(body) => (body, false),
-                Err(_) => (normal.startup(p, entry)?, true),
-            };
-            let launch = self.mode.implicit();
-            self.deliver_flags(&mut intent, self.normal.flags, 0, launch)?;
-            return Ok((intent, nested, launch));
-        }
-        self.flagged(p, &self.normal, prefix)
+        let shifted;
+        let (filter, slot) = if let Some(bytes) = prefix {
+            shifted = normal.with_prefix(bytes)?;
+            (&shifted, self.normal.flags + bytes.len() as i32 - 20)
+        } else {
+            (normal, self.normal.flags)
+        };
+        check(slot >= 20 && slot <= filter.before - 4)?;
+        let flags = i32::from_le_bytes(
+            p.flat(p.pos() + slot, 4)?
+                .try_into()
+                .map_err(|_| BAD_VALUE)?,
+        );
+        // Without NEW_TASK, CLEAR_TASK does not clear the caller's task.
+        // Only a verified entry wrapper may carry this form.
+        let patched;
+        let (filter, launch) = if flags == 0 {
+            (filter, self.mode.implicit())
+        } else {
+            let allowed = android_navigation::SINGLE_TOP
+                | android_navigation::CLEAR_TASK
+                | android_navigation::NO_ANIMATION;
+            check(self.ordinary_task && flags & !allowed == 0)?;
+            patched = filter.with_flags(slot, flags)?;
+            (
+                &patched,
+                Launch::explicit(flags & !android_navigation::CLEAR_TASK, self.mode)
+                    .ok_or(BAD_VALUE)?,
+            )
+        };
+        let (mut intent, nested) = match filter.parse(p) {
+            Ok(body) => (body, false),
+            Err(_) => (filter.startup(p, entry)?, true),
+        };
+        check(nested || flags & android_navigation::CLEAR_TASK == 0)?;
+        self.deliver_flags(&mut intent, slot, flags, launch)?;
+        Ok((intent, nested, launch))
     }
     fn flagged(
         &self,
@@ -87,19 +120,7 @@ impl Target {
         let filter = if flags == 0 {
             normal
         } else {
-            let patch = |template: &Parcel| -> Result<Frame> {
-                let mut out = template.slice(0, template.size())?;
-                out.seek(layout.flags)?;
-                out.put_int(flags)?;
-                out.seek(0)?;
-                Ok(out)
-            };
-            with_flags = Filter {
-                plain: patch(&normal.plain)?,
-                sample: patch(&normal.sample)?,
-                before: normal.before,
-                length: normal.length,
-            };
+            with_flags = normal.with_flags(layout.flags, flags)?;
             &with_flags
         };
         let mut intent = match prefix {
@@ -149,15 +170,33 @@ impl Filter {
             to.with_bundle(&bundle)
         })
     }
-    pub fn prefixed(&self, p: &Parcel, bytes: &[u8]) -> Result<Frame> {
+    fn with_flags(&self, slot: i32, flags: i32) -> Result<Self> {
+        let patch = |template: &Parcel| -> Result<Frame> {
+            check(template.flat(slot, 4)? == [0; 4])?;
+            let mut body = template.slice(0, template.size())?;
+            body.seek(slot)?;
+            body.put_int(flags)?;
+            body.seek(0)?;
+            Ok(body)
+        };
+        Ok(Self {
+            plain: patch(&self.plain)?,
+            sample: patch(&self.sample)?,
+            before: self.before,
+            length: self.length,
+        })
+    }
+    fn with_prefix(&self, bytes: &[u8]) -> Result<Self> {
         check(self.before >= 20)?;
-        Self {
+        Ok(Self {
             plain: prefix_body(&self.plain, bytes)?,
             sample: prefix_body(&self.sample, bytes)?,
             before: self.before + bytes.len() as i32 - 20,
             length: self.length,
-        }
-        .parse(p)
+        })
+    }
+    pub fn prefixed(&self, p: &Parcel, bytes: &[u8]) -> Result<Frame> {
+        self.with_prefix(bytes)?.parse(p)
     }
     fn startup(&self, p: &Parcel, entry: &Self) -> Result<Frame> {
         trial(p, || {
@@ -207,6 +246,20 @@ impl Filter {
         })
     }
 }
+pub(super) fn explicit_action(p: &Parcel) -> Result<Option<Vec<u8>>> {
+    let at = p.pos();
+    p.expect(1)?;
+    let (len, padding) = padded(p, 255)?;
+    let bytes = if len >= 0 {
+        let bytes = p.flat(at, 20 + padding)?;
+        android_navigation::explicit_action(&bytes).then_some(bytes)
+    } else {
+        None
+    };
+    p.seek(at)?;
+    Ok(bytes)
+}
+
 fn padded(p: &Parcel, max: i32) -> Result<(i32, i32)> {
     let n = p.int()?;
     if n == -1 {
@@ -282,10 +335,18 @@ impl Package {
             identifier: String::new(),
             scoped: false,
         };
+        let mut must_scope = false;
         if size > 0 {
-            let width =
-                android_broadcast::decode_action(self.id.name.as_bytes(), &bytes[..end as usize])
-                    .ok_or(BAD_VALUE)?;
+            let action = &bytes[..end as usize];
+            let width = if let Some(n) =
+                android_broadcast::decode_action(self.id.name.as_bytes(), action)
+            {
+                n
+            } else {
+                check(id < 0)?;
+                must_scope = true;
+                android_broadcast::decode_private_action(action).ok_or(BAD_VALUE)?
+            };
             route.action =
                 String::from_utf8(bytes[8..8 + width].to_vec()).map_err(|_| BAD_VALUE)?;
         }
@@ -297,6 +358,9 @@ impl Package {
         p.seek(start)?;
         if size > 0 && id < 0 {
             for (index, filter) in catalog.broadcast.iter().enumerate() {
+                if index == 0 && must_scope {
+                    continue;
+                }
                 if let Ok(intent) = filter.prefixed(p, &bytes) {
                     route.scoped = index == 1;
                     return Ok((route, intent));
@@ -322,6 +386,9 @@ impl Package {
         let len = end + 16 + ((bounded(p, 1, 1024)? + 4) & !3);
         check(len <= 1120)?;
         let bytes = p.flat(start, len)?;
+        if android_content::app_route(&bytes) {
+            return Ok(bytes);
+        }
         let key = android_content::activity_data(&bytes).ok_or(BAD_VALUE)?;
         let authority = authority(&key)?;
         check(
@@ -332,6 +399,25 @@ impl Package {
                     .any(|pr| pr.has(authority) && !data.catalog.disabled(&pr.component)),
         )?;
         Ok(bytes)
+    }
+    /// Return to the exact launcher, including its measured flags and
+    /// categories. No incoming URI grants, foreign components or options.
+    pub fn relaunch(&self, app: &Handle, caller: &Handle, p: &Parcel) -> Result<Call> {
+        application(p, app)?;
+        check(p.name()? == self.id.name)?;
+        p.expect(-1)?;
+        let data = self.data()?;
+        let tasks = data.tasks()?;
+        let target = tasks
+            .targets
+            .iter()
+            .find(|t| t.name == self.id.launcher && t.ordinary_task)
+            .ok_or(BAD_VALUE)?;
+        check(target.forwarded_main.is_some() && !data.catalog.disabled(&target.name))?;
+        let intent = tasks.children()?.entry.parse(p)?;
+        let call = Call::read(p, caller, target, intent, false, target.mode.implicit())?;
+        check(call.request < 0)?;
+        Ok(call)
     }
     pub fn destination(
         &self,
@@ -347,7 +433,7 @@ impl Package {
         let data = self.data()?;
         let tasks = data.tasks()?;
         let prefix = if startup {
-            None
+            explicit_action(p)?
         } else {
             self.data_prefix(p).ok()
         };
@@ -356,10 +442,46 @@ impl Package {
             if data.catalog.disabled(&target.name) {
                 continue;
             }
+            if startup
+                && target.name != self.id.launcher
+                && let Some(document) = &target.forwarded_document
+                && let Ok(intent) = document.parse(p)
+            {
+                let (mime, options) = tasks.children()?.document.as_ref().ok_or(BAD_VALUE)?;
+                check(p.name()? == *mime)?;
+                application(p, caller)?;
+                p.expect(-1)?;
+                let request = bounded(p, -1, i32::MAX)?;
+                p.expect(0)?;
+                p.expect(0)?;
+                let at = p.pos();
+                if p.boolean()? {
+                    p.seek(at)?;
+                    matching(p, options)?;
+                }
+                p.finish()?;
+                println!("APK_DOCUMENT_FORWARDED result={}", u8::from(request >= 0));
+                // Fresh task, distinct target and no other document
+                // instance. Its reply is scoped to the original caller.
+                return Ok(Call {
+                    target: target.clone(),
+                    intent,
+                    request,
+                    nested: false,
+                    result: None,
+                    launch: Launch::Push,
+                });
+            }
             if let Some(example) = target.forwarded_main.as_ref()
                 && let Ok((body, _, launch)) = trial(p, || target.flagged(p, example, None))
             {
-                let call = Call::read(p, caller, target, body, false, launch)?;
+                let call = if startup && launch == Launch::Reset {
+                    // A fresh MAIN/LAUNCHER reset creates an independent
+                    // root. No result belongs to the retired splash.
+                    Call::read_main_reset(p, caller, target, body)?
+                } else {
+                    Call::read(p, caller, target, body, false, launch)?
+                };
                 check(call.request < 0)?;
                 println!("APK_MAIN_FORWARDED startup={}", u8::from(startup));
                 return Ok(call);
@@ -373,7 +495,7 @@ impl Package {
                 trial(p, || target.decoded(p, prefix.as_deref(), entry))
             {
                 let call = Call::read(p, caller, target, intent, nested, launch)?;
-                if prefix.is_some() {
+                if !startup && prefix.is_some() {
                     println!("APK_CONTENT_START result={}", u8::from(call.request >= 0))
                 }
                 return Ok(call);
@@ -410,6 +532,31 @@ impl Package {
     }
 }
 impl Call {
+    fn read_main_reset(
+        p: &Parcel,
+        caller: &Handle,
+        target: &Rc<Target>,
+        intent: Frame,
+    ) -> Result<Self> {
+        check(target.ordinary_task)?;
+        p.expect(-1)?;
+        application(p, caller)?;
+        p.expect(-1)?;
+        let request = bounded(p, -1, i32::MAX)?;
+        let only_if_needed = bit(p)?; // START_FLAG_ONLY_IF_NEEDED
+        check(request < 0 || only_if_needed)?;
+        p.expect(0)?;
+        p.expect(0)?;
+        p.finish()?;
+        Ok(Self {
+            target: target.clone(),
+            intent,
+            request: -1,
+            result: None,
+            nested: false,
+            launch: Launch::Reset,
+        })
+    }
     fn read(
         p: &Parcel,
         caller: &Handle,
@@ -436,8 +583,24 @@ impl Call {
             launch,
         })
     }
-    pub fn finish(&mut self, children: &Children, p: &Parcel, code: i32, present: i32) -> Result {
-        check(self.result.is_none() && matches!(present, 0 | 1))?;
+    // A retired caller's already-encoded reply stays with the slot until
+    // the original parent resumes. Its replacement is not a result caller.
+    pub fn result_slot(&self) -> i32 {
+        if self.result.is_some() {
+            0
+        } else {
+            self.request
+        }
+    }
+
+    pub fn finish(
+        &self,
+        children: &Children,
+        p: &Parcel,
+        code: i32,
+        present: i32,
+    ) -> Result<Option<Frame>> {
+        check((self.request < 0 || self.result.is_none()) && matches!(present, 0 | 1))?;
         let intent = if present != 0 {
             p.seek(p.pos() - 4)?;
             Some(children.reply.parse(p)?)
@@ -455,8 +618,8 @@ impl Call {
             } else {
                 body.put_int(0)?
             }
-            self.result = Some(body);
+            return Ok(Some(body));
         }
-        Ok(())
+        Ok(None)
     }
 }

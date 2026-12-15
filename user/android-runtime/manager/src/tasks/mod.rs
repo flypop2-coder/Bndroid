@@ -56,6 +56,7 @@ enum Pending {
         depth: usize,
     },
     Recreated,
+    Leaving,
     Retiring,
     Promoting(Option<permissions::Request>),
     Forwarding {
@@ -214,6 +215,32 @@ impl Stack {
             out.success()?;
             out.put_int(-92)
         };
+        if matches!(self.pending, Pending::Leaving) {
+            let Ok(call) = cx.pkg.relaunch(cx.app, self.top(), p) else {
+                return reject(out);
+            };
+            if self.serial >= MAX_VISITS as u32
+                || !self.visits.is_empty()
+                || self.exiting
+                || self.resumed
+                || self.overview != Overview::Active
+            {
+                return reject(out);
+            }
+            let token = self.class.token()?;
+            if cx
+                .owner
+                .replace_finishing_root(cx.peer, seq, self.root().id(), token.id())
+                .is_err()
+            {
+                return reject(out);
+            }
+            self.cover(call, token);
+            self.record_open(seq);
+            self.begin_replacement(seq)?;
+            out.success()?;
+            return out.put_int(0);
+        }
         let returning =
             cx.owner.returning_to_parent() && !self.resumed && self.overview == Overview::Active;
         let child = cx.owner.launching_child() && !self.resumed;
@@ -275,7 +302,11 @@ impl Stack {
                 || call.target.name == self.name(cx.pkg, 0)
                 || !matches!(
                     call.launch,
-                    Launch::SingleTask | Launch::Push | Launch::SingleTop | Launch::Clear { .. }
+                    Launch::SingleTask
+                        | Launch::Push
+                        | Launch::SingleTop
+                        | Launch::Clear { .. }
+                        | Launch::Reset
                 )
             {
                 return reject(out);
@@ -322,8 +353,17 @@ impl Stack {
         } else {
             root_name == call.target.name
         };
-        let forward = starting
-            && call
+        let entry_reset = starting
+            && call.launch == Launch::Reset
+            && root
+            && !call.nested
+            && call.request == -1
+            && call.target.name != root_name;
+        // A same-affinity singleTask can be the next screen after
+        // onboarding. First look through the entire live stack below.
+        // A miss creates exactly one instance in the current task.
+        let forward = entry_reset
+            || call
                 .launch
                 .forwards(call.target.ordinary_task, root, call.nested, call.request);
         if !forward
@@ -333,10 +373,10 @@ impl Stack {
         {
             return reject(out);
         }
-        if call.launch == Launch::Reset {
+        if call.launch == Launch::Reset && !entry_reset {
             if !call
                 .launch
-                .preserves_results(0, self.visits.iter().map(|v| v.call.request))
+                .preserves_results(0, self.visits.iter().map(|v| v.call.result_slot()))
             {
                 return reject(out);
             }
@@ -359,7 +399,7 @@ impl Stack {
             // when removing children or replacing a standard target.
             if !call
                 .launch
-                .preserves_results(target, self.visits.iter().map(|v| v.call.request))
+                .preserves_results(target, self.visits.iter().map(|v| v.call.result_slot()))
             {
                 return reject(out);
             }
@@ -371,12 +411,7 @@ impl Stack {
             }
             return self.begin_clear(cx, call, target, out);
         }
-        // An ordinary resumed caller cannot silently create a second
-        // instance if a previously admitted singleTask root disappears.
-        if !forward && call.launch == Launch::SingleTask
-            || depth >= MAX_VISITS
-            || self.serial == u32::MAX
-        {
+        if depth >= MAX_VISITS || self.serial == u32::MAX {
             return reject(out);
         }
         if starting {
@@ -409,13 +444,25 @@ impl Stack {
             .map_err(|_| PERMISSION_DENIED)?;
         self.cover(call, child);
         self.resumed = false;
-        println!("APK_TASK_OPEN seq={} visit={}", cx.seq, self.serial);
+        self.record_open(cx.seq);
         cx.pkg
             .data()?
             .tasks()?
             .cover
             .lifecycle(cx.app, &self.template, self.top())
             .map_err(|_| FAILED)
+    }
+    fn record_open(&self, seq: u64) {
+        println!("APK_TASK_OPEN seq={seq} visit={}", self.serial);
+    }
+    fn begin_replacement(&mut self, seq: u64) -> Result {
+        let visit = self.visits.last().ok_or(FAILED)?.number;
+        self.pending = Pending::Retiring;
+        println!(
+            "APK_TASK_REPLACE seq={seq} visit={visit} depth={}",
+            self.visits.len()
+        );
+        Ok(())
     }
     fn cover(&mut self, call: Call, child: Handle) {
         self.serial += 1;
@@ -429,6 +476,10 @@ impl Stack {
     }
     pub fn after_start(&mut self, cx: &mut Context) -> Result {
         match std::mem::take(&mut self.pending) {
+            Pending::Entry { call, peer } if call.launch == Launch::Reset => {
+                check(self.visits.is_empty() && self.resumed)?;
+                self.schedule_clear(cx, call, 0, peer)?;
+            }
             Pending::Entry { call, peer } => self.push(cx, call, peer)?,
             other => self.pending = other,
         }

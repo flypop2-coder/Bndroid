@@ -39,6 +39,36 @@ impl Mode {
     }
 }
 
+/// A same-app entry may use an explicit action with no URI, MIME type
+/// or identifier. It is never resolved as an implicit or system action.
+pub fn explicit_action(input: &[u8]) -> bool {
+    let mut cursor = crate::android_parcel::Cursor(input);
+    let Some(n) = cursor
+        .word()
+        .filter(|&v| v == 1)
+        .and_then(|_| cursor.word())
+        .filter(|v| (1..=255).contains(v))
+    else {
+        return false;
+    };
+    let n = n as usize;
+    let Some(action) = cursor.take(n) else {
+        return false;
+    };
+    !action.starts_with(b"android.")
+        && !action.starts_with(b"com.android.")
+        && action
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.$".contains(b))
+        && cursor
+            .take(4 - n % 4)
+            .is_some_and(|s| s.iter().all(|&v| v == 0))
+        && cursor.word() == Some(0)
+        && cursor.word() == Some(-1)
+        && cursor.word() == Some(-1)
+        && cursor.0.is_empty()
+}
+
 /// A standard start may create duplicates. SingleTop reuses the caller
 /// only when it is already the visible target. Clear and Reorder search
 /// the same task from the top and fall back to a push on a miss.
@@ -98,9 +128,8 @@ impl Launch {
             _ => !self.searches() || request == -1,
         }
     }
-    /// During onCreate a splash Activity may forward to a different
-    /// component in the same task. The original caller must have no
-    /// Activity result or nested Intent to transfer.
+    /// A new singleTask destination must share the default affinity,
+    /// carry no nested Intent and leave all result relationships intact.
     pub const fn forwards(self, ordinary: bool, same: bool, nested: bool, request: i32) -> bool {
         matches!(self, Self::SingleTask) && ordinary && !same && !nested && request == -1
     }

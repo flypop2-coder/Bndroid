@@ -58,14 +58,13 @@ fn constraints(p: &Parcel) -> Result<bool> {
 impl Filter {
     fn read(p: &Parcel, pkg: &str, mut actions: Actions) -> Result<Self> {
         let (mut local, mut tick, mut battery) = (0, false, false);
+        let mut names = Vec::new();
         p.expect(1)?;
         for _ in 0..bounded(p, 0, 64)? {
             let name = p.name()?;
             tick |= name == "android.intent.action.TIME_TICK";
             battery |= name == "android.intent.action.BATTERY_CHANGED";
-            local = actions
-                .register(pkg.as_bytes(), name.as_bytes())
-                .ok_or(BAD_VALUE)?;
+            names.push(name);
         }
         let matched = constraints(p)?;
         p.int()?;
@@ -85,9 +84,17 @@ impl Filter {
             println!("APK_RECEIVER_FILTER requires_data=1")
         }
         if !matched || permission.is_some() {
-            local = 0;
             tick = false;
             battery = false
+        } else {
+            for name in names {
+                local = if flags & 4 != 0 {
+                    actions.register_private(pkg.as_bytes(), name.as_bytes())
+                } else {
+                    actions.register(pkg.as_bytes(), name.as_bytes())
+                }
+                .ok_or(BAD_VALUE)?;
+            }
         }
         Ok(Self {
             actions,

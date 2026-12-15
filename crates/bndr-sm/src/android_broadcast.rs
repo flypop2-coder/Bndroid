@@ -17,6 +17,16 @@ pub fn allowed(package: &[u8], name: &[u8]) -> bool {
     action_words(suffix)
 }
 
+// Library actions often retain their own namespace when the containing
+// APK is renamed. These names require an explicit, same-package route.
+fn private_action(name: &[u8]) -> bool {
+    name.len() <= MAX_NAME
+        && name.contains(&b'.')
+        && !name.starts_with(b"android.")
+        && !name.starts_with(b"com.android.")
+        && action_words(name)
+}
+
 fn action_words(name: &[u8]) -> bool {
     name.split(|c| *c == b'.').all(|word| {
         !word.is_empty()
@@ -60,6 +70,14 @@ impl Actions {
     /// Ignore unrelated platform actions, including those handled separately
     /// by the system clock and battery controller. Reject a full local filter.
     pub fn register(&mut self, package: &[u8], name: &[u8]) -> Option<usize> {
+        self.store(name, allowed(package, name))
+    }
+
+    pub fn register_private(&mut self, package: &[u8], name: &[u8]) -> Option<usize> {
+        self.store(name, allowed(package, name) || private_action(name))
+    }
+
+    fn store(&mut self, name: &[u8], accepted: bool) -> Option<usize> {
         let mut used = 0;
         let mut count = 0;
         let mut found = false;
@@ -68,7 +86,7 @@ impl Actions {
             used += item.len() + 1;
             found |= name == item;
         }
-        if found || !allowed(package, name) {
+        if found || !accepted {
             return Some(count);
         }
         if count >= MAX_COUNT || used + 1 + name.len() > CAPACITY {
@@ -83,14 +101,22 @@ impl Actions {
 /// A typed Intent begins with the object-present word and an action encoded
 /// with Parcel.writeString8. No embedded NULs or hidden bytes in the padding.
 pub fn decode_action(package: &[u8], bytes: &[u8]) -> Option<usize> {
+    read_action(bytes, |name| allowed(package, name))
+}
+
+/// Only use after matching a package-directed template owned by this app.
+pub fn decode_private_action(bytes: &[u8]) -> Option<usize> {
+    read_action(bytes, private_action)
+}
+
+fn read_action(bytes: &[u8], accept: impl FnOnce(&[u8]) -> bool) -> Option<usize> {
     let mut data = crate::android_parcel::Cursor(bytes);
     if data.word()? != 1 {
         return None;
     }
     let size = usize::try_from(data.word()?).ok()?;
     let name = data.take(size)?;
-    (allowed(package, name) && data.0.len() == 4 - size % 4 && data.0.iter().all(|c| *c == 0))
-        .then_some(size)
+    (accept(name) && data.0.len() == 4 - size % 4 && data.0.iter().all(|c| *c == 0)).then_some(size)
 }
 
 /// Plain package-directed broadcast to an uninstalled peer. The caller

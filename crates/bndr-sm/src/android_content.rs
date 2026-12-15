@@ -59,6 +59,38 @@ pub fn activity_data(bytes: &[u8]) -> Option<Key> {
     Some(key)
 }
 
+/// A private, same-package navigation route with no action, MIME type,
+/// identifier, provider access, query or external handler.
+pub fn app_route(bytes: &[u8]) -> bool {
+    fn read(input: &mut Cursor<'_>) -> Option<()> {
+        if input.word()? != 1 || input.word()? != -1 || input.word()? != 1 {
+            return None;
+        }
+        let size = usize::try_from(input.word()?).ok()?;
+        if size > MAX_URI {
+            return None;
+        }
+        let rest = input.take(size)?.strip_prefix(b"app://")?;
+        if !rest.split(|&b| b == b'/').all(|s| {
+            !s.is_empty()
+                && s != b"."
+                && s != b".."
+                && s.iter()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(b))
+        }) {
+            return None;
+        }
+        if input.take(4 - size % 4)?.iter().any(|&x| x != 0)
+            || input.word()? != -1
+            || input.word()? != -1
+        {
+            return None;
+        }
+        input.0.is_empty().then_some(())
+    }
+    read(&mut Cursor(bytes)).is_some()
+}
+
 fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
     let mut input = Cursor(bytes);
     if !matches!(input.word()?, 1 | 3) {

@@ -48,6 +48,22 @@ impl Display {
                 }
                 Ok(())
             }
+            DISPLAY_WIFI_STATUS => {
+                // A present WifiDisplayStatus with no feature, scan, active
+                // device or remembered displays, and a default client session.
+                p.finish()?;
+                out.success()?;
+                out.put_int(1)?;
+                for _ in 0..5 {
+                    out.put_int(0)?;
+                }
+                out.put_bool(true)?;
+                out.put_int(0)?;
+                for _ in 0..3 {
+                    out.put_name("")?;
+                }
+                Ok(())
+            }
             DISPLAY_IDS => {
                 p.boolean()?;
                 p.finish()?;
@@ -236,9 +252,20 @@ impl Display {
                 println!("APK_INPUT_CLIENT pid={} display=0", calling_pid());
                 return out.success();
             }
-            IME_CURRENT | IME_HANDWRITING => {
+            IME_SUBTYPES => {
+                p.optional()?;
+                p.boolean()?;
                 if p.int()? != 0 {
                     return out.status(Security);
+                }
+            }
+            IME_LIST | IME_ENABLED | IME_LIST_LEGACY | IME_ENABLED_LEGACY | IME_CURRENT
+            | IME_HANDWRITING => {
+                if p.int()? != 0 {
+                    return out.status(Security);
+                }
+                if matches!(code, IME_LIST | IME_LIST_LEGACY) && !(0..=2).contains(&p.int()?) {
+                    return out.status(IllegalArgument);
                 }
                 if code == IME_HANDWRITING {
                     p.boolean()?;
@@ -256,7 +283,13 @@ impl Display {
         out.success()?;
         match code {
             IME_TRACKER => out.put_binder(None),
-            IME_CURRENT => out.put_int(0),
+            // The built-in touch keyboard is a view, not a package IME.
+            // SafeList.empty() is a present object with a null writeBlob.
+            IME_LIST | IME_ENABLED => {
+                out.put_int(1)?;
+                out.put_int(-1)
+            }
+            IME_CURRENT | IME_LIST_LEGACY | IME_ENABLED_LEGACY | IME_SUBTYPES => out.put_int(0),
             _ => out.put_bool(false),
         }
     }

@@ -73,8 +73,10 @@ def components(xml, package, splits=(), *, filters=None):
     reasons = []
     for _, kind, attrs, nested in children:
         if kind == "provider" and attrs.get("enabled") != "false":
-            if attrs.get("process", package) != package:
-                reasons.append("包含独立进程的内容提供程序，当前会话无法安装。")
+            process = attrs.get("process", package)
+            if process != package and not (
+                    attrs.get("exported") == "false" and process.startswith(":") and len(process) > 1):
+                reasons.append("暂不支持导出或共享进程中的远程内容提供程序。")
         if kind not in ("activity", "activity-alias"):
             continue
         if (attrs.get("enabled") == "false" or attrs.get("exported") == "false"

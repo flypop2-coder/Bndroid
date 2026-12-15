@@ -198,7 +198,9 @@ impl Notifications {
         }
         match code {
             NOTIFY_CHANNELS | NOTIFY_CHANNEL | NOTIFY_CREATE | NOTIFY_DELETE | NOTIFY_GROUPS
-            | NOTIFY_GROUPS_EMPTY => self.channels.query(pkg, code, p, out),
+            | NOTIFY_GROUPS_EMPTY | NOTIFY_GROUPS_CREATE | NOTIFY_GROUP | NOTIFY_GROUP_DELETE => {
+                self.channels.query(pkg, code, p, out)
+            }
             NOTIFY_POST => self.post(pkg, screen && enabled, p, out),
             NOTIFY_DISMISS | NOTIFY_DISMISS_ALL | NOTIFY_ACTIVE => {
                 let filter = if code == NOTIFY_DISMISS {

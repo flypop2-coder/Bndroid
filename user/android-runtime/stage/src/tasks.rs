@@ -51,10 +51,16 @@ pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
         {
             continue;
         }
-        out.push(info.clone());
-        if out.len() == 24 {
-            break;
+        // Keep the catalog bounded, even if a late launcher follows
+        // hundreds of optional screens. Never lose its self-launch route.
+        if out.len() == bndr_abi::android::installer::MAX_ACTIVITIES as usize {
+            if vm.label(info, "name")? == entry {
+                out.pop();
+                out.push(info.clone());
+            }
+            continue;
         }
+        out.push(info.clone());
     }
     Ok(out)
 }
@@ -370,6 +376,20 @@ impl Task<'_, '_, '_> {
             &[nil()],
         )?;
         filter(target, &forwarded, Some(false))?;
+        // For an explicit local document, constrain a forwarding Activity
+        // to the same session URI, MIME, original flags and basic options.
+        let document = self.spec.has("document_sha256");
+        target.int(i32::from(document))?;
+        if document {
+            target.string(&vm.name(entry, "getType")?)?;
+            let options = vm.factory(
+                "android/app/ActivityOptions",
+                "makeBasic",
+                "()Landroid/app/ActivityOptions;",
+                &[],
+            )?;
+            target.item(&vm.object(&options, "toBundle", "()Landroid/os/Bundle;", &[])?)?;
+        }
         use bndr_sm::android_navigation as navigation;
         for (field, value) in [
             ("LAUNCH_MULTIPLE", 0),
@@ -417,6 +437,11 @@ impl Task<'_, '_, '_> {
                 set_component(vm, &main, &component_for(vm, &info)?)?;
                 vm.object(&main, "setFlags", "(I)Landroid/content/Intent;", &[n(0)])?;
                 filters::activity(target, &main)?;
+            }
+            if document && root_ordinary && ordinary(vm, &info, package)? {
+                let forwarded = clone_intent(vm, entry)?;
+                set_component(vm, &forwarded, &component_for(vm, &info)?)?;
+                filter(target, &forwarded, Some(false))?;
             }
             let launch = self.launch(&info, &intent, 2)?;
             self.transaction(

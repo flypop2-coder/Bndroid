@@ -1,7 +1,10 @@
 //! Passive Android connectivity information. A registration can never
 //! enable a route. Network and statistics reads use separate interfaces.
 use super::*;
-use crate::{kernel, package::Network};
+use crate::{
+    kernel,
+    package::{Network, matching},
+};
 
 pub fn statistics(Query { code, p, out, .. }: Query<'_>) -> Result {
     match code {
@@ -54,11 +57,19 @@ impl Connectivity {
             last_id: 0,
         })
     }
-    fn read(&self, network: &Network, pkg: &Package, p: &Parcel) -> Result<(Handle, Handle)> {
+    fn read(&self, network: &Network, pkg: &Package, p: &Parcel) -> Result<(Handle, Handle, bool)> {
         let uid = p.int()?;
         check(uid == -1 || uid == calling_uid() as i32)?;
-        p.expect(0)?;
-        p.expect(network.track_default)?;
+        let at = p.pos();
+        let internet = p.boolean()?;
+        if internet {
+            let (kind, caps, _) = network.internet.as_ref().ok_or(PERMISSION_DENIED)?;
+            p.seek(at)?;
+            matching(p, caps)?;
+            p.expect(*kind)?;
+        } else {
+            p.expect(network.track_default)?;
+        }
         p.expect(1)?;
         let callback = p.object()?;
         p.expect(0)?;
@@ -70,25 +81,34 @@ impl Connectivity {
         p.optional()?;
         p.int()?;
         p.finish()?;
-        if network.connection.is_some() {
+        if !internet && network.connection.is_some() {
             callback.associate(self.messenger)?
         }
-        Ok((callback, owned))
+        Ok((callback, owned, internet))
     }
     fn track(&mut self, network: &Network, pkg: &Package, p: &Parcel, out: &mut Parcel) -> Result {
-        let Ok((callback, owned)) = self.read(network, pkg, p) else {
-            return out.status(IllegalArgument);
+        let (callback, owned, internet) = match self.read(network, pkg, p) {
+            Ok(registration) => registration,
+            Err(PERMISSION_DENIED) => return out.status(Security),
+            Err(_) => return out.status(IllegalArgument),
         };
         if self.trackers.len() >= 16 || self.last_id == i32::MAX {
             return out.status(IllegalState);
         }
         self.last_id += 1;
         let id = self.last_id;
-        let message = network.request.encode(id)?;
+        // A private route never satisfies NET_CAPABILITY_INTERNET. Retain
+        // the callback for unregister without advertising a public network.
+        let (message, link) = if internet {
+            (&network.internet.as_ref().ok_or(BAD_VALUE)?.2, None)
+        } else {
+            (&network.request, network.connection.as_ref())
+        };
+        let message = message.encode(id)?;
         let request = message.flat(0, message.size())?;
         out.success()?;
         out.copy(&message)?;
-        if let Some(link) = &network.connection {
+        if let Some(link) = link {
             let available = link.available.encode(id)?;
             callback.oneway(MESSENGER_SEND, |msg| msg.copy(&available))?;
         }
@@ -99,7 +119,10 @@ impl Connectivity {
             id,
         });
         println!("APK_NETWORK_TRACK id={id} uid={}", calling_uid());
-        if network.connection.is_some() {
+        if internet {
+            println!("APK_NETWORK_REQUEST id={id} internet=1 available=0")
+        }
+        if link.is_some() {
             println!(
                 "APK_NETWORK_AVAILABLE id={id} network=100 uid={}",
                 calling_uid()

@@ -276,14 +276,21 @@ impl Installed {
                 "applicationInfo",
                 "Landroid/content/pm/ApplicationInfo;",
             )?;
+            let process = vm.label(info, "processName")?;
+            let local_process = process == package;
+            let private_process = process
+                .strip_prefix(&package)
+                .and_then(|suffix| suffix.strip_prefix(':'))
+                .is_some_and(|suffix| !suffix.is_empty())
+                && !vm.flag(info, "exported")?;
             ensure!(
                 package == vm.label(info, "packageName")?
-                    && package == vm.label(info, "processName")?
+                    && (local_process || private_process)
                     && vm.num(&owner, "uid")? == vm.num(&self.app, "uid")?
                     && name.len() <= 255
                     && components.insert(name)
                     && authority.len() <= 511
-                    && local.len() < 16,
+                    && (!local_process || local.len() < 16),
                 "unsupported provider identity or process"
             );
             for id in authority.split(';') {
@@ -296,7 +303,13 @@ impl Installed {
                     "invalid or conflicting provider authority"
                 );
             }
-            local.push((std::cmp::Reverse(vm.num(info, "initOrder")?), info.clone()));
+            // Android installs providers for the process being bound. A private
+            // secondary process may be idle for the entire app session.
+            if local_process {
+                local.push((std::cmp::Reverse(vm.num(info, "initOrder")?), info.clone()));
+            } else {
+                println!("APK_PROVIDER_DEFERRED process=private");
+            }
         }
         // initOrder ties retain manifest order.
         local.sort_by_key(|(order, _)| *order);

@@ -94,6 +94,9 @@ NOTIFY_TEXT	android/app/INotificationManager	enqueueTextToast	(Ljava/lang/String
 NOTIFY_CUSTOM	android/app/INotificationManager	enqueueToast	(Ljava/lang/String;Landroid/os/IBinder;Landroid/app/ITransientNotification;IZI)Z
 NOTIFY_ACTIVE	android/app/INotificationManager	getAppActiveNotifications	(Ljava/lang/String;I)Landroid/content/pm/ParceledListSlice;
 NOTIFY_CHANNEL	android/app/INotificationManager	getNotificationChannel	(Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;)Landroid/app/NotificationChannel;
+NOTIFY_GROUPS_CREATE	android/app/INotificationManager	createNotificationChannelGroups	(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;)V
+NOTIFY_GROUP_DELETE	android/app/INotificationManager	deleteNotificationChannelGroup	(Ljava/lang/String;Ljava/lang/String;)V
+NOTIFY_GROUP	android/app/INotificationManager	getNotificationChannelGroup	(Ljava/lang/String;Ljava/lang/String;)Landroid/app/NotificationChannelGroup;
 NOTIFY_GROUPS	android/app/INotificationManager	getNotificationChannelGroups	(Ljava/lang/String;)Landroid/content/pm/ParceledListSlice;
 NOTIFY_GROUPS_EMPTY	android/app/INotificationManager	getNotificationChannelGroupsWithoutChannels	(Ljava/lang/String;)Landroid/content/pm/ParceledListSlice;
 NOTIFY_CHANNELS	android/app/INotificationManager	getNotificationChannels	(Ljava/lang/String;Ljava/lang/String;I)Landroid/content/pm/ParceledListSlice;
@@ -218,6 +221,7 @@ SHORTCUT_USED	android/content/pm/IShortcutService	reportShortcutUsed	(Ljava/lang
 SHORTCUT_SET	android/content/pm/IShortcutService	setDynamicShortcuts	(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z
 SHORTCUT_UPDATE	android/content/pm/IShortcutService	updateShortcuts	(Ljava/lang/String;Landroid/content/pm/ParceledListSlice;I)Z
 OBSERVER_CHANGE	android/database/IContentObserver	onChangeEtc	(Z[Landroid/net/Uri;II)V
+DISPLAY_WIFI_STATUS	android/hardware/display/IDisplayManager	getWifiDisplayStatus	()Landroid/hardware/display/WifiDisplayStatus;
 DISPLAY_IDS	android/hardware/display/IDisplayManager	getDisplayIds	(Z)[I
 DISPLAY_INFO	android/hardware/display/IDisplayManager	getDisplayInfo	(I)Landroid/view/DisplayInfo;
 DISPLAY_OVERLAY	android/hardware/display/IDisplayManager	getOverlaySupport	()Landroid/hardware/OverlayProperties;
@@ -366,6 +370,11 @@ SPELL_LIST	com/android/internal/textservice/ITextServicesManager	getEnabledSpell
 SPELL_ENABLED	com/android/internal/textservice/ITextServicesManager	isSpellCheckerEnabled	(I)Z
 IME_ADD	com/android/internal/view/IInputMethodManager	addClient	(Lcom/android/internal/inputmethod/IInputMethodClient;Lcom/android/internal/inputmethod/IRemoteInputConnection;I)V
 IME_CURRENT	com/android/internal/view/IInputMethodManager	getCurrentInputMethodInfoAsUser	(I)Landroid/view/inputmethod/InputMethodInfo;
+IME_LIST	com/android/internal/view/IInputMethodManager	getInputMethodList	(II)Lcom/android/internal/inputmethod/InputMethodInfoSafeList;
+IME_ENABLED	com/android/internal/view/IInputMethodManager	getEnabledInputMethodList	(I)Lcom/android/internal/inputmethod/InputMethodInfoSafeList;
+IME_LIST_LEGACY	com/android/internal/view/IInputMethodManager	getInputMethodListLegacy	(II)Ljava/util/List;
+IME_ENABLED_LEGACY	com/android/internal/view/IInputMethodManager	getEnabledInputMethodListLegacy	(I)Ljava/util/List;
+IME_SUBTYPES	com/android/internal/view/IInputMethodManager	getEnabledInputMethodSubtypeList	(Ljava/lang/String;ZI)Ljava/util/List;
 IME_TRACKER	com/android/internal/view/IInputMethodManager	getImeTrackerService	()Lcom/android/internal/inputmethod/IImeTracker;
 IME_TRACE	com/android/internal/view/IInputMethodManager	isImeTraceEnabled	()Z
 IME_PICKER	com/android/internal/view/IInputMethodManager	isInputMethodPickerShownForTest	()Z

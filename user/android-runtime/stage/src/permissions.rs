@@ -17,6 +17,7 @@ pub struct Grants {
     pub permissions: Vec<(String, Obj)>,
     pub runtime: BTreeSet<String>,
     pub network_state: bool,
+    pub change_network: bool,
     pub loopback: bool,
     pub wake_lock: bool,
     pub sync_settings: bool,
@@ -143,6 +144,7 @@ impl Grants {
             if level == normal {
                 match short {
                     "ACCESS_NETWORK_STATE" => grants.network_state = true,
+                    "CHANGE_NETWORK_STATE" => grants.change_network = true,
                     "INTERNET" => grants.loopback = true,
                     "WAKE_LOCK" => grants.wake_lock = true,
                     "READ_SYNC_SETTINGS" => grants.sync_settings = true,

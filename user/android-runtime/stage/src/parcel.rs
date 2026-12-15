@@ -3,6 +3,11 @@
 use super::*;
 use bndr_abi::android::installer::*;
 
+// Launch templates carry several Binder references each. A large
+// installation may reach the 256-object limit well before the byte
+// limit. Keep the method's lifecycle records in bounded groups.
+const RECORDS_PER_PART: usize = 32;
+
 pub struct Wire<'a, 'j> {
     pub vm: &'a Vm<'j>,
     pub obj: Obj,
@@ -130,7 +135,7 @@ impl<'a, 'j> Wire<'a, 'j> {
     }
     pub fn publish(&self, manager: &Obj, boundaries: &mut Vec<i32>) -> Result<()> {
         let size = self.size()?;
-        if size <= PART {
+        if size <= PART && boundaries.len() <= RECORDS_PER_PART {
             return self.transact(manager, PUBLISH)?.end();
         }
         // A record can contain Binder objects and open fds. Never cut one
@@ -171,7 +176,9 @@ fn chunks(boundaries: &[i32], capacity: i32) -> Result<Vec<(i32, i32)>> {
     let mut start = base;
     let mut parts = Vec::new();
     while start < end {
-        let next = boundaries[boundaries.partition_point(|&x| x - start <= capacity) - 1];
+        let first = boundaries.partition_point(|&x| x <= start);
+        let limit = boundaries.partition_point(|&x| x - start <= capacity);
+        let next = boundaries[limit.min(first + RECORDS_PER_PART) - 1];
         ensure!(
             next > start && parts.len() < 8,
             "record exceeds Binder window"

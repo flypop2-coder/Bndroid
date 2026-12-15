@@ -82,6 +82,13 @@ impl Stack {
             if !p.end() {
                 return out.status(Security);
             }
+            if matches!(self.pending, Pending::Leaving) {
+                self.pending = Pending::Idle;
+                println!(
+                    "APK_ACTIVITY_FINISH uid={} seq={} caller_pid={}",
+                    cx.peer.uid, cx.seq, cx.peer.pid
+                );
+            }
             out.success()?;
             let retiring = matches!(self.pending, Pending::Retiring)
                 || matches!(&self.pending, Pending::Clear{call,..} if !call.launch.reuse());
