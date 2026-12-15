@@ -41,6 +41,14 @@ Managed mode also uses the existing Android 36 platform jar, aapt2, zipalign and
 
 The ART-only gates build a verified immutable USTAR root, a standard DEX program, native probes, and a separate `art-runtime` kernel. QEMU receives 512 MiB RAM, one CPU, a temporary writable disk overlay, and fresh host entropy. A supervisor retains `serial.log`, input receipts, build logs and `summary.json`, then stops only its QEMU process. Tracing is off by default; `BNDROID_ART_SYSCALL_TRACE=1` enables per-syscall/abort diagnostics, which add substantial overhead and can interleave console output. ART has a 90-second guest limit and a 120-second default host timeout. A missing proof, unexpected exit, fault, panic or timeout fails the command.
 
+The [poll workload](native-probes/src/bin/poll-probe.rs) uses
+[owned descriptors](native-probes/src/lib.rs) for Bionic eventfd,
+nonblocking I/O, epoll, vectors, contention, timeout and nested waits.
+A worker deliberately stays blocked through process exit. The kernel
+receipt must show the wait and descriptor were reclaimed. Waits that
+exercise close and reuse pass numeric descriptors without borrowing a
+Rust file beyond its lifetime.
+
 The `binder` mode adds matching `binder-runtime` kernel/init features and launches
 two concurrent native Bionic peers instead of two sequential generations. One
 registers as context manager; the other sends real byte transactions through

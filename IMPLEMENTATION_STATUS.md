@@ -2,6 +2,15 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust event and wakeup checks — December 15, 2026
+
+[The poll workload](fixtures/art-runtime/native-probes/src/bin/poll-probe.rs)
+passed twice in `check.Nbc3Ku`. The kernel reported 28 event descriptors
+and 14 epoll instances, 42 closes, zero live watches, 20 threads created
+and reaped, and eight signal deliveries and returns. The evidence thresholds
+are unchanged. Descriptor ownership is independent of the kernel and
+service code.
+
 ## ART workload builds and Rust JNI — December 15, 2026
 
 The [workload selector](tools/bndroid/src/apps/abi.rs) owns the 22 ART
