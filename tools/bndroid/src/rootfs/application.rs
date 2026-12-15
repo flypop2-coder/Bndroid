@@ -282,6 +282,18 @@ pub(super) fn install(
         .extend(["data/user/0", "data/user_de/0", "data/data"].map(String::from));
     tree.directories
         .push(format!("data/app/{}/lib/arm64", first.name));
+    // Native text engines cannot use Android's fonts.xml. Keep their
+    // directory cache in the owning app's temporary storage so re-opening
+    // subtitle renderers does not scan the full CJK collection each time.
+    let fonts = br#"<?xml version="1.0"?>
+<fontconfig>
+  <dir>/system/fonts</dir>
+  <cachedir prefix="xdg">fontconfig</cachedir>
+  <alias><family>sans-serif</family><prefer><family>Roboto</family></prefer></alias>
+  <alias><family>serif</family><prefer><family>Noto Serif</family></prefer></alias>
+  <alias><family>monospace</family><prefer><family>Droid Sans Mono</family></prefer></alias>
+</fontconfig>"#;
+    tree.add("system/etc/fonts.conf", fonts.to_vec())?;
     let mut package = first.install(tree, &facts, false)?;
     if let Some(peer) = second {
         package["peer"] = peer.install(tree, &facts, true)?;

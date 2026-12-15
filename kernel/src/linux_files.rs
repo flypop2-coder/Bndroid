@@ -348,7 +348,7 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
         #[cfg(feature = "apk-runtime")]
-        34 | 35 | 38 | 45 | 47 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
+        34 | 35 | 37 | 38 | 45 | 47 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
         43 => statfs_path(r[0], r[1]),
         44 => file_statfs(r[0], r[1]),
         #[cfg(feature = "art-runtime")]
@@ -400,6 +400,27 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         #[cfg(feature = "apk-tcp")]
         211 => fwmark(r[0], r[1], r[2]),
         222 if r[3] & 0x20 == 0 => mmap_file(r[..6].try_into().unwrap()),
+        #[cfg(feature = "apk-runtime")]
+        223 => file(r[0]).and_then(|opened| {
+            // fadvise64 is advisory. The initrd and the app volume are
+            // memory-backed and have no disk cache to read or evict.
+            if opened.flags() & O_PATH != 0 {
+                return Err(EBADF);
+            }
+            if !matches!(
+                opened.target(),
+                Target::Node(_)
+                    | Target::Private { .. }
+                    | Target::Memory { .. }
+                    | Target::Snapshot { .. }
+            ) {
+                return Err(29);
+            }
+            if (r[2] as i64) < 0 || r[3] > 5 {
+                return Err(EINVAL);
+            }
+            Ok(0)
+        }),
         233 => {
             process::with_current_linux_address_space(|space| space.linux_madvise(r[0], r[1], r[2]))
         }

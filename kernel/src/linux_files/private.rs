@@ -124,6 +124,24 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
             let path = owned(r[0], r[1])?;
             process::with_linux_files(|t| t.private.unlink(&path, r[2] != 0, stamp))
         }
+        37 => {
+            // This volume stores one name per inode. Report the filesystem
+            // limitation after resolving both paths, allowing clients such
+            // as fontconfig to use directory-based advisory locks.
+            if r[4] & !(0x400 | 0x1000) != 0 {
+                return Err(EINVAL);
+            }
+            let source = owned(r[0], r[1])?;
+            if stat_path(&source)?.directory {
+                return Err(1);
+            }
+            let dest = owned(r[2], r[3])?;
+            match stat_path(&dest) {
+                Ok(_) => Err(17),
+                Err(2) => Err(95),
+                Err(error) => Err(error),
+            }
+        }
         38 | 276 => {
             let flags = if r[8] == 276 { r[4] } else { 0 };
             if flags & !1 != 0 {
