@@ -176,6 +176,10 @@ impl Manager {
         }
         let pkg = self.pkg.as_mut().ok_or(INVALID_OPERATION)?;
         match route {
+            Route::UserService(system::Service::Statistics) if code == STATS_OPEN_USAGE => {
+                self.usage.open(&pkg.id.name, p, out)
+            }
+            Route::Usage => self.usage.query(id, code, p, out),
             Route::UserService(service) => self
                 .system
                 .query(service, system::Query { pkg, code, p, out }),

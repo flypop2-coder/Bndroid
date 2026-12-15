@@ -23,6 +23,7 @@ pub enum Route {
     Session,
     Controller,
     MediaQueue,
+    Usage,
     Client,
     Display,
     Composer,

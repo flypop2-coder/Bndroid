@@ -15,6 +15,7 @@ mod services;
 mod sessions;
 mod system;
 mod tasks;
+mod usage;
 use bndr_binder::{codes::*, *};
 use bndr_sm::application_lifecycle::{Application, Error, FinishEvent, LaunchPermit, Peer, Phase};
 use endpoints::{Endpoints, Route};
@@ -38,6 +39,7 @@ struct Manager {
     events: events::Events,
     services: services::Services,
     sessions: sessions::Sessions,
+    usage: usage::Usage,
     failed: bool,
     dead: bool,
 }
@@ -143,6 +145,7 @@ fn run() -> Result {
         system: System::new()?,
         services: services::Services::new()?,
         sessions: sessions::Sessions::new(&state, api)?,
+        usage: usage::Usage::new(&state, api)?,
         events: events::Events::new()?,
         failed: false,
         dead: false,

@@ -270,6 +270,17 @@ NET_SUPPORTED	android/net/IConnectivityManager	isNetworkSupported	(I)Z
 NET_RELEASE	android/net/IConnectivityManager	releaseNetworkRequest	(Landroid/net/NetworkRequest;)V
 NET_LISTEN	android/net/IConnectivityManager	listenForNetwork	(Landroid/net/NetworkCapabilities;Landroid/os/Messenger;Landroid/os/IBinder;ILjava/lang/String;Ljava/lang/String;I)Landroid/net/NetworkRequest;
 NET_REQUEST	android/net/IConnectivityManager	requestNetwork	(ILandroid/net/NetworkCapabilities;ILandroid/os/Messenger;ILandroid/os/IBinder;IILjava/lang/String;Ljava/lang/String;I)Landroid/net/NetworkRequest;
+STATS_OPEN_USAGE	android/net/INetworkStatsService	openSessionForUsageStats	(ILjava/lang/String;)Landroid/net/INetworkStatsSession;
+USAGE_CLOSE	android/net/INetworkStatsSession	close	()V
+USAGE_UIDS	android/net/INetworkStatsSession	getRelevantUids	()[I
+USAGE_DEVICE	android/net/INetworkStatsSession	getDeviceSummaryForNetwork	(Landroid/net/NetworkTemplate;JJ)Landroid/net/NetworkStats;
+USAGE_NETWORK	android/net/INetworkStatsSession	getSummaryForNetwork	(Landroid/net/NetworkTemplate;JJ)Landroid/net/NetworkStats;
+USAGE_ALL	android/net/INetworkStatsSession	getSummaryForAllUid	(Landroid/net/NetworkTemplate;JJZ)Landroid/net/NetworkStats;
+USAGE_TAGGED	android/net/INetworkStatsSession	getTaggedSummaryForAllUid	(Landroid/net/NetworkTemplate;JJ)Landroid/net/NetworkStats;
+USAGE_HISTORY	android/net/INetworkStatsSession	getHistoryForNetwork	(Landroid/net/NetworkTemplate;I)Landroid/net/NetworkStatsHistory;
+USAGE_HIST_INTERVAL	android/net/INetworkStatsSession	getHistoryIntervalForNetwork	(Landroid/net/NetworkTemplate;IJJ)Landroid/net/NetworkStatsHistory;
+USAGE_HIST_UID	android/net/INetworkStatsSession	getHistoryForUid	(Landroid/net/NetworkTemplate;IIII)Landroid/net/NetworkStatsHistory;
+USAGE_HIST_UID_INTERVAL	android/net/INetworkStatsSession	getHistoryIntervalForUid	(Landroid/net/NetworkTemplate;IIIIJJ)Landroid/net/NetworkStatsHistory;
 STATS_IFACE	android/net/INetworkStatsService	getIfaceStats	(Ljava/lang/String;)Landroid/net/connectivity/android/net/netstats/StatsResult;
 STATS_MOBILE	android/net/INetworkStatsService	getMobileIfaces	()[Ljava/lang/String;
 STATS_CONFIG	android/net/INetworkStatsService	getRateLimitCacheConfig	()Landroid/net/connectivity/android/net/netstats/TrafficStatsRateLimitCacheConfig;
