@@ -15,7 +15,7 @@ export BNDROID_DYNAMIC_PROBE_DIR="$ARTIFACTS"
 "$ROOT/fixtures/bionic-dynamic/build.sh" >"$ARTIFACTS/native-build.log" 2>&1 || {
   cat "$ARTIFACTS/native-build.log" >&2; exit 1;
 }
-python3 "$SCRIPT_DIR/build-bionic-rootfs.py" --runtime "$RUNTIME" --probe "$ARTIFACTS" --output "$ARTIFACTS/rootfs.tar" >"$ARTIFACTS/rootfs-build.log"
+bash "$ROOT/tools/bndroid/host.sh" rootfs bionic --runtime "$RUNTIME" --probe "$ARTIFACTS" --output "$ARTIFACTS/rootfs.tar" >"$ARTIFACTS/rootfs-build.log"
 export BNDROID_LINUX_APP_ELF="$RUNTIME/linker64"
 CARGO_TARGET_DIR="$TARGET_ROOT" BNDROID_PROFILE=release \
   BNDROID_KERNEL_FEATURES=bionic-dynamic-runtime BNDROID_USERSPACE_FEATURES=bionic-dynamic-runtime \

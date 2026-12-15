@@ -2,6 +2,41 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Guest catalog assembly in Rust — December 15, 2026
+
+The [guest builder](tools/bndroid/src/rootfs) and [permission compiler](tools/bndroid/src/boot/permissions.rs)
+were compared to the prior builders using the same local runtime files and
+workload inputs. Six Bionic cases, all 22 ART modes and four more APK
+variants (screen, notifications, two tasks and a fixed identity) produced
+matching archive SHA-256 values, equal JSON contents and identical launch
+and identity bytes when present. The native components passed formatting
+and Clippy. The host passed 112 Rust tests, 324 Python tests, 142 service
+manager tests and 509 kernel tests with the paired profile.
+
+After switching the launch scripts, the dynamic Bionic and property checks
+passed. The eight-app suite `suite.vt8zirp9` ran Paint, Notes, Counter,
+Clock, OpenCalc, Split, the contact card editor and Contacts on fresh disks.
+All eight reached destruction with unchanged base disks. All 86 screenshot
+hashes and report links were verified. The two-task run is a separate gate.
+
+## Rust Linux entry, Bionic and Counter — December 15, 2026
+
+The [five no_std targets](fixtures/README.md) replaced the remaining C
+implementations. The strict entry loader initially rejected the unwanted
+unwind header. Disabling its generation for this one freestanding link
+restored the two-process test (`check.bPJhfE`). Static CRT (`check.D15mRp`),
+dynamic linking (`check.q92t3R`), the deliberate EOF fault (`check.jMr6Yc`)
+and four pthread cases (`check.y2ygzb`, `check.nLB98A`, `check.06ntFQ`,
+`check.usENUz`) passed.
+
+The [Counter check](scripts/check-android-apk.py) accepted the same signed
+APK before and after the separate process termination case. It observed
+two distinct library bases, RELRO, the NDK asset, writable shared aliases,
+private mappings, input and 13 captured screens. The three records are
+`check.hKp2tK`, `check.O0sjzB` and `check.21pScn`. The negative case
+reaped 19 threads and five processes with no live anonymous pages, tables
+or file descriptions.
+
 ## Rust ART signal checks — December 15, 2026
 
 All six modes from [the signal suite](scripts/check-art-signals.sh)
@@ -1300,7 +1335,7 @@ Rechecking existing Paint, Notebook, Counter and Clock evidence verified
 
 ## Shared counters and native descriptor waits — December 13, 2026
 
-[Counter v23](fixtures/art-runtime/app/native/counter.c) check.8F8VRw
+[Counter v23](fixtures/art-runtime/app/native/lib.rs) check.8F8VRw
 prefaulted two shared aliases of a four-byte file, closed the descriptor,
 incremented through both mappings, and reopened the file through Java.
 The private volume counted two mappings. The same run selected and reset

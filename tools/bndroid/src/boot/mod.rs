@@ -1,11 +1,14 @@
 //! Typed Android boot inputs. Only the final file adapter knows about
 //! Python, tar archives, or the location of the disposable guest.
 pub mod flags;
+pub mod permissions;
 pub mod profiles;
 pub mod properties;
+mod work;
 use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::collections::BTreeSet;
+pub(crate) use work::Work;
 
 #[derive(Deserialize, Copy, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

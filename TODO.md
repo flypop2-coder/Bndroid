@@ -109,6 +109,8 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 
 ### P2: Consolidate protocols and builds
 
+- [x] Use one Rust workload selector for building and packaging. Assemble Bionic and ART catalogs, compile platform permission parcels and validate the reusable launch policy in Rust.
+
 - [ ] Migrate milestone feature chains toward `product-phone`, `android-compat`, and `qemu-ci` profiles.
 - [ ] Retain old feature aliases until parent ABI and disk-recovery gates pass.
 - [ ] Use a stable envelope with capability negotiation; change ABI versions for wire changes.
@@ -176,7 +178,7 @@ Tasks follow dependencies, not optimistic calendar dates. Each stage requires co
 - [x] Open one user-selected, read-only file using ACTION_VIEW and ContentResolver. Verify a notebook round trip and [a third-party image viewer](docs/milestones/androidbox/APK_MATRIX.md#read-only-png-and-task-restoration).
 
 - [x] Establish a restricted Linux arm64 entry foundation: NDK static ELF, validated startup stack/program headers, isolated syscall dispatch, checked user copies, and two native process exit/reap cycles (ABI 70). This does not include Bionic startup or ART.
-- [x] Run unmodified local NDK Bionic static startup and a C program with ELF TLS, Scudo allocation, stdio, constructors/destructors, sparse anonymous mappings, tagged pointers, host entropy, and complete process mapping cleanup. This does not include ART or general APK execution.
+- [x] Run unmodified local NDK Bionic static startup and a no_std Rust program with ELF TLS, Scudo allocation, stdio, constructors/destructors, sparse anonymous mappings, tagged pointers, host entropy, and complete process mapping cleanup. This does not include ART or general APK execution.
 - [x] Execute an NDK PIE with unmodified local Android linker/shared Bionic, dynamically loaded plugin TLS, bounded immutable runtime files, shared descriptor offsets, private file mappings, and normal/fault cleanup. APK JNI loading and ART remain open.
 - [x] Run real Bionic pthreads with shared process ownership, private TLS, futex synchronization, join/detach, timed waits, leader-first exit, worker group exit, and worker-fault cleanup. Later ART-profile signal/requeue work is recorded below.
 - [x] Record the initial local-prebuilt baseline, source strategy, provenance/distribution boundaries, update gates, and resource envelope in [ADR 0001](docs/decisions/0001-android-runtime-baseline.md). No AOSP download or repository binary import is part of this decision.

@@ -51,7 +51,7 @@ pub struct Profile {
     index: usize,
     uid: u32,
     gid: u32,
-    executable: String,
+    pub(crate) executable: String,
     args: Vec<String>,
     binder_managers: u8,
     service_grants: Vec<(u8, String)>,
@@ -367,8 +367,8 @@ pub fn launch(
 
 #[derive(Serialize)]
 pub struct Launch {
-    profiles: Vec<Profile>,
-    manifest: String,
+    pub(crate) profiles: Vec<Profile>,
+    pub(crate) manifest: String,
 }
 
 #[cfg(test)]

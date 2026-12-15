@@ -50,6 +50,9 @@ enum Request {
         local: Option<String>,
     },
     Locales,
+    Permissions {
+        defaults: BTreeMap<String, bool>,
+    },
     Flags,
     Members {
         container: String,
@@ -79,6 +82,7 @@ fn main() -> Result<()> {
             || matches!(
                 &request,
                 Request::Flags
+                    | Request::Permissions { .. }
                     | Request::Members { .. }
                     | Request::Properties { .. }
                     | Request::Zone { .. }
@@ -128,6 +132,9 @@ fn main() -> Result<()> {
             out,
             &properties::timezone(data, zone.as_deref(), local.as_deref())?,
         )?,
+        Request::Permissions { defaults } => {
+            out.write_all(&boot::permissions::compile(data, &defaults)?)?
+        }
         Request::Locales => serde_json::to_writer(out, &bndroid_tools::LOCALES)?,
         Request::Flags => serde_json::to_writer(out, &flags::prepare(data)?)?,
         Request::Members { container } => {

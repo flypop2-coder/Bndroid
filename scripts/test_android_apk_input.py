@@ -1,5 +1,5 @@
-import importlib.util
 import io
+import android_boot as builder
 import re
 from pathlib import Path
 import struct
@@ -12,11 +12,6 @@ from test_support_sdk import fixture_sdk
 import tempfile
 from android_framework_inputs import APK_INPUTS, APK_JNI_ENTRYPOINTS, apk_inputs_complete
 from unittest.mock import patch
-
-spec = importlib.util.spec_from_file_location("build_art_rootfs", Path(__file__).with_name("build-art-rootfs.py"))
-builder = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(builder)
-
 
 BADGING = """package: name='org.example.demo' versionCode='7' versionName='7'
 minSdkVersion:'26'

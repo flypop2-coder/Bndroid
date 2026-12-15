@@ -11,7 +11,7 @@ use std::{
 };
 use zip::ZipArchive;
 
-const SERVICE_JARS: [&str; 4] = [
+pub(crate) const SERVICE_JARS: [&str; 4] = [
     "/system/framework/framework.jar",
     "/apex/com.android.tethering/javalib/framework-connectivity.jar",
     "/apex/com.android.tethering/javalib/framework-connectivity-t.jar",

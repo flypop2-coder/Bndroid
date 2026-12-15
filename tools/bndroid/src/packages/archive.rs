@@ -21,7 +21,14 @@ pub(super) const UNPACKED: &str = "Uncompressed APK exceeds the session budget";
 pub(super) const INSTALLED: &str = "APK and extracted libraries exceed the session budget";
 type Archive = ZipArchive<BufReader<File>>;
 
-pub(super) fn open(mut file: File, max: usize, reason: &'static str) -> Result<Archive> {
+pub(super) fn open(file: File, max: usize, reason: &'static str) -> Result<Archive> {
+    checked_zip(BufReader::with_capacity(128 * 1024, file), max, reason)
+}
+pub(crate) fn checked_zip<T: Read + Seek>(
+    mut file: T,
+    max: usize,
+    reason: &'static str,
+) -> Result<ZipArchive<T>> {
     let length = file.seek(SeekFrom::End(0))?;
     let count = length.min(65535 + 22) as usize;
     ensure!(count >= 22, reason);
@@ -48,7 +55,7 @@ pub(super) fn open(mut file: File, max: usize, reason: &'static str) -> Result<A
         reason
     );
     file.rewind()?;
-    let archive = ZipArchive::new(BufReader::with_capacity(128 * 1024, file)).context(reason)?;
+    let archive = ZipArchive::new(file).context(reason)?;
     ensure!(
         archive.len() == entries
             && archive.central_directory_start() == central_start

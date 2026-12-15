@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 case "$1" in
-  launch|build-shell|sdk-demo) tool="$1"; shift ;;
+  launch|build-shell|sdk-demo|rootfs) tool="$1"; shift ;;
   *) exit 2 ;;
 esac
 if ! command -v cargo >/dev/null || ! command -v rustc >/dev/null; then

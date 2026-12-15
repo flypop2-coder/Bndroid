@@ -2,48 +2,10 @@
 //! These are consumers of the Android ABI and never run as product services.
 use super::{Library, assemble, files, root, run, sign_with};
 use crate::runtime;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use std::{fs, path::Path, process::Command};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Work {
-    Basic,
-    Framework,
-    Properties,
-    Managed,
-    Memory,
-    Signals,
-    Binder,
-    Poll,
-    Memfd,
-    Launch,
-    Service,
-    Client,
-    Thread,
-    Application,
-}
-impl Work {
-    fn parse(mode: &str) -> Result<Self> {
-        Ok(match mode {
-            "java" | "help" => Self::Basic,
-            "framework" | "framework-help" => Self::Framework,
-            "managed" => Self::Managed,
-            "properties" => Self::Properties,
-            "memory" => Self::Memory,
-            "memfd" => Self::Memfd,
-            "signals" | "signal-bad-frame" | "signal-bad-pc" | "signal-bad-fp"
-            | "signal-default" | "signal-guard" => Self::Signals,
-            "binder" => Self::Binder,
-            "poll" => Self::Poll,
-            "framework-identities" | "framework-services" => Self::Launch,
-            "framework-bridge" => Self::Service,
-            "framework-client" => Self::Client,
-            "framework-activitythread" => Self::Thread,
-            "framework-apk" => Self::Application,
-            _ => bail!("unsupported ART check {mode}"),
-        })
-    }
-}
+use crate::boot::Work;
 
 /// Java workloads exercise ART itself, including managed threads and GC.
 /// Use a clean classes directory for each variant so a previous compiler
@@ -175,49 +137,4 @@ pub fn checks(sdk: &Path, out: &Path, mode: &str) -> Result<()> {
     }
     println!("ART_DEX_BUILD_OK path={}", out.join("probe.dex").display());
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn workload_is_an_explicit_closed_set() {
-        use Work::*;
-        for (mode, target) in [
-            ("java", Basic),
-            ("help", Basic),
-            ("managed", Managed),
-            ("memory", Memory),
-            ("memfd", Memfd),
-            ("properties", Properties),
-            ("signals", Signals),
-            ("signal-bad-pc", Signals),
-            ("signal-bad-frame", Signals),
-            ("signal-bad-fp", Signals),
-            ("signal-guard", Signals),
-            ("signal-default", Signals),
-            ("binder", Binder),
-            ("poll", Poll),
-            ("framework", Framework),
-            ("framework-help", Framework),
-            ("framework-identities", Launch),
-            ("framework-services", Launch),
-            ("framework-client", Client),
-            ("framework-bridge", Service),
-            ("framework-activitythread", Thread),
-            ("framework-apk", Application),
-        ] {
-            assert_eq!(Work::parse(mode).unwrap(), target);
-        }
-        for mode in [
-            "",
-            "framework-x",
-            "../java",
-            "signal",
-            "signal-unknown",
-            "--probe",
-        ] {
-            assert!(Work::parse(mode).is_err());
-        }
-    }
 }

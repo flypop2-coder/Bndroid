@@ -71,8 +71,9 @@ gestures, capture and reports directly in Rust. It uses the SDK and JDK.
 validate the factory flag tables and compile the Bionic property area
 and AndroidBox launch profiles.
 The [native ABI checks](fixtures/README.md) and APK JNI libraries also use Rust.
-The custom guest image adapter, some scenario controls and their
-host reports still use Python and shell.
+The [guest image builder](tools/bndroid/src/rootfs) verifies runtime inputs
+and assembles the Bionic and ART images in Rust. The custom guest still
+uses Python and shell for APK scenario files, QEMU control and reports.
 For the custom kernel, the pinned toolchain includes both
 `aarch64-unknown-none` and `aarch64-linux-android`.
 

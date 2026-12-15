@@ -209,17 +209,39 @@ pub fn one<'a>(name: &str, raw: &'a [u8]) -> Result<Vec<(&'a str, &'a str, u8)>>
 
 #[derive(Serialize)]
 pub struct Factory {
-    defaults: BTreeMap<String, bool>,
-    probe: String,
-    facts: Facts,
+    pub(crate) defaults: BTreeMap<String, bool>,
+    pub(crate) probe: String,
+    pub(crate) facts: Facts,
 }
 #[derive(Serialize)]
-struct Facts {
+pub(crate) struct Facts {
     files_sha256: String,
-    sample_sha256: String,
+    pub(crate) sample_sha256: String,
     containers: usize,
     flags: usize,
-    samples: usize,
+    pub(crate) samples: usize,
+}
+
+fn location(platform: bool, name: &str, member: &str) -> (String, String) {
+    let origin = if platform {
+        format!("/{name}/etc/aconfig/{member}")
+    } else {
+        format!("/apex/{name}/etc/{member}")
+    };
+    let target = if member.ends_with(".map") {
+        format!("metadata/aconfig/maps/{name}.{member}")
+    } else {
+        format!("metadata/aconfig/boot/{name}.{}", &member[5..])
+    };
+    (origin, target)
+}
+
+/// Use the same order for the extraction receipt, flag compiler and archive.
+pub(crate) fn locations() -> impl Iterator<Item = (String, String)> {
+    names("platform")
+        .map(|n| (true, n))
+        .chain(names("module").map(|n| (false, n)))
+        .flat_map(|(platform, n)| MEMBERS.iter().map(move |m| location(platform, n, m)))
 }
 
 pub fn prepare(data: &[u8]) -> Result<Factory> {
@@ -238,16 +260,7 @@ pub fn prepare(data: &[u8]) -> Result<Factory> {
         count += 1;
         let group = cursor.group()?;
         for (member, blob) in MEMBERS.iter().zip(group) {
-            let origin = if platform {
-                format!("/{name}/etc/aconfig/{member}")
-            } else {
-                format!("/apex/{name}/etc/{member}")
-            };
-            let target = if member.ends_with(".map") {
-                format!("metadata/aconfig/maps/{name}.{member}")
-            } else {
-                format!("metadata/aconfig/boot/{name}.{}", &member[5..])
-            };
+            let (origin, target) = location(platform, name, member);
             ensure!(
                 files
                     .insert(origin, format!("{target} {}\n", digest(blob)))

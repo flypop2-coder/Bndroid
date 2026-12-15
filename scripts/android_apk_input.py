@@ -4,52 +4,26 @@ import io
 import os
 from pathlib import Path
 import re
-import struct
 import subprocess
 import tempfile
-import xml.etree.ElementTree as ET
 import zipfile
 
-# The archive capacity check imports this file as scripts.android_apk_input.
 if __package__:
     from . import android_expansion as expansion
     from . import android_package_set as packager
     from .android_splits import Split, split_metadata
+    from .android_rust import boot_bytes
 else:
     import android_expansion as expansion
     import android_package_set as packager
     from android_splits import Split, split_metadata
+    from android_rust import boot_bytes
 
 
 def split_permissions(xml, defaults=None):
-    """Parcel typed-list body for IPermissionManager.getSplitPermissions."""
-    def string(value):
-        if not re.fullmatch(r"[A-Za-z0-9_.]{1,255}", value):
-            raise ValueError("Invalid platform permission name")
-        data = value.encode("utf-16-le") + b"\0\0"
-        return struct.pack("<i", len(value)) + data + b"\0" * (-len(data) % 4)
-
-    entries = []
-    for rule in ET.fromstring(xml).findall("split-permission"):
-        # Preserve XML order for chained splits. Unknown flags cannot
-        # opt the application into a new permission, even when inverted.
-        flag = rule.get("featureFlag")
-        if flag is not None:
-            inverted = flag.startswith("!")
-            key = flag[1:] if inverted else flag
-            enabled = defaults.get(key) if defaults and key else None
-            if enabled is None or enabled == inverted:
-                continue
-        children = [string(child.attrib["name"]) for child in rule.findall("new-permission")]
-        threshold = int(rule.get("targetSdk", "10001"))
-        if not children or not 0 < threshold <= 10001:
-            raise ValueError("Malformed platform split permission")
-        entries.append(struct.pack("<i", 1) + string(rule.attrib["name"]) +
-                       struct.pack("<i", len(children)) + b"".join(children) + struct.pack("<i", threshold))
-    data = struct.pack("<i", len(entries)) + b"".join(entries)
-    if not entries or len(data) >= 65536:
-        raise ValueError("Missing or oversized platform split permissions")
-    return data
+    """Compatibility entry for the Rust binary permission compiler."""
+    return boot_bytes("permissions", data=xml.encode() if isinstance(xml, str) else xml,
+                      defaults=defaults or {})
 
 
 MIB = 1024 * 1024
@@ -153,7 +127,7 @@ def verified_package(source, tools, *, locale="en-US", selection_info=None, expa
         return base, native, receipt["signers"], listing, xml, splits
 
 
-def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defaults=None, environ=None, uid=10000):
+def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, permissions=None, environ=None, uid=10000):
     env = os.environ if environ is None else environ
     sdk = Path(env.get("ANDROID_SDK_ROOT") or env.get("ANDROID_HOME")
                or Path.home() / "Library/Android/sdk")
@@ -391,7 +365,8 @@ def include_apk(inputs, work, contract, timezone="UTC", locale="en-US", *, defau
         app + "/base.apk": data,
         "system/p.dex": (work / "stage/dex/classes.dex").read_bytes(),
         "system/etc/bndroid-package.properties": props.encode("ascii"),
-        "system/etc/bndroid-splits.bin": split_permissions(inputs["system/etc/permissions/platform.xml"], defaults),
+        "system/etc/bndroid-splits.bin": permissions if permissions is not None else split_permissions(
+            inputs["system/etc/permissions/platform.xml"]),
     }
     if blobs:
         files.update(expansion.encode(records, blobs))

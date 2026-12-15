@@ -19,29 +19,16 @@ if [[ "$BNDROID_ART_MODE" == framework-apk && "${BNDROID_KEEP_RUNTIME_IMAGES:-0}
   trap 'rm -f -- "$ARTIFACTS/rootfs.tar" "$ARTIFACTS/storage.raw"' EXIT
 fi
 "$ROOT/fixtures/art-runtime/build.sh" >"$ARTIFACTS/dex-build.log" 2>&1 || { tail -60 "$ARTIFACTS/dex-build.log" >&2; exit 1; }
-python3 "$ROOT/scripts/build-art-rootfs.py" --runtime "$RUNTIME" --dex "$ARTIFACTS/probe.dex" --mode "$BNDROID_ART_MODE" --output "$ARTIFACTS/rootfs.tar" >"$ARTIFACTS/rootfs-build.log"
+bash "$ROOT/tools/bndroid/host.sh" rootfs art --runtime "$RUNTIME" --dex "$ARTIFACTS/probe.dex" --mode "$BNDROID_ART_MODE" --output "$ARTIFACTS/rootfs.tar" >"$ARTIFACTS/rootfs-build.log"
 export BNDROID_LINUX_APP_ELF="$RUNTIME/linker64"
 export BNDROID_LINUX_LAUNCH_CONFIG="$ARTIFACTS/rootfs.launch"
 if [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   # Compile only the immutable launch policy. The five APK-specific fields
   # arrive through an independent fw_cfg record on reusable kernel builds.
   # The stable path lets Cargo reuse the kernel when that policy is unchanged.
-  BNDROID_LINUX_LAUNCH_CONFIG="$(python3 - "$ARTIFACTS/rootfs.launch" "$ROOT/target/art-build/launch" <<'PY'
-import hashlib
-from pathlib import Path
-import sys
-import tempfile
-source, cache = map(Path, sys.argv[1:])
-data = source.read_bytes()
-cache.mkdir(parents=True, exist_ok=True)
-dest = cache / (hashlib.sha256(data).hexdigest() + ".launch")
-if dest.is_symlink() or not dest.is_file() or dest.read_bytes() != data:
-    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as output:
-        output.write(data)
-    Path(output.name).replace(dest)
-print(dest)
-PY
-)"
+  POLICY="$(bash "$ROOT/tools/bndroid/host.sh" rootfs policy "$ARTIFACTS/rootfs.tar" "$ROOT/target/art-build/launch")"
+  ROOTFS_FEATURE="${POLICY%% *}"
+  BNDROID_LINUX_LAUNCH_CONFIG="${POLICY#* }"
 fi
 FEATURES=art-runtime
 USER_FEATURES=art-runtime
@@ -81,24 +68,7 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   fi
   # Select from the actual USTAR extent, including runtime, libraries, splits
   # and record padding. Keep the normal kernel layout for smaller sessions.
-  ROOTFS_FEATURE="$(python3 - "$ARTIFACTS/rootfs.json" <<'PY'
-import json
-from pathlib import Path
-import sys
-from scripts.android_apk_input import EXPANDED_ROOTFS, LARGE_ROOTFS, archive_capacity
-path = Path(sys.argv[1])
-size = path.with_suffix(".tar").stat().st_size
-receipt = json.loads(path.read_text())
-capacity = archive_capacity(size, framework=True, apk=True)
-if receipt["bytes"] != size or receipt["rootfs_capacity"] != capacity:
-    raise SystemExit("Rootfs size changed after assembly")
-if capacity == EXPANDED_ROOTFS:
-    print("apk-expanded-rootfs")
-elif capacity == LARGE_ROOTFS:
-    print("apk-large-rootfs")
-PY
-)"
-  if [[ -n "$ROOTFS_FEATURE" ]]; then
+  if [[ "$ROOTFS_FEATURE" != default ]]; then
     FEATURES+=",$ROOTFS_FEATURE"
     if [[ "$ROOTFS_FEATURE" == apk-expanded-rootfs ]]; then
       MEMORY=2G

@@ -92,8 +92,11 @@ The Java fixtures are Android applications or DEX clients of the upstream
 VM and Framework. The [runtime build planner](../../tools/bndroid/src/runtime.rs)
 and [APK builders](../../tools/bndroid/src/apps) select the target
 toolchains, generate application configurations, compile the DEX entry
-point and publish the needed Android ABI artifacts. Shell and Python
-still coordinate custom image setup, launch and evidence collection.
+point and publish the needed Android ABI artifacts. The
+[Rust guest image builder](../../tools/bndroid/src/rootfs) assembles the
+read-only files, checks runtime hashes and selects the launch policy.
+Shell and Python still coordinate application scenarios, guest launch
+and evidence collection.
 
 ## Run and verify
 

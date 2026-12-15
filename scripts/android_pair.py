@@ -11,8 +11,6 @@ import time
 from android_boot import digest, record, verify_files
 from linux_runtime_evidence import parse_marker
 
-PROPS = "system/etc/bndroid-package.properties"
-PERMISSIONS = "system/etc/permissions/platform.xml"
 FRAMES = ("primary", "home", "second", "second-home", "restored")
 TRANSFER_FRAMES = ("source", "received", "pasted", "undo", "reference")
 SEND_FRAMES = ("send-home", "chooser", "shared", "separate", "send-reference")
@@ -30,9 +28,8 @@ def display_label(badging, locale, package):
     return base64.b64encode(package.rsplit(".", 1)[-1].encode("ascii")).decode("ascii")
 
 
-def install_peer(inputs, package, directories, work, contract, provenance, factory):
+def stage_peer(inputs, package, work, contract, permissions):
     from android_apk_input import include_apk
-    from android_aconfig import PROBE, install
     source = os.environ["BNDROID_APK_PAIR"]
     allowed = {"BNDROID_APK", "BNDROID_APK_COMPONENT", "BNDROID_APK_SHA256", "BNDROID_APK_SET_SHA256",
                "BNDROID_APK_NOTES", "BNDROID_APK_ACTIVITY", "BNDROID_APK_SCREEN",
@@ -69,31 +66,10 @@ def install_peer(inputs, package, directories, work, contract, provenance, facto
                    BNDROID_APK_SET_SHA256=os.environ["BNDROID_APK_PAIR_HASH"])
         (peer_dir / "stage/dex").mkdir(parents=True)
         (peer_dir / "stage/dex/classes.dex").write_bytes(inputs["system/p.dex"])
-    files = {PERMISSIONS: inputs[PERMISSIONS]}
+    files = {}
     peer = include_apk(files, peer_dir, contract, package["timezone"], package["locale"],
-                       defaults=factory.defaults, environ=env, uid=10001)
-    if peer["package"] == package["package"]:
-        raise ValueError("Pair requires distinct package names")
-    for app, other, archive in ((package, peer, inputs), (peer, package, files)):
-        archive[PROPS] += ("peer=" + other["package"] + "\npeer_title=" + other["pair_title"] + "\n").encode("ascii")
-        app["inputs"][PROPS] = digest(archive[PROPS])
-    install(files, peer, provenance, factory)
-    # The primary installer publishes one copy of this immutable probe.
-    check(files.pop(PROBE) == factory.probe, "Different aconfig sample")
-    for path, data in files.items():
-        if path in (PROPS, "system/preview.apk"):
-            path = "system/peer/" + Path(path).name
-        elif path in inputs:
-            if inputs[path] != data:
-                raise ValueError("Unexpected shared APK input " + path)
-            continue
-        elif not path.startswith("data/app/" + peer["package"] + "/"):
-            raise ValueError("Unexpected second package file")
-        inputs[path] = data
-    directories.append("data/app/" + peer["package"] + "/lib/arm64")
-    package["peer"] = peer
-    package["pair_recents"] = True
-    package["pair_quick"] = True
+                       permissions=permissions, environ=env, uid=10001)
+    return peer, files
 
 
 def check(condition, message):

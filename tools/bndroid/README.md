@@ -19,6 +19,7 @@ cargo clippy --locked --manifest-path tools/bndroid/Cargo.toml --target "$host" 
 | [package-host](src/bin/package-host.rs) | Stage a signed application, select an indexed package set or copy a snapshot | Reads one JSON request. Uses local Build Tools for certificate verification and manifest inspection |
 | [sdk-image](src/bin/sdk-image.rs) | Check GPT and logical metadata, copy one named partition | Inherits the open image on stdin, publishes a new output only on success |
 | [sdk-demo](src/bin/sdk-demo.rs) | Select and verify SDK Paint, Clock or Contacts, then run the custom guest | Reads a fixed member through dump.erofs, scopes the launch environment to the selected app |
+| [rootfs](src/bin/rootfs.rs) | Assemble the verified Bionic or ART image and seal the launch policy | No device discovery or input acquisition |
 | [boot-host](src/bin/boot-host.rs) | Compile kernel launch records, role-specific manifests and Android defaults | Accepts bounded values and table bytes over a local pipe |
 | [build-shell](src/bin/build-shell.rs) | Build the AndroidBox processes, DEX entry point and Android example APKs | Uses the installed SDK and JDK, plus Rust's linker for the launcher library |
 | [framework-contract](src/bin/framework-contract.rs) | Read DEX interfaces and validate AIDL transaction IDs | Reads the local framework JARs against a reviewed schema |
@@ -63,9 +64,42 @@ ABI packages, enables pairing or pointer capture only for matching roles,
 and supplies the verified Framework codes to Cargo. The Android workspace
 keeps its own cross-compilation settings. The handset library for the
 SDK-only route still uses the Rust linker and requires no NDK.
-Java and C example applications and ABI probes continue to exercise
-the underlying Android APIs and the NDK. Custom guest image setup,
-scenario drivers and host evidence checks still use Python and shell.
+The native workloads are built in Rust. Java apps and test DEX clients
+exercise the Android runtime. The custom guest uses Python and shell
+for scenario selection, application overlays, QEMU control and reporting.
+
+## Guest images
+
+The [inventory](src/rootfs/inventory.rs) verifies hashes and the dependency
+closure of the selected [workload](src/boot/work.rs). AndroidBox uses
+the extracted namespace files and boot jars. The factory certificate store
+only enters an image with an explicit TCP mapping. Expected Binder JARs
+come from the same identifiers as [contract extraction](src/contract/mod.rs).
+
+The [application assembler](src/rootfs/application.rs) compiles a typed
+[split-permission list](src/boot/permissions.rs) from the verified platform
+XML. A [scenario adapter](../../scripts/android_session_files.py) returns
+numbered APK input snapshots and their hashes. Each package gets its own
+file namespace and metadata. Only identical staging DEX and permission
+bytes may be shared across tasks. The primary and peer properties both
+include the same verified factory-flag sample.
+
+The [USTAR writer](src/rootfs/ustar.rs) checks the available catalog slots,
+file and link names and padded byte count before publication. A final
+receipt records the archive digest. The [policy command](src/rootfs/art.rs)
+verifies the size, launch and app identity again before caching by policy
+hash. The kernel size profile follows the padded archive. The app identity
+still arrives separately. Only Rust produces the archive. The original
+`build-art-rootfs.py` and `build-bionic-rootfs.py` entry points forward
+arguments for callers that use them directly.
+
+```sh
+# Run the executable and write to a new local session, from the project root
+bash tools/bndroid/host.sh rootfs --help
+./scripts/check-bionic-dynamic-runtime.sh
+BNDROID_ART_MODE=managed ./scripts/check-art-runtime.sh
+./Bndroid.command --demo pair --locale zh-CN --capture
+```
 
 ## Read a local system image
 

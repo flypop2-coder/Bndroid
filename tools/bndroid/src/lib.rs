@@ -10,6 +10,7 @@ pub mod contract;
 pub mod finder;
 pub mod packages;
 pub mod phone;
+pub mod rootfs;
 pub mod runtime;
 pub mod sdk_image;
 pub mod stopwatch;
