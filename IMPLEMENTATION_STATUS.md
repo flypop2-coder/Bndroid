@@ -2,6 +2,17 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Rust launch identity and original ServiceManager — December 15, 2026
+
+The [launch workload](fixtures/art-runtime/native-probes/src/bin/launch-probe)
+uses an [independent LP64 Binder reader](fixtures/art-runtime/native-probes/src/binder.rs).
+In `check.fmu9T5` the two roles verified their real, effective and saved
+IDs, authenticated Binder delivery, timer ownership, select and signal
+mask restoration. The kernel reclaimed all 18 descriptors and all
+four worker threads. In `check.a28CfW` an unprivileged client queried
+and pinged Android's original ServiceManager. All four transactions
+received replies and no Binder buffers remained.
+
 ## Rust event and wakeup checks — December 15, 2026
 
 [The poll workload](fixtures/art-runtime/native-probes/src/bin/poll-probe.rs)
@@ -1241,7 +1252,7 @@ declared widget metadata, rejected foreign and unknown keys, and checked
 daytime configuration. It presented 49 frames, handled ten touches and
 ten keys, executed 329,234 Linux calls and reaped all 27 workers.
 
-Both [native peers](fixtures/art-runtime/launch.c) in check.wRkNrS passed
+Both [native peers](fixtures/art-runtime/native-probes/src/bin/launch-probe/main.rs) in check.wRkNrS passed
 select, pselect6, ppoll and temporary signal mask checks. All six signals
 returned, all four workers were reaped and 18 poll descriptions closed.
 An earlier run had concatenated a native policy diagnostic and a proof

@@ -1,6 +1,7 @@
 //! Helpers for standalone Android ABI consumers. Keep the probes independent
 //! of the implementation being checked, including Bndroid's kernel bindings.
 #![deny(unsafe_op_in_unsafe_fn)]
+pub mod binder;
 use libc::{epoll_event, timespec};
 use std::{ffi::CStr, io, os::fd::RawFd, ptr};
 pub fn errno() -> i32 {

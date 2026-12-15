@@ -121,7 +121,7 @@ fn cross(sdk: &Path, manifest: &str, target_dir: &str) -> Result<(Command, PathB
 /// Never include its binaries in the service package list or APK profile.
 pub fn probe(sdk: &Path, out: &Path, name: &str) -> Result<()> {
     let build: &[&str] = match name {
-        "properties-probe" | "poll-probe" => &["--bin", name],
+        "properties-probe" | "launch-probe" | "poll-probe" => &["--bin", name],
         "libbndroidjni.so" => &["-p", "bndroid-managed-jni", "--lib"],
         _ => bail!("unknown native Android check"),
     };
