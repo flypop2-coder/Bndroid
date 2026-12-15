@@ -1,5 +1,5 @@
-//! Finite, host-supplied entropy for the local QEMU runtime. Bytes are consumed
-//! once and scrubbed; exhaustion fails instead of recycling an initialization seed.
+//! APK sessions use virtio-rng. A one-shot host pool covers early boot and
+//! profiles without a device. Neither source recycles consumed bytes.
 use crate::platform::inputs::BootInputs;
 use core::{
     cell::UnsafeCell,
@@ -41,6 +41,10 @@ pub fn fill(output: &mut [u8]) -> Result<(), ()> {
     if !READY.load(Ordering::Acquire) {
         return Err(());
     }
+    #[cfg(feature = "apk-runtime")]
+    if crate::driver::virtio::entropy::fill(output).is_ok() {
+        return Ok(());
+    }
     let start = USED
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
             used.checked_add(output.len())
@@ -58,5 +62,8 @@ pub fn fill(output: &mut [u8]) -> Result<(), ()> {
 }
 
 pub fn consumed() -> usize {
-    USED.load(Ordering::Acquire)
+    let used = USED.load(Ordering::Acquire);
+    #[cfg(feature = "apk-runtime")]
+    let used = used.saturating_add(crate::driver::virtio::entropy::consumed());
+    used
 }

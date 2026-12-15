@@ -170,10 +170,10 @@ pub struct Wait {
 // Context numbers include kernel workers and process leaders. Walk just
 // the selected contexts in ascending order without allocating on wake.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WakeMask([u64; 4]);
+pub struct WakeMask([u64; 6]);
 
 impl WakeMask {
-    const BITS: usize = 256;
+    const BITS: usize = core::mem::size_of::<Self>() * 8;
 
     fn insert(&mut self, context: usize) {
         self.0[context / 64] |= 1 << (context % 64);
@@ -199,7 +199,11 @@ impl Iterator for WakeMask {
     }
 }
 
-pub const APK_THREAD_SLOTS: usize = if cfg!(feature = "apk-expanded-rootfs") {
+pub const APK_THREAD_SLOTS: usize = if crate::memory::LARGE_GUEST {
+    // The 3 GiB guest runs the app's media and web pools concurrently.
+    // Kernel stacks are allocated on clone and reclaimed on exit.
+    352
+} else if cfg!(feature = "apk-expanded-rootfs") {
     224
 } else {
     96
@@ -459,7 +463,7 @@ mod tests {
     }
     #[test]
     fn high_contexts_remain_distinct_during_wake_requeue_timeout_and_reuse() {
-        let mut q = FutexQueue::<256>::new();
+        let mut q = FutexQueue::<384>::new();
         let wait = Wait {
             shared: false,
             process: 2,
@@ -467,14 +471,17 @@ mod tests {
             bitset: 3,
             deadline: Some(100),
         };
-        for i in [0, 63, 64, 95, 127, 128, 223, 255] {
+        for i in [0, 63, 64, 95, 127, 128, 223, 255, 256, 319, 320, 383] {
             q.insert(i, wait).unwrap();
         }
-        assert_eq!(q.insert(256, wait), Err(EINVAL));
+        assert_eq!(q.insert(384, wait), Err(EINVAL));
         assert_eq!(q.requeue(2, 4096, 8192, 2, 2), (selected(&[0, 63]), 2));
         assert_eq!(q.wake(2, 8192, 4, 2), selected(&[64, 95]));
         assert_eq!(q.expire(99), selected(&[]));
-        assert_eq!(q.expire(100), selected(&[127, 128, 223, 255]));
+        assert_eq!(
+            q.expire(100),
+            selected(&[127, 128, 223, 255, 256, 319, 320, 383])
+        );
         q.insert(127, wait).unwrap();
         assert!(q.cancel(127));
         assert!(q.is_empty());

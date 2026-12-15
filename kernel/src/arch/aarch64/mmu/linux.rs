@@ -1,19 +1,25 @@
 //! Sparse Linux mappings with private or retained anonymous-file backing.
 //! User addresses cannot select kernel tables or the native image/stack window.
 use super::*;
+mod resident;
 use bndroid_kernel::linux_vm::{
     self, Change, EACCES, EINVAL, ENOMEM, Layout as VmLayout, Protection,
 };
+use resident::Resident;
 
 use bndroid_kernel::linux_pages;
 // File-backed aliases require translation metadata but no new physical
 // pages. The page allocator enforces the independent ownership budget.
-const MAX_PAGES: usize = if cfg!(feature = "apk-expanded-rootfs") {
+const MAX_PAGES: usize = if memory::LARGE_GUEST {
+    672 * 1024
+} else if cfg!(feature = "apk-expanded-rootfs") {
     384 * 1024
 } else {
     linux_pages::MAX_PAGES
 };
-const MAX_TABLES: usize = if cfg!(feature = "apk-expanded-rootfs") {
+const MAX_TABLES: usize = if memory::LARGE_GUEST {
+    3072
+} else if cfg!(feature = "apk-expanded-rootfs") {
     2048
 } else if cfg!(feature = "apk-runtime") {
     768
@@ -112,7 +118,7 @@ struct Table {
 #[derive(Default)]
 pub(super) struct LinuxMappings {
     layout: VmLayout,
-    pages: Vec<Page>,
+    pages: Resident,
     tables: Vec<Table>,
     #[cfg(feature = "art-runtime")]
     memories: Vec<bndroid_kernel::linux_fd::FileRef>,
@@ -146,18 +152,8 @@ impl Drop for Prepared {
 }
 
 impl LinuxMappings {
-    // Resident metadata stays sorted across map, remap, unmap, truncation and
-    // demand faults. No secondary index or extra per-page allocation is needed.
     fn resident(&self, address: usize) -> Option<&Page> {
-        self.pages
-            .binary_search_by_key(&address, |page| page.address)
-            .ok()
-            .map(|index| &self.pages[index])
-    }
-
-    fn resident_range(&self, start: usize, end: usize) -> core::ops::Range<usize> {
-        self.pages.partition_point(|page| page.address < start)
-            ..self.pages.partition_point(|page| page.address < end)
+        self.pages.get(address)
     }
 
     #[cfg(feature = "art-runtime")]
@@ -216,17 +212,18 @@ impl LinuxMappings {
             return;
         }
         let eof = length.div_ceil(PAGE_SIZE as u64) * PAGE_SIZE as u64;
-        let remove = |page: &Page| {
-            self.layout.region_at(page.address as u64).is_some_and(|r| {
-                r.file.is_some_and(|f| {
-                    f.memory
-                        && f.inode == memory.inode()
-                        && f.offset + page.address as u64 - r.file_origin >= eof
-                })
-            })
+        // Collect only the affected file spans. A resize should not
+        // scan unrelated pages of a large application.
+        let truncated = |r: &linux_vm::Region| {
+            let file = r.file.filter(|f| f.memory && f.inode == memory.inode())?;
+            let from = r
+                .file_origin
+                .saturating_add(eof.saturating_sub(file.offset))
+                .max(r.start);
+            (from < r.end).then_some(from as usize..r.end as usize)
         };
-        for page in &self.pages {
-            if remove(page) {
+        for span in self.layout.regions.iter().filter_map(truncated) {
+            for page in self.pages.range(span) {
                 unsafe {
                     ptr::write_volatile(self.leaf(page.address).unwrap(), 0);
                 }
@@ -235,9 +232,9 @@ impl LinuxMappings {
         unsafe {
             invalidate_asid(asid);
         }
-        // Withdraw all aliases and discard detached copies of whole
-        // pages past EOF before the backing frames can be released.
-        self.pages.retain(|page| !remove(page));
+        for span in self.layout.regions.iter().filter_map(truncated) {
+            self.pages.discard(span);
+        }
         for region in &mut self.layout.regions {
             if let Some(file) = region.file.as_mut()
                 && file.memory
@@ -256,13 +253,9 @@ impl LinuxMappings {
     #[cfg(feature = "art-runtime")]
     #[inline(never)]
     fn copy_on_write(&mut self, asid: u8, address: usize, usercopy: bool) -> Result<bool, i64> {
-        let Ok(index) = self
-            .pages
-            .binary_search_by_key(&address, |page| page.address)
-        else {
+        let Some(page) = self.pages.get(address) else {
             return Ok(false);
         };
-        let page = &self.pages[index];
         if !page.cow || page.protection != Protection::ReadWrite {
             return Ok(false);
         }
@@ -291,7 +284,7 @@ impl LinuxMappings {
             ptr::write_volatile(leaf, 0);
             invalidate_asid(asid);
         }
-        let page = &mut self.pages[index];
+        let page = self.pages.get_mut(address).expect("resident COW page");
         page.frame = copy;
         page.cow = false;
         unsafe {
@@ -314,13 +307,11 @@ impl LinuxMappings {
         write: bool,
         execute: bool,
     ) -> Result<bool, i64> {
-        if self.resident(address).is_some() {
-            return Ok(false);
-        }
         let Some(region) = self.layout.region_at(address as u64) else {
             return Ok(false);
         };
         if !region.file.is_some_and(|f| f.memory)
+            || self.resident(address).is_some()
             || address as u64 >= region.file_page_end
             || region.protection == Protection::None
             || write && region.protection != Protection::ReadWrite
@@ -352,15 +343,14 @@ impl LinuxMappings {
         }
         let end = self.layout.discardable_range(address, length)?;
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
-        for page in &self.pages {
-            if address <= page.address as u64 && (page.address as u64) < end {
-                let leaf = self
-                    .leaf(page.address)
-                    .expect("resident page has a private table");
-                assert_eq!(unsafe { ptr::read_volatile(leaf) }, page_descriptor(page));
-                unsafe {
-                    ptr::write_volatile(leaf, 0);
-                }
+        let span = address as usize..end as usize;
+        for page in self.pages.range(span.clone()) {
+            let leaf = self
+                .leaf(page.address)
+                .expect("resident page has a private table");
+            assert_eq!(unsafe { ptr::read_volatile(leaf) }, page_descriptor(page));
+            unsafe {
+                ptr::write_volatile(leaf, 0);
             }
         }
         // Remove all translations before any physical frame can be reused.
@@ -368,9 +358,7 @@ impl LinuxMappings {
             invalidate_asid(asid);
         }
         drop(guard);
-        let range = self.resident_range(address as usize, end as usize);
-        DISCARDED_PAGES.fetch_add(range.len() as u64, Ordering::Relaxed);
-        drop(self.pages.drain(range));
+        DISCARDED_PAGES.fetch_add(self.pages.discard(span) as u64, Ordering::Relaxed);
         // Keep the VMA and its rights. Future faults restore a zero page,
         // immutable archive data or a clean view of the retained file.
         Ok(0)
@@ -408,7 +396,7 @@ impl LinuxMappings {
         let Some(leaf) = self.leaf(address) else {
             return Ok(false);
         };
-        self.pages.try_reserve(1).map_err(|_| ENOMEM)?;
+        self.pages.reserve_fault(address)?;
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         assert_eq!(unsafe { ptr::read_volatile(leaf) }, 0);
         #[cfg(feature = "apk-runtime")]
@@ -448,8 +436,7 @@ impl LinuxMappings {
             ptr::write_volatile(leaf, page_descriptor(&page));
             invalidate_asid(asid);
         }
-        let index = self.pages.partition_point(|other| other.address < address);
-        self.pages.insert(index, page);
+        self.pages.insert(page);
         drop(guard);
         if bytes.is_some() {
             DEMAND_FILE_PAGES.fetch_add(1, Ordering::Relaxed);
@@ -622,16 +609,16 @@ impl LinuxMappings {
         assert!(crate::arch::aarch64::irq_is_masked());
         let start = change.start as usize;
         let end = change.end as usize;
-        let target = self.resident_range(start, end);
-        // A remap source never overlaps its destination. Keep removal in
-        // descending index order so earlier indices cannot shift.
+        let target = start..end;
+        // The remap preflight has rejected overlapping source/destination.
         let moved = match source {
             #[cfg(feature = "art-runtime")]
-            Some(Source::Move { start, end }) => self.resident_range(start, end),
+            Some(Source::Move { start, end }) => start..end,
             _ => 0..0,
         };
         let replacing = if change.replace { target.clone() } else { 0..0 };
-        let remaining = self.pages.len() - replacing.len() - moved.len();
+        let removals = self.pages.count(&replacing) + self.pages.count(&moved);
+        let remaining = self.pages.len() - removals;
         let mut pending = Prepared::default();
         if change.protection.is_some_and(|p| p != Protection::None) || source.is_some() {
             let count = (end - start) / PAGE_SIZE;
@@ -680,12 +667,9 @@ impl LinuxMappings {
                     if slot.replace(key) == Some(key) {
                         continue;
                     }
-                    if self
-                        .tables
-                        .iter()
-                        .chain(pending.tables.iter())
-                        .any(|table| table.level == level && table.key == key)
-                    {
+                    // Addresses ascend, so the per-level keys cannot
+                    // repeat after the prepared-key check above.
+                    if self.table(level, key).is_some() {
                         continue;
                     }
                     if self.tables.len() + pending.tables.len() >= MAX_TABLES {
@@ -799,29 +783,18 @@ impl LinuxMappings {
             }
         }
         // Reserve every metadata mutation before publishing any descriptor.
-        // Replacements remove their old entries before appending new ones.
-        // Reserving old+new would spuriously double the large page vector for
-        // an equal-size MAP_FIXED update (ART's R-to-RX code-cache view).
-        self.pages
-            .try_reserve(
-                pending
-                    .pages
-                    .len()
-                    .saturating_sub(self.pages.len() - remaining),
-            )
-            .map_err(|_| ENOMEM)?;
         self.tables
             .try_reserve(pending.tables.len())
             .map_err(|_| ENOMEM)?;
         let mut removed = Vec::new();
-        removed
-            .try_reserve_exact(self.pages.len() - remaining)
-            .map_err(|_| ENOMEM)?;
+        removed.try_reserve_exact(removals).map_err(|_| ENOMEM)?;
+        self.pages.reserve_map(&pending.pages, &replacing)?;
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         let added_tables = pending.tables.len() as u64;
-        for page in self.pages[target.clone()]
-            .iter()
-            .chain(&self.pages[moved.clone()])
+        for page in self
+            .pages
+            .range(target.clone())
+            .chain(self.pages.range(moved.clone()))
         {
             assert_eq!(
                 unsafe { ptr::read_volatile(self.leaf(page.address).unwrap()) },
@@ -829,9 +802,10 @@ impl LinuxMappings {
             );
         }
         // Break old mappings before releasing/reusing frames or rights.
-        for page in self.pages[target.clone()]
-            .iter()
-            .chain(&self.pages[moved.clone()])
+        for page in self
+            .pages
+            .range(target.clone())
+            .chain(self.pages.range(moved.clone()))
         {
             unsafe {
                 ptr::write_volatile(self.leaf(page.address).unwrap(), 0);
@@ -840,11 +814,8 @@ impl LinuxMappings {
         unsafe {
             invalidate_asid(asid);
         }
-        let mut ranges = [replacing, moved];
-        ranges.sort_unstable_by_key(|range| core::cmp::Reverse(range.start));
-        for range in ranges {
-            removed.extend(self.pages.drain(range));
-        }
+        self.pages.remove(replacing, &mut removed);
+        self.pages.remove(moved, &mut removed);
         // L2 parents precede their L3 children in the prepared list.
         for table in pending.tables.drain(..) {
             let entry = if table.level == 2 {
@@ -870,26 +841,19 @@ impl LinuxMappings {
                     table.frame.start_address() as u64 | DESCRIPTOR_TABLE_OR_PAGE,
                 );
             }
-            self.tables.push(table);
+            let index = self
+                .tables
+                .binary_search_by_key(&(table.level, table.key), |t| (t.level, t.key))
+                .expect_err("duplicate translation table");
+            self.tables.insert(index, table);
         }
-        let existing = self.resident_range(start, end);
-        let added = pending.pages.len();
-        let updated = existing.start..existing.end + added;
-        if added != 0 {
-            // Make space in one move. Only a partially-resident protection
-            // change can interleave existing pages with newly populated holes.
-            self.pages.append(&mut pending.pages);
-            self.pages[existing.end..].rotate_right(added);
-            if !existing.is_empty() {
-                self.pages[updated.clone()].sort_unstable_by_key(|page| page.address);
-            }
+        for page in pending.pages.drain(..) {
+            self.pages.insert(page);
         }
         if let Some(protection) = change.protection {
-            for page in &mut self.pages[updated.clone()] {
-                page.protection = protection;
-            }
+            self.pages.protect(target.clone(), protection);
         }
-        for page in &self.pages[updated] {
+        for page in self.pages.range(target) {
             if page.protection == Protection::ReadExecute {
                 crate::userboot::synchronize_instruction_cache(
                     page.frame.start_address(),
@@ -907,6 +871,9 @@ impl LinuxMappings {
         LIVE_TABLES.fetch_add(added_tables, Ordering::AcqRel);
         self.layout = change.layout;
         drop(removed);
+        if removals != 0 {
+            self.pages.trim();
+        }
         #[cfg(feature = "art-runtime")]
         self.retain_memories();
         Ok(())
@@ -914,9 +881,9 @@ impl LinuxMappings {
 
     fn table(&self, level: u8, key: usize) -> Option<usize> {
         self.tables
-            .iter()
-            .find(|table| table.level == level && table.key == key)
-            .map(|table| table.frame.start_address())
+            .binary_search_by_key(&(level, key), |t| (t.level, t.key))
+            .ok()
+            .map(|i| self.tables[i].frame.start_address())
     }
 
     fn leaf(&self, address: usize) -> Option<*mut u64> {
@@ -951,7 +918,12 @@ impl LinuxMappings {
     }
 
     pub(super) fn verify(&self, l1: &OwnedFrame) -> bool {
-        for key in (0..ENTRY_COUNT).filter(|key| linux_vm::is_arena_address((*key as u64) << 30)) {
+        // A private L2 can cover the upper part of slot zero. The rest
+        // contains immutable device descriptors with kernel-only leaves.
+        let low_parent = memory::LARGE_GUEST && self.table(2, 0).is_some();
+        for key in (0..ENTRY_COUNT).filter(|key| {
+            (low_parent && *key == 0) || linux_vm::is_arena_address((*key as u64) << 30)
+        }) {
             let expected = self
                 .table(2, key)
                 .map_or(0, |address| address as u64 | DESCRIPTOR_TABLE_OR_PAGE);
@@ -963,7 +935,14 @@ impl LinuxMappings {
         }
         for table in &self.tables {
             for index in 0..ENTRY_COUNT {
-                let expected = if table.level == 2 {
+                let expected = if low_parent
+                    && table.level == 2
+                    && table.key == 0
+                    && index < linux_vm::LOW_START as usize / LEVEL_2_BLOCK_SIZE
+                {
+                    // SAFETY: the boot device map is sealed before any process starts.
+                    unsafe { (*LEVEL_2_DEVICES.0.get()).0[index] }
+                } else if table.level == 2 {
                     self.table(3, (table.key << 9) + index)
                         .map_or(0, |address| address as u64 | DESCRIPTOR_TABLE_OR_PAGE)
                 } else {
@@ -993,16 +972,14 @@ impl LinuxMappings {
 
     pub(super) fn release(mut self) {
         LIVE_TABLES.fetch_sub(self.tables.len() as u64, Ordering::AcqRel);
-        for page in self.pages.drain(..) {
-            drop(page);
-        }
+        drop(self.pages);
         for table in self.tables.drain(..) {
             release_destroyed_address_space_frame(table.frame, "Linux private table");
         }
     }
 
     pub(super) fn disjoint_from(&self, other: &Self, image: &[OwnedUserPage]) -> bool {
-        if self.pages.is_empty() {
+        if self.pages.len() == 0 {
             return true;
         }
         // Identity-mapped RAM is bounded. Avoid comparing hundreds of
@@ -1049,9 +1026,49 @@ fn page_descriptor(page: &Page) -> u64 {
 
 impl UserAddressSpace {
     #[cfg(feature = "apk-runtime")]
-    pub fn randomize_linux_mmap(&mut self, seed: u32) {
-        assert!(self.linux.layout.regions.is_empty());
+    pub fn prepare_linux_mmap(&mut self, seed: u32) -> Result<(), AddressSpaceError> {
+        assert!(self.linux.layout.regions.is_empty() && self.linux.tables.is_empty());
         self.linux.layout = VmLayout::randomized(seed);
+        if !memory::LARGE_GUEST {
+            return Ok(());
+        }
+
+        // Slot zero contains devices at its lower end. Never add user
+        // descriptors to the shared boot hierarchy. Copy its L2 once while
+        // this address space is still unpublished, retaining the device L3s.
+        const FIRST: usize = linux_vm::LOW_START as usize / LEVEL_2_BLOCK_SIZE;
+        const _: () = assert!(linux_vm::LOW_START.is_multiple_of(LEVEL_2_BLOCK_SIZE as u64));
+        self.linux
+            .tables
+            .try_reserve_exact(1)
+            .map_err(|_| AddressSpaceError::OutOfMemory)?;
+        let _guard = PageTableGuard::acquire().map_err(|_| AddressSpaceError::Busy)?;
+        // SAFETY: boot tables are immutable. The L1 is owned by self, its
+        // ASID was invalidated at creation and has not been run yet.
+        let devices = unsafe { &*LEVEL_2_DEVICES.0.get() };
+        let entry = self.level_1.start_address() as *mut u64;
+        if unsafe { ptr::read_volatile(entry) } != table_descriptor(devices)
+            || devices.0[FIRST..].iter().any(|&d| d != 0)
+            || current_translation_context() == self.translation
+        {
+            return Err(AddressSpaceError::KernelHierarchyCorrupt);
+        }
+        let frame = memory::allocate_frame().map_err(|_| AddressSpaceError::OutOfMemory)?;
+        // SAFETY: initialize the entire new L2 before publishing its
+        // physical address. Every slot available to userspace starts empty.
+        unsafe {
+            ptr::copy_nonoverlapping(devices, frame.start_address() as *mut PageTable, 1);
+            asm!("dsb ishst", options(nostack, preserves_flags));
+            ptr::write_volatile(entry, table_descriptor_address(frame.start_address()));
+            asm!("dsb ishst", options(nostack, preserves_flags));
+        }
+        self.linux.tables.push(Table {
+            level: 2,
+            key: 0,
+            frame,
+        });
+        LIVE_TABLES.fetch_add(1, Ordering::AcqRel);
+        Ok(())
     }
 
     #[cfg(feature = "art-runtime")]
@@ -1258,9 +1275,10 @@ impl UserAddressSpace {
     pub fn linux_proc_snapshot(
         &self,
         stat: &mut bndroid_kernel::linux_proc::Stat,
-        maps: bool,
+        view: bndroid_kernel::linux_proc::View,
+        owner: bndroid_kernel::linux_launch::Credentials,
     ) -> Result<Vec<u8>, i64> {
-        use bndroid_kernel::linux_proc::{Map, Text};
+        use bndroid_kernel::linux_proc::{Breakdown, Map, Text, View};
         let failure = |stage: &str, bytes: usize, error: i64| {
             crate::kprintln!(
                 "LINUX_PROC_SNAPSHOT_FAILED stage={} bytes={} limit={} regions={} native_pages={} heap_free={} errno={}",
@@ -1275,8 +1293,11 @@ impl UserAddressSpace {
             error
         };
         let mut rows: Vec<Map> = Vec::new();
-        rows.try_reserve_exact(self.mappings.pages.len() + self.linux.layout.regions.len())
-            .map_err(|_| failure("rows", 0, ENOMEM))?;
+        if view == View::Maps {
+            rows.try_reserve_exact(self.mappings.pages.len() + self.linux.layout.regions.len())
+                .map_err(|_| failure("rows", 0, ENOMEM))?;
+        }
+        let mut memory = Breakdown::default();
         let layout = &self.mappings.metadata.layout;
         stat.resident_pages = (self.mappings.pages.len() + self.linux.pages.len()) as u64;
         stat.resident_limit = ((MAX_PAGES + self.mappings.pages.len()) * PAGE_SIZE) as u64;
@@ -1290,6 +1311,19 @@ impl UserAddressSpace {
                     stat.code_start.min(start)
                 };
                 stat.code_end = stat.code_end.max(end);
+            }
+            if view != View::Maps {
+                stat.virtual_bytes += PAGE_SIZE as u64;
+                if page.access == UserPageAccess::ReadExecute {
+                    memory.code_bytes += PAGE_SIZE as u64;
+                } else if page.access == UserPageAccess::ReadWrite {
+                    if (layout.stack_start..layout.stack_end).contains(&page.virtual_address) {
+                        memory.stack_bytes += PAGE_SIZE as u64;
+                    } else {
+                        memory.data_bytes += PAGE_SIZE as u64;
+                    }
+                }
+                continue;
             }
             rows.push(Map {
                 start,
@@ -1310,6 +1344,33 @@ impl UserAddressSpace {
             });
         }
         for region in &self.linux.layout.regions {
+            if view != View::Maps {
+                let bytes = region.end - region.start;
+                stat.virtual_bytes += bytes;
+                if view == View::Stat {
+                    continue;
+                }
+                if region.protection == Protection::ReadWrite && !region.shared {
+                    memory.data_bytes += bytes;
+                }
+                if let Some(file) = region.file {
+                    let span = region.start as usize..region.end as usize;
+                    // Clean immutable mappings and shared memory have
+                    // external frames. Count a COW copy as anonymous.
+                    let count = self
+                        .linux
+                        .pages
+                        .range(span)
+                        .filter(|p| p.frame.0 & 1 == 0)
+                        .count() as u64;
+                    if file.memory {
+                        memory.shared_pages += count;
+                    } else {
+                        memory.file_pages += count;
+                    }
+                }
+                continue;
+            }
             let (offset, inode, name) = region.file.map_or((0, 0, ""), |file| {
                 (
                     file.offset + region.start - region.file_origin,
@@ -1339,10 +1400,11 @@ impl UserAddressSpace {
                 name,
             });
         }
-        rows.sort_unstable_by_key(|row| row.start);
-        stat.virtual_bytes = rows.iter().map(|row| row.end - row.start).sum();
-        if !maps {
-            return stat.text();
+        match view {
+            View::Stat => return stat.text(),
+            View::Status => return stat.status(&memory, owner),
+            View::Statm => return stat.statm(&memory),
+            View::Maps => rows.sort_unstable_by_key(|row| row.start),
         }
         // Merge adjacent native pages only when their effective rights/name
         // agree. Sparse mappings already retain their file offset identity.

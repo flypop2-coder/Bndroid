@@ -72,6 +72,11 @@ impl Volume {
             };
         }
         volume.entries.truncate(VOLUME_DIRS.len());
+        volume.reindex();
+        volume
+            .paths
+            .try_reserve_exact(state.count)
+            .map_err(|_| 12)?;
         volume
             .entries
             .try_reserve_exact(state.count)
@@ -115,7 +120,7 @@ impl Volume {
             }
             let entry = Entry::create(path, directory, root, u32::from(flags), modified)?;
             entry.initialize(content)?;
-            volume.entries.push(entry);
+            volume.insert(entry);
         }
         if !input.is_empty() || roots != MOUNTS.len() {
             return Err(22);

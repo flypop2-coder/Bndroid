@@ -227,6 +227,9 @@ pub unsafe fn init(
         "proc/self/stat",
         "proc/self/maps",
         "proc/self/cmdline",
+        "proc/self/status",
+        "proc/self/statm",
+        "proc/meminfo",
     ]
     .into_iter()
     .enumerate()

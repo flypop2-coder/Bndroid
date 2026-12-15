@@ -227,7 +227,10 @@ pub(crate) fn prepare_image_profile(
                 release_unpublished_address_space(space)?;
                 return Err(UserBootError::InvalidImage);
             }
-            space.randomize_linux_mmap(u32::from_le_bytes(seed));
+            if let Err(error) = space.prepare_linux_mmap(u32::from_le_bytes(seed)) {
+                release_unpublished_address_space(space)?;
+                return Err(UserBootError::AddressSpace(error));
+            }
         }
         space
     };

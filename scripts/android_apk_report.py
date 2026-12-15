@@ -43,7 +43,7 @@ def runtime_progress(text):
             if pool is not None or not hit:
                 raise ValueError("invalid thread pool record")
             capacity, peak, exhausted = map(int, hit.groups())
-            if capacity not in (96, 224) or not 0 <= peak <= capacity or exhausted >= 2**64:
+            if capacity not in (96, 224, 352) or not 0 <= peak <= capacity or exhausted >= 2**64:
                 raise ValueError("invalid thread pool counts")
             pool = dict(capacity=capacity, peak=peak, exhausted=exhausted)
     stage = STAGES[phase - 1][1] if phase else None

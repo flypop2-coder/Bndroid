@@ -30,7 +30,10 @@ pub const HEAP_PAGES: usize = 128;
 ))]
 pub const HEAP_PAGES: usize = 64;
 #[cfg(feature = "bionic-dynamic-runtime")]
-pub const HEAP_PAGES: usize = if cfg!(any(feature = "apk-pair", feature = "apk-expanded-rootfs")) {
+pub const HEAP_PAGES: usize = if memory::LARGE_GUEST {
+    // Room for both old and new resident vectors during a capacity change.
+    16384
+} else if cfg!(any(feature = "apk-pair", feature = "apk-expanded-rootfs")) {
     8192
 } else if cfg!(feature = "apk-runtime") {
     // Resizing dense resident-page metadata must temporarily fit both vectors.

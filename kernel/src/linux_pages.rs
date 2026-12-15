@@ -7,7 +7,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 // Account explicitly for framework-res, the CJK font collection and APK
 // mappings. The 1 GiB APK guest has ~176k free frames after kernel/DTB,
 // or ~168k with the larger archive. Both share the same resident cap.
-pub const MAX_PAGES: usize = if cfg!(feature = "apk-extended-rootfs") {
+pub const MAX_PAGES: usize = if memory::LARGE_GUEST {
+    // Leave 256 MiB for tables, kernel, device storage and heap after
+    // reserving the largest supported archive.
+    464 * 1024
+} else if cfg!(feature = "apk-extended-rootfs") {
     // Retain headroom for page tables and kernel state with a large initrd.
     236 * 1024
 } else if cfg!(feature = "apk-pair") {

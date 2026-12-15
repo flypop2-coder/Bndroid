@@ -359,6 +359,29 @@ pub fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> 
         }
         135 => signal_mask(r),
         #[cfg(feature = "art-runtime")]
+        168 => {
+            // The virt launch profile runs on CPU 0 in NUMA node 0.
+            // getcpu permits either output to be omitted.
+            let write = |ptr| {
+                if ptr == 0 {
+                    Ok(())
+                } else {
+                    output(ptr, &0u32.to_le_bytes())
+                }
+            };
+            write(r[0]).and_then(|()| write(r[1])).map(|()| 0)
+        }
+        #[cfg(feature = "art-runtime")]
+        120 | 121 => {
+            if group_thread(r[0] as u32).is_none() {
+                Err(3)
+            } else if r[8] == 120 {
+                Ok(0) // SCHED_OTHER
+            } else {
+                output(r[1], &0_i32.to_le_bytes()).map(|()| 0)
+            }
+        }
+        #[cfg(feature = "art-runtime")]
         122 | 123 => {
             if group_thread(r[0] as u32).is_none() {
                 Err(3)

@@ -671,6 +671,28 @@ fn node(dir: u64, name: &str, follow: bool) -> Result<Node<'static>, i64> {
     if let Some(node) = crate::linux_security::proc_node(path.as_str())? {
         return Ok(node);
     }
+    #[cfg(feature = "art-runtime")]
+    let path = if let Some((pid, leaf)) = path
+        .as_str()
+        .strip_prefix("proc/")
+        .and_then(|v| v.split_once('/'))
+        && matches!(
+            leaf,
+            "cmdline" | "maps" | "stat" | "status" | "statm" | "exe"
+        )
+        && !pid.starts_with('0')
+        && pid.bytes().all(|b| b.is_ascii_digit())
+        && pid
+            .parse::<u32>()
+            .is_ok_and(|n| process::current_live_user_process_id().is_some_and(|id| n == id as u32))
+    {
+        if path.requires_directory() {
+            return Err(20);
+        }
+        Path::normalize("proc/self", leaf)?
+    } else {
+        path
+    };
     // The kernel image for a direct linker invocation remains the interpreter.
     if path.as_str() == "proc/self/exe" {
         if follow {
@@ -789,12 +811,20 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
             stored,
             crate::userboot::linux_cmdline()?,
         )?
-    } else if matches!(node.path, "proc/self/stat" | "proc/self/maps") {
+    } else if let Some(view) = bndroid_kernel::linux_proc::View::parse(node.path) {
         FileRef::try_snapshot(
             node.path,
             node.inode,
             stored,
-            process::linux_proc_snapshot(node.path == "proc/self/maps")?,
+            process::linux_proc_snapshot(view)?,
+        )?
+    } else if node.path == "proc/meminfo" {
+        let (total, free) = bndroid_kernel::memory::usable_and_free_bytes();
+        FileRef::try_snapshot(
+            node.path,
+            node.inode,
+            stored,
+            bndroid_kernel::linux_proc::meminfo(total, free)?,
         )?
     } else {
         FileRef::try_new(target, stored)?

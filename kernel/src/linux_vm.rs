@@ -7,15 +7,24 @@ pub const PAGE: u64 = 4096;
 pub const ARENA_START: u64 = 0x8_0000_0000;
 pub const ARENA_END: u64 = 0x80_0000_0000;
 // ART compressed references need an unprivileged window below 4 GiB.
-// Keep the entire low L1 slot disjoint from the kernel's shared RAM tables.
+// On a 3 GiB virt guest RAM reaches 4 GiB. Use the portion of the
+// first GiB above the device aperture, with a private L2 for each process.
+// The MMU checks the actual device descriptors before enabling the range.
 const RAM: u64 = crate::memory::RAM_START as u64;
-pub const LOW_START: u64 = if RAM == 1 << 30 {
+pub const LOW_START: u64 = if crate::memory::LARGE_GUEST {
+    256 << 20
+} else if RAM == 1 << 30 {
     RAM + crate::memory::MANAGED_BYTES as u64
 } else {
     1 << 30
 };
-pub const LOW_END: u64 = if RAM == 1 << 30 { 1 << 32 } else { RAM };
-const _: () = assert!(LOW_END - LOW_START >= 1 << 30);
+pub const LOW_END: u64 = if crate::memory::LARGE_GUEST || RAM == 2 << 30 {
+    RAM
+} else {
+    1 << 32
+};
+const _: () = assert!(LOW_END - LOW_START >= 768 << 20);
+const _: () = assert!(LOW_END <= RAM || LOW_START >= RAM + crate::memory::MANAGED_BYTES as u64);
 pub const MAX_REGIONS: usize = if cfg!(feature = "apk-expanded-rootfs") {
     8192
 } else if cfg!(feature = "framework-runtime") {
@@ -188,7 +197,7 @@ pub fn rounded_length(length: u64) -> Result<u64, i64> {
 
 impl Layout {
     /// Use up to 16 GiB of the high arena for mmap base randomization. The
-    /// low ART heap, explicit hints and MAP_FIXED retain their usual meaning.
+    /// low ART heap has its own placement policy. Fixed mappings stay exact.
     pub fn randomized(seed: u32) -> Self {
         Self {
             offset: (u64::from(seed) & ((1 << 22) - 1)) * PAGE,
@@ -289,9 +298,13 @@ impl Layout {
             hint
         } else {
             let hint = hint & !(PAGE - 1);
-            if self.free(hint, size) {
+            // ART probes the low 4 GiB, including addresses occupied by
+            // RAM. Keep the smaller aperture compact so the contiguous
+            // region space still fits after smaller advisory allocations.
+            let low = cfg!(feature = "art-runtime") && hint != 0 && hint < 1 << 32;
+            if !(crate::memory::LARGE_GUEST && low) && self.free(hint, size) {
                 hint
-            } else if cfg!(feature = "art-runtime") && hint != 0 && hint < LOW_END {
+            } else if low {
                 self.first_fit_in(size, LOW_START, LOW_END)
                     .or_else(|_| self.first_fit(size))?
             } else {

@@ -10956,6 +10956,7 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
             input_boot.keyboard.map(|boot| boot.base),
             input_boot.pointer.map(|boot| boot.base),
             Some(storage_boot.transport_base),
+            driver::virtio::entropy::transport_base(),
         ],
     )
     .unwrap_or_else(|error| fatal_boot_error("TCP bridge", error));
@@ -24399,6 +24400,15 @@ fn validate_virtio_block_storage(
         };
         match probe {
             Ok(ProbeOutcome::Placeholder) => {}
+            #[cfg(feature = "apk-runtime")]
+            Ok(ProbeOutcome::OtherDevice(driver::virtio::entropy::DEVICE_ID)) => {
+                // SAFETY: the block probe returned the still-unclaimed range.
+                // No later driver probes this region once ownership is published.
+                unsafe {
+                    driver::virtio::entropy::attach(region.start, region.size, region.dma_coherent)
+                }
+                .unwrap_or_else(|error| fatal_boot_error("entropy device", error));
+            }
             Ok(ProbeOutcome::OtherDevice(device_id)) => {
                 let _scanned_non_block_device_id = device_id;
             }

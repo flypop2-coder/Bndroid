@@ -17,7 +17,11 @@ pub mod state;
 pub const MAX_ENTRIES: usize = if cfg!(feature = "apk-expanded-rootfs")
     && !cfg!(any(feature = "apk-checkpoint", feature = "apk-pair"))
 {
-    2048
+    if crate::memory::LARGE_GUEST {
+        8192
+    } else {
+        2048
+    }
 } else {
     256
 };
@@ -124,7 +128,10 @@ const CLOEXEC: u32 = 0x80000;
 
 pub struct Volume {
     package: Option<&'static str>,
+    // Entries preserve creation order for getdents and have monotonic
+    // inode numbers. This secondary index contains only linked paths.
     entries: Vec<Entry>,
+    paths: Vec<usize>,
     pictures_inode: Option<u64>,
     expansion_inode: Option<u64>,
     lock_updates: u64,
@@ -211,6 +218,7 @@ impl Volume {
         Self {
             package: None,
             entries: Vec::new(),
+            paths: Vec::new(),
             pictures_inode: None,
             expansion_inode: None,
             lock_updates: 0,
@@ -245,7 +253,7 @@ impl Volume {
                 volume.reserve()?;
                 let file = Entry::create(path, false, false, 0o600, 0)?;
                 file.initialize(content)?;
-                volume.entries.push(file);
+                volume.insert(file);
                 Ok(())
             })?;
         Ok((volume, files, bytes))
@@ -306,6 +314,11 @@ impl Volume {
                     .push(Entry::create(path, true, name.is_empty(), 0o700, 0)?);
             }
         }
+        volume
+            .paths
+            .try_reserve_exact(volume.entries.len())
+            .map_err(|_| 12)?;
+        volume.reindex();
         Ok(volume)
     }
 
@@ -380,9 +393,8 @@ impl Volume {
 
     fn by_inode(&self, inode: u64) -> Result<usize, i64> {
         self.entries
-            .iter()
-            .position(|e| e.inode() == inode)
-            .ok_or(9)
+            .binary_search_by_key(&inode, Entry::inode)
+            .map_err(|_| 9)
     }
 
     fn lookup(&self, path: &Path) -> Result<usize, i64> {
@@ -394,9 +406,33 @@ impl Volume {
     }
 
     fn index(&self, path: &str) -> Option<usize> {
-        self.entries
-            .iter()
-            .position(|e| e.path.as_ref().is_some_and(|p| p.as_str() == path))
+        self.find(path).ok().map(|at| self.paths[at])
+    }
+
+    fn find(&self, path: &str) -> Result<usize, usize> {
+        self.paths
+            .binary_search_by(|&id| self.entries[id].path.as_ref().unwrap().as_str().cmp(path))
+    }
+
+    // reserve() guarantees both vectors have space before creating an
+    // inode. Updating the index cannot fail after committing the file.
+    fn insert(&mut self, entry: Entry) {
+        let key = entry.path.as_ref().unwrap().as_str();
+        let at = self.find(key).expect_err("new file already linked");
+        self.paths.insert(at, self.entries.len());
+        self.entries.push(entry);
+    }
+
+    fn reindex(&mut self) {
+        self.paths.clear();
+        self.paths.extend(
+            self.entries
+                .iter()
+                .enumerate()
+                .filter_map(|(id, entry)| entry.path.as_ref().map(|_| id)),
+        );
+        let name = |id: usize| self.entries[id].path.as_ref().unwrap().as_str();
+        self.paths.sort_unstable_by(|&a, &b| name(a).cmp(name(b)));
     }
 
     fn parent(&self, path: &Path) -> Result<usize, i64> {
@@ -417,12 +453,20 @@ impl Volume {
         if self.entries.len() >= MAX_ENTRIES {
             return Err(28);
         }
+        self.paths.try_reserve(1).map_err(|_| 12)?;
         self.entries.try_reserve(1).map_err(|_| 12)
     }
 
     fn collect(&mut self) {
+        if self.paths.len() == self.entries.len() {
+            return;
+        }
+        let before = self.entries.len();
         self.entries
             .retain(|e| e.path.is_some() || !e.backing.only_reference());
+        if before != self.entries.len() {
+            self.reindex();
+        }
     }
 
     pub fn stat(&self, path: &Path) -> Result<Stat, i64> {
@@ -466,7 +510,7 @@ impl Volume {
         self.reserve()?;
         let parent = self.parent(&path)?;
         let item = Entry::create(path, true, false, mode, now)?;
-        self.entries.push(item);
+        self.insert(item);
         self.entries[parent].modified = now;
         self.event(self.entries.len() - 1, inotify::CREATE, 0);
         Ok(0)
@@ -546,7 +590,7 @@ impl Volume {
         let parent = self.parent(path)?;
         let entry = Entry::create(path.clone(), false, false, mode, now)?;
         let file = entry.backing.private_view(false, stored)?;
-        self.entries.push(entry);
+        self.insert(entry);
         self.entries[parent].modified = now;
         self.event(self.entries.len() - 1, inotify::CREATE, 0);
         self.event(self.entries.len() - 1, inotify::OPEN, 0);
@@ -670,6 +714,7 @@ impl Volume {
         let parent = self.parent(path)?;
         self.event(index, inotify::DELETE, 0);
         self.event(index, inotify::DELETE_SELF, 0);
+        self.paths.remove(self.find(path.as_str()).unwrap());
         self.entries[index].path = None;
         self.entries[parent].modified = now;
         self.collect();
@@ -736,13 +781,14 @@ impl Volume {
             self.entries[to].path = None;
         }
         self.entries[from].path = Some(dest.clone());
-        self.event(from, inotify::MOVED_TO, self.move_cookie);
-        self.event(from, inotify::MOVE_SELF, 0);
         self.entries[old_parent].modified = now;
         self.entries[new_parent].modified = now;
         for (i, next) in moves {
             self.entries[i].path = Some(next);
         }
+        self.reindex();
+        self.event(from, inotify::MOVED_TO, self.move_cookie);
+        self.event(from, inotify::MOVE_SELF, 0);
         self.collect();
         Ok(0)
     }

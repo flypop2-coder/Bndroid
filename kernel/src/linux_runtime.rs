@@ -758,7 +758,9 @@ pub fn monitor() -> ! {
         // Two cold interpreter launches of the upstream ART/core jars exceed
         // the native smoke test's 30 seconds. Keep a finite ART-specific bound.
         let timeout_ticks = if cfg!(feature = "apk-display") {
-            120000
+            // Keep the virtual display alive for the interactive broker's
+            // six-hour session plus its startup and shutdown allowance.
+            (6 * 3600 + 900) * 100
         } else if cfg!(feature = "apk-runtime") {
             60000
         } else if cfg!(feature = "framework-runtime") {

@@ -42,6 +42,129 @@ impl Write for Text {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Stat,
+    Status,
+    Statm,
+    Maps,
+}
+impl View {
+    pub fn parse(path: &str) -> Option<Self> {
+        match path {
+            "proc/self/stat" => Some(Self::Stat),
+            "proc/self/statm" => Some(Self::Statm),
+            "proc/self/status" => Some(Self::Status),
+            "proc/self/maps" => Some(Self::Maps),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Breakdown {
+    pub shared_pages: u64,
+    pub file_pages: u64,
+    pub code_bytes: u64,
+    pub data_bytes: u64,
+    pub stack_bytes: u64,
+}
+
+pub fn meminfo(total: u64, free: u64) -> Result<Vec<u8>, i64> {
+    let mut text = Text::new();
+    // The guest has no swap or separately reclaimable system page cache.
+    for (field, bytes) in [
+        ("MemTotal:", total),
+        ("MemFree:", free),
+        ("MemAvailable:", free),
+        ("Buffers:", 0),
+        ("Cached:", 0),
+        ("SwapCached:", 0),
+        ("SwapTotal:", 0),
+        ("SwapFree:", 0),
+    ] {
+        writeln!(text, "{field:<15} {:>8} kB", bytes / 1024).map_err(|_| 12)?;
+    }
+    Ok(text.finish())
+}
+
+impl Stat {
+    fn comm<'a>(&self, buf: &'a mut [u8; 16]) -> Result<&'a str, i64> {
+        *buf = self.name;
+        for byte in buf.iter_mut() {
+            if *byte != 0 && !byte.is_ascii_graphic() && *byte != b' ' {
+                *byte = b'?';
+            }
+        }
+        let n = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        core::str::from_utf8(&buf[..n]).map_err(|_| 22)
+    }
+
+    pub fn statm(&self, memory: &Breakdown) -> Result<Vec<u8>, i64> {
+        let page = crate::memory::PAGE_SIZE as u64;
+        let mut text = Text::new();
+        writeln!(
+            text,
+            "{} {} {} {} 0 {} 0",
+            self.virtual_bytes / page,
+            self.resident_pages,
+            memory.shared_pages + memory.file_pages,
+            memory.code_bytes / page,
+            (memory.data_bytes + memory.stack_bytes) / page
+        )
+        .map_err(|_| 12)?;
+        Ok(text.finish())
+    }
+
+    pub fn status(
+        &self,
+        memory: &Breakdown,
+        owner: crate::linux_launch::Credentials,
+    ) -> Result<Vec<u8>, i64> {
+        let mut text = Text::new();
+        let mut buf = [0; 16];
+        writeln!(text, "Name:\t{}", self.comm(&mut buf)?).map_err(|_| 12)?;
+        let state = if self.state == 'S' {
+            "S (sleeping)"
+        } else {
+            "R (running)"
+        };
+        writeln!(
+            text,
+            "State:\t{state}\nTgid:\t{0}\nPid:\t{0}\nPPid:\t{1}\nTracerPid:\t0",
+            self.pid, self.parent
+        )
+        .map_err(|_| 12)?;
+        for (key, value) in [("Uid", owner.uid), ("Gid", owner.gid)] {
+            writeln!(text, "{key}:\t{value}\t{value}\t{value}\t{value}").map_err(|_| 12)?;
+        }
+        let page = crate::memory::PAGE_SIZE as u64;
+        let anonymous = self
+            .resident_pages
+            .saturating_sub(memory.file_pages + memory.shared_pages);
+        for (key, bytes) in [
+            ("VmSize", self.virtual_bytes),
+            ("VmRSS", self.resident_pages * page),
+            ("RssAnon", anonymous * page),
+            ("RssFile", memory.file_pages * page),
+            ("RssShmem", memory.shared_pages * page),
+            ("VmData", memory.data_bytes),
+            ("VmStk", memory.stack_bytes),
+            ("VmExe", self.code_end.saturating_sub(self.code_start)),
+            ("VmSwap", 0),
+        ] {
+            writeln!(text, "{key}:\t{:>8} kB", bytes / 1024).map_err(|_| 12)?;
+        }
+        writeln!(
+            text,
+            "Threads:\t{}\nSigBlk:\t{:016x}",
+            self.threads, self.blocked_signals
+        )
+        .map_err(|_| 12)?;
+        Ok(text.finish())
+    }
+}
+
 pub struct Stat {
     pub pid: u32,
     pub parent: u32,
@@ -63,16 +186,8 @@ pub struct Stat {
 impl Stat {
     pub fn text(&self) -> Result<Vec<u8>, i64> {
         let mut text = Text::new();
-        let mut name = self.name;
-        // proc comm is a byte string. Keep delimiters parseable, including
-        // spaces/parentheses, and escape newlines/control bytes in this view.
-        for byte in &mut name {
-            if *byte != 0 && !byte.is_ascii_graphic() && *byte != b' ' {
-                *byte = b'?';
-            }
-        }
-        let n = name.iter().position(|b| *b == 0).unwrap_or(name.len());
-        let comm = core::str::from_utf8(&name[..n]).map_err(|_| 22)?;
+        let mut name = [0; 16];
+        let comm = self.comm(&mut name)?;
         write!(text, "{} ({}) {}", self.pid, comm, self.state).map_err(|_| 12)?;
         let mut fields = [0u64; 49]; // fields 4..52, inclusive.
         for (field, value) in [

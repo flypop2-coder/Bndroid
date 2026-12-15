@@ -8367,7 +8367,9 @@ pub fn with_linux_private_files<R>(
 }
 
 #[cfg(feature = "art-runtime")]
-pub fn linux_proc_snapshot(maps: bool) -> Result<alloc::vec::Vec<u8>, i64> {
+pub fn linux_proc_snapshot(
+    view: bndroid_kernel::linux_proc::View,
+) -> Result<alloc::vec::Vec<u8>, i64> {
     assert!(crate::arch::aarch64::irq_is_masked());
     let id = current_live_user_process_id().ok_or(3)?;
     let process = lookup(ProcessId(id)).ok_or(3)?;
@@ -8380,7 +8382,7 @@ pub fn linux_proc_snapshot(maps: bool) -> Result<alloc::vec::Vec<u8>, i64> {
         .address_space
         .as_ref()
         .ok_or(3)?
-        .linux_proc_snapshot(&mut stat, maps)
+        .linux_proc_snapshot(&mut stat, view, process.linux_credentials)
 }
 
 #[cfg(feature = "bionic-dynamic-runtime")]

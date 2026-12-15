@@ -484,7 +484,7 @@ def apk_thread_pool(text, created, required=False):
         pool = parse_marker(text, "LINUX_THREAD_POOL")
         if pool is None:
             return not required  # older receipts
-        return (pool["capacity"] in ("96", "224") and pool["exhausted"] == "0"
+        return (pool["capacity"] in ("96", "224", "352") and pool["exhausted"] == "0"
                 and 0 < int(pool["peak"]) <= min(int(created), int(pool["capacity"])))
     except (KeyError, TypeError, ValueError):
         return False

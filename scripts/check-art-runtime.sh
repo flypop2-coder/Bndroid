@@ -38,6 +38,11 @@ fi
 FEATURES=art-runtime
 USER_FEATURES=art-runtime
 CPU_ARGS=(-accel tcg -cpu cortex-a72)
+RNG_ARGS=()
+if [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
+  RNG_ARGS=(-object rng-random,id=bndroid_entropy,filename=/dev/urandom
+    -device virtio-rng-device,rng=bndroid_entropy,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off)
+fi
 if [[ "$BNDROID_ART_MODE" == binder ]]; then
   FEATURES+=,binder-runtime
   USER_FEATURES+=,binder-runtime
@@ -76,8 +81,9 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   if [[ "$ROOTFS_FEATURE" != default ]]; then
     FEATURES+=",$ROOTFS_FEATURE"
     if [[ "$ROOTFS_FEATURE" == apk-extended-rootfs ]]; then
-      MEMORY=2G
-      echo "本次会话启用 960 MiB 只读系统镜像和 2 GiB 临时内存。"
+      FEATURES+=,apk-ram-3g
+      MEMORY=3G
+      echo "本次会话启用 960 MiB 只读系统镜像和 3 GiB 临时内存。"
     elif [[ "$ROOTFS_FEATURE" == apk-expanded-rootfs ]]; then
       MEMORY=2G
       echo "本次会话启用 640 MiB 只读系统镜像和 2 GiB 临时内存。"
@@ -124,4 +130,5 @@ python3 "$ROOT/scripts/art_runtime_evidence.py" "$ARTIFACTS" \
   "${BNDROID_STORAGE_QEMU_ARGS[@]}" \
   -initrd "$ARTIFACTS/rootfs.tar" \
   -device virtio-keyboard-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off \
-  -device virtio-tablet-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off,wheel-axis=on
+  -device virtio-tablet-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off,wheel-axis=on \
+  ${RNG_ARGS[@]+"${RNG_ARGS[@]}"}

@@ -7,7 +7,12 @@ use crate::fdt::{MAX_RESERVED_REGIONS, MemoryRegion};
 
 pub use crate::ram::{KERNEL_START, RAM_START};
 pub use bndr_platform::PAGE_SIZE;
-pub const MANAGED_BYTES: usize = if cfg!(feature = "apk-ram-2g") {
+// QEMU virt starts at 1 GiB. Boards starting at 2 GiB still leave
+// the 4 GiB boundary free for kernel dynamic mappings.
+pub const LARGE_GUEST: bool = cfg!(feature = "apk-ram-3g") && RAM_START == 1 << 30;
+pub const MANAGED_BYTES: usize = if LARGE_GUEST {
+    3 << 30
+} else if cfg!(feature = "apk-ram-2g") {
     2 << 30
 } else {
     1 << 30
@@ -873,7 +878,13 @@ mod tests {
 
     #[test]
     fn bitmap_capacity_matches_guest_ram() {
-        let gib = if cfg!(feature = "apk-ram-2g") { 2 } else { 1 };
+        let gib = if super::LARGE_GUEST {
+            3
+        } else if cfg!(feature = "apk-ram-2g") {
+            2
+        } else {
+            1
+        };
         assert_eq!(STATE_WORD_COUNT * 32 * 4096, gib * 1024 * 1024 * 1024);
     }
 
