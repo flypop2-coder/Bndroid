@@ -37,4 +37,6 @@
     <item name="permission_settings" type="id"/>
     <item name="confirm" type="id"/>
     <item name="close" type="id"/>
+    <item name="camera_send" type="id"/>
+    <item name="camera_retake" type="id"/>
 </resources>

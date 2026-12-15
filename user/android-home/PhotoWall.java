@@ -48,8 +48,12 @@ final class PhotoWall {
     static Bitmap decode(Context context, Uri uri) throws IOException {
         if (uri == null || !"content".equals(uri.getScheme()) || uri.getAuthority() == null)
             throw new IOException("Choose a local image");
+        return decode(context.getContentResolver().openInputStream(uri));
+    }
+
+    static Bitmap decode(InputStream sourceStream) throws IOException {
         ByteArrayOutputStream data = new ByteArrayOutputStream();
-        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+        try (InputStream in = sourceStream) {
             if (in == null) throw new IOException("No image data");
             byte[] buffer = new byte[32768];
             int count;

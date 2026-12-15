@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="org.bndroid.notes.permission.STATUS"/>
     <queries>
+        <package android:name="org.bndroid.device"/>
         <provider android:authorities="org.bndroid.notes.status"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
@@ -27,6 +28,9 @@
             </intent-filter>
             <meta-data android:name="android.view.im" android:resource="@xml/keyboard"/>
         </service>
+        <provider android:name="org.bndroid.preview.CameraOutput"
+            android:authorities="org.bndroid.home.viewfinder"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name="org.bndroid.preview.HomeActivity" android:exported="true"
             android:clearTaskOnLaunch="true" android:launchMode="singleTask"
             android:stateNotNeeded="true" android:excludeFromRecents="true"

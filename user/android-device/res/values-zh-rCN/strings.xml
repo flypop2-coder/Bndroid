@@ -63,4 +63,7 @@
     <string name="resume">继续录音</string>
     <string name="paused">已暂停</string>
     <string name="mic_blocked">麦克风已静音或被占用</string>
+    <string name="retake">重拍</string>
+    <string name="use_photo">使用照片</string>
+    <string name="send_photo">发送给 %1$s</string>
 </resources>

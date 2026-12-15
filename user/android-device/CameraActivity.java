@@ -29,14 +29,16 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Own Camera2 viewfinder. This activity never launches an OEM camera,
- * consumes caller-provided output locations or captures automatically. */
+/** Camera2 viewfinder. Caller requests use a separate, explicit confirmation
+ * before sending the photo. Standalone captures go to local MediaStore. */
 public final class CameraActivity extends Page implements TextureView.SurfaceTextureListener,
         DisplayManager.DisplayListener {
     TextureView preview;
     private final ExecutorService files=Executors.newSingleThreadExecutor();
     private Photographs gallery;
     private CameraSession camera;
+    private PhotoRequest request;
+    private FrameLayout confirmation;
     private FrameLayout viewfinder;
     private View focus,shade,shutter;
     private TextView message,torch,swap,zoom,again;
@@ -53,9 +55,11 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         camera=new CameraSession(this);
+        try {request=PhotoRequest.parse(this);}
+        catch (RuntimeException invalidRequest) {finish();return;}
         gallery=new Photographs(getApplicationContext());
         displays=getSystemService(DisplayManager.class);
-        if (state!=null) {
+        if (state!=null && request==null) {
             preferred=state.getString("lens");
             String current=state.getString("saved");
             if (current!=null) recent=Uri.parse(current);
@@ -145,7 +149,8 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
         int margin=dp(4);
         ring.setLayerInset(1,margin,margin,margin,margin);
         shutter.setBackground(ring);
-        shutter.setOnClickListener(v->{ if (!saving) camera.take(degrees); });
+        shutter.setFilterTouchesWhenObscured(true);
+        shutter.setOnClickListener(v->{ if (live && !saving && !reviewing) camera.take(degrees); });
         bottom.addView(shutter,dp(78),dp(78));
         bottom.addView(new View(this),dp(50),1);
         swap=symbol(R.id.camera_lens,"⟳",R.string.switch_lens,v->{
@@ -154,7 +159,17 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
         bottom.addView(swap,dp(49),dp(49));
         root.addView(bottom,ROW,dp(91));
         space(root,8);
-        setContentView(root);
+        if (request==null) setContentView(root);
+        else {
+            FrameLayout stack=new FrameLayout(this);
+            stack.addView(root,ROW,ROW);
+            confirmation=new FrameLayout(this);
+            confirmation.setClickable(true);
+            confirmation.setVisibility(View.GONE);
+            confirmation.setBackgroundColor(Color.BLACK);
+            stack.addView(confirmation,ROW,ROW);
+            setContentView(stack);
+        }
         opening();
         if (recent!=null) thumbnail(recent);
     }
@@ -171,6 +186,7 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
     }
     @Override protected void onResume() {
         super.onResume();
+        if (isFinishing()) return;
         displays.registerDisplayListener(this,null);
         lightScreen(true);
         if (reviewing) return;
@@ -180,7 +196,7 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
         } else start();
     }
     @Override protected void onPause() {
-        displays.unregisterDisplayListener(this);
+        if (displays!=null) displays.unregisterDisplayListener(this);
         camera.close();
         lightScreen(false);
         super.onPause();
@@ -310,6 +326,10 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
     }
 
     void save(byte[] data) {
+        if (request!=null) {
+            confirm(data);
+            return;
+        }
         saving=true;
         files.execute(()->{
             Uri result=null;
@@ -322,6 +342,80 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
                 if (image==null) {message.setText(R.string.save_error);return;}
                 message.setText(R.string.saved);
                 recent=image;thumbnail(image);
+            });
+        });
+    }
+    private void confirm(byte[] jpeg) {
+        camera.close();
+        reviewing=true;
+        files.execute(()->{
+            try {
+                Bitmap bitmap=Photographs.preview(jpeg,1920);
+                runOnUiThread(()->{
+                    if (isDestroyed() || isFinishing()) return;
+                    confirmation.removeAllViews();
+                    ImageView image=new ImageView(this);
+                    image.setImageBitmap(bitmap);
+                    image.setId(R.id.camera_saved);
+                    image.setContentDescription(s(R.string.view_photo));
+                    confirmation.addView(image,ROW,ROW);
+                    LinearLayout actions=column();
+                    actions.setBackgroundColor(0xc0080809);
+                    TextView recipient=label(getString(R.string.send_photo,request.caller),14,WHITE,500);
+                    recipient.setGravity(Gravity.CENTER);
+                    actions.addView(recipient,ROW,FIT);
+                    space(actions,12);
+                    LinearLayout buttons=row();
+                    TextView retry=button(R.id.camera_retake,R.string.retake,WHITE,0xff272728,v->retake());
+                    TextView send=button(R.id.camera_send,R.string.use_photo,Color.BLACK,0xffffd246,
+                            v->deliver(jpeg));
+                    send.setFilterTouchesWhenObscured(true);
+                    buttons.addView(retry,new LinearLayout.LayoutParams(0,FIT,1));
+                    buttons.addView(new View(this),dp(12),1);
+                    buttons.addView(send,new LinearLayout.LayoutParams(0,FIT,1));
+                    actions.addView(buttons,ROW,FIT);
+                    confirmation.addView(actions,new FrameLayout.LayoutParams(ROW,FIT,Gravity.BOTTOM));
+                    actions.setOnApplyWindowInsetsListener((v,w)->{
+                        android.graphics.Insets i=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                        v.setPadding(i.left+dp(18),dp(18),i.right+dp(18),i.bottom+dp(18));
+                        return w;
+                    });
+                    confirmation.setVisibility(View.VISIBLE);
+                    actions.requestApplyInsets();
+                    recipient.announceForAccessibility(recipient.getText());
+                });
+            } catch (RuntimeException | IOException invalid) {
+                runOnUiThread(()->{
+                    if (isDestroyed() || isFinishing()) return;
+                    reviewing=false;
+                    toast(R.string.capture_error);
+                    start();
+                });
+            }
+        });
+    }
+    private void retake() {
+        if (!reviewing || !live || saving) return;
+        confirmation.setVisibility(View.GONE);
+        confirmation.removeAllViews();
+        reviewing=false;
+        start();
+    }
+    private void deliver(byte[] jpeg) {
+        if (!reviewing || !live || saving || isFinishing() || !hasWindowFocus()) return;
+        saving=true;
+        confirmation.findViewById(R.id.camera_retake).setEnabled(false);
+        confirmation.findViewById(R.id.camera_send).setEnabled(false);
+        files.execute(()->{
+            Intent result=null;
+            try {result=request.deliver(getApplicationContext(),jpeg);}
+            catch (RuntimeException | IOException failure) {}
+            Intent response=result;
+            runOnUiThread(()->{
+                if (isDestroyed() || isFinishing()) return;
+                if (response==null) toast(R.string.save_error);
+                else setResult(RESULT_OK,response);
+                finish();
             });
         });
     }

@@ -63,4 +63,7 @@
     <string name="resume">録音を再開</string>
     <string name="paused">一時停止中</string>
     <string name="mic_blocked">マイクがミュートまたは使用中です</string>
+    <string name="retake">撮り直す</string>
+    <string name="use_photo">写真を使用</string>
+    <string name="send_photo">送信先 %1$s</string>
 </resources>

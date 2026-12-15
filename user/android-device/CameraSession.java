@@ -116,8 +116,8 @@ final class CameraSession {
                 } catch (RuntimeException failure) {failPhoto();return;}
                 queue.removeCallbacks(expired);
                 shooting=false;
-                owner.save(jpegData);
                 restore();
+                owner.save(jpegData);
             },queue);
             CameraCaptureSession.StateCallback state=new CameraCaptureSession.StateCallback(){
                 @Override public void onConfigured(CameraCaptureSession next) {

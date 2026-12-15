@@ -5,11 +5,10 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Matrix;
-import android.media.ExifInterface;
+import android.graphics.ImageDecoder;
 import android.net.Uri;
 import android.provider.MediaStore;
-import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.io.OutputStream;
 import java.io.IOException;
 
@@ -50,26 +49,21 @@ final class Photographs {
     }
 
     Bitmap preview(Uri image,int limit) throws IOException {
-        int degrees=0;
-        try (InputStream in=resolver.openInputStream(image)) {
-            if (in==null) throw new IOException();
-            int orientation=new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION,0);
-            if (orientation==ExifInterface.ORIENTATION_ROTATE_90) degrees=90;
-            if (orientation==ExifInterface.ORIENTATION_ROTATE_180) degrees=180;
-            if (orientation==ExifInterface.ORIENTATION_ROTATE_270) degrees=270;
-        }
-        BitmapFactory.Options opts=new BitmapFactory.Options();
-        opts.inJustDecodeBounds=true;
-        try (InputStream in=resolver.openInputStream(image)) {BitmapFactory.decodeStream(in,null,opts);}
-        opts.inJustDecodeBounds=false;
-        opts.inSampleSize=1;
-        while (Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>limit) opts.inSampleSize*=2;
-        Bitmap result;
-        try (InputStream in=resolver.openInputStream(image)) {result=BitmapFactory.decodeStream(in,null,opts);}
-        if (result==null) throw new IOException();
-        if (degrees==0) return result;
-        Matrix matrix=new Matrix();
-        matrix.setRotate(degrees);
-        return Bitmap.createBitmap(result,0,0,result.getWidth(),result.getHeight(),matrix,true);
+        return decode(ImageDecoder.createSource(resolver,image),limit);
+    }
+
+    static Bitmap preview(byte[] jpeg,int limit) throws IOException {
+        return decode(ImageDecoder.createSource(ByteBuffer.wrap(jpeg)),limit);
+    }
+
+    private static Bitmap decode(ImageDecoder.Source source,int limit) throws IOException {
+        return ImageDecoder.decodeBitmap(source,(decoder,info,input)->{
+            int w=info.getSize().getWidth(),h=info.getSize().getHeight();
+            if (w<=0 || h<=0 || !"image/jpeg".equals(info.getMimeType()))
+                throw new IllegalArgumentException();
+            double scale=Math.min(1d,(double)limit/Math.max(w,h));
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            decoder.setTargetSize(Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)));
+        });
     }
 }

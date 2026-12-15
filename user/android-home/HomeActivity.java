@@ -36,6 +36,7 @@ public final class HomeActivity extends Activity {
     Bitmap customWall;
     private Bitmap candidate;
     private boolean writingPhoto;
+    private android.net.Uri cameraOutput;
     SharedPreferences prefs;
     Appearance appearance;
     final Motion motion = new Motion(this);
@@ -70,6 +71,7 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (saved!=null) cameraOutput=saved.getParcelable("cameraOutput");
         getWindow().setDecorFitsSystemWindows(false);
         getWindow().setNavigationBarContrastEnforced(false);
         getWindow().setStatusBarContrastEnforced(false);
@@ -372,6 +374,23 @@ public final class HomeActivity extends Activity {
         refresh();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (cameraOutput!=null) state.putParcelable("cameraOutput",cameraOutput);
+        super.onSaveInstanceState(state);
+    }
+    void takePhoto() {
+        if (writingPhoto || cameraOutput!=null || !active) return;
+        try {
+            cameraOutput=CameraOutput.prepare(this);
+            startActivityForResult(CameraOutput.intent(cameraOutput),CameraOutput.CAPTURE);
+        } catch (java.io.IOException | RuntimeException failed) {
+            CameraOutput.discard(this,cameraOutput);
+            cameraOutput=null;
+            Toast.makeText(this,t("Camera unavailable","相机不可用","カメラを使用できません","카메라를 사용할 수 없습니다"),
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
     void choosePhoto() {
         if (writingPhoto) return;
         try {
@@ -383,18 +402,35 @@ public final class HomeActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PhotoWall.PICK || result != RESULT_OK || data == null) return;
-        final android.net.Uri uri = data.getData();
+        boolean fromCamera=request==CameraOutput.CAPTURE;
+        final android.net.Uri uri;
+        if (fromCamera) {
+            uri=cameraOutput;
+            cameraOutput=null;
+            if (uri==null) return;
+            if (result!=RESULT_OK) {
+                CameraOutput.discard(this,uri);
+                return;
+            }
+        } else {
+            if (request!=PhotoWall.PICK || result!=RESULT_OK || data==null) return;
+            uri=data.getData();
+        }
+        writingPhoto=true;
         worker.execute(() -> {
             try {
-                Bitmap decoded = PhotoWall.decode(this, uri);
+                Bitmap decoded = fromCamera ? PhotoWall.decode(CameraOutput.read(this,uri))
+                                            : PhotoWall.decode(this,uri);
                 root.post(() -> {
                     if (isDestroyed() || isFinishing()) return;
+                    writingPhoto=false;
                     candidate = decoded;
                     show(LaunchTarget.PREVIEW, false);
                 });
             } catch (java.io.IOException | RuntimeException failure) {
                 root.post(this::photoError);
+            } finally {
+                if (fromCamera) CameraOutput.discard(this,uri);
             }
         });
     }

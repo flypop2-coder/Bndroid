@@ -63,4 +63,7 @@
     <string name="resume">Resume</string>
     <string name="paused">Paused</string>
     <string name="mic_blocked">Microphone muted or in use</string>
+    <string name="retake">Retake</string>
+    <string name="use_photo">Use Photo</string>
+    <string name="send_photo">Send to %1$s</string>
 </resources>

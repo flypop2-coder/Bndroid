@@ -3,6 +3,7 @@
     package="org.bndroid.home" android:versionCode="2" android:versionName="1.1">
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
     <queries>
+        <package android:name="org.bndroid.device"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
@@ -10,6 +11,9 @@
     </queries>
     <application android:label="Bndroid" android:allowBackup="false" android:icon="@drawable/bndroid"
         android:enableOnBackInvokedCallback="true" android:theme="@style/Home">
+        <provider android:name="org.bndroid.preview.CameraOutput"
+            android:authorities="org.bndroid.home.viewfinder"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name="org.bndroid.preview.HomeActivity" android:exported="true"
             android:clearTaskOnLaunch="true" android:launchMode="singleTask"
             android:stateNotNeeded="true"

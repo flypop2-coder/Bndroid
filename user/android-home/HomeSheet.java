@@ -287,6 +287,8 @@ final class HomeSheet extends FrameLayout {
         }
         content.addView(options, -1, -2);
         photoAction(home.t("Choose a photo", "选择照片", "写真を選択", "사진 선택"), home::choosePhoto);
+        if (CameraOutput.available(home))
+            photoAction(home.t("Take a photo","拍摄照片","写真を撮る","사진 촬영"),home::takePhoto);
     }
 
     private void preview() {
