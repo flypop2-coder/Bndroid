@@ -2,7 +2,14 @@ use core::fmt;
 use core::hint::spin_loop;
 use core::ptr::{read_volatile, write_volatile};
 
-const UART0_BASE: usize = 0x0900_0000;
+use bndroid_kernel::fdt::board::PL011 as UART0_BASE;
+use core::sync::atomic::{AtomicBool, Ordering};
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn enable() {
+    ENABLED.store(true, Ordering::Release);
+}
 const DATA_REGISTER: usize = 0x00;
 const FLAG_REGISTER: usize = 0x18;
 const FLAG_TX_FIFO_FULL: u32 = 1 << 5;
@@ -21,13 +28,18 @@ impl Uart {
     }
 
     fn write_byte(&mut self, byte: u8) {
+        if !ENABLED.load(Ordering::Acquire) {
+            return;
+        }
         let flags = (UART0_BASE + FLAG_REGISTER) as *const u32;
-        while unsafe { read_volatile(flags) } & FLAG_TX_FIFO_FULL != 0 {
+        for _ in 0..65536 {
+            if unsafe { read_volatile(flags) } & FLAG_TX_FIFO_FULL == 0 {
+                unsafe { write_volatile((UART0_BASE + DATA_REGISTER) as *mut u32, byte as u32) };
+                return;
+            }
             spin_loop();
         }
-        unsafe {
-            write_volatile((UART0_BASE + DATA_REGISTER) as *mut u32, byte as u32);
-        }
+        ENABLED.store(false, Ordering::Release);
     }
 }
 

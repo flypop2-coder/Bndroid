@@ -12,6 +12,9 @@ pub(super) struct Options {
     /// 查看中文操作说明，不启动虚拟机
     #[arg(long, group = "mode")]
     pub guide: bool,
+    /// 离线读取 DTB、DTBO 或 vendor_boot.img 的硬件布局，不连接手机
+    #[arg(long, group = "mode", value_name = "FILE")]
+    pub device_tree: Option<String>,
     /// 仅查询 USB 连接的小米 Civi 4 Pro 的硬件和启动状态
     #[arg(long, group = "mode")]
     pub device_check: bool,

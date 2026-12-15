@@ -6,10 +6,16 @@ pub const PAGE: u64 = 4096;
 // shared kernel arenas, within the existing private level-one table.
 pub const ARENA_START: u64 = 0x8_0000_0000;
 pub const ARENA_END: u64 = 0x80_0000_0000;
-// The low ART window starts immediately after the privileged RAM map.
-// The 2 GiB profiles use L1 slot 2 for RAM. Slot 3 remains private to ART.
-pub const LOW_START: u64 = 0x4000_0000 + crate::memory::MANAGED_BYTES as u64;
-pub const LOW_END: u64 = 0x1_0000_0000;
+// ART compressed references need an unprivileged window below 4 GiB.
+// Keep the entire low L1 slot disjoint from the kernel's shared RAM tables.
+const RAM: u64 = crate::memory::RAM_START as u64;
+pub const LOW_START: u64 = if RAM == 1 << 30 {
+    RAM + crate::memory::MANAGED_BYTES as u64
+} else {
+    1 << 30
+};
+pub const LOW_END: u64 = if RAM == 1 << 30 { 1 << 32 } else { RAM };
+const _: () = assert!(LOW_END - LOW_START >= 1 << 30);
 pub const MAX_REGIONS: usize = if cfg!(feature = "framework-runtime") {
     4096
 } else if cfg!(feature = "art-runtime") {
@@ -955,7 +961,7 @@ mod tests {
         for address in [
             0,
             0x09000000,
-            0x40080000,
+            crate::memory::KERNEL_START as u64,
             LOW_START - PAGE,
             LOW_END,
             0x200000000,
@@ -996,7 +1002,10 @@ mod tests {
         assert_eq!(layout.msync(LOW_START, PAGE * 3, 4), Ok(0));
         assert_eq!(layout.msync(LOW_START, PAGE, 5), Err(EINVAL));
         assert_eq!(layout.msync(LOW_START + 1, PAGE, 0), Err(EINVAL));
-        assert_eq!(layout.msync(0x40080000, PAGE, 0), Err(ENOMEM));
+        assert_eq!(
+            layout.msync(crate::memory::KERNEL_START as u64, PAGE, 0),
+            Err(ENOMEM)
+        );
         let split = layout.protect(LOW_START + PAGE, PAGE, 0).unwrap().layout;
         assert!(split.regions.iter().all(|r| r.shared));
         assert_eq!(split.msync(LOW_START, PAGE * 3, 0), Ok(0));
@@ -1171,7 +1180,7 @@ mod tests {
     fn rejects_overflows_kernel_addresses_and_unsupported_rights() {
         let layout = Layout::default();
         for (address, length, flags) in [
-            (0x40000000, PAGE, 0x32),
+            (crate::memory::RAM_START as u64, PAGE, 0x32),
             (ARENA_END, PAGE, 0x32),
             (ARENA_START, u64::MAX, 0x22),
             (ARENA_START + 1, PAGE, 0x32),

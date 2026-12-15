@@ -14,6 +14,7 @@ pub(super) enum Route {
     Guest,
     Android,
     Postcards,
+    DeviceTree,
     DeviceCheck,
     DeviceKit,
 }
@@ -127,6 +128,11 @@ impl Options {
                 "--exercise 需要 --apk 和 --capture，操作脚本固定使用 en-US。"
             );
             plan.set("locale", json!("en-US"));
+        }
+        if self.device_tree.is_some() {
+            plan.only(&["device_tree"])?;
+            plan.route = Route::DeviceTree;
+            return Ok(plan);
         }
         if self.device_check || self.device_kit {
             let (route, option) = if self.device_check {

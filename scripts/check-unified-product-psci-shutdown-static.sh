@@ -119,7 +119,7 @@ for needle in (
 ):
     require("kernel/src/main.rs", needle, "M70 kernel seal identity")
 
-fdt = "kernel/src/fdt.rs"
+fdt = "crates/bndr-platform/src/fdt.rs"
 for needle in (
     "pub enum PsciMethod",
     "Hvc = 1,",

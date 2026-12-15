@@ -225,7 +225,7 @@ mod userboot;
 
 use arch::aarch64::{exceptions, mmu};
 use bndroid_kernel::{
-    fdt::{Fdt, GicInterruptTrigger, VirtioMmioRegions},
+    fdt::{GicInterruptTrigger, VirtioMmioRegions},
     memory,
 };
 
@@ -10600,6 +10600,25 @@ const M14_POST_READY_ROUNDS: u64 = 2;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> ! {
+    let fdt = match unsafe { boot::device_tree(dtb_address) } {
+        Ok(fdt) => fdt,
+        Err(error) => fatal_boot_error("invalid device tree", error.as_str()),
+    };
+
+    let board = fdt
+        .board_info()
+        .unwrap_or_else(|error| fatal_boot_error("cannot identify board", error.as_str()));
+    // Physical platforms need their own storage, input and clock drivers.
+    // In particular, do not access the virtual machine's PL011 on a phone.
+    if board.board != bndroid_kernel::fdt::board::Board::Virt {
+        arch::aarch64::halt();
+    }
+    if board.uart {
+        uart::enable();
+    }
+    if !board.rtc && cfg!(any(feature = "mobile-ui-runtime", feature = "art-runtime")) {
+        fatal_boot_error("no platform clock", "missing PL031");
+    }
     crate::kprintln!("Bndroid OS kernel");
     crate::kprintln!(
         "boot: entered AArch64 EL{}; running EL{}; DTB @ {:#018x}",
@@ -10617,15 +10636,16 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
         u8::from(arch::aarch64::usercopy::uao_supported())
     );
 
-    let fdt = match unsafe { Fdt::from_ptr(dtb_address) } {
-        Ok(fdt) => fdt,
-        Err(error) => fatal_boot_error("invalid device tree", error.as_str()),
-    };
-
-    let memory_region = match fdt.memory_region() {
-        Ok(region) => region,
-        Err(error) => fatal_boot_error("cannot discover physical memory", error.as_str()),
-    };
+    let kernel_start = boot::kernel_start();
+    let kernel_end = boot::kernel_end();
+    let layout = fdt
+        .boot_memory(
+            mmu::EARLY_RAM_START..mmu::EARLY_RAM_END,
+            kernel_start..kernel_end,
+        )
+        .unwrap_or_else(|error| fatal_boot_error("cannot discover boot memory", error.as_str()));
+    let early_memory = layout.span;
+    let reserved = &layout.reserved;
     let interrupt_controller = fdt
         .primary_gic()
         .unwrap_or_else(|error| fatal_boot_error("cannot discover GIC", error.as_str()));
@@ -10635,6 +10655,17 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
     let fw_cfg_mmio_region = fdt
         .fw_cfg_mmio_region()
         .unwrap_or_else(|error| fatal_boot_error("cannot discover fw_cfg MMIO", error.as_str()));
+    if !board.board.accepts_gic(interrupt_controller) {
+        fatal_boot_error("cannot bind GIC", "controller is outside the board layout");
+    }
+    bndroid_kernel::fdt::board::virt_transports(fw_cfg_mmio_region, &virtio_mmio_regions)
+        .unwrap_or_else(|error| fatal_boot_error("invalid platform devices", error.as_str()));
+    let devices = mmu::BootDevices {
+        board,
+        gic: interrupt_controller,
+        cfg: fw_cfg_mmio_region,
+        virtio: &virtio_mmio_regions,
+    };
     #[cfg(feature = "unified-product-psci-shutdown-runtime")]
     {
         let psci = fdt
@@ -10708,23 +10739,11 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
     crate::kprintln!(
         "fdt: v{}; memory {:#018x}..{:#018x} ({} MiB)",
         fdt.version(),
-        memory_region.start,
-        memory_region.end(),
-        memory_region.size / (1024 * 1024)
+        early_memory.start,
+        early_memory.end(),
+        early_memory.size / (1024 * 1024)
     );
 
-    let early_memory_start = memory_region.start.max(mmu::EARLY_RAM_START);
-    let early_memory_end = memory_region.end().min(mmu::EARLY_RAM_END);
-    if early_memory_end <= early_memory_start {
-        fatal_boot_error(
-            "physical memory is outside the early identity map",
-            "no mapped RAM available",
-        );
-    }
-    let early_memory = bndroid_kernel::fdt::MemoryRegion {
-        start: early_memory_start,
-        size: early_memory_end - early_memory_start,
-    };
     // A virtualized EL1 may not perform exclusive updates to the allocator
     // while RAM still has the MMU-off Device memory type. These static tables
     // need no frames and preserve the kernel, stack and DTB identity mappings.
@@ -10738,19 +10757,10 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
                 "virtualized boot requires mapped boot data",
             );
         }
-        unsafe { mmu::init_identity_map() }
+        unsafe { mmu::init_identity_map(&layout, &devices) }
             .unwrap_or_else(|error| fatal_boot_error("MMU init failed", error.as_str()));
         crate::kprintln!("mmu: EL1 stage-1 identity map enabled before frame allocation");
     }
-    let mut reserved = fdt
-        .reserved_regions()
-        .unwrap_or_else(|error| fatal_boot_error("invalid memory reservations", error.as_str()));
-    reserved
-        .push_range(fdt.range())
-        .unwrap_or_else(|error| fatal_boot_error("cannot reserve device tree", error.as_str()));
-
-    let kernel_start = boot::kernel_start();
-    let kernel_end = boot::kernel_end();
     // SAFETY: the FDT-discovered range was intersected with the exact RAM
     // window that the next boot stage installs as the Normal direct map;
     // linker symbols and every FDT/DTB reservation are excluded before this
@@ -10781,7 +10791,7 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
     let frame_stats = memory::frame_allocator_stats();
     crate::kprintln!(
         "memory: early map ends @ {:#018x}; {} reserved ranges; kernel ends @ {:#018x}",
-        early_memory_end,
+        early_memory.end(),
         reserved.len(),
         kernel_end
     );
@@ -10796,7 +10806,7 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
 
     #[cfg(not(feature = "virtual-timer"))]
     {
-        unsafe { mmu::init_identity_map() }
+        unsafe { mmu::init_identity_map(&layout, &devices) }
             .unwrap_or_else(|error| fatal_boot_error("MMU init failed", error.as_str()));
         crate::kprintln!("mmu: EL1 stage-1 identity map enabled");
     }
@@ -10845,11 +10855,14 @@ pub extern "C" fn kernel_main(dtb_address: usize, boot_exception_level: u64) -> 
     }
 
     #[cfg(feature = "bionic-runtime")]
-    linux_entropy::init(fw_cfg_mmio_region)
+    let mut inputs = platform::inputs::BootInputs::open(fw_cfg_mmio_region)
+        .unwrap_or_else(|error| fatal_boot_error("cannot read boot inputs", error));
+    #[cfg(feature = "bionic-runtime")]
+    linux_entropy::init(&mut inputs)
         .unwrap_or_else(|error| fatal_boot_error("Linux entropy initialization failed", error));
 
     #[cfg(feature = "bionic-dynamic-runtime")]
-    linux_rootfs::init(fw_cfg_mmio_region)
+    unsafe { linux_rootfs::init(&mut inputs, &layout) }
         .unwrap_or_else(|error| fatal_boot_error("Linux rootfs initialization failed", error));
 
     #[cfg(feature = "androidbox-apk-install0")]
@@ -23255,7 +23268,7 @@ fn validate_user_init(
 fn validate_el0_fault_containment() -> ! {
     const FAULT_TIMEOUT_TICKS: u64 = 100;
     const POST_FAULT_TICKS: u64 = 6;
-    const KERNEL_TEXT_ADDRESS: u64 = 0x4008_0000;
+    const KERNEL_TEXT_ADDRESS: u64 = memory::KERNEL_START as u64;
     const DATA_ABORT_LOWER_EL: u64 = 0x24;
     const PERMISSION_FAULT_LEVEL_3: u64 = 0x0f;
 

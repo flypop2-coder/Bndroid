@@ -1,12 +1,9 @@
 //! One optional private volume per APK boot. The host supplies its input
 //! through fw_cfg and reads only this fixed symbol after a verified shutdown.
-use crate::driver::fw_cfg::FwCfgMmio;
-use bndroid_kernel::{
-    fw_cfg::find_unique_file,
-    linux_private::{
-        Volume,
-        state::{CAPACITY, Checkpoint},
-    },
+use crate::platform::inputs::BootInputs;
+use bndroid_kernel::linux_private::{
+    Volume,
+    state::{CAPACITY, Checkpoint},
 };
 use core::{
     cell::UnsafeCell,
@@ -23,17 +20,14 @@ static BNDROID_APP_FILES: Transfer = Transfer(UnsafeCell::new([0; CAPACITY]));
 static INPUT: AtomicUsize = AtomicUsize::new(0);
 static CLAIMED: AtomicUsize = AtomicUsize::new(0);
 
-pub fn init(transport: &mut FwCfgMmio, directory: &[u8]) -> Result<(), &'static str> {
-    let file = find_unique_file(directory, b"opt/bndroid/app-files")
-        .map_err(|_| "ambiguous APK data")?
+pub fn init(inputs: &mut BootInputs) -> Result<(), &'static str> {
+    let length = inputs
+        .read(
+            b"opt/bndroid/app-files",
+            unsafe { &mut *BNDROID_APP_FILES.0.get() },
+            1,
+        )?
         .ok_or("missing APK data")?;
-    let length = file.size as usize;
-    if !(1..=CAPACITY).contains(&length) {
-        return Err("invalid APK data length");
-    }
-    transport
-        .dma_read(file.selector, BNDROID_APP_FILES.0.get() as usize, length)
-        .map_err(|_| "APK data read failed")?;
     INPUT.store(length, Ordering::Release);
     Ok(())
 }

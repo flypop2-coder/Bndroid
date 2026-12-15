@@ -1,6 +1,9 @@
 //! Read-only, local USB inventory for the Chinese Xiaomi Civi 4 Pro.
 //! Keep separate from the AVD transport. There is no arbitrary shell,
 //! app management, identifier query or boot/flash operation in this API.
+mod tree;
+pub use tree::inspect;
+
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{

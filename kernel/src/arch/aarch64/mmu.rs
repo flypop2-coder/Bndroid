@@ -16,6 +16,11 @@ use bndroid_kernel::aarch64_paging::{
     kernel_rw_nx_page_descriptor, user_ro_nx_page_descriptor, user_ro_x_page_descriptor,
     user_rw_nx_page_descriptor,
 };
+use bndroid_kernel::fdt::{
+    BootMemory, FwCfgMmioRegion, MAX_RESERVED_REGIONS, MapCoverage, VirtioMmioRegions,
+    board::{BoardInfo, PL011, PL031},
+};
+use bndroid_kernel::gic::GicLayout;
 #[cfg(any(
     not(feature = "mobile-ui-runtime"),
     all(
@@ -30,7 +35,12 @@ use bndroid_kernel::memory::{self, OwnedFrame, PAGE_SIZE, PhysFrame};
 const ENTRY_COUNT: usize = 512;
 const LEVEL_1_BLOCK_SIZE: usize = 1024 * 1024 * 1024;
 const LEVEL_2_BLOCK_SIZE: usize = 2 * 1024 * 1024;
-pub const EARLY_RAM_START: usize = 0x4000_0000;
+pub const EARLY_RAM_START: usize = memory::RAM_START;
+const RAM_SLOT: usize = EARLY_RAM_START / LEVEL_1_BLOCK_SIZE;
+const RAM_SLOTS: usize = memory::MANAGED_BYTES / LEVEL_1_BLOCK_SIZE;
+const _: () = assert!(RAM_SLOT > 0 && RAM_SLOT + RAM_SLOTS <= DYNAMIC_LEVEL_1_FIRST);
+const _: () = assert!(EARLY_RAM_START.is_multiple_of(LEVEL_1_BLOCK_SIZE));
+const _: () = assert!(memory::MANAGED_BYTES.is_multiple_of(LEVEL_1_BLOCK_SIZE));
 pub const EARLY_RAM_END: usize = EARLY_RAM_START + memory::MANAGED_BYTES;
 pub const DYNAMIC_MAP_START: usize = 0x0000_0001_0000_0000;
 pub const DYNAMIC_MAP_END: usize = 0x0000_0002_0000_0000;
@@ -197,13 +207,18 @@ unsafe impl Sync for SharedPageTable {}
 
 static LEVEL_0: BootPageTable = BootPageTable(UnsafeCell::new(PageTable([0; ENTRY_COUNT])));
 static LEVEL_1: BootPageTable = BootPageTable(UnsafeCell::new(PageTable([0; ENTRY_COUNT])));
-static LEVEL_2_RAM: BootPageTable = BootPageTable(UnsafeCell::new(PageTable([0; ENTRY_COUNT])));
-static LEVEL_3_KERNEL_0: BootPageTable =
-    BootPageTable(UnsafeCell::new(PageTable([0; ENTRY_COUNT])));
-static LEVEL_3_KERNEL_1: BootPageTable =
-    BootPageTable(UnsafeCell::new(PageTable([0; ENTRY_COUNT])));
-static LEVEL_3_KERNEL_2: BootPageTable =
-    BootPageTable(UnsafeCell::new(PageTable([0; ENTRY_COUNT])));
+impl BootPageTable {
+    const fn new() -> Self {
+        Self(UnsafeCell::new(PageTable([0; ENTRY_COUNT])))
+    }
+}
+static LEVEL_2_DEVICES: BootPageTable = BootPageTable::new();
+static DEVICE_PAGES: [BootPageTable; 12] = [const { BootPageTable::new() }; 12];
+static LEVEL_2_RAM: [BootPageTable; RAM_SLOTS] = [const { BootPageTable::new() }; RAM_SLOTS];
+// Three for W^X, four span/initrd boundaries and at most two edge blocks
+// per discontiguous reservation. No allocator is needed at this point.
+const SPLIT_TABLES: usize = 7 + 2 * MAX_RESERVED_REGIONS;
+static RAM_PAGES: [BootPageTable; SPLIT_TABLES] = [const { BootPageTable::new() }; SPLIT_TABLES];
 static DYNAMIC_LEVEL_2: [SharedPageTable; DYNAMIC_LEVEL_1_COUNT] = [
     SharedPageTable::new(),
     SharedPageTable::new(),
@@ -256,6 +271,8 @@ pub unsafe fn trigger_text_write_fault() {
 #[derive(Clone, Copy)]
 pub enum MmuError {
     AlreadyEnabled,
+    TooManyRamTables,
+    DeviceOutsideMap,
     Unsupported4KiBGranule,
 }
 
@@ -736,6 +753,8 @@ impl MmuError {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::AlreadyEnabled => "MMU was already enabled at kernel entry",
+            Self::DeviceOutsideMap => "board MMIO exceeds early device tables",
+            Self::TooManyRamTables => "RAM requires more sparse page tables than available",
             Self::Unsupported4KiBGranule => "CPU does not support a 4 KiB translation granule",
         }
     }
@@ -783,10 +802,128 @@ impl UnmapError {
     }
 }
 
+pub struct BootDevices<'a> {
+    pub board: BoardInfo,
+    pub gic: GicLayout,
+    pub cfg: Option<FwCfgMmioRegion>,
+    pub virtio: &'a VirtioMmioRegions,
+}
+
+unsafe fn map_devices(level_1: &mut PageTable, devices: &BootDevices<'_>) -> Result<(), MmuError> {
+    let level_2 = unsafe { &mut *LEVEL_2_DEVICES.0.get() };
+    level_2.0.fill(0);
+    let mut tables = DEVICE_PAGES.iter();
+    let mut map = |start: usize, bytes: usize| -> Result<(), MmuError> {
+        let end = start
+            .checked_add(bytes)
+            .filter(|&limit| limit <= LEVEL_1_BLOCK_SIZE)
+            .ok_or(MmuError::DeviceOutsideMap)?;
+        let mut at = start & !(PAGE_SIZE - 1);
+        while at < end {
+            let entry = &mut level_2.0[at / LEVEL_2_BLOCK_SIZE];
+            let table = if *entry == 0 {
+                let slot = tables.next().ok_or(MmuError::DeviceOutsideMap)?;
+                let table = unsafe { &mut *slot.0.get() };
+                table.0.fill(0);
+                *entry = table_descriptor(table);
+                table
+            } else {
+                // Descriptors here were written above, never from the FDT.
+                unsafe { &mut *table_from_descriptor(*entry) }
+            };
+            table.0[(at % LEVEL_2_BLOCK_SIZE) / PAGE_SIZE] = at as u64
+                | DESCRIPTOR_TABLE_OR_PAGE
+                | ACCESS_FLAG
+                | ATTR_DEVICE
+                | PRIVILEGED_EXECUTE_NEVER
+                | UNPRIVILEGED_EXECUTE_NEVER;
+            at += PAGE_SIZE;
+        }
+        Ok(())
+    };
+    let gic = devices.gic;
+    map(gic.distributor as usize, gic.distributor_bytes as usize)?;
+    map(gic.local as usize, gic.local_bytes as usize)?;
+    if devices.board.uart {
+        map(PL011, PAGE_SIZE)?;
+    }
+    if devices.board.rtc {
+        map(PL031, PAGE_SIZE)?;
+    }
+    if let Some(cfg) = devices.cfg {
+        map(cfg.start, cfg.size)?;
+    }
+    for d in devices.virtio {
+        map(d.start, d.size)?;
+    }
+    level_1.0[0] = table_descriptor(level_2);
+    Ok(())
+}
+
+unsafe fn map_boot_ram(level_1: &mut PageTable, layout: &BootMemory) -> Result<(), MmuError> {
+    let text = symbol_range(
+        core::ptr::addr_of!(__text_start),
+        core::ptr::addr_of!(__text_end),
+    );
+    let rodata = symbol_range(
+        core::ptr::addr_of!(__rodata_start),
+        core::ptr::addr_of!(__rodata_end),
+    );
+    let normal = ACCESS_FLAG | INNER_SHAREABLE | ATTR_NORMAL | UNPRIVILEGED_EXECUTE_NEVER;
+    let mut split = RAM_PAGES.iter();
+    for (slot, storage) in LEVEL_2_RAM.iter().enumerate() {
+        let level_2 = unsafe { &mut *storage.0.get() };
+        level_1.0[RAM_SLOT + slot] = table_descriptor(level_2);
+        for (index, entry) in level_2.0.iter_mut().enumerate() {
+            let base = EARLY_RAM_START + slot * LEVEL_1_BLOCK_SIZE + index * LEVEL_2_BLOCK_SIZE;
+            let limit = base + LEVEL_2_BLOCK_SIZE;
+            let ramdisk = layout
+                .initrd()
+                .filter(|r| r.start < limit && base < r.end());
+            let boundary = ramdisk.is_some_and(|r| r.start > base || r.end() < limit);
+            match layout.coverage(base, LEVEL_2_BLOCK_SIZE) {
+                MapCoverage::None => *entry = 0,
+                MapCoverage::Full if !boundary && (slot != 0 || index >= 3) => {
+                    let read_only = if ramdisk.is_some() { READ_ONLY_EL1 } else { 0 };
+                    *entry = base as u64
+                        | DESCRIPTOR_BLOCK
+                        | normal
+                        | PRIVILEGED_EXECUTE_NEVER
+                        | read_only;
+                }
+                _ => {
+                    let table = split.next().ok_or(MmuError::TooManyRamTables)?;
+                    let pages = unsafe { &mut *table.0.get() };
+                    for (page, pte) in pages.0.iter_mut().enumerate() {
+                        let address = base + page * PAGE_SIZE;
+                        if layout.coverage(address, PAGE_SIZE) != MapCoverage::Full {
+                            *pte = 0;
+                            continue;
+                        }
+                        let attributes = if text.contains(&address) {
+                            READ_ONLY_EL1
+                        } else if rodata.contains(&address)
+                            || ramdisk
+                                .is_some_and(|r| address < r.end() && address + PAGE_SIZE > r.start)
+                        {
+                            READ_ONLY_EL1 | PRIVILEGED_EXECUTE_NEVER
+                        } else {
+                            PRIVILEGED_EXECUTE_NEVER
+                        };
+                        *pte = address as u64 | DESCRIPTOR_TABLE_OR_PAGE | normal | attributes;
+                    }
+                    *entry = table_descriptor(pages);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Creates the early EL1 translation regime and enables the MMU.
 ///
-/// The low gigabyte is Device-nGnRE for QEMU MMIO. The next one or two
-/// gigabytes are normal RAM. Kernel text is read-only/executable, rodata is
+/// RAM follows the boot layout, excluding holes and no-map reservations.
+/// Kernel text is read-only/executable, rodata is
 /// read-only/non-executable, and every writable mapping is non-executable. The
 /// 4--8 GiB dynamic arena is rooted in four permanent shared L2 tables so a
 /// future address-space root can reuse the exact kernel mapping hierarchy.
@@ -795,7 +932,10 @@ impl UnmapError {
 ///
 /// Must run exactly once on the boot CPU at EL1 with the MMU and data cache
 /// disabled, before interrupts or SMP are enabled.
-pub unsafe fn init_identity_map() -> Result<(), MmuError> {
+pub unsafe fn init_identity_map(
+    layout: &BootMemory,
+    devices: &BootDevices<'_>,
+) -> Result<(), MmuError> {
     let sctlr_before: u64;
     let memory_features: u64;
     let memory_features_1: u64;
@@ -819,37 +959,13 @@ pub unsafe fn init_identity_map() -> Result<(), MmuError> {
 
     let level_0 = unsafe { &mut *LEVEL_0.0.get() };
     let level_1 = unsafe { &mut *LEVEL_1.0.get() };
-    let level_2 = unsafe { &mut *LEVEL_2_RAM.0.get() };
-    let level_3_0 = unsafe { &mut *LEVEL_3_KERNEL_0.0.get() };
-    let level_3_1 = unsafe { &mut *LEVEL_3_KERNEL_1.0.get() };
-    let level_3_2 = unsafe { &mut *LEVEL_3_KERNEL_2.0.get() };
     level_0.0.fill(0);
     level_1.0.fill(0);
-    level_2.0.fill(0);
-    level_3_0.0.fill(0);
-    level_3_1.0.fill(0);
-    level_3_2.0.fill(0);
 
     level_0.0[0] = table_descriptor(level_1);
 
-    // 0x0000_0000..0x3fff_ffff: QEMU virt MMIO, Device-nGnRE, RW, XN.
-    level_1.0[0] = DESCRIPTOR_BLOCK
-        | ACCESS_FLAG
-        | ATTR_DEVICE
-        | PRIVILEGED_EXECUTE_NEVER
-        | UNPRIVILEGED_EXECUTE_NEVER;
-    level_1.0[1] = table_descriptor(level_2);
-    // Larger APK profiles use the contiguous second GiB as kernel-only data.
-    #[cfg(feature = "apk-ram-2g")]
-    {
-        level_1.0[2] = 0x8000_0000
-            | DESCRIPTOR_BLOCK
-            | ACCESS_FLAG
-            | INNER_SHAREABLE
-            | ATTR_NORMAL
-            | PRIVILEGED_EXECUTE_NEVER
-            | UNPRIVILEGED_EXECUTE_NEVER;
-    }
+    unsafe { map_devices(level_1, devices)? };
+    unsafe { map_boot_ram(level_1, layout)? };
 
     // Keep one permanent L2 root for every 1 GiB slice of the 4--8 GiB
     // dynamic arena. Runtime mapping only allocates L3 tables beneath these
@@ -858,48 +974,6 @@ pub unsafe fn init_identity_map() -> Result<(), MmuError> {
         let table = unsafe { &mut *storage.0.get() };
         table.0.fill(0);
         level_1.0[DYNAMIC_LEVEL_1_FIRST + offset] = table_descriptor(table);
-    }
-
-    // Split the first 6 MiB of RAM into pages so a growing debug kernel can
-    // retain exact text/rodata/data W^X permissions. A feature-specific BSS
-    // tail (including M54's larger monitor stack) may occupy the following
-    // already-normal, writable, non-executable 2 MiB block; remaining early
-    // RAM uses the same non-executable block policy.
-    level_2.0[0] = table_descriptor(level_3_0);
-    level_2.0[1] = table_descriptor(level_3_1);
-    level_2.0[2] = table_descriptor(level_3_2);
-    for (index, entry) in level_2.0.iter_mut().enumerate().skip(3) {
-        let address = EARLY_RAM_START + index * LEVEL_2_BLOCK_SIZE;
-        *entry = address as u64
-            | DESCRIPTOR_BLOCK
-            | ACCESS_FLAG
-            | INNER_SHAREABLE
-            | ATTR_NORMAL
-            | PRIVILEGED_EXECUTE_NEVER
-            | UNPRIVILEGED_EXECUTE_NEVER;
-    }
-
-    let text = symbol_range(
-        core::ptr::addr_of!(__text_start),
-        core::ptr::addr_of!(__text_end),
-    );
-    let rodata = symbol_range(
-        core::ptr::addr_of!(__rodata_start),
-        core::ptr::addr_of!(__rodata_end),
-    );
-    for (table_index, level_3) in [level_3_0, level_3_1, level_3_2].into_iter().enumerate() {
-        for (index, entry) in level_3.0.iter_mut().enumerate() {
-            let address = EARLY_RAM_START + table_index * LEVEL_2_BLOCK_SIZE + index * PAGE_SIZE;
-            let mut attributes = ACCESS_FLAG | INNER_SHAREABLE | ATTR_NORMAL;
-            if text.contains(&address) {
-                attributes |= READ_ONLY_EL1 | UNPRIVILEGED_EXECUTE_NEVER;
-            } else if rodata.contains(&address) {
-                attributes |= READ_ONLY_EL1 | PRIVILEGED_EXECUTE_NEVER | UNPRIVILEGED_EXECUTE_NEVER;
-            } else {
-                attributes |= PRIVILEGED_EXECUTE_NEVER | UNPRIVILEGED_EXECUTE_NEVER;
-            }
-            *entry = address as u64 | DESCRIPTOR_TABLE_OR_PAGE | attributes;
-        }
     }
 
     let mair = 0x04_u64 | (0xff_u64 << 8); // Device-nGnRE, Normal WB/WA.
@@ -2123,12 +2197,18 @@ unsafe fn initialize_user_hierarchy(
     }
     let boot_level_1 = unsafe { &*LEVEL_1.0.get() };
     let mmio = unsafe { ptr::read_volatile(boot_level_1.0.as_ptr()) };
-    let ram = unsafe { ptr::read_volatile(boot_level_1.0.as_ptr().add(1)) };
-    if descriptor_type(mmio) != DESCRIPTOR_BLOCK
-        || descriptor_type(ram) != DESCRIPTOR_TABLE_OR_PAGE
-        || descriptor_address(ram) != LEVEL_2_RAM.0.get() as usize
+    if descriptor_type(mmio) != DESCRIPTOR_TABLE_OR_PAGE
+        || descriptor_address(mmio) != LEVEL_2_DEVICES.0.get() as usize
     {
         return false;
+    }
+    for (slot, table) in LEVEL_2_RAM.iter().enumerate() {
+        let ram = unsafe { ptr::read_volatile(boot_level_1.0.as_ptr().add(RAM_SLOT + slot)) };
+        if descriptor_type(ram) != DESCRIPTOR_TABLE_OR_PAGE
+            || descriptor_address(ram) != table.0.get() as usize
+        {
+            return false;
+        }
     }
     for (offset, shared) in DYNAMIC_LEVEL_2.iter().enumerate() {
         let descriptor = unsafe {
@@ -2159,9 +2239,9 @@ unsafe fn initialize_user_hierarchy(
             table_descriptor_address(level_1_owner.start_address()),
         );
         ptr::write_volatile((*level_1).0.as_mut_ptr(), mmio);
-        ptr::write_volatile((*level_1).0.as_mut_ptr().add(1), ram);
-        #[cfg(feature = "apk-ram-2g")]
-        ptr::write_volatile((*level_1).0.as_mut_ptr().add(2), boot_level_1.0[2]);
+        for slot in RAM_SLOT..RAM_SLOT + RAM_SLOTS {
+            ptr::write_volatile((*level_1).0.as_mut_ptr().add(slot), boot_level_1.0[slot]);
+        }
         for offset in 0..DYNAMIC_LEVEL_1_COUNT {
             let descriptor =
                 ptr::read_volatile(boot_level_1.0.as_ptr().add(DYNAMIC_LEVEL_1_FIRST + offset));

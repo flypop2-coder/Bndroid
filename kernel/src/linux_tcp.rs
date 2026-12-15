@@ -1,10 +1,10 @@
 //! A dedicated polled virtio console for the opt-in TCP broker. Its two
 //! coherent rings are private to the kernel. No guest-provided DMA addresses.
 use crate::arch::aarch64::{dma, irq_is_masked, timer};
-use crate::driver::{fw_cfg::FwCfgMmio, virtio::mmio::MmioTransport};
+use crate::driver::virtio::mmio::MmioTransport;
+use crate::platform::inputs::BootInputs;
 use bndroid_kernel::{
     fdt::VirtioMmioRegions,
-    fw_cfg::find_unique_file,
     linux_dns::{self, Answer, MAX_POLICY_BYTES, Routes},
     linux_poll::{
         self,
@@ -51,23 +51,14 @@ static DEVICE: Device = Device {
     partial: UnsafeCell::new([0; FRAME]),
 };
 
-pub fn configure(fw: &mut FwCfgMmio, directory: &[u8]) -> Result<(), &'static str> {
-    let file = find_unique_file(directory, b"opt/bndroid/tcp")
-        .map_err(|_| "duplicate TCP policy")?
+pub fn configure(inputs: &mut BootInputs) -> Result<(), &'static str> {
+    let length = inputs
+        .read(b"opt/bndroid/tcp", unsafe { &mut *DEVICE.route.get() }, 6)?
         .ok_or("missing TCP policy")?;
-    if !(6..=MAX_POLICY_BYTES).contains(&(file.size as usize)) {
-        return Err("bad TCP policy length");
-    }
-    fw.dma_read(
-        file.selector,
-        DEVICE.route.get() as usize,
-        file.size as usize,
-    )
-    .map_err(|_| "TCP policy read failed")?;
     // SAFETY: the sole boot-time DMA write is complete. Names are
     // borrowed from these immutable bytes for the remaining guest lifetime.
     let bytes = unsafe { &*DEVICE.route.get() };
-    let routes = Routes::parse(&bytes[..file.size as usize]).map_err(|_| "invalid TCP policy")?;
+    let routes = Routes::parse(&bytes[..length]).map_err(|_| "invalid TCP policy")?;
     linux_poll::with(|h| h.bridge_install(routes)).map_err(|_| "duplicate TCP policy")
 }
 

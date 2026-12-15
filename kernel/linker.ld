@@ -2,7 +2,7 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x40080000;
+    . = __kernel_entry;
     __kernel_start = .;
 
     .text : ALIGN(4K) {
@@ -53,5 +53,5 @@ ASSERT((__bss_end % 4096) == 0, "BSS end must be page aligned")
 ASSERT((__kernel_end % 4096) == 0, "kernel end must be page aligned")
 ASSERT((__usercopy_ex_table_start % 8) == 0, "user-copy exception table must be aligned")
 ASSERT((__usercopy_ex_table_end - __usercopy_ex_table_start) == 80, "user-copy exception table must contain exactly two entries")
-ASSERT(__bss_start <= 0x40600000, "executable or read-only kernel sections escaped the 6 MiB W^X page window")
+ASSERT(__bss_start <= __kernel_ram + 0x600000, "executable or read-only kernel sections escaped the 6 MiB W^X page window")
 ASSERT(__kernel_end <= __kernel_bss_limit, "writable kernel BSS escaped its profile-bounded non-executable RAM window")

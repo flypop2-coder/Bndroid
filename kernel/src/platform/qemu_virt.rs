@@ -2,36 +2,19 @@ use crate::driver::interrupt::{Controller, GicV2, GicV3, IrqId, SpiError};
 use bndroid_kernel::gic::{GicLayout, GicVersion};
 use core::sync::atomic::{AtomicU8, Ordering};
 
-const GICD_BASE: usize = 0x0800_0000;
-const GICC_BASE: usize = 0x0801_0000;
-const GICR_BASE: u64 = 0x080a_0000;
+use bndroid_kernel::fdt::board::{Board, VIRT_CPU as GICC_BASE, VIRT_DIST as GICD_BASE};
 
 static GIC_V2: GicV2 = unsafe { GicV2::new(GICD_BASE, GICC_BASE) };
 static GIC_V3: GicV3 = unsafe { GicV3::new(GICD_BASE) };
 static SELECTED: AtomicU8 = AtomicU8::new(0);
 
-/// The MMU maps the low gigabyte as Device memory. Do not turn a DTB
-/// supplied by the boot loader into an unrestricted MMIO capability.
 pub fn init_controller(layout: GicLayout) -> Result<usize, SpiError> {
-    if !layout.valid()
-        || layout.distributor != GICD_BASE as u64
-        || layout.distributor_bytes != 0x10000
-        || SELECTED.load(Ordering::Acquire) != 0
-    {
+    if !Board::Virt.accepts_gic(layout) || SELECTED.load(Ordering::Acquire) != 0 {
         return Err(SpiError::UnsupportedController);
     }
     let (kind, controller): (u8, &dyn Controller) = match layout.version {
-        GicVersion::V2 if layout.local == GICC_BASE as u64 && layout.local_bytes == 0x10000 => {
-            (2, &GIC_V2)
-        }
-        GicVersion::V3
-            if layout.local == GICR_BASE
-                && layout.local_bytes <= 0xf60000
-                && layout.stride == 0 =>
-        {
-            (3, &GIC_V3)
-        }
-        _ => return Err(SpiError::UnsupportedController),
+        GicVersion::V2 => (2, &GIC_V2),
+        GicVersion::V3 => (3, &GIC_V3),
     };
     let count = controller.init_boot_cpu(layout)?;
     SELECTED.store(kind, Ordering::Release);
@@ -60,7 +43,7 @@ pub const TIMER_IRQ: IrqId = IrqId::new(27);
 #[cfg(not(feature = "virtual-timer"))]
 pub const TIMER_IRQ: IrqId = IrqId::new(30);
 #[cfg(any(feature = "mobile-ui-runtime", feature = "art-runtime"))]
-pub const PL031_RTC_BASE: usize = 0x0901_0000;
+pub use bndroid_kernel::fdt::board::PL031 as PL031_RTC_BASE;
 #[cfg(any(feature = "mobile-ui-runtime", feature = "art-runtime"))]
 pub const PL031_DATA_REGISTER_OFFSET: usize = 0;
 

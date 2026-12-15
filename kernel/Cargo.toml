@@ -11,6 +11,7 @@ test = false
 bench = false
 
 [dependencies]
+bndr-platform = { path = "../crates/bndr-platform" }
 bndr-appdata = { path = "../crates/bndr-appdata", optional = true }
 bndr-abi = { path = "../crates/bndr-abi" }
 bndr-androidbox = { path = "../crates/bndr-androidbox", optional = true }
@@ -26,6 +27,7 @@ bndr-sm = { path = "../crates/bndr-sm" }
 
 [features]
 default = []
+arm64-ram-at-2g = []
 linux-abi-runtime = ["bndr-abi/linux-abi-runtime"]
 bionic-runtime = ["linux-abi-runtime"]
 bionic-dynamic-runtime = ["bionic-runtime"]

@@ -55,6 +55,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bndr-platform"
+version = "0.1.0"
+
+[[package]]
 name = "bndr-sm"
 version = "0.1.0"
 dependencies = [
@@ -93,6 +97,7 @@ dependencies = [
  "bndr-elf",
  "bndr-input",
  "bndr-package-store",
+ "bndr-platform",
  "bndr-sm",
  "bndr-ui",
 ]

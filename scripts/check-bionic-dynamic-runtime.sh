@@ -31,7 +31,7 @@ python3 - "$ARTIFACTS" \
   -serial "file:$ARTIFACTS/serial.log" -no-reboot \
   -kernel "$TARGET_ROOT/aarch64-unknown-none/release/bndroid-kernel.img" -device ramfb \
   "${BNDROID_STORAGE_QEMU_ARGS[@]}" \
-  -fw_cfg "name=opt/bndroid/rootfs,file=$ARTIFACTS/rootfs.tar" \
+  -initrd "$ARTIFACTS/rootfs.tar" \
   -device virtio-keyboard-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off \
   -device virtio-tablet-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off,wheel-axis=on <<'PY'
 import hashlib

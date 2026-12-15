@@ -72,6 +72,13 @@ fn guide() {
 // it before starting children. The terminal stays available for user input.
 fn execute(plan: Plan, menu: bool) -> Result<u8> {
     match plan.route {
+        Route::DeviceTree => {
+            let file = plan.args["device_tree"]
+                .as_str()
+                .context("缺少设备树路径")?;
+            bndroid_tools::device::inspect(file.as_ref())?;
+            return Ok(0);
+        }
         Route::DeviceCheck => {
             bndroid_tools::device::check()?;
             return Ok(0);

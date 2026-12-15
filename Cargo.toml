@@ -4,6 +4,7 @@ members = [
     "crates/bndr-abi",
     "crates/bndr-input",
     "crates/bndr-elf",
+    "crates/bndr-platform",
     "crates/bndr-sm",
     "crates/bndr-storage",
     "crates/bndr-ui",

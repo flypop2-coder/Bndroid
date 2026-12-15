@@ -119,6 +119,6 @@ python3 "$ROOT/scripts/art_runtime_evidence.py" "$ARTIFACTS" \
   -serial "file:$ARTIFACTS/serial.log" -no-reboot \
   -kernel "$ROOT/target/art-build/aarch64-unknown-none/release/bndroid-kernel.img" -device ramfb \
   "${BNDROID_STORAGE_QEMU_ARGS[@]}" \
-  -fw_cfg "name=opt/bndroid/rootfs,file=$ARTIFACTS/rootfs.tar" \
+  -initrd "$ARTIFACTS/rootfs.tar" \
   -device virtio-keyboard-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off \
   -device virtio-tablet-device,event_idx=off,indirect_desc=off,in_order=off,packed=off,queue_reset=off,wheel-axis=on

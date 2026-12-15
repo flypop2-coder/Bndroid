@@ -1,13 +1,7 @@
 //! Immutable, explicitly supplied runtime files. The host archive is read once
 //! before userspace; lookup never reaches host paths or a writable guest disk.
-use crate::driver::fw_cfg::FwCfgMmio;
-use bndroid_kernel::{
-    fdt::FwCfgMmioRegion,
-    fw_cfg::{
-        FILE_DIRECTORY_HEADER_BYTES, FILE_DIRECTORY_SELECTOR, FILE_ENTRY_BYTES, directory_count,
-        find_unique_file,
-    },
-};
+use crate::platform::inputs::BootInputs;
+use bndroid_kernel::fdt::{BootMemory, MapCoverage};
 use core::{
     cell::UnsafeCell,
     sync::atomic::{AtomicBool, Ordering},
@@ -25,11 +19,6 @@ const ROOTFS_BYTES: usize = if cfg!(feature = "apk-expanded-rootfs") {
 } else {
     8 * 1024 * 1024
 };
-const DIRECTORY_BYTES: usize = FILE_DIRECTORY_HEADER_BYTES + 64 * FILE_ENTRY_BYTES;
-#[repr(align(4096))]
-struct Storage(UnsafeCell<[u8; ROOTFS_BYTES]>);
-unsafe impl Sync for Storage {}
-static STORAGE: Storage = Storage(UnsafeCell::new([0; ROOTFS_BYTES]));
 struct Catalog(UnsafeCell<Archive<'static>>);
 unsafe impl Sync for Catalog {}
 static CATALOG: Catalog = Catalog(UnsafeCell::new(Archive::empty()));
@@ -60,28 +49,13 @@ mod apk {
     };
 
     pub(super) fn init(
-        transport: &mut FwCfgMmio,
-        directory: &[u8],
+        inputs: &mut BootInputs,
         catalog: &mut Archive<'_>,
     ) -> Result<(), &'static str> {
-        load(
-            transport,
-            directory,
-            catalog,
-            &SESSION,
-            b"opt/bndroid/apk-identity",
-            0,
-        )?;
+        load(inputs, catalog, &SESSION, b"opt/bndroid/apk-identity", 0)?;
         #[cfg(feature = "apk-pair")]
         {
-            load(
-                transport,
-                directory,
-                catalog,
-                &PEER,
-                b"opt/bndroid/peer-identity",
-                5,
-            )?;
+            load(inputs, catalog, &PEER, b"opt/bndroid/peer-identity", 5)?;
             // Both records have just been validated, before publication.
             unsafe {
                 let first = (*SESSION.binding.get()).as_ref().ok_or("missing APK")?;
@@ -96,37 +70,24 @@ mod apk {
     }
 
     fn load(
-        transport: &mut FwCfgMmio,
-        directory: &[u8],
+        inputs: &mut BootInputs,
         catalog: &mut Archive<'_>,
         session: &'static Session,
         key: &[u8],
         offset: usize,
     ) -> Result<(), &'static str> {
-        let file = find_unique_file(directory, key).map_err(|_| "ambiguous APK boot record")?;
         let profiles = crate::userboot::compiled_profiles();
+        // SAFETY: the session has not yet been published to a process.
+        let record = unsafe { &mut *session.record.get() };
+        let length = inputs.read(key, record, 1)?;
         if !requires_record(profiles) {
-            return if file.is_none() {
+            return if length.is_none() {
                 Ok(())
             } else {
                 Err("unexpected APK boot record")
             };
         }
-        let file = file.ok_or("missing APK boot record")?;
-        let length = file.size as usize;
-        if !(1..=LIMIT).contains(&length) {
-            return Err("bad APK boot record size");
-        }
-        transport
-            .dma_read(
-                file.selector,
-                session.record.get().cast::<u8>() as usize,
-                length,
-            )
-            .map_err(|_| "APK boot record read failed")?;
-        // SAFETY: this is the last write to the record, during single-threaded boot.
-        let bytes =
-            unsafe { core::slice::from_raw_parts(session.record.get().cast::<u8>(), length) };
+        let bytes = &record[..length.ok_or("missing APK boot record")?];
         let binding = Binding::parse(profiles, bytes)?;
         if !catalog.has_base_apk(binding.package()) {
             return Err("expected base APK missing from rootfs");
@@ -179,50 +140,24 @@ pub(crate) fn session_profile(
     apk::profile(index, profile)
 }
 
-pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
+/// # Safety
+/// Called once with the active boot layout after enabling its direct map.
+/// The initrd pages remain reserved and read-only for the kernel lifetime.
+pub unsafe fn init(
+    #[cfg_attr(not(feature = "apk-runtime"), allow(unused_variables))] inputs: &mut BootInputs,
+    layout: &BootMemory,
+) -> Result<(), &'static str> {
     if READY.load(Ordering::Acquire) {
         return Err("rootfs already initialized");
     }
-    let mut transport = unsafe { FwCfgMmio::probe(region.ok_or("rootfs requires fw_cfg")?) }
-        .map_err(|_| "rootfs transport failed")?;
-    let mut directory = [0; DIRECTORY_BYTES];
-    transport
-        .dma_read(
-            FILE_DIRECTORY_SELECTOR,
-            directory.as_mut_ptr() as usize,
-            FILE_DIRECTORY_HEADER_BYTES,
-        )
-        .map_err(|_| "rootfs directory read failed")?;
-    let count = directory_count(&directory[..FILE_DIRECTORY_HEADER_BYTES])
-        .map_err(|_| "invalid directory")? as usize;
-    if count > 64 {
-        return Err("rootfs directory too large");
+    let image = layout.initrd().ok_or("missing runtime initrd")?;
+    if image.size > ROOTFS_BYTES
+        || image.size < 1024
+        || layout.coverage(image.start, image.size) != MapCoverage::Full
+    {
+        return Err("invalid runtime initrd bounds");
     }
-    let length = FILE_DIRECTORY_HEADER_BYTES + count * FILE_ENTRY_BYTES;
-    transport
-        .dma_read(
-            FILE_DIRECTORY_SELECTOR,
-            directory.as_mut_ptr() as usize,
-            length,
-        )
-        .map_err(|_| "rootfs directory read failed")?;
-    let file = find_unique_file(&directory[..length], b"opt/bndroid/rootfs")
-        .map_err(|_| "ambiguous rootfs input")?
-        .ok_or("missing runtime rootfs input")?;
-    if file.size as usize > ROOTFS_BYTES {
-        return Err("runtime rootfs exceeds profile byte limit");
-    }
-    transport
-        .dma_read(
-            file.selector,
-            STORAGE.0.get().cast::<u8>() as usize,
-            file.size as usize,
-        )
-        .map_err(|_| "rootfs read failed")?;
-    // Initialized exactly once before READY; the archive and file data are
-    // immutable for all remaining kernel and guest lifetimes.
-    let bytes =
-        unsafe { core::slice::from_raw_parts(STORAGE.0.get().cast::<u8>(), file.size as usize) };
+    let bytes = unsafe { core::slice::from_raw_parts(image.start as *const u8, image.size) };
     // The APK catalog has up to 896 entries. Returning/copying several such values
     // crossed the fixed boot stack before the heap/scheduler were initialized.
     let catalog = unsafe { &mut *CATALOG.0.get() };
@@ -293,17 +228,17 @@ pub fn init(region: Option<FwCfgMmioRegion>) -> Result<(), &'static str> {
             .map_err(|_| "reserved security interface")?;
     }
     #[cfg(feature = "apk-runtime")]
-    apk::init(&mut transport, &directory[..length], catalog)?;
+    apk::init(inputs, catalog)?;
     #[cfg(feature = "apk-checkpoint")]
-    crate::linux_checkpoint::init(&mut transport, &directory[..length])?;
+    crate::linux_checkpoint::init(inputs)?;
     #[cfg(feature = "apk-tcp")]
-    crate::linux_tcp::configure(&mut transport, &directory[..length])?;
+    crate::linux_tcp::configure(inputs)?;
     let files = catalog.len();
     READY.store(true, Ordering::Release);
     crate::kprintln!(
         "LINUX_ROOTFS_OK files={} bytes={} writable=0 capacity={}",
         files,
-        file.size,
+        image.size,
         ROOTFS_BYTES
     );
     Ok(())

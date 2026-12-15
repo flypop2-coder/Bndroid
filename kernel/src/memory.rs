@@ -5,7 +5,8 @@ use core::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 use crate::fdt::{MAX_RESERVED_REGIONS, MemoryRegion};
 
-pub const PAGE_SIZE: usize = 4096;
+pub use crate::ram::{KERNEL_START, RAM_START};
+pub use bndr_platform::PAGE_SIZE;
 pub const MANAGED_BYTES: usize = if cfg!(feature = "apk-ram-2g") {
     2 << 30
 } else {

@@ -68,6 +68,13 @@ _start:
     msr cpacr_el1, x1
     isb
 
+    // This image is statically linked. Stop before using an absolute
+    // pointer if firmware placed it at a different physical address.
+    adr x1, _start
+    ldr x2, =__kernel_start
+    cmp x1, x2
+    b.ne .Lunsupported_el
+
     msr SPSel, #1
     ldr x30, =__stack_top
     mov sp, x30

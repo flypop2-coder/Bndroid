@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 extern crate alloc;
+#[path = "src/ram.rs"]
+mod ram;
 #[allow(dead_code)]
 #[path = "src/linux_launch.rs"]
 mod linux_launch;
@@ -127,30 +129,23 @@ fn main() {
         "cargo:rustc-link-arg-bin=bndroid-kernel=-T{}",
         linker_script.display()
     );
-    let kernel_bss_limit = if env::var_os("CARGO_FEATURE_APK_EXPANDED_ROOTFS").is_some() {
-        // The 640 MiB image adds the same 32 MiB of ELF and BSS headroom.
-        // 2 GiB RAM leaves 1376 MiB for DTB, page tables, heap and apps.
-        "0x6a000000"
-    } else if env::var_os("CARGO_FEATURE_APK_LARGE_ROOTFS").is_some() {
-        // Only APK sessions whose actual archive exceeds 320 MiB use a
-        // 352 MiB catalog. The image plus DTB must leave space in 1 GiB
-        // for 608 MiB of process pages, the heap, page tables and devices.
-        "0x58000000"
-    } else if env::var_os("CARGO_FEATURE_FRAMEWORK_RUNTIME").is_some() {
-        // Full Framework boot jars/resources and app_process DSOs exceed the
-        // ART-only root. Keep this separate 320 MiB catalog within a bounded
-        // 352 MiB RW/NX image window in the 1 GiB Framework guest.
-        "0x56000000"
-    } else if env::var_os("CARGO_FEATURE_ART_RUNTIME").is_some() {
-        // The measured local ART/core-Java input is 69 MiB. Reserve a 96 MiB
-        // immutable rootfs inside a 128 MiB RW/NX image window, with 512 MiB
-        // guest RAM. Native and Bionic-only profiles keep their prior limits.
-        "0x48000000"
+    println!("cargo:rerun-if-changed=src/ram.rs");
+    println!(
+        "cargo:rustc-link-arg-bin=bndroid-kernel=--defsym=__kernel_entry={:#x}",
+        ram::KERNEL_START
+    );
+    println!(
+        "cargo:rustc-link-arg-bin=bndroid-kernel=--defsym=__kernel_ram={:#x}",
+        ram::RAM_START
+    );
+    let image_mib = if env::var_os("CARGO_FEATURE_ART_RUNTIME").is_some() {
+        // The runtime archive is reserved in place by the boot loader.
+        32
     } else if env::var_os("CARGO_FEATURE_ANDROIDBOX_INTERACTIVE0").is_some() {
         // Interactive-0 adds one fixed 4,608,000-byte SurfaceServer chrome
         // backing. Keep that opt-in profile inside an explicit 24 MiB
         // non-executable BSS window without relaxing predecessor profiles.
-        "0x41e00000"
+        30
     } else if env::var_os("CARGO_FEATURE_MOBILE_UI_RUNTIME").is_some()
         && env::var_os("CARGO_FEATURE_ANDROIDBOX_APK_INSTALL0").is_none()
     {
@@ -158,12 +153,13 @@ fn main() {
         // backings (two each for Launcher and App). Keep this exact opt-in
         // profile inside a 34 MiB RW/NX window; all copy-backed and historical
         // profiles retain their narrower limits.
-        "0x42200000"
+        34
     } else {
-        "0x41800000"
+        24
     };
+    let kernel_bss_limit = ram::RAM_START + (image_mib << 20);
     println!(
-        "cargo:rustc-link-arg-bin=bndroid-kernel=--defsym=__kernel_bss_limit={kernel_bss_limit}"
+        "cargo:rustc-link-arg-bin=bndroid-kernel=--defsym=__kernel_bss_limit={kernel_bss_limit:#x}"
     );
     if env::var_os("CARGO_FEATURE_UNIFIED_PRODUCT_VERIFIED_MANIFEST_RUNTIME").is_some() {
         configure_verified_manifest_artifact(&manifest_dir);
