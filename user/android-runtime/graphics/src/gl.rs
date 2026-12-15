@@ -1,8 +1,19 @@
-//! Synchronous GLES framebuffer path. Unsupported shader and texture APIs
-//! are not advertised as extensions or supplied by eglGetProcAddress.
+//! Synchronous GLES 2 software rendering for Android window and pbuffer surfaces.
 #![allow(non_snake_case)]
+mod execution;
+mod objects;
+mod program;
+mod raster;
+mod shader;
+mod texture;
+mod vertex;
 use super::{MAX_DIM, Surface, lock};
+use objects::*;
+use program::*;
+use raster::*;
 use std::{ffi::c_void, ptr, thread};
+use texture::*;
+use vertex::*;
 
 const INVALID_ENUM: u32 = 0x500;
 const INVALID_VALUE: u32 = 0x501;
@@ -16,6 +27,8 @@ const GL_FRAMEBUFFER: u32 = 0x8d40;
 
 pub struct State {
     error: u32,
+    pool: Shared,
+    bind: Bindings,
     clear: [f32; 4],
     mask: [bool; 4],
     scissor: [i32; 4],
@@ -30,6 +43,8 @@ impl Default for State {
     fn default() -> Self {
         Self {
             error: 0,
+            pool: Shared::default(),
+            bind: Bindings::default(),
             clear: [0.; 4],
             mask: [true; 4],
             scissor: [0; 4],
@@ -42,7 +57,20 @@ impl Default for State {
         }
     }
 }
+impl Drop for State {
+    fn drop(&mut self) {
+        if self.bind.program != 0 {
+            self.pool
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .release_program(self.bind.program);
+        }
+    }
+}
 impl State {
+    pub fn share(&mut self, other: &Self) {
+        self.pool = other.pool.clone();
+    }
     pub fn initialize(&mut self, w: i32, h: i32) {
         if !self.initialized {
             self.scissor = [0, 0, w, h];
@@ -59,6 +87,10 @@ impl State {
         match cap {
             SCISSOR_TEST => self.scissor_enabled = value,
             DITHER => self.dither = value,
+            0xbe2 => self.bind.blend = value,
+            0xb44 => self.bind.cull = value,
+            0xb71 => self.bind.depth = value,
+            0xb90 => self.bind.stencil = value,
             _ => self.error(INVALID_ENUM),
         }
     }
@@ -66,6 +98,10 @@ impl State {
         match cap {
             SCISSOR_TEST => self.scissor_enabled,
             DITHER => self.dither,
+            0xbe2 => self.bind.blend,
+            0xb44 => self.bind.cull,
+            0xb71 => self.bind.depth,
+            0xb90 => self.bind.stencil,
             _ => {
                 self.error(INVALID_ENUM);
                 false
@@ -121,12 +157,30 @@ impl State {
             0x0c10 => return Some((self.scissor, 4)),
             0x0c23 => return Some((self.mask.map(i32::from), 4)),
             0x0d3a => return Some(([MAX_DIM, MAX_DIM, 0, 0], 2)),
-            SCISSOR_TEST | DITHER => self.enabled(name).into(),
+            SCISSOR_TEST | DITHER | 0xbe2 | 0xb44 | 0xb71 | 0xb90 => self.enabled(name).into(),
+            0x8b8d => self.bind.program as i32,
+            0x8894 => self.bind.buffers[0] as i32,
+            0x8895 => self.bind.buffers[1] as i32,
+            0x8069 => self.bind.textures[self.bind.active] as i32,
+            0x84e0 => TEXTURE0 as i32 + self.bind.active as i32,
+            0x0cf2 => self.bind.unpack_row as i32,
+            0x0cf3 => self.bind.skip_rows as i32,
+            0x0cf4 => self.bind.skip_pixels as i32,
+            0x8869 => MAX_ATTRS as i32,
+            0x8b4d | 0x8872 => UNITS as i32,
+            0x0d33 | 0x84e8 => MAX_DIM,
+            0x8dfc => shader::MAX_VARYINGS as i32,
+            0x8dfb | 0x8dfd => shader::MAX_UNIFORMS as i32,
+            0x8dfa => 1,
+            0x80c8 => self.bind.blend_factors[1] as i32,
+            0x80c9 => self.bind.blend_factors[0] as i32,
+            0x80ca => self.bind.blend_factors[3] as i32,
+            0x80cb => self.bind.blend_factors[2] as i32,
+            0x8b4c => 0,
             0x0d05 => self.pack as i32,
             0x0cf5 => self.unpack as i32,
             0x0d52..=0x0d55 => 8,
-            0x0d56 | 0x0d57 | 0x80a8 | 0x80a9 | 0x8ca6 | 0x8ca7 | 0x8b8d | 0x8dfa | 0x8df9
-            | 0x86a2 | 0x8b4d | 0x8872 | 0x0d33 | 0x84e8 => 0,
+            0x0d56 | 0x0d57 | 0x80a8 | 0x80a9 | 0x8ca6 | 0x8ca7 | 0x8df9 | 0x86a2 => 0,
             0x8b9a => UNSIGNED_BYTE as i32,
             0x8b9b => RGBA as i32,
             _ => {
@@ -167,8 +221,10 @@ extern "C" fn glGetString(name: u32) -> *const u8 {
         0x1f00 => c"Bndroid".as_ptr().cast(),
         0x1f01 => c"Bndroid CPU framebuffer".as_ptr().cast(),
         0x1f02 => c"OpenGL ES 2.0 Bndroid software subset".as_ptr().cast(),
-        0x1f03 => c"".as_ptr().cast(),
-        0x8b8c => c"".as_ptr().cast(),
+        0x1f03 => c"GL_EXT_unpack_subimage GL_OES_element_index_uint"
+            .as_ptr()
+            .cast(),
+        0x8b8c => c"OpenGL ES GLSL ES 1.00 Bndroid subset".as_ptr().cast(),
         _ => {
             s.error(INVALID_ENUM);
             ptr::null()
@@ -210,6 +266,17 @@ extern "C" fn glClear(flags: u32) {
 #[unsafe(no_mangle)]
 extern "C" fn glPixelStorei(key: u32, value: i32) {
     state(|s| {
+        if matches!(key, 0xcf2..=0xcf4) {
+            if !(0..=1 << 20).contains(&value) {
+                return s.error(INVALID_VALUE);
+            }
+            match key {
+                0xcf2 => s.bind.unpack_row = value as usize,
+                0xcf3 => s.bind.skip_rows = value as usize,
+                _ => s.bind.skip_pixels = value as usize,
+            }
+            return;
+        }
         if !matches!(value, 1 | 2 | 4 | 8) {
             return s.error(INVALID_VALUE);
         }
@@ -333,16 +400,6 @@ extern "C" fn glBindFramebuffer(target: u32, name: u32) {
     });
 }
 #[unsafe(no_mangle)]
-extern "C" fn glCreateShader(_kind: u32) -> u32 {
-    state(|s| s.error(INVALID_OPERATION));
-    0
-}
-#[unsafe(no_mangle)]
-extern "C" fn glCreateProgram() -> u32 {
-    state(|s| s.error(INVALID_OPERATION));
-    0
-}
-#[unsafe(no_mangle)]
 extern "C" fn glFlush() {}
 #[unsafe(no_mangle)]
 extern "C" fn glFinish() {}
@@ -369,8 +426,74 @@ pub fn address(name: &[u8]) -> Option<*const c_void> {
         glReadPixels,
         glCheckFramebufferStatus,
         glBindFramebuffer,
-        glCreateShader,
+        glActiveTexture,
+        glAttachShader,
+        glBindAttribLocation,
+        glBindBuffer,
+        glBindTexture,
+        glBlendColor,
+        glBlendFunc,
+        glBlendFuncSeparate,
+        glBufferData,
+        glBufferSubData,
+        glCompileShader,
         glCreateProgram,
+        glCreateShader,
+        glCullFace,
+        glDeleteBuffers,
+        glDeleteProgram,
+        glDeleteShader,
+        glDeleteTextures,
+        glDetachShader,
+        glDisableVertexAttribArray,
+        glDrawArrays,
+        glDrawElements,
+        glEnableVertexAttribArray,
+        glFrontFace,
+        glGenBuffers,
+        glGenTextures,
+        glGetActiveAttrib,
+        glGetActiveUniform,
+        glGetAttribLocation,
+        glGetBufferParameteriv,
+        glGetProgramInfoLog,
+        glGetProgramiv,
+        glGetShaderInfoLog,
+        glGetShaderPrecisionFormat,
+        glGetShaderSource,
+        glGetShaderiv,
+        glGetTexParameterfv,
+        glGetTexParameteriv,
+        glGetUniformLocation,
+        glIsBuffer,
+        glIsProgram,
+        glIsShader,
+        glIsTexture,
+        glLinkProgram,
+        glShaderSource,
+        glTexImage2D,
+        glTexParameterf,
+        glTexParameteri,
+        glTexSubImage2D,
+        glUniform1f,
+        glUniform1fv,
+        glUniform1i,
+        glUniform1iv,
+        glUniform2f,
+        glUniform2fv,
+        glUniform3f,
+        glUniform3fv,
+        glUniform4f,
+        glUniform4fv,
+        glUniformMatrix2fv,
+        glUniformMatrix3fv,
+        glUniformMatrix4fv,
+        glUseProgram,
+        glVertexAttrib1f,
+        glVertexAttrib2f,
+        glVertexAttrib3f,
+        glVertexAttrib4f,
+        glVertexAttribPointer,
         glFlush,
         glFinish
     );

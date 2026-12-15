@@ -17,6 +17,10 @@ import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.SurfaceHolder.Callback;
+import android.view.SurfaceHolder.Callback2;
+import android.view.ViewTreeObserver;
+import java.util.concurrent.locks.ReentrantLock;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -36,6 +40,13 @@ final class CpuLayers {
     private Boolean needsGpu;
     private volatile boolean changed;
     private HandlerThread consumer;
+    private int allocatedPixels;
+
+    private synchronized boolean resizeBudget(int previous, int pixels) {
+        if (pixels - previous > PIXEL_LIMIT - allocatedPixels) return false;
+        allocatedPixels += pixels - previous;
+        return true;
+    }
     // SurfaceControl flags on the same SDK as the SurfaceView internals.
     private static final int PROTECTED = 0x40 | 0x80 | 0x800;
 
@@ -124,16 +135,21 @@ final class CpuLayers {
                     && !(view instanceof GLSurfaceView) && !gpuRequired()
                     && w <= 4096 && h <= 4096 && pixels <= available
                     && (format == PixelFormat.RGBA_8888 || format == PixelFormat.RGB_565);
-            if (layer != null && (!supported || w != layer.width || h != layer.height || format != layer.format)) {
+            // A layout change keeps the producer connected. Only an explicit
+            // fixed buffer size or a format change needs a new BufferQueue.
+            boolean fixed = field("mRequestedWidth").getInt(view) > 0;
+            if (layer != null && (!supported || format != layer.format || fixed != layer.fixed
+                    || (fixed && (w != layer.width || h != layer.height)))) {
                 live.remove(view).close();
                 layer = null;
             }
             if (supported && layer == null && live.size() < 4 && !view.getHolder().getSurface().isValid()) {
-                layer = new Layer(view, w, h, format);
+                layer = new Layer(view, w, h, format, fixed);
                 live.put(view, layer);
                 layer.start();
             }
             if (layer != null) {
+                if (w != layer.width || h != layer.height) layer.resize(w, h);
                 available -= pixels;
                 layer.content.setBounds(0, 0, view.getWidth(), view.getHeight());
             }
@@ -155,16 +171,21 @@ final class CpuLayers {
         changed = false;
     }
 
-    private final class Layer implements SurfaceHolder, ImageReader.OnImageAvailableListener {
+    private final class Layer implements ImageReader.OnImageAvailableListener {
         private final SurfaceView view;
         private final SurfaceHolder original;
         private final ImageReader reader;
         private final Surface surface;
-        private final int width, height, format;
+        private int width, height, pixels, posted;
+        private final int format;
+        private final boolean fixed;
+        private boolean rejected;
         private final Rect bounds;
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final boolean skipped;
-        private boolean creating;
+        private Surface frameworkSurface;
+        private Rect frameworkFrame;
+        private ViewTreeObserver.OnPreDrawListener preDraw;
         private volatile boolean closed;
         private volatile Bitmap bitmap;
         private ByteBuffer packed;
@@ -179,7 +200,8 @@ final class CpuLayers {
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
 
-        Layer(SurfaceView view, int width, int height, int format) {
+        Layer(SurfaceView view, int width, int height, int format, boolean fixed) {
+            this.fixed = fixed;
             this.view = view;
             this.width = width;
             this.height = height;
@@ -197,44 +219,100 @@ final class CpuLayers {
         }
 
         void start() throws ReflectiveOperationException {
-            Callback[] listeners = callbacks();
+            Log.i(TAG, "PREVIEW_LAYER_OPEN width=" + width + " height=" + height + " format=" + format);
             // An app may post several frames from surfaceChanged on the
             // UI thread. Drain independently so the queue cannot block it.
             reader.setOnImageAvailableListener(this, readerHandler());
-            // Keep ViewRootImpl's inactive native surface separate. Framework
-            // pre-draw releases it when there is no SurfaceControl parent.
-            field("mSurfaceHolder").set(view, this);
+            // Native video clients retain the SurfaceHolder returned before
+            // layout, including its identity. Route that holder to the local
+            // BufferQueue instead of publishing a second holder. The stock
+            // pre-draw would destroy it because there is no compositor parent.
+            preDraw = (ViewTreeObserver.OnPreDrawListener)field("mDrawListener").get(view);
+            view.getViewTreeObserver().removeOnPreDrawListener(preDraw);
+            field("mHaveFrame").setBoolean(view, false);
+            frameworkSurface = original.getSurface();
+            frameworkFrame = new Rect(original.getSurfaceFrame());
+            field("mSurface").set(view, surface);
+            original.getSurfaceFrame().set(bounds);
             view.setWillNotDraw(false);
             view.getOverlay().add(content);
-            creating = true;
-            try {
-                for (Callback callback : listeners) callback.surfaceCreated(this);
-                for (Callback callback : listeners) callback.surfaceChanged(this, format, width, height);
-            } finally {
-                creating = false;
+            notifyChanged(true);
+        }
+
+        void resize(int w, int h) throws ReflectiveOperationException {
+            width = w;
+            height = h;
+            original.getSurfaceFrame().set(0, 0, w, h);
+            notifyChanged(false);
+        }
+
+        private void notifyChanged(boolean creating) throws ReflectiveOperationException {
+            Callback[] listeners = callbacks();
+            field("mIsCreating").setBoolean(view, creating);
+            // SurfaceHolder.lockCanvas checks for a non-null parent while
+            // callbacks are drawing. An empty control has no native handle,
+            // cannot submit transactions and must never survive detachment.
+            Field control = field("mSurfaceControl");
+            Object previous = control.get(view);
+            if (previous == null) {
+                java.lang.reflect.Constructor<?> constructor = control.getType().getDeclaredConstructor();
+                constructor.setAccessible(true);
+                control.set(view, constructor.newInstance());
             }
-            for (Callback callback : listeners)
-                if (callback instanceof Callback2) ((Callback2)callback).surfaceRedrawNeededAsync(this,
-                        () -> view.postInvalidate());
+            field("mDrawingStopped").setBoolean(view, false);
+            try {
+                if (creating) for (Callback callback : listeners) callback.surfaceCreated(original);
+                for (Callback callback : listeners) callback.surfaceChanged(original, format, width, height);
+                for (Callback callback : listeners)
+                    if (callback instanceof Callback2) ((Callback2)callback).surfaceRedrawNeededAsync(original,
+                            () -> view.postInvalidate());
+            } finally {
+                field("mIsCreating").setBoolean(view, false);
+                control.set(view, previous);
+            }
         }
 
         @Override public synchronized void onImageAvailable(ImageReader source) {
             if (closed || reader != source) return;
             try (Image frame = reader.acquireLatestImage()) {
                 if (frame == null) return;
+                // Native decoders can select a padded buffer geometry and
+                // independently crop its visible rectangle.
+                int actual = frame.getFormat();
+                Rect crop = frame.getCropRect();
+                if ((actual != PixelFormat.RGB_565 && actual != PixelFormat.RGBA_8888
+                        && actual != PixelFormat.RGBX_8888)
+                        || frame.getWidth() > 4096 || frame.getHeight() > 4096
+                        || crop.isEmpty() || crop.left < 0 || crop.top < 0
+                        || crop.right > frame.getWidth() || crop.bottom > frame.getHeight()) {
+                    reject("geometry or format " + actual);
+                    return;
+                }
                 Image.Plane[] planes = frame.getPlanes();
-                if (planes.length != 1 || frame.getWidth() != width || frame.getHeight() != height
-                        || frame.getFormat() != format) return;
+                if (planes.length != 1) { reject("plane count"); return; }
+                int width = crop.width(), height = crop.height();
                 Image.Plane plane = planes[0];
                 ByteBuffer bytes = plane.getBuffer().duplicate();
                 int stride = plane.getRowStride();
-                int bpp = format == PixelFormat.RGB_565 ? 2 : 4;
+                int bpp = actual == PixelFormat.RGB_565 ? 2 : 4;
                 int row = width * bpp;
-                if (plane.getPixelStride() != bpp || stride < row
-                        || bytes.remaining() < (long)(height - 1) * stride + row) return;
-                boolean first = bitmap == null;
-                if (first) bitmap = Bitmap.createBitmap(width, height,
-                        bpp == 2 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
+                if (plane.getPixelStride() != bpp || stride < crop.right * bpp
+                        || bytes.remaining() < (long)(crop.bottom - 1) * stride + crop.right * bpp) {
+                    reject("stride " + stride);
+                    return;
+                }
+                bytes.position(bytes.position() + crop.top * stride + crop.left * bpp);
+                Bitmap.Config config = bpp == 2 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+                boolean first = bitmap == null || bitmap.getWidth() != width
+                        || bitmap.getHeight() != height || bitmap.getConfig() != config;
+                if (first) {
+                    if (!resizeBudget(pixels, width * height)) { reject("pixel budget"); return; }
+                    pixels = width * height;
+                    if (bitmap != null) bitmap.recycle();
+                    bitmap = Bitmap.createBitmap(width, height, config);
+                    packed = null;
+                }
+                bitmap.setHasAlpha(actual == PixelFormat.RGBA_8888);
                 if (stride == bitmap.getRowBytes() && bytes.remaining() >= bitmap.getByteCount()) {
                     bitmap.copyPixelsFromBuffer(bytes);
                 } else {
@@ -251,18 +329,38 @@ final class CpuLayers {
                     packed.rewind();
                     bitmap.copyPixelsFromBuffer(packed);
                 }
-                if (first) Log.i(TAG, "PREVIEW_CPU_LAYER width=" + width + " height=" + height + " format=" + format);
+                if (first) Log.i(TAG, "PREVIEW_CPU_LAYER width=" + width + " height=" + height + " format=" + actual);
+                if (++posted == 2 || posted == 24) Log.i(TAG, "PREVIEW_CPU_PRESENT frames=" + posted);
                 changed = true;
                 view.postInvalidate();
+            } catch (UnsupportedOperationException error) {
+                reject(error.getMessage());
             }
+        }
+
+        private void reject(String reason) {
+            if (!rejected) Log.w(TAG, "PREVIEW_CPU_FORMAT " + reason);
+            rejected = true;
         }
 
         void close() throws ReflectiveOperationException {
             if (closed) return;
             try {
                 // Keep draining while the producer finishes its last draw.
-                for (Callback callback : callbacks()) callback.surfaceDestroyed(this);
+                for (Callback callback : callbacks()) callback.surfaceDestroyed(original);
             } finally {
+                ReentrantLock lock = (ReentrantLock)field("mSurfaceLock").get(view);
+                lock.lock();
+                try {
+                    field("mDrawingStopped").setBoolean(view, true);
+                    field("mSurface").set(view, frameworkSurface);
+                    original.getSurfaceFrame().set(frameworkFrame);
+                    if (view.isAttachedToWindow()) {
+                        view.getViewTreeObserver().addOnPreDrawListener(preDraw);
+                    }
+                } finally {
+                    lock.unlock();
+                }
                 synchronized (this) {
                     closed = true;
                     reader.setOnImageAvailableListener(null, null);
@@ -271,35 +369,12 @@ final class CpuLayers {
                     if (bitmap != null) bitmap.recycle();
                     bitmap = null;
                     packed = null;
+                    resizeBudget(pixels, 0);
+                    Log.i(TAG, "PREVIEW_LAYER_CLOSE frames=" + posted);
                 }
                 view.getOverlay().remove(content);
                 view.setWillNotDraw(skipped);
-                field("mSurfaceHolder").set(view, original);
             }
         }
-
-        @Override public void addCallback(Callback callback) { original.addCallback(callback); }
-        @Override public void removeCallback(Callback callback) { original.removeCallback(callback); }
-        @Override public boolean isCreating() { return creating; }
-        @Override public Surface getSurface() { return surface; }
-        @Override public Rect getSurfaceFrame() { return new Rect(bounds); }
-        @Override public void setFixedSize(int w, int h) { original.setFixedSize(w, h); }
-        @Override public void setSizeFromLayout() { original.setSizeFromLayout(); }
-        @Override public void setKeepScreenOn(boolean on) { original.setKeepScreenOn(on); }
-        @Override public void setType(int type) { original.setType(type); }
-        @Override public void setFormat(int next) {
-            original.setFormat(next);
-            view.postInvalidate();
-        }
-        @Override public Canvas lockCanvas() { return lockCanvas(null); }
-        @Override public Canvas lockCanvas(Rect dirty) {
-            if (closed) return null;
-            try { return surface.lockCanvas(dirty); }
-            catch (Surface.OutOfResourcesException | IllegalArgumentException unavailable) { return null; }
-        }
-        @Override public Canvas lockHardwareCanvas() {
-            throw new UnsupportedOperationException("Hardware Canvas unavailable");
-        }
-        @Override public void unlockCanvasAndPost(Canvas canvas) { surface.unlockCanvasAndPost(canvas); }
     }
 }

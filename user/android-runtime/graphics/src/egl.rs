@@ -178,12 +178,16 @@ unsafe extern "C" fn eglCreateContext(
         if d.contexts.len() >= MAX_OBJECTS {
             return Err(BAD_ALLOC);
         }
+        let mut gl = gl::State::default();
+        if share != 0 {
+            gl.share(&d.contexts[&share].gl);
+        }
         let id = d.allocate()?;
         d.contexts.insert(
             id,
             Context {
                 version,
-                gl: gl::State::default(),
+                gl,
                 binding: None,
                 retired: false,
             },
