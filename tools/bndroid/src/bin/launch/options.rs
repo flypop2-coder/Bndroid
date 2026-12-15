@@ -18,8 +18,8 @@ pub(super) struct Options {
     /// 离线生成本地签名的手机体验包，不连接设备
     #[arg(long, group = "mode")]
     pub device_kit: bool,
-    /// 运行本地演示
-    #[arg(long, group="mode", value_parser=["paint","notes","counter","clock","opencalc","bill","address","contacts","directory","relay","contact-card","desktop","gestures","pair","picker","notifications","textpad","album","android","phone","edit","reader","camera","hardware","video","postcards"])]
+    /// 运行演示，maps 首次运行会下载并校验应用和离线世界地图
+    #[arg(long, group="mode", value_parser=["paint","notes","counter","clock","opencalc","bill","address","contacts","directory","relay","contact-card","desktop","gestures","pair","picker","notifications","textpad","album","android","phone","edit","reader","camera","hardware","video","postcards","maps"])]
     pub demo: Option<String>,
     /// 运行 APK、分包目录、APKS 或单版本 XAPK / APKM
     #[arg(long, group = "mode")]

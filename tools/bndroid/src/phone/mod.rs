@@ -9,6 +9,7 @@ mod files;
 mod flow;
 pub(crate) mod image;
 mod install;
+mod maps;
 mod media;
 mod prepare;
 mod report;
@@ -58,6 +59,7 @@ pub struct Options {
     keyboard: bool,
     tour: bool,
     phone: bool,
+    maps: bool,
     wide: bool,
     reader: bool,
     open_file: Option<PathBuf>,
@@ -128,11 +130,8 @@ impl Prepared {
         }
         self.catalog.add(d, &self.builtins, &self.extra)?;
         r.check("installed");
-        if !self.app_data.is_empty() {
-            let package = &self.extra[0].identity.package;
-            files::push_data(d, package, &self.app_data)?;
-            r.data["seed"] = crate::app_files::receipt(&self.app_data);
-            r.check("app-file-copies");
+        if !self.app_data.is_empty() && !self.map_exercise() {
+            self.seed_files(d, r)?;
         }
         if self.extra.iter().any(|a| !a.expansions.is_empty()) {
             r.check("verified-expansions")
@@ -215,6 +214,19 @@ impl Prepared {
         }
         Ok(())
     }
+    fn map_exercise(&self) -> bool {
+        self.opts.maps
+            || self
+                .exercise
+                .as_ref()
+                .is_some_and(|p| p.app == crate::exercise::App::MapDownload)
+    }
+    fn seed_files(&self, d: &mut impl Device, r: &mut Report) -> Result<()> {
+        files::push_data(d, &self.extra[0].identity.package, &self.app_data)?;
+        r.data["seed"] = crate::app_files::receipt(&self.app_data);
+        r.check("app-file-copies");
+        Ok(())
+    }
     fn application(&self, d: &mut impl Device, r: &mut Report) -> Result<()> {
         let app = &self.extra[0];
         let target = &app.identity.package;
@@ -256,28 +268,25 @@ impl Prepared {
             eprintln!("未能自动打开入口。仍可从应用库启动可用的应用。\n{err:#}");
             return Ok(());
         }
-        if self.opts.capture {
-            if self
-                .exercise
-                .as_ref()
-                .is_some_and(|p| p.app == crate::exercise::App::MapDownload)
-            {
-                checks::permission::decline_location(d, r, target)?;
-            } else {
-                device::wait_focus(d, target, 20)?;
+        if self.map_exercise() {
+            checks::permission::decline_location(d, r, target, "location-declined")?;
+            if !self.app_data.is_empty() {
+                let entry = device::resolve(d, target, self.entry.as_deref())?;
+                checks::maps::prepare(d, target)?;
+                self.seed_files(d, r)?;
+                device::start(d, target, &entry)?;
+                checks::permission::decline_location(d, r, target, "location-declined-again")?;
+                checks::maps::open(d, target)?;
             }
+        }
+        if self.opts.capture {
+            device::wait_focus(d, target, 20)?;
             thread::sleep(Duration::from_secs_f64(self.opts.settle.unwrap_or(3.)));
             device::wait_focus(d, target, 20)?;
             r.screen(d, "activity", target)?;
             r.check("app-foreground");
-            if self
-                .exercise
-                .as_ref()
-                .is_some_and(|plan| plan.app == crate::exercise::App::MapDownload)
-                && !self.app_data.is_empty()
-            {
-                ui::activity(d, target, "app.organicmaps.MwmActivity")?;
-                r.check("offline-map-activity");
+            if self.map_exercise() && !self.app_data.is_empty() {
+                checks::maps::zoom(d, r, target)?;
                 r.data["exercise"] = json!("OfflineMap");
                 return Ok(());
             }

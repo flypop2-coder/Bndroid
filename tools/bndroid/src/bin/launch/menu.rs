@@ -4,7 +4,7 @@ use super::options::Options;
 use anyhow::Result;
 use std::io::{self, Write};
 
-const MODES: [&str; 35] = [
+const MODES: [&str; 37] = [
     "paint",
     "notes",
     "counter",
@@ -40,6 +40,8 @@ const MODES: [&str; 35] = [
     "camera",
     "video",
     "postcards",
+    "hardware",
+    "maps",
 ];
 use bndroid_tools::LOCALES as LANGUAGES;
 const PHONE: [&str; 4] = [
@@ -157,7 +159,7 @@ impl Menu {
                 opts.share_out = Some(dir);
                 opts.demo = Some(name.into());
             }
-            31 | 33..=35 => {
+            31 | 33..=37 => {
                 opts.locale = Some(LANGUAGES[language].into());
                 opts.bndroid_keyboard = matches!(index, 33 | 34);
                 opts.demo = Some(name.into());
@@ -190,8 +192,12 @@ impl Menu {
                 "0" | "q" | "Q" | "" => return Ok(()),
                 "?" | "？" => super::guide(),
                 value => {
-                    let Ok(index @ 1..=35) = value.parse::<usize>() else {
-                        eprintln!("0 – 35");
+                    let Some(index) = value
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|i| (1..=MODES.len()).contains(i))
+                    else {
+                        eprintln!("0 – {}", MODES.len());
                         continue;
                     };
                     let outcome = self.choose(index, read).and_then(|selected| {
@@ -222,12 +228,12 @@ mod tests {
                     .is_none()
             );
             let rows: Vec<_> = menu.labels().collect();
-            assert_eq!(rows.len(), 35);
+            assert_eq!(rows.len(), MODES.len());
             assert!(rows.iter().all(|s| !s.is_empty()));
             assert!(
                 rows[20].contains(["Phone desktop", "手机桌面", "ホーム画面", "홈 화면"][language])
             );
-            for index in (1..=35).filter(|&v| v != 23) {
+            for index in (1..=MODES.len()).filter(|&v| v != 23) {
                 let selected = menu
                     .choose(index, |_| Ok("'/tmp/双 语.apk'".into()))
                     .unwrap()

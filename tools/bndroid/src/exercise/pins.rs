@@ -49,7 +49,7 @@ pub(super) const RELEASES: &[Pin] = &[
         app: App::MapDownload,
         package: "app.organicmaps.web",
         launcher: "app.organicmaps.DownloadResourcesActivity",
-        sha256: "d2cf20e0d4b8b092f7a9fbc693359e41cf4eae48da2b62ee3fdc0d1d38a1f010",
+        sha256: super::MAPS_SHA256,
     },
     Pin {
         app: App::Markor,

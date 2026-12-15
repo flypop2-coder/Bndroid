@@ -10,20 +10,34 @@ fn deny_node<'a>(nodes: &'a [ui::Node], owner: &str, prompt: &str) -> Result<&'a
     ensure!(device::permission_dialog(owner), "不是系统权限窗口。");
     ui::exactly(nodes, owner, "permission_message", |node| {
         node.text == prompt
+            || (node.id.ends_with(":id/permission_message")
+                && node.text.contains("Organic Maps")
+                && ["位置", "位置信息", "위치"]
+                    .iter()
+                    .any(|word| node.text.contains(word))
+                && nodes
+                    .iter()
+                    .any(|v| v.pkg == owner && v.id.ends_with(":id/permission_location_accuracy")))
     })?;
     let node = ui::exactly(nodes, owner, "permission_deny_button", |n| {
         n.id.rsplit_once(":id/").is_some_and(|(pkg, name)| {
-            device::permission_dialog(pkg) && name == "permission_deny_button"
+            device::permission_dialog(pkg)
+                && matches!(
+                    name,
+                    "permission_deny_button" | "permission_deny_and_dont_ask_again_button"
+                )
         }) && n.enabled
             && n.clickable
-            && matches!(n.text.as_str(), "Don't allow" | "Don’t allow")
+            && matches!(
+                n.text.as_str(),
+                "Don't allow" | "Don’t allow" | "不允许" | "拒绝" | "許可しない" | "허용 안 함"
+            )
     })?;
     Ok(node)
 }
 
-pub fn decline_location(d: &mut impl Device, r: &mut Report, app: &str) -> Result<()> {
+pub fn decline_location(d: &mut impl Device, r: &mut Report, app: &str, name: &str) -> Result<()> {
     const PROMPT: &str = "Allow Organic Maps to access this device’s location?";
-    let name = "location-declined";
     let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let owner = loop {
         if let Some((owner, entry)) = device::current(d)? {
@@ -37,7 +51,9 @@ pub fn decline_location(d: &mut impl Device, r: &mut Report, app: &str) -> Resul
     };
     let nodes = ui::tree(d)?;
     let node = deny_node(&nodes, &owner, PROMPT)?;
-    r.screen(d, name, &owner)?;
+    if r.folder.is_some() {
+        r.screen(d, name, &owner)?;
+    }
     ui::activity(d, &owner, GRANT)?;
     ui::press(d, node)?;
     device::wait_focus(d, app, 10)?;

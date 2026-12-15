@@ -5,6 +5,9 @@ mod board;
 mod pins;
 mod proof;
 
+pub(crate) const MAPS_SHA256: &str =
+    "d2cf20e0d4b8b092f7a9fbc693359e41cf4eae48da2b62ee3fdc0d1d38a1f010";
+
 use crate::phone::image::Pixels;
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;

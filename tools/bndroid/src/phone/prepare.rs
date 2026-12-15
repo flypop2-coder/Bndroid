@@ -41,6 +41,7 @@ impl Options {
     fn validate(&self) -> Result<()> {
         let demo = [
             self.phone,
+            self.maps,
             self.reader,
             self.camera_demo,
             self.hardware,
@@ -140,6 +141,9 @@ impl Options {
 impl Prepared {
     pub fn new(sdk: &Sdk, mut opts: Options, repo: &Path, root: &Path) -> Result<Self> {
         opts.validate()?;
+        if opts.maps {
+            super::maps::inputs(&mut opts, repo)?;
+        }
         let locale = opts.locale.take().unwrap_or_else(|| "zh-CN".to_owned());
         println!("Bndroid  ·  Android SDK 兼容模式  ·  Android 16  ·  {locale}");
         println!(
@@ -224,6 +228,21 @@ impl Prepared {
             paths.push(apps::bill(&sdk.root, root, false)?)
         }
         let extra = catalog.stage(sdk, root, &paths, &avd.locale)?;
+        if opts.maps {
+            let app = &extra[0];
+            let plan = crate::exercise::Plan::for_release(
+                &app.identity.package,
+                &app.install_sha256,
+                true,
+            )?;
+            ensure!(
+                app.parts.is_empty()
+                    && app.expansions.is_empty()
+                    && plan.app == crate::exercise::App::MapDownload,
+                "离线地图应用与预期版本不符。"
+            );
+            opts.entry = Some(plan.launcher.into());
+        }
         if opts.phone || opts.camera_demo || opts.hardware {
             let device = extra.get(pins.len()).context("缺少随身工具。")?;
             ensure!(
@@ -239,6 +258,9 @@ impl Prepared {
         } else {
             crate::app_files::stage(&opts.app_file, root)?
         };
+        if opts.maps {
+            super::checks::maps::validate(&app_data)?;
+        }
         for (pin, app) in pins.iter().zip(&extra) {
             pin.verify(app)?;
         }
@@ -290,7 +312,8 @@ impl Prepared {
                     plan.app == crate::exercise::App::MapDownload,
                     "只有离线地图操作支持导入自带数据。"
                 );
-                opts.settle = Some(opts.settle.unwrap_or(0.).max(10.));
+                super::checks::maps::validate(&app_data)?;
+                opts.settle = Some(opts.settle.unwrap_or(0.).max(3.));
             }
             if plan.app == crate::exercise::App::Markor {
                 opts.settle = Some(opts.settle.unwrap_or(0.).max(8.));

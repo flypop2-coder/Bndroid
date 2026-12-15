@@ -183,9 +183,15 @@ pub(super) fn push_data(
         );
         let dest = format!("/sdcard/Android/data/{pkg}/files/{}", data.name);
         let parent = dest.rsplit_once('/').context("缺少应用目录。")?.0;
-        device.shell(&["mkdir", "-p", parent])?;
-        device.raw(&["push", path_str(&data.file.path)?, &dest], 90, &[], None)?;
-        let sum = device.shell_timeout(&["sha256sum", &dest], 45)?;
+        device
+            .shell(&["mkdir", "-p", parent])
+            .context("模拟器无法建立应用数据子目录。")?;
+        device
+            .raw(&["push", path_str(&data.file.path)?, &dest], 90, &[], None)
+            .context("模拟器无法接收应用数据。")?;
+        let sum = device
+            .shell_timeout(&["sha256sum", &dest], 45)
+            .context("无法读取导入的文件。")?;
         ensure!(
             sum.split_whitespace().next() == Some(data.file.sha256.as_str()),
             "模拟器里的应用数据校验失败。"

@@ -173,7 +173,7 @@ impl Options {
         if self.android
             || matches!(
                 self.demo.as_deref(),
-                Some("phone" | "camera" | "hardware" | "video" | "android")
+                Some("phone" | "camera" | "hardware" | "video" | "android" | "maps")
             )
         {
             return self.android_plan(plan);
@@ -197,9 +197,9 @@ impl Options {
                 );
                 plan.set("phone", json!(true));
             }
-            Some("hardware") => {
+            Some(name @ ("hardware" | "maps")) => {
                 plan.only(FIXED)?;
-                plan.set("hardware", json!(true));
+                plan.set(name, json!(true));
             }
             Some("camera") => {
                 plan.only(&[FIXED, &["camera", "camera_poster", "share_out"]].concat())?;

@@ -5,6 +5,7 @@ mod appearance;
 pub mod camera;
 mod gestures;
 pub mod hardware;
+pub mod maps;
 mod notes;
 pub mod permission;
 mod shortcuts;
