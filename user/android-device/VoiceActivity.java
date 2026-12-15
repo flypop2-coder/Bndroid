@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 public final class VoiceActivity extends Page {
     private final ExecutorService disk=Executors.newSingleThreadExecutor();
     private VoiceEngine audio;
-    private TextView toggle,clock,status,play,export,delete;
+    private TextView toggle,clock,status,play,export,delete,pause;
     private LinearLayout clips,actions;
     private Wave wave;
     private File selected,writing;
@@ -52,6 +52,8 @@ public final class VoiceActivity extends Page {
             else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1);
         });
         box.addView(toggle,dp(168),FIT);
+        pause=button(R.id.voice_pause,R.string.pause,tint,card,v->audio.pauseOrResume());
+        box.addView(pause,dp(168),FIT);
         space(box,21);
         body.addView(box,ROW,FIT);
         body.addView(note(R.string.record_tip),ROW,FIT);
@@ -114,10 +116,15 @@ public final class VoiceActivity extends Page {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if (writing!=null) state.putString("writing",writing.getName());
+        if (selected!=null) state.putString("selected",selected.getName());
     }
     @Override protected void onRestoreInstanceState(Bundle state) {
         super.onRestoreInstanceState(state);
-        for (File clip:audio.store.clips()) if (clip.getName().equals(state.getString("writing"))) writing=clip;
+        for (File clip:audio.store.clips()) {
+            if (clip.getName().equals(state.getString("writing"))) writing=clip;
+            if (clip.getName().equals(state.getString("selected"))) selected=clip;
+        }
+        library();
     }
     @Override protected void onActivityResult(int request,int code,Intent data) {
         super.onActivityResult(request,code,data);
@@ -139,7 +146,7 @@ public final class VoiceActivity extends Page {
     }
 
     private void begin() {
-        if (!live) return;
+        if (!live || audio.recording()) return;
         wave.reset();
         audio.start();
         refresh();
@@ -153,7 +160,10 @@ public final class VoiceActivity extends Page {
 
     void refresh() {
         boolean rec=audio.recording(),playing=audio.playing();
-        status.setText(rec?s(R.string.recording):selected==null?s(R.string.voice_sub):name(selected));
+        boolean paused=audio.paused();
+        status.setText(rec?s(paused?R.string.paused:R.string.recording):selected==null?s(R.string.voice_sub):name(selected));
+        pause.setVisibility(rec?View.VISIBLE:View.GONE);
+        pause.setText(paused?R.string.resume:R.string.pause);
         status.setTextColor(rec?RED:muted);
         toggle.setId(rec?R.id.voice_stop:R.id.voice_record);
         toggle.setText(rec?R.string.stop:R.string.record);
@@ -170,8 +180,8 @@ public final class VoiceActivity extends Page {
         @Override public void run() {
             long ms=audio.elapsed();
             clock.setText(String.format(Locale.ROOT,"%02d:%02d.%d",ms/60_000,(ms/1000)%60,(ms/100)%10));
-            if (audio.recording()) wave.push(audio.level());
-            if (live && (audio.recording() || audio.playing())) clock.postDelayed(this,80);
+            if (audio.recording() && !audio.paused()) wave.push(audio.level());
+            if (live && !audio.paused() && (audio.recording() || audio.playing())) clock.postDelayed(this,80);
         }
     };
 

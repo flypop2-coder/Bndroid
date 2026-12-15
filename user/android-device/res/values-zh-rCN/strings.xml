@@ -59,4 +59,8 @@
     <string name="system_phone">打开系统拨号器</string>
     <string name="erase">退格</string>
     <string name="clear">清除</string>
+    <string name="share_photo">分享照片</string>
+    <string name="resume">继续录音</string>
+    <string name="paused">已暂停</string>
+    <string name="mic_blocked">麦克风已静音或被占用</string>
 </resources>

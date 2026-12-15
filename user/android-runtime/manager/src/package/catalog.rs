@@ -113,6 +113,7 @@ pub struct Catalog {
     pub feature_versions: Vec<(String, i32)>,
     pub signers: Vec<Signer>,
     pub permissions: Vec<Named>,
+    pub runtime_permissions: Vec<usize>,
 }
 
 fn network_item(p: &Parcel) -> Result<Frame> {
@@ -323,7 +324,18 @@ impl Catalog {
             let digest = p.bytes(32)?.filter(|v| v.len() == 32).ok_or(BAD_VALUE)?;
             signers.push(Signer { raw, digest })
         }
-        let permissions = named(p, 128)?;
+        let count = bounded(p, 0, 128)? as usize;
+        let mut permissions = Vec::with_capacity(count);
+        let mut runtime_permissions = Vec::new();
+        for i in 0..count {
+            let name = p.name()?;
+            let info = item(p)?;
+            if bit(p)? {
+                check(name.starts_with("android.permission."))?;
+                runtime_permissions.push(i);
+            }
+            permissions.push(Named { name, info });
+        }
         Ok(Self {
             storage,
             volume,
@@ -347,6 +359,7 @@ impl Catalog {
             feature_versions,
             signers,
             permissions,
+            runtime_permissions,
         })
     }
     pub fn component(&self, name: &str) -> Option<&Component> {

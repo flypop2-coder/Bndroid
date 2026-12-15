@@ -23,6 +23,7 @@ final class Lenses {
     final Rect sensor;
     final Size[] photos,previews;
     final Range<Float> zoom;
+    final float maxDigitalZoom;
     private final int[] modes;
 
     private Lenses(String id,CameraCharacteristics c,Size[] photos,Size[] previews) {
@@ -33,6 +34,8 @@ final class Lenses {
         sensor=c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
         flash=Boolean.TRUE.equals(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
         zoom=c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+        Float max=c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+        maxDigitalZoom=max!=null && sensor!=null?max:1;
         modes=c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
         canFocus=has(CaptureRequest.CONTROL_AF_MODE_AUTO);
         focusRegion=sensor!=null && or(c.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF),0)>0;
@@ -85,7 +88,12 @@ final class Lenses {
         return choose(previews,picture.getWidth(),picture.getHeight(),
                 attempt==0?1_600_000:attempt==1?921_600:384_000);
     }
+    Rect frame(float ratio) {
+        if (sensor==null || zoom!=null || ratio<=1) return sensor;
+        int x=Hardware.inset(sensor.width(),ratio), y=Hardware.inset(sensor.height(),ratio);
+        return new Rect(sensor.left+x,sensor.top+y,sensor.right-x,sensor.bottom-y);
+    }
     float scale(float target) {
-        return zoom==null?1:Hardware.zoom(zoom.getLower(),zoom.getUpper(),target);
+        return zoom==null?Hardware.zoom(1,maxDigitalZoom,target):Hardware.zoom(zoom.getLower(),zoom.getUpper(),target);
     }
 }

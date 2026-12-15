@@ -209,11 +209,11 @@ impl Stack {
             }
             ChildResumed => {
                 self.resumed = true;
-                Ok(())
+                self.queued_permission(cx)
             }
             Close => {
-                self.resumed = false;
-                steps.pause.lifecycle(cx.app, template, self.top())
+                self.begin_finish();
+                steps.pause.lifecycle(cx.app, &self.template, self.top())
             }
             ChildPaused => steps.stop.lifecycle(cx.app, template, self.top()),
             ChildStopped => steps.destroy.lifecycle(cx.app, template, self.top()),
@@ -239,7 +239,7 @@ impl Stack {
                 if matches!(self.pending, Pending::Entry { .. }) {
                     self.after_start(cx)
                 } else {
-                    Ok(())
+                    self.queued_permission(cx)
                 }
             }
             _ => return Err(BAD_VALUE),
@@ -406,6 +406,12 @@ impl Stack {
         };
         package::schedule(frame, cx.app)
     }
+    fn begin_finish(&mut self) {
+        if matches!(self.pending, Pending::PermissionReturning(None)) {
+            self.pending = Pending::PermissionFinishing;
+        }
+        self.resumed = false;
+    }
     pub(super) fn finish(
         &mut self,
         cx: &mut Context,
@@ -417,7 +423,9 @@ impl Stack {
         let sync = matches!(event, Request | Paused);
         if !cx.pkg.id.screen
             || self.draining
-            || event == Request && !self.resumed
+            || event == Request
+                && !self.resumed
+                && !matches!(self.pending, Pending::PermissionReturning(None))
             || cx
                 .owner
                 .finish_activity(cx.peer, cx.seq, self.root().id(), event)
@@ -441,7 +449,7 @@ impl Stack {
             cx.peer.uid, cx.seq, cx.peer.pid
         );
         if event == Request {
-            self.resumed = false;
+            self.begin_finish();
             services
                 .finish(&self.service_context(cx))
                 .map_err(|_| FAILED)?;

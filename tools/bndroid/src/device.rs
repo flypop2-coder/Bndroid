@@ -51,6 +51,7 @@ const SERVICES: &[&str] = &[
     "location",
 ];
 const FEATURES: &[&str] = &[
+    "telephony",
     "telephony.calling",
     "telephony.ims",
     "telephony.gsm",
@@ -144,7 +145,7 @@ fn report(raw: &str) -> Result<Value> {
     if !unlocked {
         blockers.push("bootloader_locked_or_unknown");
     }
-    let minimum = api >= 35
+    let minimum = api >= 31
         && prop("ro.product.cpu.abilist")
             .split(',')
             .any(|abi| abi == "arm64-v8a");
@@ -155,7 +156,7 @@ fn report(raw: &str) -> Result<Value> {
         "target":"Xiaomi Civi 4 Pro", "properties":props, "features":features, "binder_services":services,
         "android_kit_meets_minimum_sdk_abi":minimum,
         "declarations_and_services":{
-            "dialer":declared("telephony.calling",&["phone","telecom"]),
+            "dialer":declared(if api>=33 {"telephony.calling"} else {"telephony"},&["phone","telecom"]),
             "camera":declared("camera.any",&["media.camera"]),
             "microphone":declared("microphone",&["media.audio_flinger","audio"]),
             "gps":declared("location.gps",&["location"]),
@@ -220,7 +221,7 @@ mod tests {
 
     #[test]
     fn minimums_and_runtime_services_are_separate_checks() {
-        let low = board().replace("sdk=35", "sdk=34") + "feature:android.hardware.camera.any\n";
+        let low = board().replace("sdk=35", "sdk=30") + "feature:android.hardware.camera.any\n";
         let a = report(&low).unwrap();
         assert_eq!(a["android_kit_meets_minimum_sdk_abi"], false);
         assert_eq!(a["declarations_and_services"]["camera"], false);

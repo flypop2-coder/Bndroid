@@ -154,34 +154,34 @@ pub struct Tasks {
 }
 pub struct PermissionReplies {
     delivery: Step,
-    pub variants: Vec<(Frame, Frame)>,
+    request: Filter,
+    response: Filter,
 }
 impl PermissionReplies {
     fn read(p: &Parcel) -> Result<Self> {
-        let delivery = Step::read(p, 2)?;
-        let mut variants = Vec::new();
-        for _ in bndr_abi::android::installer::OFFLINE_REQUESTS {
-            let pair = (item(p)?, item(p)?);
-            for intent in [&pair.0, &pair.1] {
-                check(intent.size() <= 4096)?;
-                intent.flat(0, intent.size())?;
-            }
-            variants.push(pair);
-        }
-        Ok(Self { delivery, variants })
+        Ok(Self {
+            delivery: Step::read(p, 2)?,
+            request: Filter::read(p)?,
+            response: Filter::read(p)?,
+        })
     }
-    pub fn deny(
+    pub fn reply(&self, catalog: &Catalog, input: &Parcel) -> Result<(Frame, usize, usize)> {
+        let bundle = self.request.extras(input)?;
+        let (response, count, granted) = catalog.permission_result(&bundle)?;
+        Ok((self.response.with_bundle(&response)?, count, granted))
+    }
+    pub fn deliver(
         &self,
         thread: &Handle,
         template: &Handle,
         token: &Handle,
-        variant: usize,
         request: i32,
+        result: &Frame,
     ) -> Result {
         let mut reply = Frame::new()?;
         reply.put_int(request)?;
-        reply.put_int(-1)?; // RESULT_OK. The array contains only PERMISSION_DENIED.
-        reply.copy(&self.variants.get(variant).ok_or(BAD_VALUE)?.1)?;
+        reply.put_int(-1)?; // RESULT_OK, with the actual per-permission decisions.
+        reply.copy(result)?;
         self.delivery
             .send(thread, template, token, Change::Result(&reply))
     }

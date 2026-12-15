@@ -15,6 +15,7 @@ const NS: &str = "http://schemas.android.com/apk/res/android";
 #[derive(Default)]
 pub struct Grants {
     pub permissions: Vec<(String, Obj)>,
+    pub runtime: BTreeSet<String>,
     pub network_state: bool,
     pub loopback: bool,
     pub wake_lock: bool,
@@ -149,6 +150,7 @@ impl Grants {
                     _ => continue,
                 }
             } else if level == dangerous && spec.has("screen") {
+                grants.runtime.insert(name.clone());
                 if short == "POST_NOTIFICATIONS" && spec.is("notifications") {
                     grants.notifications = true
                 } else if let Some(bit) = CONTACTS.iter().position(|key| *key == short)

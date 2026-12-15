@@ -114,15 +114,7 @@ impl Volume {
                 }
             }
             let entry = Entry::create(path, directory, root, u32::from(flags), modified)?;
-            if !content.is_empty() {
-                let memory = entry.backing.memory().ok_or(9)?;
-                let resize = memory.prepare_resize(size as u64)?;
-                // SAFETY: this new inode has no descriptors, mappings or aliases.
-                unsafe { memory.commit_resize(resize) };
-                if memory.write(0, content)? != size {
-                    return Err(5);
-                }
-            }
+            entry.initialize(content)?;
             volume.entries.push(entry);
         }
         if !input.is_empty() || roots != MOUNTS.len() {
@@ -147,7 +139,12 @@ impl Volume {
                 linked.push((path.as_str(), entry));
             }
         }
-        if linked.iter().map(|(_,e)| e.length().div_ceil(PAGE)).sum::<u64>()>CHECKPOINT_BYTES/PAGE {
+        if linked
+            .iter()
+            .map(|(_, e)| e.length().div_ceil(PAGE))
+            .sum::<u64>()
+            > CHECKPOINT_BYTES / PAGE
+        {
             return Err(28);
         }
         linked.sort_unstable_by_key(|(path, _)| *path);

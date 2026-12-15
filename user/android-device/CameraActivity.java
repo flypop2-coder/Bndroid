@@ -2,6 +2,8 @@ package org.bndroid.device;
 
 import android.Manifest;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -44,7 +46,7 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
     private Size stream;
     private int degrees;
     private String preferred,next;
-    private boolean asking,saving,illuminated;
+    private boolean asking,saving,illuminated,reviewing;
     private Uri recent;
     private float ratio=1;
 
@@ -171,6 +173,7 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
         super.onResume();
         displays.registerDisplayListener(this,null);
         lightScreen(true);
+        if (reviewing) return;
         if (!has(Manifest.permission.CAMERA)) {
             if (!asking) {asking=true;requestPermissions(new String[]{Manifest.permission.CAMERA},1);}
             else failure(R.string.open_camera);
@@ -190,7 +193,7 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
     }
 
     private void start() {
-        if (live && !camera.opening() && has(Manifest.permission.CAMERA) && preview.isAvailable()) camera.open(preferred);
+        if (live && !isFinishing() && !isDestroyed() && !reviewing && !camera.opening() && has(Manifest.permission.CAMERA) && preview.isAvailable()) camera.open(preferred);
     }
     @Override public void onSurfaceTextureAvailable(SurfaceTexture t,int w,int h) {start();}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t,int w,int h) {layoutPreview();}
@@ -204,7 +207,12 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
         lens=chosen;
         preferred=chosen.id;
         next=null;
-        if (options.size()>1) next=options.get((options.indexOf(chosen)+1)%options.size()).id;
+        if (options.size()>1) {
+            for (Lenses candidate:options) if (candidate.front!=chosen.front) {
+                next=candidate.id; break;
+            }
+            if (next==null) next=options.get((options.indexOf(chosen)+1)%options.size()).id;
+        }
         ratio=1;zoom.setText("1×");
         flash(false);
     }
@@ -271,6 +279,7 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
     void opening() {
         again.setVisibility(View.GONE);
         message.setText(R.string.opening);
+        focus.animate().cancel();
         focus.setAlpha(0);
         controls(false);
     }
@@ -329,14 +338,24 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
             } catch (RuntimeException | IOException lost) {}
         });
     }
+    private void sharePhoto(Uri image) {
+        if(!live || !reviewing || !image.equals(recent)) return;
+        Intent share=new Intent(Intent.ACTION_SEND).setType("image/jpeg")
+                .putExtra(Intent.EXTRA_STREAM,image).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        share.setClipData(ClipData.newRawUri(null,image));
+        try {startActivity(Intent.createChooser(share,null));}
+        catch (RuntimeException unavailable) {toast(R.string.unavailable);}
+    }
+
     private void review() {
-        if (recent==null || camera.busy() || saving) return;
+        if (!live || reviewing || recent==null || camera.busy() || saving) return;
         final Uri image=recent;
         files.execute(()->{
             try {
                 Bitmap photo=gallery.preview(image,2048);
                 runOnUiThread(()->{
-                    if (!live || isDestroyed()) return;
+                    if (!live || isDestroyed() || reviewing || !image.equals(recent)) return;
+                    reviewing=true;
                     Dialog dialog=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
                     FrameLayout frame=new FrameLayout(this);
                     ImageView view=new ImageView(this);
@@ -347,7 +366,11 @@ public final class CameraActivity extends Page implements TextureView.SurfaceTex
                     p.topMargin=dp(44);p.rightMargin=dp(18);frame.addView(close,p);
                     camera.close();
                     dialog.setContentView(frame);
-                    dialog.setOnDismissListener(d->start());
+                    TextView share=button(R.id.camera_share,R.string.share_photo,WHITE,0xff252528,v->sharePhoto(image));
+                    FrameLayout.LayoutParams bar=new FrameLayout.LayoutParams(FIT,FIT,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+                    bar.bottomMargin=dp(46);
+                    frame.addView(share,bar);
+                    dialog.setOnDismissListener(d->{reviewing=false; start();});
                     dialog.show();
                 });
             } catch (RuntimeException | IOException gone) {runOnUiThread(()->toast(R.string.unavailable));}

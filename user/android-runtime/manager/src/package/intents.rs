@@ -115,30 +115,29 @@ impl Filter {
     pub fn parse(&self, p: &Parcel) -> Result<Frame> {
         self.deliver(p, self)
     }
+    pub(super) fn extras(&self, p: &Parcel) -> Result<Vec<u8>> {
+        let start = p.pos();
+        let extra = extent(p, start, self.before)?;
+        let length = self.before + extra + self.after();
+        let bytes = p.flat(start, length)?;
+        let before = self.before as usize;
+        let end = before + extra as usize;
+        let sample = self.sample.flat(0, self.sample.size())?;
+        check(
+            bytes[..before] == sample[..before]
+                && bytes[end..] == sample[before + self.length as usize..],
+        )?;
+        p.seek(start + length)?;
+        Ok(bytes[before..end].to_vec())
+    }
     pub fn deliver(&self, p: &Parcel, to: &Self) -> Result<Frame> {
         trial(p, || {
-            let start = p.pos();
             if matching(p, &self.plain).is_ok() {
                 return to.plain.slice(0, to.plain.size());
             }
-            let extra = extent(p, start, self.before)?;
-            let length = self.before + extra + self.after();
-            let bytes = p.flat(start, length)?;
-            let before = self.before as usize;
-            let end = before + extra as usize;
-            let sample = self.sample.flat(0, self.sample.size())?;
-            check(
-                bytes[..before] == sample[..before]
-                    && bytes[end..] == sample[before + self.length as usize..],
-            )?;
-            check(android_extras::valid(&bytes[before..end]))?;
-            let frame = if std::ptr::eq(self, to) {
-                Frame::from_flat(&bytes)?
-            } else {
-                to.with_bundle(&bytes[before..end])?
-            };
-            p.seek(start + length)?;
-            Ok(frame)
+            let bundle = self.extras(p)?;
+            check(android_extras::valid(&bundle))?;
+            to.with_bundle(&bundle)
         })
     }
     pub fn prefixed(&self, p: &Parcel, bytes: &[u8]) -> Result<Frame> {

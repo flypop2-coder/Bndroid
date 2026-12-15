@@ -59,4 +59,8 @@
     <string name="system_phone">Open System Dialer</string>
     <string name="erase">Delete Digit</string>
     <string name="clear">Clear</string>
+    <string name="share_photo">Share photo</string>
+    <string name="resume">Resume</string>
+    <string name="paused">Paused</string>
+    <string name="mic_blocked">Microphone muted or in use</string>
 </resources>

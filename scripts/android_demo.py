@@ -243,6 +243,7 @@ def run(name, env, capture=False, apk=None, component=None):
             "apk-runtime-crash": "应用在 Android 中发生异常。",
             "invalid-thread-pool": "线程达到上限或回收记录异常，无法确认运行完整性。",
             "apk-application-exit": "应用进程提前退出。",
+            "apk-closed-after-permission": "应用收到权限结果后主动退出，未进入操作界面。",
             "apk-closed-before-frame": "应用在显示首屏前主动结束，已回收会话资源。",
             "apk-controller-exit": "显示控制器提前退出，未完成显示会话。",
             "apk-manager-exit": "应用管理进程提前退出。",
@@ -287,6 +288,11 @@ def run(name, env, capture=False, apk=None, component=None):
             raise ValueError("无法核实分享导出结果。")
         if capture:
             print(f"查看分享面板  {(folder / 'share.png').as_uri()}")
+    if env.get("BNDROID_APK_FILES"):
+        row = inspect(folder)
+        if not row or "app-file-copies" not in row["checks"]:
+            raise ValueError("未能核实应用离线数据。")
+        print("已核对导入到临时应用目录的文件数量和大小。")
     if env.get("BNDROID_APK_NOTIFICATIONS"):
         row = inspect(folder)
         if not row or "notifications-ready" not in row["checks"]:
@@ -464,7 +470,7 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
            view=None, share_text=None, search=None, mime_type=None, open_file=None, temporary_media=False,
            share_out=None, share_action=None, check_home=False, pair_with=None, pair_notes=False,
            send_to_notes=None, picker_files=None, notifications=False, documents=False, save_to=None,
-           photos=None, edit_copy=None, exercise=False):
+           photos=None, edit_copy=None, exercise=False, app_file=None):
     if name == "edit":
         if edit_copy is not None:
             raise ValueError("指定自己的文件请用 --demo textpad --edit-copy PATH。")
@@ -598,6 +604,12 @@ def launch(name, apk=None, component=None, capture=False, interactive=False, set
         from android_history import report as history
         return history(RUNS)
     env = environment()
+    if app_file is not None:
+        if name != "apk" or profile or pair_notes or pair_with or tcp or share_out or save_to:
+            raise ValueError("应用数据仅可导入单应用离线会话。")
+        env.pop("BNDROID_APK_STATIC_LAUNCH", None)
+        env["BNDROID_APK_FILES"] = json.dumps(app_file)
+        print("文件仅复制到此应用的临时 files 目录，退出时清空。")
     if documents:
         env.pop("BNDROID_APK_STATIC_LAUNCH", None)
         env["BNDROID_APK_DOCUMENTS"] = "1"

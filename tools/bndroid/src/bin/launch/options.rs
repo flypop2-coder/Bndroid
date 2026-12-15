@@ -24,6 +24,9 @@ pub(super) struct Options {
     /// 运行 APK、分包目录、APKS 或单版本 XAPK / APKM
     #[arg(long, group = "mode")]
     pub apk: Option<String>,
+    /// 将指定文件复制到应用临时外部 files 目录，可重复指定，合计最多 96 MiB
+    #[arg(long, value_name = "RELATIVE=PATH")]
+    pub app_file: Option<Vec<String>>,
     /// 查看本地 APK 签名和入口，不启动虚拟机
     #[arg(long, group = "mode", value_name = "APK")]
     pub inspect: Option<String>,

@@ -61,11 +61,11 @@ impl Stack {
         }
         if code == 17 {
             p.finish()?;
-            if let Pending::PermissionQueued(request) = self.pending {
+            if matches!(self.pending, Pending::PermissionQueued(_)) {
                 if !self.resumed || !cx.started() || self.overview != Overview::Active {
                     return out.status(IllegalState);
                 }
-                self.pause_permission(cx, request)?;
+                self.queued_permission(cx)?;
             }
             return out.success();
         }

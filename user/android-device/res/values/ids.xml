@@ -8,6 +8,7 @@
     <item name="dial_erase" type="id"/>
     <item name="dial_system" type="id"/>
     <item name="voice_record" type="id"/>
+    <item name="voice_pause" type="id"/>
     <item name="voice_play" type="id"/>
     <item name="voice_stop" type="id"/>
     <item name="voice_export" type="id"/>
@@ -26,6 +27,7 @@
     <item name="camera_flash" type="id"/>
     <item name="camera_zoom" type="id"/>
     <item name="camera_review" type="id"/>
+    <item name="camera_share" type="id"/>
     <item name="camera_status" type="id"/>
     <item name="camera_saved" type="id"/>
     <item name="camera_active" type="id"/>

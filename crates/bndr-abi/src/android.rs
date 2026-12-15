@@ -73,33 +73,10 @@ pub mod display {
 pub mod installer {
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
-    pub const VERSION: i32 = 32;
+    pub const VERSION: i32 = 33;
     /// Activity.requestPermissions targets the local permission broker.
     pub const PERMISSION_CONTROLLER: &str = "org.bndroid.permissioncontroller";
     pub const PERMISSION_WHO: &str = "@android:requestPermissions:";
-    pub const OFFLINE_REQUESTS: &[&[&str]] = &[
-        &[
-            "android.permission.ACCESS_COARSE_LOCATION",
-            "android.permission.ACCESS_FINE_LOCATION",
-        ],
-        &[
-            "android.permission.ACCESS_FINE_LOCATION",
-            "android.permission.ACCESS_COARSE_LOCATION",
-        ],
-        &["android.permission.ACCESS_COARSE_LOCATION"],
-        &["android.permission.ACCESS_FINE_LOCATION"],
-        &["android.permission.CAMERA"],
-        &["android.permission.RECORD_AUDIO"],
-        &["android.permission.POST_NOTIFICATIONS"],
-        &[
-            "android.permission.CAMERA",
-            "android.permission.RECORD_AUDIO",
-        ],
-        &[
-            "android.permission.RECORD_AUDIO",
-            "android.permission.CAMERA",
-        ],
-    ];
     pub const PART: i32 = 512 * 1024;
     pub const STATUS: u32 = 1;
     pub const PUBLISH: u32 = 2;

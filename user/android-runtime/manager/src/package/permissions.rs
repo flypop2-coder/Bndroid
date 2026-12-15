@@ -21,14 +21,14 @@ impl Catalog {
     }
 }
 impl Package {
-    pub fn offline_permission(&self, name: &str) -> bool {
+    fn requestable(&self, name: &str) -> bool {
         self.id.screen
-            && bndr_abi::android::installer::OFFLINE_REQUESTS
-                .iter()
-                .any(|items| items.contains(&name))
             && self.installed.as_ref().is_some_and(|i| {
-                !i.catalog.granted(name)
-                    && i.catalog.permissions.iter().any(|entry| entry.name == name)
+                let catalog = &i.catalog;
+                catalog
+                    .runtime_permissions
+                    .iter()
+                    .any(|&slot| catalog.permissions[slot].name == name)
             })
     }
     fn granted(&self, permission: &str) -> bool {
@@ -117,9 +117,75 @@ impl Package {
             PERMISSION_RATIONALE | PERMISSION_REVOKED => out.put_bool(false),
             PERMISSION_FLAGS => out.put_int(0),
             _ if visible && self.granted(&perm) => out.put_int(0),
-            PERMISSION_REQUEST_STATE if visible && self.offline_permission(&perm) => out.put_int(1),
+            PERMISSION_REQUEST_STATE if visible && self.requestable(&perm) => out.put_int(1),
             PERMISSION_REQUEST_STATE => out.put_int(2),
             _ => out.put_int(-1),
         }
+    }
+}
+
+const NAMES: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES";
+const DEVICE: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID";
+const RESULTS: &str = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
+const JAVA_BUNDLE: i32 = 0x4c44_4e42;
+const STRING_ARRAY: i32 = 14;
+const INT_ARRAY: i32 = 18;
+
+impl Catalog {
+    /// Decode only two object-free fields in Android ArrayMap order.
+    /// The caller has no control over the result code or returned grants.
+    pub(super) fn permission_result(&self, bytes: &[u8]) -> Result<(Vec<u8>, usize, usize)> {
+        let p = Frame::from_flat(bytes)?;
+        p.seek(0)?;
+        p.expect(p.size() - 12)?;
+        p.expect(JAVA_BUNDLE)?;
+        p.expect(2)?;
+        check(p.name()? == NAMES)?;
+        p.expect(STRING_ARRAY)?;
+        let count = bounded(&p, 1, 64)?;
+        let mut names = Vec::with_capacity(count as usize);
+        for _ in 0..count {
+            let name = p.name()?;
+            check(
+                name.len() <= 255
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$')),
+            )?;
+            names.push(name);
+        }
+        check(p.name()? == DEVICE)?;
+        p.expect(1)?; // VAL_INTEGER
+        p.expect(0)?; // default virtual device
+        p.expect(0)?; // no nested Intent
+        p.finish()?;
+
+        // Construct a new flat Bundle, never copy unvalidated caller fields.
+        // ArrayMap puts RESULTS before NAMES by signed Java String.hashCode.
+        let mut out = Frame::new()?;
+        out.put_int(0)?;
+        out.put_int(JAVA_BUNDLE)?;
+        out.put_int(2)?;
+        out.put_name(RESULTS)?;
+        out.put_int(INT_ARRAY)?;
+        out.put_int(count)?;
+        let mut granted = 0;
+        for name in &names {
+            let allowed =
+                self.permissions.iter().any(|item| item.name == *name) && self.granted(name);
+            granted += usize::from(allowed);
+            out.put_int(if allowed { 0 } else { -1 })?;
+        }
+        out.put_name(NAMES)?;
+        out.put_int(STRING_ARRAY)?;
+        out.put_int(count)?;
+        for name in &names {
+            out.put_name(name)?;
+        }
+        let size = out.size() - 8;
+        out.put_int(0)?;
+        out.seek(0)?;
+        out.put_int(size)?;
+        Ok((out.flat(0, out.size())?, names.len(), granted))
     }
 }

@@ -51,7 +51,9 @@ impl Stack {
             if !visit.on_top && !self.resumed {
                 return self.retire(cx, p, present, out);
             }
-            if !visit.on_top || !self.resumed {
+            if !visit.on_top
+                || (!self.resumed && !matches!(self.pending, Pending::PermissionReturning(None)))
+            {
                 return out.status(IllegalState);
             }
             if visit
@@ -82,7 +84,9 @@ impl Stack {
         out: &mut Parcel,
     ) -> Result {
         match self.pending {
-            Pending::PermissionPausing(request) => return self.deny_permission(cx, request, out),
+            Pending::PermissionPausing(ref request) => {
+                return self.resume_permission(cx, request.clone(), out);
+            }
             Pending::Retiring => return self.replacement_step(cx, ReplacingPaused, out),
             Pending::Clear { .. } => return self.clear(cx, ClearPaused, out),
             Pending::Reorder { .. } => return self.reorder_paused(cx, out),
@@ -154,11 +158,22 @@ impl Stack {
     fn resumed(&mut self, cx: &mut Context, out: &mut Parcel) -> Result {
         check(cx.pkg.id.screen && cx.pkg.data()?.preview()?.pause.is_some() && !self.resumed)?;
         match self.pending {
-            Pending::PermissionReturning => {
+            Pending::PermissionFinishing => {
+                // ResumeActivityItem still acknowledges its transaction when
+                // onRequestPermissionsResult called finish(). It did not put
+                // this activity back on screen.
+                self.pending = Pending::Idle;
+                println!("APK_PERMISSION_FINISH depth={}", self.visits.len());
+            }
+            Pending::PermissionReturning(ref mut next) => {
                 check(cx.started())?;
+                let next = next.take();
                 self.pending = Pending::Idle;
                 self.resumed = true;
                 println!("APK_PERMISSION_RESUMED depth={}", self.visits.len());
+                if let Some(request) = next {
+                    self.pause_permission(cx, request)?;
+                }
             }
             Pending::Moved => self.reorder_resumed(cx)?,
             Pending::Recreated => {

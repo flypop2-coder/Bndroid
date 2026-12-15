@@ -59,4 +59,8 @@
     <string name="system_phone">시스템 전화 앱 열기</string>
     <string name="erase">숫자 삭제</string>
     <string name="clear">지우기</string>
+    <string name="share_photo">사진 공유</string>
+    <string name="resume">녹음 재개</string>
+    <string name="paused">일시 정지됨</string>
+    <string name="mic_blocked">마이크가 꺼져 있거나 사용 중입니다</string>
 </resources>

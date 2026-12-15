@@ -40,6 +40,8 @@ public final class HomeActivity extends Activity {
     Appearance appearance;
     final Motion motion = new Motion(this);
     private PullPanel controls;
+    RecentApps recent;
+    private final java.util.ArrayList<String> opened=new java.util.ArrayList<>();
     private boolean leavingHome;
     PreviewLanguage language;
     DeskTools tools;
@@ -102,24 +104,44 @@ public final class HomeActivity extends Activity {
             desktop.setPadding(0, top, 0, bottom);
             if (panel != null) panel.insets(top, Math.max(ime, bottom));
             if (controls != null) controls.insets(top, bottom);
+            if (recent!=null) recent.setPadding(0,top,0,bottom);
             return bars;
         });
         setContentView(root);
         try { launcher.registerCallback(changes); }
         catch (RuntimeException unavailable) { /* Some launchers restrict app changes to the Home role. */ }
+        if (android.os.Build.VERSION.SDK_INT >= 34) registerPredictiveBack();
+        else if (android.os.Build.VERSION.SDK_INT >= 33) registerBack();
+        refresh();
+    }
+
+    @Override public void onBackPressed() { back(); }
+
+    private void registerBack() {
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::back);
+    }
+
+    private void registerPredictiveBack() {
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 new android.window.OnBackAnimationCallback() {
                     @Override public void onBackProgressed(android.window.BackEvent event) {
                         if (panel != null) panel.dragBack(event.getProgress(), event.getSwipeEdge() == 0 ? 1 : -1);
                         if (controls != null) controls.pull(1f-event.getProgress());
+                        if (recent!=null && !motion.reduced()) {
+                            recent.setAlpha(1f-event.getProgress()*.75f);
+                            recent.setScaleX(1f-event.getProgress()*.11f);
+                            recent.setScaleY(recent.getScaleX());
+                        }
                     }
                     @Override public void onBackCancelled() {
                         if (panel != null) panel.cancelBack();
                         if (controls != null) controls.settle(true);
+                        if (recent!=null) recent.animate().alpha(1).scaleX(1).scaleY(1)
+                                .setDuration(motion.duration(310)).setInterpolator(Motion.SPRING).start();
                     }
                     @Override public void onBackInvoked() { back(); }
                 });
-        refresh();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -141,7 +163,7 @@ public final class HomeActivity extends Activity {
     @Override protected void onPause() {
         active = false;
         if (desktop.edit.active()) desktop.edit.finish();
-        if (panel == null && controls == null) leavingHome = true;
+        if (panel == null && controls == null && recent==null) leavingHome = true;
         super.onPause();
     }
 
@@ -152,6 +174,7 @@ public final class HomeActivity extends Activity {
         catch (RuntimeException unavailable) { /* Callback was unavailable. */ }
         root.removeCallbacks(reload);
         if (controls != null) controls.stop();
+        if (recent!=null) recent.stop();
         worker.shutdownNow();
         super.onDestroy();
     }
@@ -159,7 +182,8 @@ public final class HomeActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (actions != null) actions.dismiss();
-        if (controls != null) closeControls(false);
+        if (recent!=null) closeRecent(false);
+        else if (controls != null) closeControls(false);
         else if (panel != null) dismiss(false);
         else if (desktop.edit.active()) desktop.edit.finish();
         else if (active) desktop.first();
@@ -171,7 +195,15 @@ public final class HomeActivity extends Activity {
                 back();
                 return true;
             }
+            if (recent!=null) {
+                if (event.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT) {recent.step(1);return true;}
+                if (event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT) {recent.step(-1);return true;}
+                return super.dispatchKeyEvent(event);
+            }
             if (controls != null) return super.dispatchKeyEvent(event);
+            if (event.isCtrlPressed() && event.getKeyCode()==KeyEvent.KEYCODE_TAB && panel==null) {
+                showRecent();return true;
+            }
             if (event.isCtrlPressed() && event.getKeyCode() == KeyEvent.KEYCODE_N) {
                 pullPanel(true).settle(true);
                 return true;
@@ -206,6 +238,8 @@ public final class HomeActivity extends Activity {
             root.post(() -> {
                 if (token != revision || isDestroyed()) return;
                 applications = items;
+                if (!items.isEmpty()) opened.removeIf(id->LaunchTarget.byId(items,id)==null);
+                if (recent!=null) recent.update(opened);
                 desktop.update();
                 if (controls instanceof NotificationCenter) controls.update();
                 if (panel != null && panel.kind == LaunchTarget.LIBRARY) panel.filter();
@@ -265,6 +299,8 @@ public final class HomeActivity extends Activity {
             } else {
                 launcher.startMainActivity(target.component, Process.myUserHandle(), icon, options.toBundle());
             }
+            remember(target);
+            if (recent!=null) closeRecent(false);
             if (controls != null) closeControls(false);
             if (!motion.reduced()) {
                 desktop.setPivotX(icon.centerX());
@@ -282,7 +318,7 @@ public final class HomeActivity extends Activity {
     }
 
     boolean actions(LaunchTarget target) {
-        if (actions != null || !active) return false;
+        if (actions != null || !active || recent!=null) return false;
         boolean fixed = desktop.apps.fixed.contains(target);
         actions = new AppActions(this, target, fixed, desktop.apps.pinned.indexOf(target));
         actions.setOnDismissListener(d -> actions = null);
@@ -309,6 +345,7 @@ public final class HomeActivity extends Activity {
             unavailable();
             return;
         }
+        remember(target);
         if (panel != null) dismiss(false);
     }
 
@@ -321,6 +358,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void unavailable() {
+        if (recent!=null) closeRecent(false);
         Toast.makeText(this, t("App unavailable", "无法打开应用", "アプリを開けません", "앱을 열 수 없습니다"),
                 Toast.LENGTH_SHORT).show();
         refresh();
@@ -416,8 +454,48 @@ public final class HomeActivity extends Activity {
                 != android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
+    void remember(LaunchTarget app) {
+        if(app==null || app.component==null) return;
+        opened.remove(app.id());opened.add(0,app.id());
+        if(opened.size()>12) opened.remove(opened.size()-1);
+    }
+    void forget(String id) {
+        opened.remove(id);
+        if(opened.isEmpty()) closeRecent(true);
+        else if (recent!=null) {
+            recent.update(opened);
+            motion.arrive(recent,.96f,320);
+        }
+    }
+    void showRecent() {
+        if(!active || recent!=null || controls!=null || panel!=null || desktop.edit.active() || actions!=null) return;
+        recent=new RecentApps(this);
+        recent.setPadding(0,top,0,bottom);
+        recent.update(opened);
+        desktop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        desktop.animate().cancel();
+        desktop.setVisibility(View.INVISIBLE);
+        root.addView(recent);
+        motion.arrive(recent,.84f,425);
+        recent.requestFocus();
+    }
+    void closeRecent(boolean animate) {
+        if(recent==null) return;
+        RecentApps old=recent;recent=null;
+        old.stop();old.animate().cancel();
+        desktop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        desktop.setVisibility(View.VISIBLE);
+        desktop.setAlpha(1);desktop.setScaleX(1);desktop.setScaleY(1);
+        if(!animate || motion.reduced()) {root.removeView(old);return;}
+        old.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        old.animate().alpha(0).translationY(px(55)).scaleX(.89f).scaleY(.89f)
+                .setInterpolator(Motion.EASE).setDuration(220).withEndAction(()->root.removeView(old)).start();
+        motion.arrive(desktop,.94f,360);
+    }
+
     private void back() {
-        if (controls != null) controls.settle(false);
+        if (recent!=null) closeRecent(true);
+        else if (controls != null) controls.settle(false);
         else if (panel != null) dismiss(true);
         else if (desktop.edit.active()) desktop.edit.finish();
         else if (desktop.current == 0 && previewOnly()) finish();

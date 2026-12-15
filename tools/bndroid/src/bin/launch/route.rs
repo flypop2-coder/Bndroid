@@ -48,6 +48,7 @@ const SDK: &[&str] = &[
     "android",
     "demo",
     "apk",
+    "app_file",
     "install",
     "locale",
     "settle",
@@ -89,12 +90,31 @@ impl Options {
             route: Route::Guest,
             args,
         };
+        if let Some(ref sources) = self.app_file {
+            plan.only(&[
+                "android",
+                "apk",
+                "app_file",
+                "exercise",
+                "locale",
+                "capture",
+                "settle",
+                "component",
+            ])?;
+            ensure!(self.apk.is_some(), "--app-file 需要 --apk。");
+            ensure!(
+                !self.exercise || self.android,
+                "自研内核请使用 --app-file 和 --capture 直接运行离线数据。"
+            );
+            bndroid_tools::app_files::names(sources)?;
+        }
         if self.exercise {
             plan.only(&[
                 "android",
                 "apk",
                 "capture",
                 "exercise",
+                "app_file",
                 "notifications",
                 "component",
                 "locale",

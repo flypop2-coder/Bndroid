@@ -105,7 +105,8 @@ public final class PositionActivity extends Page {
     private void stop() {
         generation++;
         timer.removeCallbacks(timeout);
-        for (CancellationSignal token:active) token.cancel();
+        for (CancellationSignal token:active) try {token.cancel();}
+        catch (RuntimeException unavailable) { /* Provider has disconnected. */ }
         active.clear();
         action.setText(R.string.locate);
     }
@@ -126,7 +127,9 @@ public final class PositionActivity extends Page {
     private void locate() {
         reset();
         if (manager==null) {failed(R.string.unavailable);return;}
-        if (!manager.isLocationEnabled()) {failed(R.string.location_off);return;}
+        try {
+            if (!manager.isLocationEnabled()) {failed(R.string.location_off);return;}
+        } catch (RuntimeException unavailable) {failed(R.string.unavailable);return;}
         status.setText(R.string.locating);action.setText(R.string.cancel);
         int token=generation;
         boolean precise=has(Manifest.permission.ACCESS_FINE_LOCATION);

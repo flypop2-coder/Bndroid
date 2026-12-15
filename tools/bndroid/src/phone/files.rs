@@ -170,6 +170,30 @@ impl Import {
         Ok(())
     }
 }
+pub(super) fn push_data(
+    device: &mut impl Device,
+    pkg: &str,
+    files: &[crate::app_files::Data],
+) -> Result<()> {
+    ensure!(packages::valid_package(pkg), "无效的应用目录。");
+    for data in files {
+        ensure!(
+            bndr_sm::android_files::relative(&data.name),
+            "无效的离线文件路径。"
+        );
+        let dest = format!("/sdcard/Android/data/{pkg}/files/{}", data.name);
+        let parent = dest.rsplit_once('/').context("缺少应用目录。")?.0;
+        device.shell(&["mkdir", "-p", parent])?;
+        device.raw(&["push", path_str(&data.file.path)?, &dest], 90, &[], None)?;
+        let sum = device.shell_timeout(&["sha256sum", &dest], 45)?;
+        ensure!(
+            sum.split_whitespace().next() == Some(data.file.sha256.as_str()),
+            "模拟器里的应用数据校验失败。"
+        );
+    }
+    Ok(())
+}
+
 pub fn imports(root: &Path, paths: &[PathBuf], photos: bool) -> Result<Vec<Import>> {
     ensure!(paths.len() <= 8, "文件选择器最多支持 8 个文件。");
     let mut seen = BTreeSet::new();

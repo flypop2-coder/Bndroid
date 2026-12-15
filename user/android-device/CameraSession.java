@@ -141,6 +141,7 @@ final class CameraSession {
     }
 
     private void retry(int token) {
+        if (!valid(token)) return;
         dropSession();
         if (++attempt>2) fail();
         else queue.post(()->configure(token));
@@ -150,6 +151,8 @@ final class CameraSession {
         request.set(CaptureRequest.CONTROL_AF_MODE,regions!=null && lens.canFocus
                 ?CaptureRequest.CONTROL_AF_MODE_AUTO:lens.normalFocus);
         if (lens.zoom!=null) request.set(CaptureRequest.CONTROL_ZOOM_RATIO,zoom);
+        else if (lens.sensor!=null && lens.maxDigitalZoom>1)
+            request.set(CaptureRequest.SCALER_CROP_REGION,lens.frame(zoom));
         if (regions!=null && lens.focusRegion) request.set(CaptureRequest.CONTROL_AF_REGIONS,regions);
         if (regions!=null && lens.exposeRegion) request.set(CaptureRequest.CONTROL_AE_REGIONS,regions);
         if (lens.flash) request.set(CaptureRequest.FLASH_MODE,light?CaptureRequest.FLASH_MODE_TORCH:CaptureRequest.FLASH_MODE_OFF);
@@ -176,13 +179,20 @@ final class CameraSession {
     }
     float zoom(float value) {
         if (!ready()) return zoom;
-        zoom=lens.scale(value);
-        try { repeat(); } catch (CameraAccessException | RuntimeException error) {zoom=1;reset.run();}
+        float next=lens.scale(value);
+        if (next==zoom) return zoom;
+        zoom=next;
+        if (regions!=null) {
+            queue.removeCallbacks(reset);
+            reset.run();
+        } else try { repeat(); }
+        catch (CameraAccessException | RuntimeException error) {zoom=1;reset.run();}
         return zoom;
     }
     void focus(float x,float y,int rotation) {
         if (!ready() || lens.sensor==null || !(lens.canFocus || lens.exposeRegion)) return;
-        Rect r=lens.sensor;
+        Rect r=lens.frame(zoom);
+        if (r.width()<4 || r.height()<4) return;
         int half=Math.max(1,Math.min(r.width(),r.height())/12);
         float u=Hardware.point(x,y,rotation,lens.front,false);
         float v=Hardware.point(x,y,rotation,lens.front,true);

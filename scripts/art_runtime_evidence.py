@@ -333,6 +333,22 @@ def apk_status(text, package, attached, client, exits):
             f"APK_LIFECYCLE_COMPLETE pid={client['pid']} app_pid={attached['pid']} seq={attached['seq']}",
             "LINUX_PROPERTY_SET name=bndroid.application.ready bytes=0 profile=1",
         ]
+        permission_finish = "APK_PERMISSION_FINISH depth=0"
+        if complete_lines(text, permission_finish):
+            # The initial pause delivers the result. Android does not invoke
+            # onPause a second time if the app finishes inside that callback.
+            finish_at = text.find("\n" + report("FINISH", True) + "\n")
+            boundary = text.rfind("\nAPK_PERMISSION_PAUSE depth=0\n", 0, finish_at)
+            result = text[boundary:finish_at]
+            paused = "\n" + prefix + "PREVIEW_PARENT_PAUSED\n"
+            replies = re.findall(r"^APK_PERMISSION_RESULT count=(\d+) granted=(\d+)$", result, re.MULTILINE)
+            if (boundary < text.index("APK_FRAME seq=1 ") or result.count(paused) != 1
+                    or len(replies) != 1 or not 1 <= int(replies[0][0]) <= 64
+                    or int(replies[0][1]) > int(replies[0][0])
+                    or result.index(paused) >= result.index("\nAPK_PERMISSION_RESULT ")
+                    or "\nAPK_PERMISSION_RESUMED " in result or complete_lines(text, prefix + "PREVIEW_PAUSED")):
+                return "missing-permission-finish"
+            lifecycle[1] = permission_finish
         if (any(complete_lines(text, line) != 1 for line in lifecycle) or "APK_FINISH_DENIED" in text
                 or not text.index(disconnected) < text.index("APK_SCREEN_CLOSED ") < text.index(lifecycle[-2])):
             return "missing-activity-finish"
@@ -711,6 +727,8 @@ def completion_status(text, mode, package=None):
             return "invalid-memory-proof"
     if mode == "framework-apk" and package.get("screen") and re.search(r"^APK_BEFORE_FRAME ", text, re.MULTILINE):
         return "apk-closed-before-frame"
+    if mode == "framework-apk" and package.get("screen") and complete_lines(text, "APK_PERMISSION_FINISH depth=0"):
+        return "apk-closed-after-permission"
     return mode + "-passed"
 
 
@@ -901,7 +919,7 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
         except (ValueError, KeyError, OSError) as error:
             status, capture_error = "capture-failed", str(error)
             print(f"Home capture failed: {error}", file=sys.stderr)
-    if not unchanged and status in (mode + "-passed", "apk-closed-before-frame"):
+    if not unchanged and status in (mode + "-passed", "apk-closed-before-frame", "apk-closed-after-permission"):
         status = "disk-modified"
     if package and status == "framework-apk-passed":
         from android_tcp import proof as tcp_proof

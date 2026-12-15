@@ -43,7 +43,8 @@ enum Pending {
     },
     PermissionQueued(permissions::Request),
     PermissionPausing(permissions::Request),
-    PermissionReturning,
+    PermissionReturning(Option<permissions::Request>),
+    PermissionFinishing,
     Intent(Call),
     Reorder {
         call: Call,
@@ -184,12 +185,16 @@ impl Stack {
             eprintln!("APK_TASK_UNSUPPORTED code={code}");
             return Err(UNKNOWN);
         }
-        let starting = !self.resumed
+        // A splash Activity can finish before its replacement calls
+        // onCreate. That replacement owns a fresh token and can request
+        // permissions before the first presentation, too. Only the
+        // original entry may redirect to another root.
+        let opening = !self.resumed
             && self.visits.is_empty()
-            && self.root.is_none()
             && matches!(self.pending, Pending::Idle)
             && cx.pkg.id.screen
             && cx.owner.snapshot().0 == Phase::StartingActivity;
+        let starting = opening && self.root.is_none();
         let seq = cx.seq;
         let reject = |out: &mut Parcel| -> Result {
             if starting {
@@ -204,14 +209,20 @@ impl Stack {
         };
         let returning =
             cx.owner.returning_to_parent() && !self.resumed && self.overview == Overview::Active;
-        if !matches!(self.pending, Pending::Idle) || !starting && !returning && !self.resumed {
+        let child = cx.owner.launching_child() && !self.resumed;
+        let chained = matches!(self.pending, Pending::PermissionReturning(None));
+        if !matches!(self.pending, Pending::Idle) && !chained
+            || !opening && !returning && !self.resumed && !child && !chained
+        {
             return reject(out);
         }
         let at = p.pos();
         let permission = self.permission_request(cx, p);
         let permission_offset = p.pos() - at;
-        if !returning && let Ok(request) = permission {
-            if starting {
+        if let Ok(request) = permission {
+            if chained {
+                self.pending = Pending::PermissionReturning(Some(request));
+            } else if opening || child || returning {
                 // Wait for first presentation. Client attachment must run
                 // while the activity still owns a resumed display.
                 self.pending = Pending::PermissionQueued(request);
@@ -221,6 +232,9 @@ impl Stack {
             }
             out.success()?;
             return out.put_int(0);
+        }
+        if opening && !starting || child || chained {
+            return reject(out);
         }
         p.seek(at)?;
         let Ok(call) = cx.pkg.destination(cx.app, self.top(), p, starting) else {

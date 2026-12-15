@@ -25,7 +25,17 @@ final class Desktop extends ViewGroup {
     int current;
     private float startX, startY;
     private long began;
-    private static final int IDLE = 0, HORIZONTAL = 1, CONTROL = 3;
+    private float anchorX,anchorY;
+    private boolean holding,multi;
+    private final Runnable hold=this::held;
+    private void held() {
+        if(holding && tracking==VERTICAL && !multi && !edit.active() && hasWindowFocus()) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            tracking=OVERVIEW;holding=false;
+            home.showRecent();
+        }
+    }
+    private static final int IDLE = 0, HORIZONTAL = 1, VERTICAL=2, CONTROL = 3, OVERVIEW=5;
     private static final int BACKWARD = -1, FORWARD = 1, SEARCH = 2, LIBRARY = 3, CONTROLS = 4;
     private static final Object SLOTS = new Object();
     // Stable geometry between a preview swap and the next layout pass.
@@ -241,6 +251,8 @@ final class Desktop extends ViewGroup {
     }
 
     void clearMotion() {
+        removeCallbacks(hold);
+        holding=false;
         tracking = IDLE;
         removeNeighbor();
         if (pages != null) {
@@ -333,12 +345,17 @@ final class Desktop extends ViewGroup {
     private void trackSwipe(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             clearMotion();
+            multi=false;
             began = e.getEventTime();
             startX = e.getX();
             startY = e.getY();
         }
-        if (e.getActionMasked() != MotionEvent.ACTION_MOVE || e.getPointerCount() != 1 ||
-                startY >= getHeight() - getPaddingBottom() - px(10)) return;
+        if (e.getPointerCount()>1) multi=true;
+        if (multi || e.getActionMasked()==MotionEvent.ACTION_CANCEL || e.getActionMasked()==MotionEvent.ACTION_UP) {
+            removeCallbacks(hold);holding=false;
+        }
+        if (e.getActionMasked() != MotionEvent.ACTION_MOVE || multi ||
+                startY >= getHeight() - getPaddingBottom() - px(9)) return;
         if (edit.dragging()) return;
         if (tracking == IDLE) {
             int panel = Handset.panel(dp(startX), dp(startY-getPaddingTop()), dp(getWidth()), edit.active());
@@ -346,6 +363,14 @@ final class Desktop extends ViewGroup {
             tracking = Handset.axis(dp(e.getX()-startX), dp(e.getY()-startY), panel != 0);
             if (tracking == HORIZONTAL) showDots();
         }
+        if (tracking==VERTICAL && !edit.active() && Handset.overviewEdge(
+                dp(getHeight()-getPaddingBottom()-startY),dp(e.getX()-startX),dp(startY-e.getY()))) {
+            if (!holding || Handset.moved(dp(e.getX()),dp(e.getY()),dp(anchorX),dp(anchorY))) {
+                removeCallbacks(hold);
+                holding=true;anchorX=e.getX();anchorY=e.getY();
+                postDelayed(hold,235);
+            }
+        } else if(holding) {removeCallbacks(hold);holding=false;}
         if (tracking == HORIZONTAL) pull(e.getX() - startX);
         else if (tracking == CONTROL) home.pullPanel(leftPull).pull((e.getY()-startY)/(getHeight()*.49f));
     }
@@ -377,6 +402,7 @@ final class Desktop extends ViewGroup {
             clearMotion();
             if (!edit.active()) finder.run();
         } else if (e.getActionMasked() == MotionEvent.ACTION_UP && swiped) {
+            if(tracking==OVERVIEW || multi) {clearMotion();return true;}
             int action = Handset.swipe(tracking, dp(e.getX()-startX), dp(e.getY()-startY),
                     dp(getWidth()), e.getEventTime()-began, current == apps.last());
             int old = tracking;

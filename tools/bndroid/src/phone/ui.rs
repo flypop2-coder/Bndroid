@@ -25,8 +25,6 @@ pub struct Node {
     pub class: String,
     pub enabled: bool,
     pub clickable: bool,
-    pub checkable: bool,
-    pub checked: Option<bool>,
     pub upright: bool,
     pub long_clickable: bool,
     pub focused: bool,
@@ -96,14 +94,6 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Node>> {
                             b"content-desc" => node.desc = value()?,
                             b"class" => node.class = value()?,
                             b"clickable" => node.clickable = attr.value.as_ref() == b"true",
-                            b"checkable" => node.checkable = attr.value.as_ref() == b"true",
-                            b"checked" => {
-                                node.checked = match attr.value.as_ref() {
-                                    b"true" => Some(true),
-                                    b"false" => Some(false),
-                                    _ => None,
-                                }
-                            }
                             b"long-clickable" => {
                                 node.long_clickable = attr.value.as_ref() == b"true"
                             }

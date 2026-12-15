@@ -714,6 +714,10 @@ impl Application {
         Ok(())
     }
 
+    pub fn launching_child(&self) -> bool {
+        self.phase == Phase::Started && self.depth > 0 && self.expected == TaskEvent::ChildResumed
+    }
+
     /// Only a destroyed child lets a parent queue work from its resume
     /// callback. The ack for that callback still has to match the old pair.
     pub fn returning_to_parent(&self) -> bool {

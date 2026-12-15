@@ -18,7 +18,6 @@ pub const HOME_COMPONENT: &str = "org.bndroid.home/org.bndroid.preview.HomeActiv
 const KEYBOARD: &str = "org.bndroid.home/org.bndroid.preview.BndroidInput";
 const ACTION: &str = "android.intent.action.MAIN";
 const LAUNCHER: &str = "android.intent.category.LAUNCHER";
-const CAMERA: &str = "android.media.action.STILL_IMAGE_CAMERA";
 
 pub trait Device {
     fn call(
@@ -290,27 +289,6 @@ pub fn orientation(device: &mut impl Device, wide: bool) -> Result<()> {
     bail!("临时设备未接受屏幕方向偏好。")
 }
 
-pub fn launch_camera(device: &mut impl Device) -> Result<(String, String)> {
-    let info = device.shell(&[
-        "cmd",
-        "package",
-        "resolve-activity",
-        "--brief",
-        "-a",
-        CAMERA,
-    ])?;
-    let target = info.lines().last().context("设备未安装系统相机。")?;
-    let pair = parse_component(target)?;
-    ensure!(
-        matches!(
-            pair.0.as_str(),
-            "com.android.camera2" | "com.google.android.GoogleCamera" | "com.android.camera"
-        ),
-        "该系统映像没有匹配的相机应用。"
-    );
-    launch(device, &["-a", CAMERA, "-n", target])?;
-    Ok(pair)
-}
 pub fn facing(data: &str) -> std::collections::BTreeMap<u32, &str> {
     let mut devices = std::collections::BTreeMap::new();
     let mut camera = None;

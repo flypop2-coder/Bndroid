@@ -216,7 +216,7 @@ pub fn device_kit() -> Result<()> {
         fs::rename(folder, &destination)?;
     }
     println!(
-        "Android 15+ · arm64 · 本机签名 APK（未安装）\n{}\n签名证书 SHA-256  {}\n{checksums}",
+        "Android 12+ · arm64 · 本机签名 APK（未安装）\n{}\n签名证书 SHA-256  {}\n{checksums}",
         destination.display(),
         key.certificate
     );

@@ -26,6 +26,9 @@ macro_rules! bridge {
     };
 }
 
+bridge!(Java_org_bndroid_preview_Handset_overviewEdge(from:i32,dx:i32,up:i32)->u8{u8::from(recents::overview_edge(from,dx,up))});
+bridge!(Java_org_bndroid_preview_Handset_deckAction(dx:i32,dy:i32,width:i32,time:i64,axis:i32)->i32{recents::deck_action(dx,dy,width,time,axis)});
+bridge!(Java_org_bndroid_preview_Handset_deckOffset(d:f32)->f32{recents::deck_offset(d)});
 bridge!(Java_org_bndroid_preview_Handset_card(complete:u8,protected:u8,drawn:u8,open:u8)->i32{
     recents::card(complete!=0,protected!=0,drawn!=0,open!=0)
 });
@@ -99,10 +102,12 @@ bridge!(Java_org_bndroid_device_Hardware_stream(w:i32,h:i32,a:i32,b:i32,pixels:i
 bridge!(Java_org_bndroid_device_Hardware_rotation(sensor:i32,display:i32,front:u8)->i32{hardware::rotation(sensor,display,front!=0)});
 bridge!(Java_org_bndroid_device_Hardware_point(x:f32,y:f32,rotation:i32,front:u8,vertical:u8)->f32{let (u,v)=hardware::sensor_point(x,y,rotation,front!=0); if vertical!=0{v}else{u}});
 bridge!(Java_org_bndroid_device_Hardware_meter(value:f32,axis:i32,cross:i32,w:i32,h:i32,half:i32)->i32{hardware::meter_center(value,axis,cross,w,h,half)});
+bridge!(Java_org_bndroid_device_Hardware_inset(pixels:i32,ratio:f32)->i32{hardware::crop_inset(pixels,ratio)});
 bridge!(Java_org_bndroid_device_Hardware_zoom(low:f32,high:f32,value:f32)->f32{hardware::zoom(low,high,value)});
 bridge!(Java_org_bndroid_device_Hardware_fix(lat:f64,lon:f64,meters:f32,age:i64)->u8{u8::from(hardware::valid_fix(lat,lon,meters,age))});
 bridge!(Java_org_bndroid_device_Hardware_audio(duration:i64,bytes:i64)->u8{u8::from(hardware::valid_audio(duration,bytes))});
 bridge!(Java_org_bndroid_device_Hardware_limit()->i32{hardware::RECORD_LIMIT_MS});
+bridge!(Java_org_bndroid_device_Hardware_duration(start:i64,now:i64,at:i64,total:i64)->i64{hardware::record_duration(start,now,at,total)});
 bridge!(Java_org_bndroid_device_Hardware_bytes()->i64{hardware::RECORD_BYTES});
 bridge!(Java_org_bndroid_device_Hardware_dial(length:i32,key:i32)->u8{u8::from(hardware::digit_allowed(length,key))});
 bridge!(Java_org_bndroid_device_Hardware_ease(t:f32)->f32{motion::ease(t)});

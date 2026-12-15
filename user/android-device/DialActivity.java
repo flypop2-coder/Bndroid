@@ -89,12 +89,13 @@ public final class DialActivity extends Page {
 
     private void prepare() {
         if (!live || !call.isEnabled()) return;
-        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)) {
+        if (!getPackageManager().hasSystemFeature(android.os.Build.VERSION.SDK_INT>=33
+                ?PackageManager.FEATURE_TELEPHONY_CALLING:PackageManager.FEATURE_TELEPHONY)) {
             toast(R.string.unavailable);return;
         }
         TelephonyManager radio=getSystemService(TelephonyManager.class);
         try {
-            if (radio==null || radio.isEmergencyNumber(number.toString())) { system();return; }
+            if (radio==null || !radio.isVoiceCapable() || radio.isEmergencyNumber(number.toString())) { system();return; }
         } catch (RuntimeException unsupported) {system();return;}
         if (!has(Manifest.permission.CALL_PHONE)) {
             requestPermissions(new String[]{Manifest.permission.CALL_PHONE},1);return;

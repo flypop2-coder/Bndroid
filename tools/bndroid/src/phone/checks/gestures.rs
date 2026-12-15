@@ -134,6 +134,19 @@ impl<D: Device> Check<'_, D> {
         wait_focus(self.device, HOME, 20)?;
         self.home_screen("gesture-home")?;
         self.report.check("gesture-home");
+        ui::activity(self.device, HOME, "org.bndroid.preview.HomeActivity")?;
+        self.device.text(&["shell", "input motionevent DOWN 360 1480 && input motionevent MOVE 358 1300 && input motionevent MOVE 360 915 && sleep 0.45 && input motionevent UP 360 915"], 10)?;
+        ms(620);
+        let title = self.words([
+            "Recently Opened",
+            "最近打开",
+            "最近開いたアプリ",
+            "최근에 연 앱",
+        ]);
+        ui::exactly(&tree(self.device)?, HOME, title, |n| n.text == title)?;
+        self.home_screen("recent-apps")?;
+        self.back(HOME)?;
+        self.report.check("recent-apps");
         Ok(())
     }
 }

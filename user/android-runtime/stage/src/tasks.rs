@@ -191,9 +191,7 @@ impl Task<'_, '_, '_> {
     }
 
     fn permission_results(&self, resume: &Obj) -> Result<()> {
-        use bndr_abi::android::installer::{
-            OFFLINE_REQUESTS, PERMISSION_CONTROLLER, PERMISSION_WHO,
-        };
+        use bndr_abi::android::installer::{PERMISSION_CONTROLLER, PERMISSION_WHO};
         let vm = self.target.vm;
         let record = |who: &Obj| {
             vm.construct(
@@ -217,46 +215,12 @@ impl Task<'_, '_, '_> {
             &[o(&self.token), o(&vm.list(std::slice::from_ref(&result))?)],
         )?;
         self.transaction(size(vm, &[&plain])? - 8, &[&delivery, resume])?;
-        for permissions in OFFLINE_REQUESTS {
-            let request = action(vm, "android.content.pm.action.REQUEST_PERMISSIONS")?;
-            intent_text(vm, &request, "setPackage", PERMISSION_CONTROLLER)?;
-            let names = vm.strings(permissions)?;
-            let response = vm.empty(INTENT)?;
-            let key = vm.string("android.content.pm.extra.REQUEST_PERMISSIONS_NAMES")?;
-            for intent in [&request, &response] {
-                vm.object(
-                    intent,
-                    "putExtra",
-                    "(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;",
-                    &[o(&key), o(&names)],
-                )?;
-            }
-            // ApplicationPackageManager adds the requesting virtual device
-            // after the base PackageManager has populated the permission set.
-            vm.object(
-                &request,
-                "putExtra",
-                "(Ljava/lang/String;I)Landroid/content/Intent;",
-                &[
-                    o(&vm.string("android.content.pm.extra.REQUEST_PERMISSIONS_DEVICE_ID")?),
-                    n(0),
-                ],
-            )?;
-            vm.void(&request, "prepareToLeaveProcess", "(Z)V", &[z(true)])?;
-            let denied = vm.ints(&vec![-1; permissions.len()])?;
-            vm.object(
-                &response,
-                "putExtra",
-                "(Ljava/lang/String;[I)Landroid/content/Intent;",
-                &[
-                    o(&vm.string("android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS")?),
-                    o(&denied),
-                ],
-            )?;
-            self.target.item(&request)?;
-            self.target.item(&response)?;
-        }
-        Ok(())
+        // Measure the outer Intent once. Permission arrays belong to the
+        // individual call and are checked by the package manager.
+        let request = action(vm, "android.content.pm.action.REQUEST_PERMISSIONS")?;
+        intent_text(vm, &request, "setPackage", PERMISSION_CONTROLLER)?;
+        filters::filter(self.target, &request, Some(true))?;
+        filters::filter(self.target, &vm.empty(INTENT)?, None)
     }
 
     fn result(&self, resume: &Obj) -> Result<()> {

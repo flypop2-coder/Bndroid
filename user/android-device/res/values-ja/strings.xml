@@ -59,4 +59,8 @@
     <string name="system_phone">標準の電話アプリを開く</string>
     <string name="erase">1桁削除</string>
     <string name="clear">クリア</string>
+    <string name="share_photo">写真を共有</string>
+    <string name="resume">録音を再開</string>
+    <string name="paused">一時停止中</string>
+    <string name="mic_blocked">マイクがミュートまたは使用中です</string>
 </resources>

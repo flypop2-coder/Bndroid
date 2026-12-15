@@ -203,7 +203,7 @@ def inspect(folder, *, pending_summary=None):
         verify_files(folder, package)
         if not isinstance(kernel_digest, str) or not re.fullmatch("[0-9a-f]{64}", kernel_digest):
             raise ValueError("missing APK kernel digest")
-        if status in ("framework-apk-passed", "apk-closed-before-frame") and not identity_proof(text, package):
+        if status in ("framework-apk-passed", "apk-closed-before-frame", "apk-closed-after-permission") and not identity_proof(text, package):
             raise ValueError("missing boot record proof")
     elif kernel_digest or "launch_policy_sha256" in package or re.search(r"^LINUX_APK_IDENTITY ", text, re.MULTILINE):
         raise ValueError("unexpected APK kernel receipt")
@@ -249,6 +249,19 @@ def inspect(folder, *, pending_summary=None):
             raise ValueError("missing APK sizes")
         sizes = {k: package[k] for k in keys}
         capacity = archive_capacity(root["bytes"], framework=True, apk=True)
+        if "seed" in package:
+            from android_apk_input import EXPANDED_ROOTFS
+            seed = package["seed"]
+            entries = seed["files"]
+            if (not isinstance(entries, list) or not 1 <= len(entries) <= 16
+                    or type(seed["bytes"]) is not int or not 0 < seed["bytes"] <= 96 * 1024 * 1024
+                    or any(type(f["bytes"]) is not int or f["bytes"] <= 0
+                           or not re.fullmatch("[a-f0-9]{64}", f["sha256"]) for f in entries)
+                    or seed["bytes"] != sum(f["bytes"] for f in entries)
+                    or seed["bytes"] + sizes["installed_bytes"] > root["bytes"]):
+                raise ValueError("inconsistent initial data size")
+            capacity = EXPANDED_ROOTFS
+            sizes["initial_bytes"] = seed["bytes"]
         if (root.get("rootfs_capacity") != capacity or not 0 < sizes["size"] <= MAX_APK_BYTES
                 or not 0 <= sizes["native_bytes"] < sizes["unpacked_bytes"] <= MAX_UNPACKED
                 or (sizes["native_bytes"] != 0) != (package["native"] == "true")
@@ -262,6 +275,11 @@ def inspect(folder, *, pending_summary=None):
                 raise ValueError("inconsistent expansion size")
         sizes.update(rootfs_bytes=root["bytes"], rootfs_capacity=capacity)
     if status == "framework-apk-passed":
+        if "seed" in package:
+            expected = f"LINUX_APK_DATA files={len(package['seed']['files'])} bytes={sizes['initial_bytes']} private=1"
+            if [line for line in text.splitlines() if line.startswith("LINUX_APK_DATA ")] != [expected]:
+                raise ValueError("missing app data import")
+            checks.append("app-file-copies")
         if has_expansion:
             expected = f"LINUX_APK_OBB count={len(package['expansions'])} bytes={sizes['expansion_bytes']} readonly=1"
             if text.splitlines().count(expected) != 1:

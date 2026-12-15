@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.bndroid.device" android:versionCode="1" android:versionName="1.0">
-    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36"/>
+    package="org.bndroid.device" android:versionCode="2" android:versionName="1.1">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
@@ -26,6 +26,10 @@
         <activity android:name=".CameraActivity" android:exported="true"
             android:label="@string/camera" android:icon="@drawable/camera"
             android:theme="@style/Viewfinder">
+            <intent-filter>
+                <action android:name="android.media.action.STILL_IMAGE_CAMERA"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

@@ -1040,7 +1040,13 @@ fn commit_prepared_spawn(
             if let Some(package) = crate::userboot::linux_launch(prepared.info.linux_profile)
                 .and_then(|profile| profile.data_package)
             {
-                #[cfg(not(feature = "apk-checkpoint"))]
+                #[cfg(all(not(feature = "apk-checkpoint"), not(feature = "apk-pair")))]
+                let volume = if prepared.info.linux_profile == 2 {
+                    crate::linux_rootfs::app_data(package)?
+                } else {
+                    bndroid_kernel::linux_private::Volume::new(package)?
+                };
+                #[cfg(all(not(feature = "apk-checkpoint"), feature = "apk-pair"))]
                 let volume = bndroid_kernel::linux_private::Volume::new(package)?;
                 #[cfg(feature = "apk-checkpoint")]
                 let volume = crate::linux_checkpoint::open(package)?;

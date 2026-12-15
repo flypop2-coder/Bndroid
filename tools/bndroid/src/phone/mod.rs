@@ -43,6 +43,7 @@ use std::{
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
     apk: Option<PathBuf>,
+    app_file: Vec<String>,
     installs: Vec<PathBuf>,
     locale: Option<String>,
     capture: bool,
@@ -127,6 +128,12 @@ impl Prepared {
         }
         self.catalog.add(d, &self.builtins, &self.extra)?;
         r.check("installed");
+        if !self.app_data.is_empty() {
+            let package = &self.extra[0].identity.package;
+            files::push_data(d, package, &self.app_data)?;
+            r.data["seed"] = crate::app_files::receipt(&self.app_data);
+            r.check("app-file-copies");
+        }
         if self.extra.iter().any(|a| !a.expansions.is_empty()) {
             r.check("verified-expansions")
         }
@@ -213,6 +220,9 @@ impl Prepared {
         let target = &app.identity.package;
         let mut launch = || -> Result<()> {
             let entry = device::resolve(d, target, self.entry.as_deref())?;
+            if self.opts.camera_demo && self.opts.capture {
+                checks::hardware::camera_access(d, target, &entry)?;
+            }
             if let Some(flow) = &self.flow {
                 flow.identity(app, Some(&entry))?;
             }
@@ -260,6 +270,17 @@ impl Prepared {
             device::wait_focus(d, target, 20)?;
             r.screen(d, "activity", target)?;
             r.check("app-foreground");
+            if self
+                .exercise
+                .as_ref()
+                .is_some_and(|plan| plan.app == crate::exercise::App::MapDownload)
+                && !self.app_data.is_empty()
+            {
+                ui::activity(d, target, "app.organicmaps.MwmActivity")?;
+                r.check("offline-map-activity");
+                r.data["exercise"] = json!("OfflineMap");
+                return Ok(());
+            }
             if let Some(plan) = &self.exercise {
                 let mut steps = plan.steps.clone();
                 let mut index = 0;
@@ -297,6 +318,8 @@ impl Prepared {
             }
             if self.opts.hardware {
                 checks::hardware::capture(d, r)?;
+            } else if self.opts.camera_demo {
+                checks::hardware::optics(d, r, true)?;
             }
             if self.opts.postcards {
                 media::postcards(r)?;
@@ -306,9 +329,7 @@ impl Prepared {
     }
     fn interact(&mut self, d: &mut Session, sdk: &Sdk, r: &mut Report) -> Result<()> {
         self.configure(d, r)?;
-        if self.opts.camera_demo {
-            checks::camera::launch(d, r)?;
-        } else if let Some(request) = self.request.take() {
+        if let Some(request) = self.request.take() {
             self.content(d, r, request)?;
         } else if self.start {
             self.application(d, r)?;
@@ -362,7 +383,7 @@ pub fn run(options: Options) -> Result<()> {
             let result = prepared.interact(&mut session, &sdk, &mut report);
             if result.is_err() && report.folder.is_some() {
                 report.failure(&mut session);
-                if prepared.opts.hardware
+                if (prepared.opts.hardware || prepared.opts.camera_demo)
                     && let Ok(crashes) = session.shell(&["logcat", "-b", "crash", "-d", "-t", "60"])
                 {
                     for row in crashes

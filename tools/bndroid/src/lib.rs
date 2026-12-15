@@ -1,5 +1,6 @@
 //! Host-side tooling. Does not depend on the kernel or JNI.
 #![forbid(unsafe_code)]
+pub mod app_files;
 pub mod apps;
 #[cfg(test)]
 mod architecture;

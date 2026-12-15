@@ -14,6 +14,7 @@ pub mod android_channels;
 pub mod android_clip;
 pub mod android_content;
 pub mod android_extras;
+pub mod android_files;
 pub mod android_navigation;
 mod android_parcel;
 pub mod android_sdk;

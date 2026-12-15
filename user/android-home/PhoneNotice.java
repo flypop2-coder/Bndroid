@@ -109,10 +109,11 @@ final class PhoneNotice {
         }
         try {
             ActivityOptions options=ActivityOptions.makeBasic();
-            options.setPendingIntentBackgroundActivityStartMode(android.os.Build.VERSION.SDK_INT>=36
+            if (android.os.Build.VERSION.SDK_INT>=34) options.setPendingIntentBackgroundActivityStartMode(android.os.Build.VERSION.SDK_INT>=36
                     ? ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
                     : ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
             intent.send(home,0,null,null,null,null,options.toBundle());
+            home.remember(app);
             if ((notice.flags&Notification.FLAG_AUTO_CANCEL)!=0) NoticeListener.dismiss(this);
             home.closeControls(false);
         } catch (PendingIntent.CanceledException | RuntimeException ignored) { home.open(app,card); }

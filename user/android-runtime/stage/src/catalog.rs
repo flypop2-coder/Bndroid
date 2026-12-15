@@ -167,6 +167,7 @@ impl Catalog {
         for (name, permission) in &g.permissions {
             data.string(name)?;
             data.item(permission)?;
+            data.int(i32::from(g.runtime.contains(name)))?;
         }
         Ok(())
     }

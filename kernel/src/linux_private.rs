@@ -152,6 +152,19 @@ impl Entry {
             locks: locks::Ranges::default(),
         })
     }
+    fn initialize(&self, content: &[u8]) -> Result<(), i64> {
+        if content.is_empty() {
+            return Ok(());
+        }
+        let memory = self.backing.memory().ok_or(9)?;
+        let resize = memory.prepare_resize(content.len() as u64)?;
+        // SAFETY: this new inode has no descriptors, mappings or aliases.
+        unsafe { memory.commit_resize(resize) };
+        if memory.write(0, content)? != content.len() {
+            return Err(5);
+        }
+        Ok(())
+    }
     fn stat(&self) -> Stat {
         Stat {
             inode: self.inode(),
@@ -197,6 +210,37 @@ impl Volume {
             private_maps: 0,
             move_cookie: 0,
         }
+    }
+
+    /// Only return a volume after the entire image is validated. The
+    /// unlinked staging file is never reachable from the app namespace.
+    pub fn seeded(package: &'static str, image: &[u8]) -> Result<(Self, usize, usize), i64> {
+        let mut volume = Self::new(package)?;
+        let owner = Path::normalize(MOUNTS[2], package)?;
+        let root = Path::normalize(owner.as_str(), "files")?;
+        let (files, bytes) =
+            bndr_sm::android_files::unpack(image, package, |relative, content| {
+                if (content.len() as u64).div_ceil(PAGE) > volume.available().0 {
+                    return Err(28);
+                }
+                for (index, _) in relative.match_indices('/') {
+                    let parent = Path::normalize(root.as_str(), &relative[..index])?;
+                    if volume.index(parent.as_str()).is_none() {
+                        volume.mkdir(parent, 0o700, 0)?;
+                    }
+                }
+                let path = Path::normalize(root.as_str(), relative)?;
+                if volume.index(path.as_str()).is_some() {
+                    return Err(17);
+                }
+                volume.parent(&path)?;
+                volume.reserve()?;
+                let file = Entry::create(path, false, false, 0o600, 0)?;
+                file.initialize(content)?;
+                volume.entries.push(file);
+                Ok(())
+            })?;
+        Ok((volume, files, bytes))
     }
 
     pub fn mount_expansions(&mut self, inode: u64) {

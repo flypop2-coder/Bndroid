@@ -330,6 +330,29 @@ fn mount_inode(path: Path) -> Option<u64> {
     (node.kind == Kind::Directory).then_some(node.inode)
 }
 
+#[cfg(all(
+    feature = "apk-runtime",
+    not(feature = "apk-checkpoint"),
+    not(feature = "apk-pair")
+))]
+pub fn app_data(package: &'static str) -> Result<bndroid_kernel::linux_private::Volume, i64> {
+    use bndroid_kernel::linux_private::Volume;
+    assert!(READY.load(Ordering::Acquire));
+    let path = Path::normalize("", bndr_sm::android_files::IMAGE)?;
+    // SAFETY: the catalog is immutable after publication during boot.
+    let catalog = unsafe { &*CATALOG.0.get() };
+    match catalog.resolve(&path, false) {
+        Ok(node) if node.kind == Kind::File && node.path == path.as_str() => {
+            let (volume, files, bytes) = Volume::seeded(package, node.data)?;
+            crate::kprintln!("LINUX_APK_DATA files={} bytes={} private=1", files, bytes);
+            Ok(volume)
+        }
+        Ok(_) => Err(22),
+        Err(2) => Volume::new(package),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
     assert!(READY.load(Ordering::Acquire));
     let node = unsafe { &*CATALOG.0.get() }.resolve(path, follow)?;
@@ -350,7 +373,7 @@ fn candidate_visible(path: &str) -> bool {
     if matches!(path, "system/p.dex" | "system/lib64/libbndroid_stage.so") {
         return matches!(crate::process::linux_security_profile(None), Some(4 | 9));
     }
-    if path.starts_with("system/etc/bndroid-obb-") {
+    if path == bndr_sm::android_files::IMAGE || path.starts_with("system/etc/bndroid-obb-") {
         return false;
     }
     if path.starts_with(bndroid_kernel::linux_private::OBB) {

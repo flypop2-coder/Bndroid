@@ -41,8 +41,27 @@ fn lens(d: &mut impl Device, side: &str) -> Result<()> {
     bail!("Bndroid 未能取得虚拟镜头 {side}。")
 }
 
-fn optics(d: &mut impl Device, r: &mut Report) -> Result<()> {
-    press(d, MAIN, "camera")?;
+pub fn camera_access(d: &mut impl Device, target: &str, entry: &str) -> Result<()> {
+    ensure!(target == APP && entry == CAMERA, "相机入口与本地构建不符。");
+    ensure!(
+        d.shell(&[
+            "pm",
+            "grant",
+            "--user",
+            "0",
+            APP,
+            "android.permission.CAMERA"
+        ])?
+        .is_empty(),
+        "虚拟镜头不可用。"
+    );
+    Ok(())
+}
+
+pub fn optics(d: &mut impl Device, r: &mut Report, standalone: bool) -> Result<()> {
+    if !standalone {
+        press(d, MAIN, "camera")?;
+    }
     for (side, screen, tag) in [
         ("Back", "rear", "rear_photo"),
         ("Front", "front", "front_photo"),
@@ -94,7 +113,16 @@ fn optics(d: &mut impl Device, r: &mut Report) -> Result<()> {
         r.data["rear_photo"]["sha256"] != r.data["front_photo"]["sha256"],
         "前后镜头照片重复。"
     );
-    back(d, CAMERA)?;
+    if standalone {
+        r.check("camera-switch");
+        r.check("camera-review");
+        r.data["photo"] = r.data["rear_photo"].clone();
+        ui::activity(d, APP, CAMERA)?;
+        d.shell(&["input", "keyevent", "KEYCODE_BACK"])?;
+        super::wait_focus(d, super::HOME, 15)?;
+    } else {
+        back(d, CAMERA)?;
+    }
     let active = d.shell_timeout(&["dumpsys", "media.camera"], 20)?;
     ensure!(
         !active.contains("Client Package Name: org.bndroid.device,"),
@@ -183,12 +211,25 @@ fn position(d: &mut impl Device, r: &mut Report) -> Result<()> {
     bail!("定位结果与临时模拟位置不符。")
 }
 
-fn radio(d: &mut impl Device, expected: u8) -> Result<()> {
-    let query = format!("mCallState={expected}");
+fn radio(d: &mut impl Device, slot: Option<usize>, expected: u8) -> Result<usize> {
     for _ in 0..12 {
         let state = d.shell_timeout(&["dumpsys", "telephony.registry"], 20)?;
-        if state.lines().any(|l| l.trim() == query) {
-            return Ok(());
+        let states = state
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("mCallState="))
+            .map(str::parse::<u8>)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut matching = states.iter().enumerate().filter(|(_, v)| **v == expected);
+        if let Some((index, _)) = matching.next()
+            && slot.is_none()
+            && matching.next().is_none()
+        {
+            return Ok(index);
+        }
+        if let Some(index) = slot
+            && states.get(index) == Some(&expected)
+        {
+            return Ok(index);
         }
         ms(530);
     }
@@ -218,6 +259,14 @@ fn telecom(d: &mut impl Device, r: &mut Report) -> Result<()> {
     // select a SIM, dial a number or accept calls on the user's phone.
     // -net none remains in force. Enable only the virtual modem,
     // without Wi-Fi or mobile data, for the duration of this journey.
+    let result = virtual_line(d, r);
+    let restore = d.shell(&["cmd", "connectivity", "airplane-mode", "enable"]);
+    result?;
+    restore?;
+    Ok(())
+}
+
+fn virtual_line(d: &mut impl Device, r: &mut Report) -> Result<()> {
     d.shell(&["cmd", "connectivity", "airplane-mode", "disable"])?;
     d.shell(&["svc", "wifi", "disable"])?;
     d.shell(&["svc", "data", "disable"])?;
@@ -231,27 +280,27 @@ fn telecom(d: &mut impl Device, r: &mut Report) -> Result<()> {
     );
     let result = d.text(&["emu", "gsm", "call", "5550108"], 12)?;
     ensure!(result.lines().any(|l| l == "OK"), "模拟来电失败。");
-    let check = (|| -> Result<()> {
+    let check = (|| -> Result<usize> {
         ms(1200);
         let list = d.text(&["emu", "gsm", "list"], 12)?;
         println!(
             "虚拟调制解调器  {}",
             list.chars().take(128).collect::<String>()
         );
-        radio(d, 1)?;
+        let slot = radio(d, None, 1)?;
         r.check("virtual-ring");
-        d.text(&["emu", "gsm", "accept", "5550108"], 12)?;
+        let accepted = d.text(&["emu", "gsm", "accept", "5550108"], 12)?;
+        ensure!(accepted.lines().any(|l| l == "OK"), "虚拟接听失败。");
         ms(1100);
-        radio(d, 2)?;
+        radio(d, Some(slot), 2)?;
         r.check("virtual-active");
-        Ok(())
+        Ok(slot)
     })();
     let cancel = d.text(&["emu", "gsm", "cancel", "5550108"], 12)?;
-    check?;
+    let slot = check?;
     ensure!(cancel.lines().any(|l| l == "OK"), "虚拟挂断失败。");
     ms(1000);
-    radio(d, 0)?;
-    d.shell(&["cmd", "connectivity", "airplane-mode", "enable"])?;
+    radio(d, Some(slot), 0)?;
     r.check("virtual-idle");
     Ok(())
 }
@@ -281,7 +330,7 @@ pub fn capture(d: &mut impl Device, r: &mut Report) -> Result<()> {
     super::device::start(d, APP, MAIN)?;
     super::wait_focus(d, APP, 12)?;
     println!("验证 Bndroid Camera2 双镜头、照片和资源回收。");
-    optics(d, r).context("自研相机")?;
+    optics(d, r, false).context("自研相机")?;
     println!("验证临时录音文件和系统音频播放。");
     voice(d, r).context("录音与播放")?;
     println!("验证模拟 GPS 与界面坐标。");

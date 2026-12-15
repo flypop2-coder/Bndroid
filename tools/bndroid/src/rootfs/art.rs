@@ -35,6 +35,14 @@ fn capacity(bytes: usize, work: Work) -> Result<usize> {
     );
     Ok(budget)
 }
+fn image_capacity(bytes: usize, work: Work, record: &Value) -> Result<usize> {
+    let normal = capacity(bytes, work)?;
+    if record["package"].get("seed").is_some() {
+        ensure!(work.app(), "unexpected initial files");
+        return Ok(EXPANDED);
+    }
+    Ok(normal)
+}
 fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
     let (reserved, limit) = if mapped {
         (24, 896)
@@ -150,8 +158,28 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
             active("BNDROID_APK_PAIR"),
         )?;
     }
+    if let Some(raw) = env::var_os("BNDROID_APK_FILES") {
+        ensure!(
+            work.app()
+                && !mapped
+                && reusable
+                && !active("BNDROID_APK_PAIR")
+                && !active("BNDROID_APK_PROFILE")
+                && !active("BNDROID_APK_SHARE_OUT"),
+            "仅支持离线应用临时数据。"
+        );
+        let args: Vec<String> =
+            serde_json::from_str(raw.to_str().context("invalid app data argument")?)?;
+        let package = &mut result["package"];
+        let owner = package["package"]
+            .as_str()
+            .context("missing app data owner")?;
+        let (image, info) = crate::app_files::guest(&args, owner, dir)?;
+        tree.add(bndr_sm::android_files::IMAGE, image)?;
+        package["seed"] = info;
+    }
     check_count(tree.count(), work, mapped)?;
-    let capacity = capacity(tree.size()?, work)?;
+    let capacity = image_capacity(tree.size()?, work, &result)?;
     let launch = arguments::compile(&mut result, mode, work, &props, reusable)?;
     let identity = if reusable {
         Some(bind(&mut result, &launch)?)
@@ -184,7 +212,7 @@ pub fn cache_launch(output: &Path, cache: &Path) -> Result<(PathBuf, &'static st
     let launch = read(&source, 65536)?;
     let summary = json(&output.with_extension("json"))?;
     let size = usize::try_from(fs::metadata(output)?.len())?;
-    let capacity = capacity(size, Work::Application)?;
+    let capacity = image_capacity(size, Work::Application, &summary)?;
     ensure!(
         summary["mode"] == "framework-apk"
             && summary["bytes"] == size

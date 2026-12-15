@@ -26,6 +26,7 @@ pub(super) struct Prepared {
     pub catalog: Catalog,
     pub budget: Budget,
     pub files: Vec<Import>,
+    pub app_data: Vec<crate::app_files::Data>,
     pub extra: Vec<Package>,
     pub builtins: Vec<Package>,
     pub start: bool,
@@ -69,6 +70,18 @@ impl Options {
             "等待时间须在 0 到 60 秒之间。"
         );
         ensure!(demo <= 1 && content <= 1, "请选择一种启动方式。");
+        ensure!(
+            self.app_file.is_empty()
+                || (self.apk.is_some()
+                    && !self.online
+                    && self.installs.is_empty()
+                    && self.share_out.is_none()
+                    && demo == 0
+                    && content == 0
+                    && !self.tour
+                    && self.flow.is_none()),
+            "应用数据仅可导入单应用离线会话。"
+        );
         ensure!(
             !self.tour || self.capture && !self.wide && self.apk.is_none() && content == 0,
             "桌面验收需要竖屏与独立的截图会话。"
@@ -193,23 +206,51 @@ impl Prepared {
             println!("正在本机生成明信片 XAPK。点击图片或下方选项可以切换风景。");
             paths.push(samples::postcard(sdk, repo, root)?)
         }
+        if opts.hardware || opts.phone || opts.camera_demo {
+            apps::build(&sdk.root, root, apps::App::Device)?;
+            paths.push(root.join("device.apk"));
+            if opts.hardware || opts.camera_demo {
+                opts.entry = Some(
+                    if opts.camera_demo {
+                        "org.bndroid.device.CameraActivity"
+                    } else {
+                        "org.bndroid.device.DeviceActivity"
+                    }
+                    .to_owned(),
+                );
+            }
+        }
         if opts.phone {
             paths.push(apps::bill(&sdk.root, root, false)?)
         }
-        if opts.hardware {
-            apps::build(&sdk.root, root, apps::App::Device)?;
-            paths.push(root.join("device.apk"));
-            opts.entry = Some("org.bndroid.device.DeviceActivity".to_owned());
-        }
         let extra = catalog.stage(sdk, root, &paths, &avd.locale)?;
+        if opts.phone || opts.camera_demo || opts.hardware {
+            let device = extra.get(pins.len()).context("缺少随身工具。")?;
+            ensure!(
+                device.identity.package == "org.bndroid.device"
+                    && device.signers.as_slice() == [samples::LOCAL_SIGNER]
+                    && device.parts.is_empty()
+                    && device.expansions.is_empty(),
+                "随身工具身份不符。"
+            );
+        }
+        let app_data = if opts.app_file.is_empty() {
+            Vec::new()
+        } else {
+            crate::app_files::stage(&opts.app_file, root)?
+        };
         for (pin, app) in pins.iter().zip(&extra) {
             pin.verify(app)?;
         }
         if opts.phone {
             samples::check_bill(extra.last().context("未能构建分账应用。")?)?
         }
-        let start =
-            opts.hardware || opts.apk.is_some() || opts.video || opts.reader || opts.postcards;
+        let start = opts.hardware
+            || opts.camera_demo
+            || opts.apk.is_some()
+            || opts.video
+            || opts.reader
+            || opts.postcards;
         let target = if start {
             &extra.first().context("缺少主应用。")?.identity.package
         } else {
@@ -244,6 +285,13 @@ impl Prepared {
                 opts.notifications == (plan.app == crate::exercise::App::Stopwatch),
                 "只有指定版本的秒表操作需要同时指定 --notifications，仅在临时模拟器内有效。"
             );
+            if !app_data.is_empty() {
+                ensure!(
+                    plan.app == crate::exercise::App::MapDownload,
+                    "只有离线地图操作支持导入自带数据。"
+                );
+                opts.settle = Some(opts.settle.unwrap_or(0.).max(10.));
+            }
             if plan.app == crate::exercise::App::Markor {
                 opts.settle = Some(opts.settle.unwrap_or(0.).max(8.));
             }
@@ -309,6 +357,7 @@ impl Prepared {
             catalog,
             budget,
             files,
+            app_data,
             extra,
             builtins,
             start,

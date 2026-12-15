@@ -1,13 +1,16 @@
-//! A permission request is a transient, result-bearing system interaction,
-//! not an installed Activity. Never let a caller construct the return Intent.
-//! A matching request gets a real pause, ActivityResultItem and resume.
+//! Activity permission requests use the authenticated foreground token.
+//! Keep the reply tied to that token until the pause has been acknowledged.
 use super::*;
-use bndr_abi::android::installer::{OFFLINE_REQUESTS, PERMISSION_WHO};
+use bndr_abi::android::installer::PERMISSION_WHO;
+use std::rc::Rc;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Request {
-    variant: usize,
+    token: Handle,
     code: i32,
+    result: Rc<Frame>,
+    count: usize,
+    granted: usize,
 }
 
 impl Stack {
@@ -22,15 +25,8 @@ impl Stack {
         check(p.name()? == cx.pkg.id.name)?;
         p.expect(-1)?;
         let installed = cx.pkg.data()?;
-        let replies = &installed.tasks()?.permission;
-        let variant = replies
-            .variants
-            .iter()
-            .position(|(template, _)| package::matching(p, template).is_ok())
-            .ok_or(BAD_VALUE)?;
-        for &permission in OFFLINE_REQUESTS[variant] {
-            check(cx.pkg.offline_permission(permission))?;
-        }
+        let (response, count, granted) =
+            installed.tasks()?.permission.reply(&installed.catalog, p)?;
         p.expect(-1)?;
         package::application(p, self.top())?;
         check(p.name()? == PERMISSION_WHO)?;
@@ -39,13 +35,20 @@ impl Stack {
         p.expect(0)?;
         p.expect(0)?;
         p.finish()?;
-        Ok(Request { variant, code })
+        Ok(Request {
+            token: self.top().clone(),
+            code,
+            result: Rc::new(response),
+            count,
+            granted,
+        })
     }
 
     pub(super) fn pause_permission(&mut self, cx: &Context, request: Request) -> Result {
         check(
             self.resumed
                 && cx.started()
+                && request.token == *self.top()
                 && matches!(self.pending, Pending::Idle | Pending::PermissionQueued(_)),
         )?;
         cx.pkg
@@ -60,30 +63,37 @@ impl Stack {
         Ok(())
     }
 
-    pub(super) fn deny_permission(
+    pub(super) fn resume_permission(
         &mut self,
         cx: &Context,
         request: Request,
         out: &mut Parcel,
     ) -> Result {
-        check(!self.resumed && cx.started())?;
+        check(!self.resumed && cx.started() && request.token == *self.top())?;
         cx.pkg
             .data()?
             .tasks()?
             .permission
-            .deny(
+            .deliver(
                 cx.app,
                 &self.template,
                 self.top(),
-                request.variant,
                 request.code,
+                &request.result,
             )
             .map_err(|_| FAILED)?;
-        self.pending = Pending::PermissionReturning;
+        self.pending = Pending::PermissionReturning(None);
         println!(
-            "APK_PERMISSION_RESULT count={} granted=0",
-            OFFLINE_REQUESTS[request.variant].len()
+            "APK_PERMISSION_RESULT count={} granted={}",
+            request.count, request.granted
         );
         out.success()
+    }
+
+    pub(super) fn queued_permission(&mut self, cx: &Context) -> Result {
+        if let Pending::PermissionQueued(ref request) = self.pending {
+            self.pause_permission(cx, request.clone())?;
+        }
+        Ok(())
     }
 }

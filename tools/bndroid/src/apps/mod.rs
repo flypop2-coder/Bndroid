@@ -318,6 +318,7 @@ fn compile_app(sdk: &Path, out: &Path, app: App<'_>, signing: Option<&kit::Signi
     }
     let api = match name {
         "notes" => "28",
+        "home" | "device" => "31",
         "expansion" | "relay" | "address" | "navigation" => "30",
         _ => "35",
     };

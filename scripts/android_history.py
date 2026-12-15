@@ -40,9 +40,10 @@ def collect(directory):
             row = inspect(path)
             if not row:
                 raise ValueError("missing APK receipt")
-            if row["status"] in (PASS, "apk-closed-before-frame"):
+            if row["status"] in (PASS, "apk-closed-before-frame", "apk-closed-after-permission"):
                 replay = completion_status(log, "framework-apk", receipt["package"])
-                if replay != row["status"] or receipt.get("capture_error") or receipt.get("full_android_apps") is not False:
+                missing_capture = row["status"] == PASS and receipt.get("capture_error")
+                if replay != row["status"] or missing_capture or receipt.get("full_android_apps") is not False:
                     raise ValueError("incomplete guest run")
             if row["status"] == PASS and "flow" in row["checks"]:
                 import android_address
@@ -114,6 +115,8 @@ def label(row):
         return "手势或后台恢复未通过"
     if row["status"] == "missing-flow-proof":
         return "操作未完成"
+    if row["status"] == "apk-closed-after-permission":
+        return "收到权限结果后退出"
     if row["status"] == "apk-closed-before-frame":
         return "首屏前退出"
     if row["status"] != PASS:

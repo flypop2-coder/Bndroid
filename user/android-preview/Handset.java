@@ -7,6 +7,9 @@ final class Handset {
     static { System.loadLibrary("bndrdesk"); }
 
     static final int REUSE_CARD = 1, REPAINT_CARD = 2;
+    static native boolean overviewEdge(int startFromBottom,int dx,int rise);
+    static native int deckAction(int dx,int dy,int width,long elapsed,int axis);
+    static native float deckOffset(float distance);
     static native int card(boolean complete, boolean protectedFrame, boolean drawn, boolean open);
     static native int panel(int x, int y, int width, boolean editing);
     static native float slide(int dx,int up,int height,boolean tracking);

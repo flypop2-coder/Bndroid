@@ -72,6 +72,15 @@ pub fn meter_center(
     (at as i32).clamp(half, axis - half)
 }
 
+/// Even crop origins avoid half a chroma sample on older YUV pipelines.
+pub fn crop_inset(pixels: i32, ratio: f32) -> i32 {
+    if !(4..=65_536).contains(&pixels) || !ratio.is_finite() || ratio <= 1.0 {
+        return 0;
+    }
+    let span = (pixels as f32 / ratio.min(12.0)) as i32;
+    ((pixels - span.max(2)) / 2) & !1
+}
+
 pub fn zoom(low: f32, high: f32, value: f32) -> f32 {
     if !([low, high, value].iter().all(|x| x.is_finite()) && 0.0 < low && low <= 1. && high >= 1.) {
         return 1.;
@@ -90,6 +99,16 @@ pub fn valid_fix(lat: f64, lon: f64, meters: f32, age_ms: i64) -> bool {
 }
 
 pub const RECORD_LIMIT_MS: i32 = 30 * 60 * 1000;
+pub fn record_duration(started: i64, now: i64, paused_at: i64, paused_ms: i64) -> i64 {
+    let end = if paused_at > 0 {
+        paused_at.min(now)
+    } else {
+        now
+    };
+    end.saturating_sub(started)
+        .saturating_sub(paused_ms.max(0))
+        .max(0)
+}
 pub const RECORD_BYTES: i64 = 128 * 1024 * 1024;
 pub fn valid_audio(duration: i64, bytes: i64) -> bool {
     (200..=i64::from(RECORD_LIMIT_MS) + 2_000).contains(&duration)
