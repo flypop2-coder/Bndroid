@@ -118,12 +118,28 @@ fn absent(pkg: &Package, p: &Parcel, start: i32) -> Result {
     let plain = &pkg.data()?.catalog.broadcast[0].plain;
     let base = plain.size();
     check((64..=256).contains(&base) && base <= p.size() - start)?;
-    let mut len = base;
-    for field in [4, 28] {
-        p.seek(start + field + len - base)?;
-        len += (bounded(p, 1, 255)? + 4) & !3;
-        check(len <= p.size() - start)?;
+    p.seek(start + 4)?;
+    let action = (bounded(p, 1, 255)? + 4) & !3;
+    check(base + action <= p.size() - start)?;
+    p.seek(start + 28 + action)?;
+    let mut len = base + action;
+    match p.int()? {
+        // No package restriction. An explicit ComponentName encodes two
+        // UTF-16 strings in place of the null component word.
+        -1 => {
+            for _ in 0..2 {
+                let n = bounded(p, 1, 255)?;
+                let padded = (2 * n + 5) & !3;
+                check(padded <= p.remaining())?;
+                p.seek(p.pos() + padded)?;
+                len += padded;
+            }
+            len += 4;
+        }
+        n @ 1..=255 => len += (n + 4) & !3,
+        _ => return Err(BAD_VALUE),
     }
+    check(len <= p.size() - start)?;
     check(android_broadcast::absent_peer(
         pkg.id.name.as_bytes(),
         &p.flat(start, len)?,

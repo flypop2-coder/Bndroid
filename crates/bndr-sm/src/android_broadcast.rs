@@ -119,7 +119,7 @@ fn read_action(bytes: &[u8], accept: impl FnOnce(&[u8]) -> bool) -> Option<usize
     (accept(name) && data.0.len() == 4 - size % 4 && data.0.iter().all(|c| *c == 0)).then_some(size)
 }
 
-/// Plain package-directed broadcast to an uninstalled peer. The caller
+/// Plain package- or component-directed broadcast to an uninstalled peer. The caller
 /// checks the AIDL envelope separately. Never relay this Intent or turn it
 /// into an implicit local send. Validate all fields against the platform's
 /// own empty external Intent except action, package and two routing flags.
@@ -137,7 +137,21 @@ pub fn absent_peer(owner: &[u8], wire: &[u8], template: &[u8]) -> bool {
             .all(|c| *c == 0)
             .then_some(bytes)
     }
-    fn parse<'a>(data: &'a [u8], plain: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
+    fn package_name(name: &[u8]) -> bool {
+        name.contains(&b'.')
+            && name.split(|c| *c == b'.').all(|part| {
+                part.first().is_some_and(u8::is_ascii_alphabetic)
+                    && part.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
+            })
+    }
+    fn ascii<'a>(cursor: &mut Cursor<'_>, buf: &'a mut [u8; MAX_NAME]) -> Option<&'a [u8]> {
+        let bytes = cursor.string(MAX_NAME)?;
+        for (value, slot) in crate::android_parcel::units(bytes).zip(buf.iter_mut()) {
+            *slot = u8::try_from(value).ok()?;
+        }
+        Some(&buf[..bytes.len() / 2])
+    }
+    fn parse(data: &[u8], plain: &[u8], owner: &[u8]) -> Option<()> {
         let mut original = Cursor(plain);
         let mut incoming = Cursor(data);
         if original.word()? != 1 || original.word()? != -1 || incoming.word()? != 1 {
@@ -153,22 +167,29 @@ pub fn absent_peer(owner: &[u8], wire: &[u8], template: &[u8]) -> bool {
         {
             return None;
         }
-        let package = string8(&mut incoming)?;
-        (original.0.len() >= 32 && original.0 == incoming.0).then_some((action, package))
+        let mut package_buf = [0; MAX_NAME];
+        let package = if incoming.0.starts_with(&(-1i32).to_le_bytes()) {
+            if incoming.word()? != -1 || original.word()? != -1 {
+                return None;
+            }
+            let pkg = ascii(&mut incoming, &mut package_buf)?;
+            let mut class_buf = [0; MAX_NAME];
+            let class = ascii(&mut incoming, &mut class_buf)?;
+            if !action_words(class) || class.contains(&b'-') {
+                return None;
+            }
+            pkg
+        } else {
+            string8(&mut incoming)?
+        };
+        (original.0.len() >= 32
+            && original.0 == incoming.0
+            && package != owner
+            && package_name(package)
+            && private_action(action))
+        .then_some(())
     }
-    let Some((action, package)) = parse(wire, template) else {
-        return false;
-    };
-    !owner.is_empty()
-        && package != owner
-        && !action.starts_with(b"android.")
-        && action.contains(&b'.')
-        && action_words(action)
-        && package.contains(&b'.')
-        && package.split(|c| *c == b'.').all(|part| {
-            part.first().is_some_and(u8::is_ascii_alphabetic)
-                && part.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
-        })
+    !owner.is_empty() && parse(wire, template, owner).is_some()
 }
 
 #[cfg(test)]
@@ -235,6 +256,44 @@ mod tests {
             assert!(!accepted(&make(action.as_bytes(), b"org.other", 0)));
         }
         assert!(!accepted(&make(b"org.app.TEST", b"org.other", 1)));
+    }
+
+    #[test]
+    fn absent_component_checks_both_utf16_fields_and_complete_template() {
+        fn make(package: &str, class: &str) -> Vec<u8> {
+            let mut intent = wire(b"org.lib.REFRESH");
+            for word in [0i32, -1, -1, 0, 4, -1] {
+                intent.extend(word.to_le_bytes());
+            }
+            for value in [package, class] {
+                let units = value.encode_utf16();
+                intent.extend((units.clone().count() as i32).to_le_bytes());
+                intent.extend(units.flat_map(u16::to_le_bytes));
+                intent.resize((intent.len() + 5) & !3, 0);
+            }
+            for word in [0i32, 0, 0, 0, -2, -1, 0, 0] {
+                intent.extend(word.to_le_bytes());
+            }
+            intent
+        }
+        let template = [1i32, -1, 0, -1, -1, 0, 4, -1, -1, 0, 0, 0, 0, -2, -1, 0, 0]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let accepted = |data: &[u8]| absent_peer(b"org.app", data, &template);
+        let mut good = make("org.peer", "Receiver");
+        assert!(accepted(&good));
+        assert!(accepted(&make("org.missing", "org.lib.Foo$Receiver")));
+        assert!(!accepted(&make("org.app", "Receiver")));
+        assert!(!accepted(&make("org.peer", "")));
+        assert!(!accepted(&make("org.peer", "Bad/Receiver")));
+        assert!(!accepted(&make("org.peer", "Bad\0Receiver")));
+        assert!(!accepted(&make("org..peer", "Receiver")));
+        for end in 0..good.len() {
+            assert!(!accepted(&good[..end]));
+        }
+        good.extend(0i32.to_le_bytes());
+        assert!(!accepted(&good));
     }
 
     #[test]
