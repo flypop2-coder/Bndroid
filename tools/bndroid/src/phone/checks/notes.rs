@@ -34,6 +34,23 @@ fn prompt(nodes: &[ui::Node], owner: &str, title: &str) -> Result<(u32, u32)> {
     );
     accept.center()
 }
+// A shade swipe may expose an intermediate frame with only the
+// quick settings header. Never choose a partial match or the first of
+// duplicate receipts. The window tree is discarded after each sample.
+fn system_receipt(nodes: &[ui::Node], expected: &str) -> Result<Option<(u32, u32)>> {
+    let mut matching = nodes
+        .iter()
+        .filter(|n| n.pkg == SYSTEM && n.id == "android:id/text" && n.text == expected);
+    let Some(row) = matching.next() else {
+        return Ok(None);
+    };
+    ensure!(
+        matching.next().is_none(),
+        "系统通知栏出现多条相同的保存提醒。"
+    );
+    Ok(Some(row.center()?))
+}
+
 impl<D: Device> Check<'_, D> {
     fn multilingual(&mut self) -> Result<()> {
         ui::field(self.device, NOTES, "body")?;
@@ -210,17 +227,33 @@ impl<D: Device> Check<'_, D> {
         self.control(&self.card(1))?;
         self.home_screen("notification-center")?;
         self.report.check("home-notification-center");
-        self.center_to_notes()?;
-        self.draft(expected)?;
-        ui::swipe(self.device, NOTES, [366, 3, 366, 1374, 420])?;
+        // The same active alert must be visible in both surfaces. Keep
+        // the Home sheet open and pull the real OS edge directly, without
+        // opening the destination Activity between the two observations.
+        ui::swipe(self.device, HOME, [366, 3, 366, 1374, 420])?;
         ms(1200);
         let message = self.receipt(1);
-        let nodes = tree(self.device)?;
-        let notice = ui::exactly(&nodes, SYSTEM, "notification", |n| {
-            n.id == "android:id/text" && n.text == message
-        })?;
+        let mut point = None;
+        for attempt in 0..3 {
+            let nodes = tree(self.device)?;
+            point = system_receipt(&nodes, &message)?;
+            if point.is_some() {
+                break;
+            }
+            if attempt == 2 {
+                if nodes.iter().any(|n| n.pkg == SYSTEM) {
+                    self.report
+                        .screen(self.device, "notification-unmatched", "")?;
+                }
+                break;
+            }
+            ms(600);
+        }
+        let Some(point) = point else {
+            anyhow::bail!("系统通知栏未显示与随手记版本一致的提醒。")
+        };
         self.report.screen(self.device, "notification", "")?;
-        ui::tap(self.device, notice.center()?)?;
+        ui::tap(self.device, point)?;
         wait_focus(self.device, NOTES, 20)?;
         self.draft(expected)?;
         self.checks(&["save-notification", "notification-open"]);
@@ -265,6 +298,28 @@ const KEYS: &[(u32, u32, &str)] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn system_receipt_ignores_unrelated_text_and_never_guesses() {
+        let msg = "バージョン 1 を保存しました";
+        let node = format!(
+            r#"<node package="{SYSTEM}" resource-id="android:id/text" text="{msg}" bounds="[52,480][654,542]"/>"#
+        );
+        let screen = |s: &str| ui::parse(format!("<hierarchy>{s}</hierarchy>").as_bytes()).unwrap();
+        assert_eq!(
+            system_receipt(&screen(&node), msg).unwrap(),
+            Some((353, 511))
+        );
+        for other in [
+            node.replace(SYSTEM, NOTES),
+            node.replace("1 を", "2 を"),
+            node.replace(":id/text", ":id/title"),
+        ] {
+            assert_eq!(system_receipt(&screen(&other), msg).unwrap(), None);
+        }
+        assert!(system_receipt(&screen(&node.repeat(2)), msg).is_err());
+        assert!(system_receipt(&screen(&node.replace("654", "7654")), msg).is_err());
+    }
+
     #[test]
     fn grant_is_restricted_to_the_stock_editor_and_controller() {
         let xml = format!(

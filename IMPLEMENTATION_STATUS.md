@@ -2,6 +2,23 @@
 
 This page records implemented behavior and validation, with a September 9, 2026 platform baseline and dated updates below. Historical test counts belong to the indicated development runs; they are not a claim that every historical gate was rerun during publication. The [complete original status log](docs/archive/originals/IMPLEMENTATION_STATUS.txt) preserves detailed evidence and earlier milestones. Future tasks belong only in [TODO.md](TODO.md).
 
+## Notification gesture corrections — December 15, 2026
+
+The shared [Rust slide rules](crates/bndr-handset/src/shade.rs) now
+consume raw screen travel. This prevents a moving panel from reversing
+its own gesture in local coordinates. Closing is cancelled on multitouch
+and the scroll owner is fixed at touch-down. The SDK journey now pulls
+the OS shade directly above the active Home receipt and checks its full
+localized text before tapping it. A first pass exposed an intermittent
+return from an empty panel and a missing notification after reopening
+Notes between observations.
+
+All four corrected runs passed. `run.5Xu0Pf` (Simplified Chinese),
+`run.IOThay` (English), `run.KzNGxN` (Japanese) and `run.Rpd4KR`
+(Korean) produced 61 images each. All 244 digests and local gallery
+links matched. Host and handset checks passed 96 and 18 cases,
+including missing, ambiguous and out-of-bounds notification records.
+
 ## Rust memory and process workload — December 15, 2026
 
 The ARM64 [memory workload](fixtures/art-runtime/native-probes/src/bin/memory-probe)

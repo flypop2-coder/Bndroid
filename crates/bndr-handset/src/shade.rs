@@ -19,6 +19,22 @@ pub fn panel(x: i32, y: i32, width: i32, editing: bool) -> i32 {
     }
 }
 
+/// Screen-space distance for dismissing either pull-down. Measure only
+/// the finger, even when the sheet has moved a full viewport. Return
+/// negative for an undecided gesture, otherwise 0..=1 for the open fraction.
+pub fn slide(dx: i32, up: i32, height: i32, tracking: bool) -> f32 {
+    if height < 100 || (!tracking && (up <= 15 || i64::from(up) * 100 <= i64::from(dx).abs() * 135))
+    {
+        return -1.;
+    }
+    (1. - up as f32 / (height as f32 * 0.62)).clamp(0., 1.)
+}
+/// A slow return to the starting position keeps the panel visible.
+/// A quick, short flick is also enough when the axis has been locked.
+pub fn closes(up: i32, millis: i64, cancelled: bool) -> bool {
+    !cancelled && millis >= 0 && (up >= 68 || (up >= 38 && millis <= 195))
+}
+
 /// Finger travel is relative to the card, not to screen position.
 /// Short accidental drags cannot open an app, and a leftward swipe
 /// dismisses only a clearable notification. A cancelled gesture never
@@ -73,6 +89,26 @@ mod tests {
         ] {
             assert_eq!(panel(x, y, w, false), NONE);
         }
+    }
+    #[test]
+    fn moving_sheet_uses_one_screen_coordinate_space() {
+        assert!(slide(0, 14, 800, false) < 0.);
+        assert!(slide(60, 60, 800, false) < 0.);
+        let mut last = 1.;
+        for up in 16..=800 {
+            let visible = slide(1, up, 800, up > 16);
+            assert!((0. ..=last).contains(&visible));
+            last = visible;
+        }
+        assert_eq!(last, 0.);
+        assert_eq!(slide(20, -18, 800, true), 1.);
+        assert!(!closes(67, 400, false));
+        assert!(closes(68, 400, false));
+        assert!(closes(39, 155, false));
+        assert!(!closes(37, 110, false));
+        assert!(!closes(295, 357, true));
+        assert!(closes(288, 357, false));
+        assert!(slide(i32::MIN, 16, 800, false) < 0.);
     }
     #[test]
     fn only_an_intentional_clear_can_remove_a_notice() {

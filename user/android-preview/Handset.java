@@ -7,6 +7,8 @@ final class Handset {
     static { System.loadLibrary("bndrdesk"); }
 
     static native int panel(int x, int y, int width, boolean editing);
+    static native float slide(int dx,int up,int height,boolean tracking);
+    static native boolean closes(int up,long millis,boolean cancelled);
     static native int notice(int dx, int dy, int width, long duration, boolean clearable, boolean cancelled);
     static native long order(long scores);
     static native int findItem(long sorted, int slot, int count);

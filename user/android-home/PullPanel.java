@@ -12,7 +12,7 @@ abstract class PullPanel extends FrameLayout {
     final HomeActivity home;
     int top, bottom;
     private float pull, startX, startY;
-    private boolean tracking, mayClose;
+    private boolean tracking, mayClose, multi;
     private ValueAnimator animation;
 
     PullPanel(HomeActivity owner) {
@@ -89,19 +89,29 @@ abstract class PullPanel extends FrameLayout {
         super.onDetachedFromWindow();
     }
 
-    private void track(MotionEvent e) {
+    private int dp(float px) { return Math.round(px/getResources().getDisplayMetrics().density); }
+
+    private float track(MotionEvent e) {
         if (e.getActionMasked()==MotionEvent.ACTION_DOWN) {
-            startX=e.getX();
-            startY=e.getY();
-            tracking=false;
+            startX=e.getRawX();
+            startY=e.getRawY();
+            tracking=multi=false;
             // Do not turn the same swipe into a dismissal when a list
             // happens to reach its end in the middle of a scroll.
-            mayClose=dragToClose(startX,startY);
-        } else if (mayClose && !tracking && e.getActionMasked()==MotionEvent.ACTION_MOVE &&
-                startY-e.getY()>Math.max(home.px(15),Math.abs(startX-e.getX())*1.35f)) {
-            stopMotion();
-            tracking=true;
+            mayClose=dragToClose(e.getX(),e.getY());
+        } else if (e.getActionMasked()==MotionEvent.ACTION_POINTER_DOWN) {
+            multi=true;
+        } else if (mayClose && !multi && e.getActionMasked()==MotionEvent.ACTION_MOVE) {
+            // Notification Center moves this view. Local Y would include
+            // its translation and could reverse as the finger moves up.
+            float progress=Handset.slide(dp(e.getRawX()-startX),dp(startY-e.getRawY()),dp(getHeight()),tracking);
+            if (progress>=0 && !tracking) {
+                stopMotion();
+                tracking=true;
+            }
+            return progress;
         }
+        return -1;
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
@@ -110,15 +120,14 @@ abstract class PullPanel extends FrameLayout {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        track(event);
-        float dy=startY-event.getY();
-        if (event.getActionMasked()==MotionEvent.ACTION_MOVE && tracking)
-            pull(1-dy/(getHeight()*.42f));
+        float progress=track(event);
+        if (progress>=0 && tracking) pull(progress);
         if (tracking && (event.getActionMasked()==MotionEvent.ACTION_UP ||
                 event.getActionMasked()==MotionEvent.ACTION_CANCEL)) {
             tracking=false;
             setPressed(false);
-            settle(event.getActionMasked()==MotionEvent.ACTION_CANCEL || dy<home.px(68));
+            settle(!Handset.closes(dp(startY-event.getRawY()),event.getEventTime()-event.getDownTime(),
+                    multi || event.getActionMasked()==MotionEvent.ACTION_CANCEL));
             return true;
         }
         return tracking || super.onTouchEvent(event);

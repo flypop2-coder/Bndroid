@@ -615,7 +615,11 @@ the Split shortcut menu, removes the shortcut and swipes up on the
 wallpaper. It finds the same package, adds it to the front, checks
 dragging and cancellation when a neighbor exists, then opens the
 four-part app and verifies [a saved and restored bill](../../assets/bndroid-sdk-bill.png).
-The Simplified Chinese (`run.JRviQW`) and Japanese (`run.dINPQ9`)
+The December 15 checks used the current top-left gesture, pulled the OS
+shade above the live receipt and returned through an empty notification
+list. The four complete sessions produced [244 verified images](../../../IMPLEMENTATION_STATUS.md#notification-gesture-corrections--december-15-2026).
+
+The earlier Simplified Chinese (`run.JRviQW`) and Japanese (`run.dINPQ9`)
 runs recorded 58 screens each. Both included dragging Split to the next
 page and back. The Korean run (`run.6fR8Qw`) recorded 27 screens with
 the stock keyboard and a shorter list of installed apps.

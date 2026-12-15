@@ -55,6 +55,12 @@ bridge!(Java_org_bndroid_preview_Handset_convert(pair:i32,reverse:u8,value:f64)-
 bridge!(Java_org_bndroid_preview_Handset_panel(x:i32,y:i32,width:i32,edit:u8)->i32{
     shade::panel(x,y,width,edit!=0)
 });
+bridge!(Java_org_bndroid_preview_Handset_slide(dx:i32,up:i32,height:i32,tracking:u8)->f32{
+    shade::slide(dx,up,height,tracking!=0)
+});
+bridge!(Java_org_bndroid_preview_Handset_closes(up:i32,millis:i64,cancelled:u8)->u8{
+    u8::from(shade::closes(up,millis,cancelled!=0))
+});
 bridge!(Java_org_bndroid_preview_Handset_notice(dx:i32,dy:i32,width:i32,elapsed:i64,clear:u8,cancel:u8)->i32{
     shade::release(dx,dy,width,elapsed,clear!=0,cancel!=0)
 });
