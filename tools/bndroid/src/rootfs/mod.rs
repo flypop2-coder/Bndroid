@@ -6,6 +6,7 @@ mod art;
 mod inventory;
 mod payload;
 mod ustar;
+mod webview;
 pub use art::{art, cache_launch};
 mod bionic;
 use anyhow::{Context, Result, ensure};

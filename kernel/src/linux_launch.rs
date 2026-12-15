@@ -13,7 +13,7 @@ pub const fn role(index: usize) -> usize {
     }
 }
 
-const MAX_SERVICE_GRANTS: usize = 45;
+use bndr_sm::MAX_SERVICE_GRANTS;
 pub const SCANOUT: u8 = 1;
 pub const POINTER: u8 = 2;
 pub const KEYBOARD: u8 = 4;

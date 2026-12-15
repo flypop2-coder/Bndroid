@@ -465,6 +465,19 @@ def network_catalog_proof(text, stage, package):
     return stage.get("network_routes") == str(len(addresses))
 
 
+def application_entries(text, package):
+    entries = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
+                         r"message=Calling main entry ([^ \n]+) *\n", text, re.MULTILINE)
+    if not package.get("webview"):
+        return entries
+    children = re.findall(r"^APK_RENDERER_ATTACHED pid=(\d+) uid=99000 profile=5 seq=2$", text, re.MULTILINE)
+    if (len(entries) != 3 or len({pid for pid, _ in entries}) != 3 or len(children) != 1
+            or entries[0][1] != "PackageStage"
+            or any(name != "android.app.ActivityThread" for _, name in entries[1:])):
+        return []
+    return [(pid, name) for pid, name in entries if int(pid) & 0xffffffff != int(children[0])]
+
+
 def catalog_proof(text, package, *, before_frame=False):
     signers = package.get("certificates")
     if (not isinstance(signers, list) or not 1 <= len(signers) <= 16
@@ -473,8 +486,12 @@ def catalog_proof(text, package, *, before_frame=False):
             or package.get("signer_sha256") != ",".join(sorted(signers))):
         return False
     features = "3" if package.get("screen") else "0"
-    entries = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
-                         r"message=Calling main entry ([^ \n]+) *\n", text, re.MULTILINE)
+    if "webview" in package:
+        if (not package.get("screen") or package["webview"] != "com.google.android.webview"
+                or package.get("tcp")):
+            return False
+        features = "4"
+    entries = application_entries(text, package)
     if (len(entries) != 2 or entries[0][1] != "PackageStage" or entries[1][1] != "android.app.ActivityThread"
             or entries[0][0] == entries[1][0]):
         return False

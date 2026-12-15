@@ -4,8 +4,8 @@
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bndroid_tools::{
-    digest, runtime,
-    sdk_image::{Image, originals::Application},
+    digest,
+    sdk_image::originals::{Application, dump, image},
 };
 use clap::Parser;
 use std::{
@@ -161,29 +161,14 @@ fn plan(options: &Options, env: Variables) -> Result<Plan> {
     })
 }
 
-fn dump() -> PathBuf {
-    env::split_paths(&env::var_os("PATH").unwrap_or_default())
-        .map(|dir| dir.join("dump.erofs"))
-        .find(|file| file.is_file())
-        .unwrap_or_else(|| "/opt/homebrew/opt/erofs-utils/bin/dump.erofs".into())
-}
-
 fn main() -> Result<ExitCode> {
     let options = Options::parse();
     let request = plan(&options, env::vars_os().collect())?;
-    let directory =
-        if let Some(path) = env::var_os("BNDROID_ANDROID_IMAGE").filter(|s| !s.is_empty()) {
-            PathBuf::from(path)
-        } else {
-            runtime::sdk_root()?.join("system-images/android-36.1/google_apis_playstore/arm64-v8a")
-        };
     let source = options.app.source();
     let dir = tempfile::Builder::new()
         .prefix("bndroid-android-sdk-demo-")
         .tempdir()?;
-    let disk =
-        File::open(directory.join("system.img")).context("missing local Android 16 SDK image")?;
-    let bytes = source.extract(&Image::parse(disk)?, &dump(), dir.path())?;
+    let bytes = source.extract(&image()?, &dump(), dir.path())?;
     println!(
         "Local SDK demo {} SHA-256 {}",
         request.component, source.expected

@@ -8,7 +8,7 @@ pub use local::bridge;
 #[cfg(feature = "apk-runtime")]
 pub use local::inet;
 pub mod select;
-pub use local::{LOCAL_CAPACITY, LocalKind, RDHUP};
+pub use local::{LOCAL_CAPACITY, LocalKind, RDHUP, messages};
 #[cfg(test)]
 mod tests;
 use alloc::vec::Vec;
@@ -553,12 +553,17 @@ impl Hub {
         }
         Ok(())
     }
-    pub fn close(&mut self, id: u64) {
-        let Ok(i) = self.index(id) else { return };
+    /// Return queued handles so last-close cannot re-enter the hub lock.
+    pub fn close(&mut self, id: u64) -> messages::Queue {
+        let Ok(i) = self.index(id) else {
+            return messages::Queue::default();
+        };
+        let mut retired = messages::Queue::default();
         if let Object::Local(endpoint) = self.entries.remove(i).object {
             #[cfg(feature = "apk-tcp")]
             self.bridge.close(id);
             self.local_closed(&endpoint);
+            retired = endpoint.messages;
         }
         for e in &mut self.entries {
             if let Object::Epoll { watches, .. } = &mut e.object {
@@ -566,6 +571,7 @@ impl Hub {
             }
         }
         self.stats.closed += 1;
+        retired
     }
     pub fn stats(&self) -> Stats {
         Stats {

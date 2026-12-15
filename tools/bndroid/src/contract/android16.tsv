@@ -31,6 +31,9 @@ CLIENT_SIZES	android/app/IActivityClientController	reportSizeConfigurations	(Lan
 CLIENT_SHOW_LOCKED	android/app/IActivityClientController	setShowWhenLocked	(Landroid/os/IBinder;Z)V
 CLIENT_DESCRIPTION	android/app/IActivityClientController	setTaskDescription	(Landroid/os/IBinder;Landroid/app/ActivityManager$TaskDescription;)V
 CLIENT_TURN_ON	android/app/IActivityClientController	setTurnScreenOn	(Landroid/os/IBinder;Z)V
+ACTIVITY_SERVICE_GROUP	android/app/IActivityManager	updateServiceGroup	(Landroid/app/IServiceConnection;II)V
+ACTIVITY_DEPENDENCY	android/app/IActivityManager	addPackageDependency	(Ljava/lang/String;)V
+ACTIVITY_REPORT_WTF	android/app/IActivityManager	handleApplicationWtf	(Landroid/os/IBinder;Ljava/lang/String;ZLandroid/app/ApplicationErrorReport$ParcelableCrashInfo;I)Z
 ACTIVITY_ATTACH	android/app/IActivityManager	attachApplication	(Landroid/app/IApplicationThread;J)V
 ACTIVITY_BIND_SERVICE	android/app/IActivityManager	bindService	(Landroid/app/IApplicationThread;Landroid/os/IBinder;Landroid/content/Intent;Ljava/lang/String;Landroid/app/IServiceConnection;JLjava/lang/String;I)I
 ACTIVITY_BIND_INSTANCE	android/app/IActivityManager	bindServiceInstance	(Landroid/app/IApplicationThread;Landroid/os/IBinder;Landroid/content/Intent;Ljava/lang/String;Landroid/app/IServiceConnection;JLjava/lang/String;Ljava/lang/String;I)I
@@ -68,6 +71,7 @@ ACTIVITY_STOP_TOKEN	android/app/IActivityManager	stopServiceToken	(Landroid/cont
 ACTIVITY_UNBIND_FINISHED	android/app/IActivityManager	unbindFinished	(Landroid/os/IBinder;Landroid/os/IBinder;)V
 ACTIVITY_UNBIND_SERVICE	android/app/IActivityManager	unbindService	(Landroid/app/IServiceConnection;)Z
 ACTIVITY_UNREGISTER	android/app/IActivityManager	unregisterReceiver	(Landroid/content/IIntentReceiver;)V
+TASK_RUNNING	android/app/IActivityTaskManager	getTasks	(IZZI)Ljava/util/List;
 TASK_CONFIGURATION	android/app/IActivityTaskManager	getDeviceConfigurationInfo	()Landroid/content/pm/ConfigurationInfo;
 TASK_LIST	android/app/IActivityTaskManager	getAppTasks	(Ljava/lang/String;)Ljava/util/List;
 APP_TASK_INFO	android/app/IAppTask	getTaskInfo	()Landroid/app/ActivityManager$RecentTaskInfo;
@@ -207,6 +211,7 @@ PM_SDK_SANDBOX	android/content/pm/IPackageManager	getSdkSandboxPackageName	()Lja
 PM_SERVICE_INFO	android/content/pm/IPackageManager	getServiceInfo	(Landroid/content/ComponentName;JI)Landroid/content/pm/ServiceInfo;
 PM_FEATURES	android/content/pm/IPackageManager	getSystemAvailableFeatures	()Landroid/content/pm/ParceledListSlice;
 PM_TARGET_SDK	android/content/pm/IPackageManager	getTargetSdkVersion	(Ljava/lang/String;)I
+PM_PROPERTY	android/content/pm/IPackageManager	getPropertyAsUser	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Landroid/content/pm/PackageManager$Property;
 PM_HAS_SIGNER	android/content/pm/IPackageManager	hasSigningCertificate	(Ljava/lang/String;[BI)Z
 PM_HAS_FEATURE	android/content/pm/IPackageManager	hasSystemFeature	(Ljava/lang/String;I)Z
 PM_UID_HAS_SIGNER	android/content/pm/IPackageManager	hasUidSigningCertificate	(I[BI)Z
@@ -459,6 +464,10 @@ WINDOW_INITIAL_DENSITY	android/view/IWindowManager	getInitialDisplayDensity	(I)I
 WINDOW_INITIAL_SIZE	android/view/IWindowManager	getInitialDisplaySize	(ILandroid/graphics/Point;)V
 WINDOW_POSSIBLE	android/view/IWindowManager	getPossibleDisplayInfo	(I)Ljava/util/List;
 WINDOW_STABLE	android/view/IWindowManager	getStableInsets	(ILandroid/graphics/Rect;)V
+WINDOW_AREA	android/view/IWindowManager	attachWindowContextToDisplayArea	(Landroid/app/IApplicationThread;Landroid/os/IBinder;IILandroid/os/Bundle;)Landroid/window/WindowContextInfo;
+WINDOW_CONTENT	android/view/IWindowManager	attachWindowContextToDisplayContent	(Landroid/app/IApplicationThread;Landroid/os/IBinder;I)Landroid/window/WindowContextInfo;
+WINDOW_TOKEN	android/view/IWindowManager	attachWindowContextToWindowToken	(Landroid/app/IApplicationThread;Landroid/os/IBinder;Landroid/os/IBinder;)Landroid/window/WindowContextInfo;
+WINDOW_DETACH	android/view/IWindowManager	detachWindowContext	(Landroid/os/IBinder;)V
 WINDOW_INSETS	android/view/IWindowManager	getWindowInsets	(ILandroid/os/IBinder;Landroid/view/InsetsState;)V
 WINDOW_NAVIGATION	android/view/IWindowManager	hasNavigationBar	(I)Z
 WINDOW_TOUCH_MODE	android/view/IWindowManager	isInTouchMode	(I)Z
@@ -519,3 +528,9 @@ LOCATION_GNSS_YEAR	android/location/ILocationManager	getGnssYearOfHardware	()I
 LOCATION_GNSS_BATCH	android/location/ILocationManager	getGnssBatchSize	()I
 LOCATION_GNSS_TIME	android/location/ILocationManager	getGnssTimeMillis	()Landroid/location/LocationTime;
 LOCATION_GNSS_ANTENNAS	android/location/ILocationManager	getGnssAntennaInfos	()Ljava/util/List;
+WEBVIEW_WAIT	android/webkit/IWebViewUpdateService	waitForAndGetProvider	()Landroid/webkit/WebViewProviderResponse;
+WEBVIEW_VALID	android/webkit/IWebViewUpdateService	getValidWebViewPackages	()[Landroid/webkit/WebViewProviderInfo;
+WEBVIEW_ALL	android/webkit/IWebViewUpdateService	getAllWebViewPackages	()[Landroid/webkit/WebViewProviderInfo;
+WEBVIEW_NAME	android/webkit/IWebViewUpdateService	getCurrentWebViewPackageName	()Ljava/lang/String;
+WEBVIEW_PACKAGE	android/webkit/IWebViewUpdateService	getCurrentWebViewPackage	()Landroid/content/pm/PackageInfo;
+WEBVIEW_DEFAULT	android/webkit/IWebViewUpdateService	getDefaultWebViewPackage	()Landroid/webkit/WebViewProviderInfo;

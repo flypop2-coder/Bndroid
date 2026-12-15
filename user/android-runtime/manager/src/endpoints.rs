@@ -109,7 +109,19 @@ impl Builder {
         if matches!(route, Route::Allocator) {
             self.api.declare_hal(&handle)?;
         }
-        self.api.register(&handle, name).inspect_err(|e| {
+        let add = if matches!(
+            route,
+            Route::Activity
+                | Route::Package
+                | Route::Permission
+                | Route::UserService(system::Service::WebView)
+        ) && std::path::Path::new(bndr_sm::webview::PROVIDER).is_file()
+        {
+            Platform::register_isolated
+        } else {
+            Platform::register
+        };
+        add(self.api, &handle, name).inspect_err(|e| {
             eprintln!(
                 "APK_SERVICE_REGISTRATION_FAILED name={} status={e}",
                 name.to_string_lossy()

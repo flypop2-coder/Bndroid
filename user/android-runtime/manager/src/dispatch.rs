@@ -131,6 +131,17 @@ impl Manager {
             return out.status(Security);
         };
         let peer = Peer { pid, uid, profile };
+        if profile == bndr_sm::webview::PROFILE {
+            let Some(pkg) = self.pkg.as_ref() else {
+                return out.status(Security);
+            };
+            return self.renderer.dispatch(
+                self.ports.thread,
+                route,
+                peer,
+                system::Query { pkg, code, p, out },
+            );
+        }
         match route {
             Route::Callback => return self.callback(peer, id, code, p),
             Route::Control => return self.control(peer, code, p, out),
@@ -210,7 +221,14 @@ impl Manager {
             Route::Input => self.display.input(pkg, code, p, out),
             Route::Ime => self.display.ime(code, p, out),
             Route::Settings => pkg.settings(code, p, out),
-            Route::Window => self.display.window(pkg, &self.stack.tokens(), code, p, out),
+            Route::Window => self.display.window(
+                pkg,
+                self.app.as_ref().ok_or(INVALID_OPERATION)?,
+                &self.stack.tokens(),
+                code,
+                p,
+                out,
+            ),
             _ => {
                 let app = self.app.as_ref().ok_or(INVALID_OPERATION)?;
                 let mut cx = tasks::Context {
@@ -279,6 +297,48 @@ impl Manager {
                 out.success()?;
                 out.put_int(0)
             }
+            ACTIVITY_SERVICE_GROUP if self.renderer.owns_connection(p)? => {
+                p.object()?;
+                p.int()?;
+                p.int()?;
+                p.finish()?;
+                // The isolated process is the only member of its group.
+                out.success()
+            }
+            ACTIVITY_DEPENDENCY => {
+                let package = p.name()?;
+                p.finish()?;
+                // No package can be upgraded in this read-only session.
+                if package != pkg.id.name
+                    && (package != bndr_abi::android::installer::webview::NAME
+                        || pkg.data()?.catalog.webview.is_none())
+                {
+                    return out.status(Security);
+                }
+                out.success()
+            }
+            ACTIVITY_REPORT_WTF => {
+                package::application(p, app)?;
+                // The framework already logged the exception. Don't retain its
+                // message, application data or stack trace in the manager.
+                p.optional()?;
+                package::bit(p)?;
+                p.expect(1)?;
+                for _ in 0..6 {
+                    p.read_string(65536)?;
+                }
+                p.int()?;
+                p.read_string(131072)?;
+                p.optional()?;
+                let pid = p.int()?;
+                p.finish()?;
+                if pid <= 0 || pid as u32 != peer.pid {
+                    return out.status(Security);
+                }
+                eprintln!("APK_APPLICATION_WTF pid={pid}");
+                out.success()?;
+                out.put_bool(false)
+            }
             ACTIVITY_OPTIMIZATION => {
                 package::application(p, app)?;
                 let filter = p.name()?;
@@ -302,6 +362,15 @@ impl Manager {
                     values.0, values.1, values.2, values.3
                 );
                 Ok(())
+            }
+            ACTIVITY_BIND_INSTANCE | ACTIVITY_BIND_SERVICE
+                if pkg.data()?.catalog.webview.is_some()
+                    && self.renderer.matches_bind(pkg, app, p)? =>
+            {
+                self.renderer.subscribe(pkg, app, code, p, out)
+            }
+            ACTIVITY_UNBIND_SERVICE if self.renderer.owns_connection(p)? => {
+                self.renderer.unbind(p, out)
             }
             _ if pkg.id.screen && Services::handles(code) => {
                 let cx = services::Context {

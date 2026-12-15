@@ -143,8 +143,31 @@ fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
     let socket = file(r[0])?;
     let kind = socket.socket_type()?;
     let mut bytes = [0; 16];
+    let unix = r[1] == 1
+        && matches!(
+            socket.target(),
+            Target::Local {
+                kind: bndroid_kernel::linux_poll::LocalKind::Stream
+                    | bndroid_kernel::linux_poll::LocalKind::Datagram
+                    | bndroid_kernel::linux_poll::LocalKind::SeqPacket,
+                ..
+            }
+        );
+    let unix_id = || socket.poll().map(|f| f.id).ok_or(EBADF);
     let timeout = r[1] == 1 && matches!(r[2], 20 | 21);
     if r[8] == 208 {
+        if unix && r[2] == 16 {
+            if r[4] < 4 {
+                return Err(EINVAL);
+            }
+            let id = unix_id()?;
+            let mut value = [0; 4];
+            input(r[3], &mut value)?;
+            bndroid_kernel::linux_poll::with(|h| {
+                h.pass_credentials(id, Some(i32::from_le_bytes(value) != 0))
+            })?;
+            return Ok(0);
+        }
         #[cfg(feature = "apk-runtime")]
         if socket.is_tcp() && !timeout {
             if r[4] < 4 {
@@ -174,7 +197,19 @@ fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
     let tcp = socket.is_tcp();
     #[cfg(not(feature = "apk-runtime"))]
     let tcp = false;
-    let width = if timeout {
+    let width = if unix && r[2] == 17 {
+        let id = unix_id()?;
+        let c = bndroid_kernel::linux_poll::with(|h| h.peer_credentials(id))?;
+        for (i, v) in [c.pid, c.uid, c.gid].into_iter().enumerate() {
+            bytes[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        12
+    } else if unix && r[2] == 16 {
+        let id = unix_id()?;
+        let pass = bndroid_kernel::linux_poll::with(|h| h.pass_credentials(id, None))?;
+        bytes[..4].copy_from_slice(&u32::from(pass).to_le_bytes());
+        4
+    } else if timeout {
         let [seconds, micros] = socket.socket_timeout(r[2] == 21)?;
         bytes[..8].copy_from_slice(&seconds.to_le_bytes());
         bytes[8..].copy_from_slice(&micros.to_le_bytes());

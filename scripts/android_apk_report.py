@@ -248,7 +248,8 @@ def inspect(folder, *, pending_summary=None):
         if any(type(package.get(k)) is not int for k in keys) or type(root.get("bytes")) is not int:
             raise ValueError("missing APK sizes")
         sizes = {k: package[k] for k in keys}
-        capacity = archive_capacity(root["bytes"], framework=True, apk=True)
+        capacity = archive_capacity(root["bytes"], framework=True, apk=True,
+                                    webview=bool(package.get("webview") and root.get("webview")))
         if "seed" in package:
             from android_apk_input import EXPANDED_ROOTFS
             seed = package["seed"]

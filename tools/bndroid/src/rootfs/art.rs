@@ -20,6 +20,9 @@ const STANDARD: usize = 320 * MIB;
 const LARGE: usize = 352 * MIB;
 const EXPANDED: usize = 640 * MIB;
 const EXTENDED: usize = 960 * MIB;
+// The provider and its shared library add about 225 MiB to the archive.
+// Select the extra space only for a verified, offline WebView session.
+const WEBVIEW_LARGE: usize = EXTENDED + 256 * MIB;
 fn capacity(bytes: usize, work: Work) -> Result<usize> {
     let budget = if !work.framework() {
         SMALL
@@ -39,6 +42,10 @@ fn capacity(bytes: usize, work: Work) -> Result<usize> {
     Ok(budget)
 }
 fn image_capacity(bytes: usize, work: Work, record: &Value) -> Result<usize> {
+    if bytes > EXTENDED && work.app() && record.get("webview").is_some() {
+        ensure!(bytes <= WEBVIEW_LARGE, "WebView archive too large");
+        return Ok(WEBVIEW_LARGE);
+    }
     let normal = capacity(bytes, work)?;
     if record["package"].get("seed").is_some() {
         ensure!(work.app(), "unexpected initial files");
@@ -151,6 +158,17 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
         active("BNDROID_APK_SCREEN"),
     )?;
     if work.app() {
+        if env::var("BNDROID_QEMU_WEBVIEW").as_deref() == Ok("1") {
+            ensure!(
+                active("BNDROID_APK_SCREEN") && !mapped && !active("BNDROID_APK_PAIR"),
+                "local WebView requires one offline display session"
+            );
+            super::webview::add(&mut tree, &mut result, dir)?;
+            // WebView reads its command line only on development builds.
+            // Keep this local to the offline QEMU profile. No debug service.
+            props.insert("ro.build.type".into(), "userdebug".into());
+            result["boot_properties"]["ro.build.type"] = json!("userdebug");
+        }
         application::install(
             &mut tree,
             &mut result,
@@ -260,6 +278,7 @@ pub fn cache_launch(output: &Path, cache: &Path) -> Result<(PathBuf, &'static st
     Ok((
         destination,
         match capacity {
+            WEBVIEW_LARGE => "apk-webview-large-rootfs",
             EXTENDED => "apk-extended-rootfs",
             EXPANDED => "apk-expanded-rootfs",
             LARGE => "apk-large-rootfs",
@@ -289,6 +308,13 @@ mod tests {
             assert_eq!(capacity(size, Work::Application)?, expected);
         }
         assert!(capacity(EXTENDED + 1, Work::Application).is_err());
+        let provider = json!({"webview":{"jitless":true}});
+        assert_eq!(
+            image_capacity(EXTENDED + 1, Work::Application, &provider)?,
+            WEBVIEW_LARGE
+        );
+        assert!(image_capacity(WEBVIEW_LARGE + 1, Work::Application, &provider).is_err());
+        assert!(image_capacity(EXTENDED + 1, Work::Thread, &provider).is_err());
         for (work, tcp, count) in [
             (Work::Basic, false, 117),
             (Work::Thread, false, 488),

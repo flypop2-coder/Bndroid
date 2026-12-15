@@ -33,10 +33,21 @@ impl Drop for Tool {
 /// ADB can write both streams concurrently or start a daemon which inherits
 /// descriptors. Anonymous files avoid a pipe deadlock or a wait for daemon EOF.
 pub(crate) fn run(
+    command: Command,
+    root: &Path,
+    stdin: Stdio,
+    budget: Duration,
+    check: impl FnMut() -> Result<()>,
+) -> Result<Option<Output>> {
+    run_bounded(command, root, stdin, budget, MAX_STDOUT, check)
+}
+
+pub(crate) fn run_bounded(
     mut command: Command,
     root: &Path,
     stdin: Stdio,
     budget: Duration,
+    max: u64,
     mut check: impl FnMut() -> Result<()>,
 ) -> Result<Option<Output>> {
     check()?;
@@ -56,7 +67,7 @@ pub(crate) fn run(
         if let Some(status) = tool.0.try_wait()? {
             return Ok(Some(Output {
                 status,
-                stdout: read(stdout, MAX_STDOUT)?,
+                stdout: read(stdout, max)?,
                 stderr: read(stderr, MAX_STDERR)?,
             }));
         }
@@ -64,7 +75,7 @@ pub(crate) fn run(
             return Ok(None);
         }
         ensure!(
-            stdout.metadata()?.len() <= MAX_STDOUT && stderr.metadata()?.len() <= MAX_STDERR,
+            stdout.metadata()?.len() <= max && stderr.metadata()?.len() <= MAX_STDERR,
             "工具输出超过单次读取上限。"
         );
         thread::sleep(Duration::from_millis(8));

@@ -16,6 +16,7 @@ mod registry;
 mod sensors;
 mod storage;
 mod users;
+pub(crate) mod webview;
 use crate::package::{Package, bit, bounded, check};
 use bndr_binder::{codes::*, *};
 pub use process::state as process_state;
@@ -61,6 +62,7 @@ pub enum Service {
     AudioFlinger,
     MediaRouter,
     Sensors,
+    WebView,
     Trust,
     Location,
     Battery,
@@ -113,6 +115,11 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
         Widgets,
     ),
     (c"mount", c"android.os.storage.IStorageManager", Volumes),
+    (
+        c"webviewupdate",
+        c"android.webkit.IWebViewUpdateService",
+        WebView,
+    ),
     (c"sensorservice", c"android.gui.SensorServer", Sensors),
     (c"location", c"android.location.ILocationManager", Location),
     (c"audio", c"android.media.IAudioService", Audio),
@@ -237,6 +244,7 @@ impl System {
             }
             MediaRouter => self.routes.query(q, self.players.active()),
             Sensors => sensors::query(q),
+            WebView => webview::query(q),
             Location => location::query(q),
             Widgets => registry::widgets(q),
             Jobs => registry::jobs(q),
@@ -292,6 +300,7 @@ impl Service {
             StorageStats => "STORAGE_STATS",
             Audio => "AUDIO",
             AudioPolicy => "AUDIO_POLICY",
+            WebView => "WEBVIEW",
             AudioFlinger => "AUDIO_FLINGER",
             MediaRouter => "MEDIA_ROUTER",
             Trust => "TRUST",

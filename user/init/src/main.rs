@@ -2387,12 +2387,57 @@ fn linux_abi_init(system_root: u64) -> ! {
     }
 }
 
+#[cfg(feature = "apk-webview")]
+fn supervise_renderer(children: &mut [u64]) -> bool {
+    // Killing the renderer first aborts live WebViews. Chromium may exit
+    // cleanly on its own as soon as the application closes its IPC pipe.
+    let child = children[4];
+    let stopping = children[2] == 0;
+    let mut waited = syscall(
+        SyscallNumber::ProcessWait,
+        child,
+        bndr_abi::PROCESS_WAIT_NONBLOCK,
+        0,
+    );
+    let mut terminated = false;
+    if waited.status == Status::ShouldWait.raw() {
+        if !stopping {
+            return true;
+        }
+        let stop = syscall(SyscallNumber::ProcessTerminate, child, 0, 0);
+        terminated = stop.status == Status::Ok.raw();
+        // A concurrent normal exit may already be pending monitor reap.
+        if !terminated
+            && stop.status != Status::InvalidState.raw()
+            && stop.status != Status::NotFound.raw()
+        {
+            return false;
+        }
+        waited = syscall(SyscallNumber::ProcessWait, child, 0, 0);
+    }
+    if waited.status != Status::Ok.raw() {
+        return false;
+    }
+    children[4] = 0;
+    stopping
+        && if terminated {
+            waited.out1 == PROCESS_KILLED_EXIT_CODE
+                && waited.out2 == ProcessTerminationReason::Killed.raw()
+        } else {
+            waited.out1 == 0 && waited.out2 == ProcessTerminationReason::Exited.raw()
+        }
+}
+
 #[cfg(feature = "activity-thread-runtime")]
 fn linux_abi_init(system_root: u64) -> ! {
     const GROUPS: usize = if cfg!(feature = "apk-pair") { 2 } else { 1 };
-    let mut children = [0; 4 * GROUPS];
+    const CHILDREN: usize = 4 * GROUPS + cfg!(feature = "apk-webview") as usize;
+    let mut children = [0; CHILDREN];
     for index in 0..children.len() {
         let base = index / 4 * 5;
+        // With one offline WebView provider the extra child at slot 4
+        // selects role 5, after the owner and before any service binding.
+
         // Release each parser's heap before starting the corresponding app.
         #[cfg(feature = "apk-runtime")]
         if index % 4 == 2 {
@@ -2419,6 +2464,11 @@ fn linux_abi_init(system_root: u64) -> ! {
         children[index] = pid;
     }
     while children.iter().any(|pid| *pid != 0) {
+        #[cfg(feature = "apk-webview")]
+        if children[4] != 0 && !supervise_renderer(&mut children) {
+            cleanup_linux_children(&mut children);
+            fail(0x740d);
+        }
         for group in 0..GROUPS {
             let base = group * 4;
             // Only terminate this group's ART process after its controller
@@ -2492,7 +2542,9 @@ fn linux_abi_init(system_root: u64) -> ! {
             SyscallNumber::InitReady,
             INIT_READY_MAGIC,
             0x4c4e5831,
-            if cfg!(feature = "apk-pair") {
+            if cfg!(feature = "apk-webview") {
+                6
+            } else if cfg!(feature = "apk-pair") {
                 10
             } else if cfg!(feature = "apk-runtime") {
                 5

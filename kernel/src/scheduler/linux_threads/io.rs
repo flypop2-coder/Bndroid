@@ -129,6 +129,13 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
             }
             local::available(f, r[2])
         }
+        211 | 212 => {
+            let f = file(r[0]).ok()?;
+            if let Target::Local { kind, .. } = f.target() {
+                return Some(local::transfer(frame, r, f, kind));
+            }
+            return None;
+        }
         63..=66 | 206 | 207 => {
             let f = file(r[0]).ok()?;
             #[cfg(feature = "apk-runtime")]

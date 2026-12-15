@@ -11,6 +11,7 @@ mod events;
 mod kernel;
 mod lifecycle;
 mod package;
+mod renderer;
 mod services;
 mod sessions;
 mod system;
@@ -38,6 +39,7 @@ struct Manager {
     system: System,
     events: events::Events,
     services: services::Services,
+    renderer: renderer::Renderer,
     sessions: sessions::Sessions,
     usage: usage::Usage,
     failed: bool,
@@ -145,6 +147,7 @@ fn run() -> Result {
         stack: tasks::Stack::new()?,
         system: System::new(&state, api)?,
         services: services::Services::new()?,
+        renderer: renderer::Renderer::default(),
         sessions: sessions::Sessions::new(&state, api)?,
         usage: usage::Usage::new(&state, api)?,
         events: events::Events::new()?,

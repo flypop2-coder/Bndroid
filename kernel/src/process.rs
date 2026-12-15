@@ -1411,6 +1411,18 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
         panic!("terminal Process generation or role was inconsistent");
     }
     let image_id = process.image_id;
+    #[cfg(feature = "apk-webview")]
+    if image_id == UserImageId::LinuxApp
+        && process.linux_profile == bndr_sm::webview::PROFILE as usize
+    {
+        crate::kprintln!(
+            "APK_RENDERER_END pid={} uid={} reason={} code={}",
+            id.raw(),
+            process.linux_credentials.uid,
+            termination_reason.raw(),
+            terminal.exit_code
+        );
+    }
     #[cfg(feature = "apk-runtime")]
     if image_id == UserImageId::LinuxApp
         && bndroid_kernel::linux_launch::role(process.linux_profile) == 2

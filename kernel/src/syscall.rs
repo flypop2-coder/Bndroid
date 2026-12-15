@@ -16292,7 +16292,9 @@ fn init_ready(
     if magic == INIT_READY_MAGIC
         && register_sentinel == 0x4c4e5831
         && stack_sentinel
-            == if cfg!(feature = "apk-pair") {
+            == if cfg!(feature = "apk-webview") {
+                6
+            } else if cfg!(feature = "apk-pair") {
                 10
             } else if cfg!(any(
                 feature = "service-bridge-runtime",

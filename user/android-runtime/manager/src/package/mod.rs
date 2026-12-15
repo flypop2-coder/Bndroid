@@ -46,6 +46,7 @@ pub struct Installed {
     pub providers: Vec<Provider>,
     pub published: Cell<bool>,
     bind: Option<Frame>,
+    pub renderer_bind: Option<Frame>,
     pub preview: Option<Preview>,
     pub display: Option<Display>,
     pub tasks: Option<Tasks>,
@@ -285,6 +286,7 @@ impl Installed {
             });
         }
         let bind = Some(item(p)?);
+        let renderer_bind = catalog.webview.as_ref().map(|_| item(p)).transpose()?;
         let mut preview = if id.screen {
             let (instrumentation, arguments, keyboard, touch) =
                 (item(p)?, item(p)?, item(p)?, item(p)?);
@@ -337,6 +339,7 @@ impl Installed {
             providers,
             published: Cell::new(false),
             bind,
+            renderer_bind,
             preview,
             display,
             tasks,

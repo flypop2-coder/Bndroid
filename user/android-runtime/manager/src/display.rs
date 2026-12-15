@@ -10,6 +10,7 @@ pub struct Display {
     inputs: [bool; 2],
     input_listener: Option<Handle>,
     recording_observers: Vec<Handle>,
+    contexts: Vec<Handle>,
     ime: Option<(Handle, Handle)>,
 }
 impl Default for Display {
@@ -21,6 +22,7 @@ impl Default for Display {
             inputs: [false; 2],
             input_listener: None,
             recording_observers: Vec::new(),
+            contexts: Vec::new(),
             ime: None,
         }
     }
@@ -97,6 +99,7 @@ impl Display {
     pub fn window(
         &mut self,
         pkg: &Package,
+        app: &Handle,
         tokens: &[&Handle],
         code: u32,
         p: &Parcel,
@@ -149,10 +152,51 @@ impl Display {
                 self.touch_mode = value == 1;
                 return out.success();
             }
+            WINDOW_AREA | WINDOW_CONTENT | WINDOW_TOKEN => {
+                crate::package::application(p, app)?;
+                let client = p.object()?;
+                if !client.remote() || &client == app || tokens.contains(&&client) {
+                    return out.status(Security);
+                }
+                match code {
+                    WINDOW_AREA => {
+                        bounded(p, 1, 2999)?;
+                        p.expect(0)?; // only the default display
+                        if p.boolean()? {
+                            p.expect(0)?;
+                        } // no untrusted Bundle options
+                    }
+                    WINDOW_CONTENT => p.expect(0)?,
+                    _ => {
+                        let parent = p.object()?;
+                        if !tokens.contains(&&parent) || !self.contexts.contains(&client) {
+                            return out.status(Security);
+                        }
+                    }
+                }
+                p.finish()?;
+                if !self.contexts.contains(&client) {
+                    if self.contexts.len() >= 32 {
+                        return out.status(IllegalState);
+                    }
+                    self.contexts.push(client);
+                }
+                out.success()?;
+                out.put_int(1)?;
+                out.copy(&d.config)?;
+                return out.put_int(0);
+            }
+            WINDOW_DETACH => {
+                let client = p.object()?;
+                p.finish()?;
+                self.contexts.retain(|c| c != &client);
+                return out.success();
+            }
             WINDOW_INSETS => {
                 let id = p.int()?;
                 if let Some(token) = p.binder()?
                     && !tokens.contains(&&token)
+                    && !self.contexts.contains(&token)
                 {
                     return out.status(Security);
                 }

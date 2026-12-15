@@ -58,80 +58,94 @@ impl Task<'_, '_, '_> {
             "(Landroid/window/IWindowContainerToken;)V",
             &[o(&token)],
         )?;
-        let info = vm.empty("android/app/ActivityManager$RecentTaskInfo")?;
-        for key in ["id", "persistentId", "taskId", "topActivityType"] {
-            vm.set_num(&info, key, 1)?;
-        }
-        vm.set_num(&info, "displayId", 0)?;
-        vm.set_num(&info, "userId", 0)?;
-        vm.set_num(&info, "effectiveUid", vm.num(&pkg.app, "uid")?)?;
-        vm.set_flag(&info, "isRunning", true)?;
-        vm.set(&info, "baseIntent", "Landroid/content/Intent;", nil())?;
-        for key in [
-            "baseActivity",
-            "topActivity",
-            "origActivity",
-            "realActivity",
+        // RunningTaskInfo has no persistentId. Ask each real Parcelable
+        // writer for its own header and token-bearing tail.
+        for (class, recent) in [
+            ("android/app/ActivityManager$RecentTaskInfo", true),
+            ("android/app/ActivityManager$RunningTaskInfo", false),
         ] {
-            vm.set(&info, key, COMPONENT, nil())?;
-        }
-        vm.set_num(&info, "numActivities", COUNT)?;
-        vm.set(&info, "lastActiveTime", "J", long(TIME))?;
-        vm.set(
-            &info,
-            "taskDescription",
-            "Landroid/app/ActivityManager$TaskDescription;",
-            nil(),
-        )?;
-        vm.set(&info, "token", TOKEN, o(&window))?;
-        let current = vm.field(
-            &info,
-            "configuration",
-            "Landroid/content/res/Configuration;",
-        )?;
-        vm.void(
-            &current,
-            "setTo",
-            "(Landroid/content/res/Configuration;)V",
-            &[o(&config)],
-        )?;
-        for visible in [false, true] {
-            for key in ["isFocused", "isVisible", "isVisibleRequested"] {
-                vm.set_flag(&info, key, visible)?;
+            let info = vm.empty(class)?;
+            if recent {
+                vm.set_num(&info, "persistentId", 1)?;
             }
-            // Check the complete patch region against the actual writer,
-            // including all nullable markers, before publishing any records.
-            let parcel = Wire::new(vm)?;
-            parcel.typed(&info)?;
-            parcel.seek(0)?;
-            for value in [
-                1,
-                1,
-                1,
-                0,
-                1,
-                vm.num(&pkg.app, "uid")?,
-                0,
-                1,
-                0,
-                -1,
-                -1,
-                -1,
-                -1,
-                COUNT,
+            for key in ["id", "taskId", "topActivityType"] {
+                vm.set_num(&info, key, 1)?;
+            }
+            vm.set_num(&info, "displayId", 0)?;
+            vm.set_num(&info, "userId", 0)?;
+            vm.set_num(&info, "effectiveUid", vm.num(&pkg.app, "uid")?)?;
+            vm.set_flag(&info, "isRunning", true)?;
+            vm.set(&info, "baseIntent", "Landroid/content/Intent;", nil())?;
+            for key in [
+                "baseActivity",
+                "topActivity",
+                "origActivity",
+                "realActivity",
             ] {
-                ensure!(
-                    vm.int(&parcel.obj, "readInt", "()I", &[])? == value,
-                    "unexpected task header"
-                );
+                vm.set(&info, key, COMPONENT, nil())?;
             }
-            ensure!(
-                vm.long(&parcel.obj, "readLong", "()J", &[])? == TIME
-                    && vm.int(&parcel.obj, "readInt", "()I", &[])? == 0,
-                "unexpected task fields"
-            );
-            self.target.int(parcel.size()?)?;
-            self.target.append(&parcel, 0, parcel.size()?)?;
+            vm.set_num(&info, "numActivities", COUNT)?;
+            vm.set(&info, "lastActiveTime", "J", long(TIME))?;
+            vm.set(
+                &info,
+                "taskDescription",
+                "Landroid/app/ActivityManager$TaskDescription;",
+                nil(),
+            )?;
+            vm.set(&info, "token", TOKEN, o(&window))?;
+            let current = vm.field(
+                &info,
+                "configuration",
+                "Landroid/content/res/Configuration;",
+            )?;
+            vm.void(
+                &current,
+                "setTo",
+                "(Landroid/content/res/Configuration;)V",
+                &[o(&config)],
+            )?;
+            for visible in [false, true] {
+                for key in ["isFocused", "isVisible", "isVisibleRequested"] {
+                    vm.set_flag(&info, key, visible)?;
+                }
+                // Check the complete patch region against the actual writer,
+                // including all nullable markers, before publishing any records.
+                let parcel = Wire::new(vm)?;
+                parcel.typed(&info)?;
+                parcel.seek(0)?;
+                for value in [
+                    1, // object present
+                    1, // id
+                    1, // persistentId in RecentTaskInfo only
+                    0,
+                    1,
+                    vm.num(&pkg.app, "uid")?,
+                    0,
+                    1,
+                    0,
+                    -1,
+                    -1,
+                    -1,
+                    -1,
+                    COUNT,
+                ]
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, v)| (recent || i != 2).then_some(v))
+                {
+                    ensure!(
+                        vm.int(&parcel.obj, "readInt", "()I", &[])? == value,
+                        "unexpected task header"
+                    );
+                }
+                ensure!(
+                    vm.long(&parcel.obj, "readLong", "()J", &[])? == TIME
+                        && vm.int(&parcel.obj, "readInt", "()I", &[])? == 0,
+                    "unexpected task fields"
+                );
+                self.target.int(parcel.size()?)?;
+                self.target.append(&parcel, 0, parcel.size()?)?;
+            }
         }
         // Expose the original launch target without the caller's extras.
         let base = vm.object(entry, "cloneFilter", "()Landroid/content/Intent;", &[])?;

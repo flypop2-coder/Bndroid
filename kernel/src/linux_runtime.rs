@@ -114,6 +114,17 @@ pub fn dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
         #[cfg(feature = "art-runtime")]
         169 => gettimeofday(registers[0], registers[1]),
         163 => getrlimit(registers[0], registers[1]),
+        #[cfg(feature = "apk-runtime")]
+        164 => setrlimit(registers[0], registers[1]),
+        // These processes have separate credentials and address spaces.
+        // Debugger and foreign memory access is never delegated to an APK.
+        #[cfg(feature = "apk-runtime")]
+        270 | 271
+            if registers[0]
+                != crate::process::current_live_user_process_id().unwrap() & 0xffff_ffff =>
+        {
+            errno(1)
+        }
         167 => prctl(&registers),
         172 | 178 => crate::process::current_live_user_process_id().unwrap() & 0xffff_ffff,
         173 => 1, // This entry profile is spawned only by Init.
@@ -534,16 +545,53 @@ fn gettimeofday(address: u64, zone: u64) -> u64 {
     }
 }
 
-fn getrlimit(resource: u64, address: u64) -> u64 {
-    let limit = match resource {
+fn resource_limit(resource: u64) -> Option<u64> {
+    Some(match resource {
+        // No per-process limit on CPU time, ordinary file size, data
+        // segment, resident set or virtual size. Global quotas still apply.
+        #[cfg(feature = "apk-runtime")]
+        0 | 1 | 2 | 5 | 9 => u64::MAX,
+        #[cfg(feature = "apk-runtime")]
+        4 | 8 | 14 | 15 => 0,
         3 => (crate::userboot::USER_STACK_END - crate::userboot::USER_STACK_START) as u64,
+        // Linux RLIMIT_NPROC counts threads. The application can consume
+        // at most the session worker pool and its own main thread.
+        #[cfg(feature = "apk-runtime")]
+        6 => (bndroid_kernel::linux_sync::APK_THREAD_SLOTS + 1) as u64,
         #[cfg(feature = "bionic-dynamic-runtime")]
         7 => bndroid_kernel::linux_fd::CAPACITY as u64,
         #[cfg(not(feature = "bionic-dynamic-runtime"))]
         7 => 3,
         #[cfg(feature = "art-runtime")]
         13 => bndroid_kernel::linux_sync::NICE_LIMIT,
-        _ => return errno(EINVAL),
+        _ => return None,
+    })
+}
+#[cfg(feature = "apk-runtime")]
+fn setrlimit(resource: u64, address: u64) -> u64 {
+    let Some(limit) = resource_limit(resource) else {
+        return errno(EINVAL);
+    };
+    let mut bytes = [0u8; 16];
+    if let Err(e) = copy_in(address, &mut bytes) {
+        return errno(e);
+    }
+    let soft = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+    let hard = u64::from_le_bytes(bytes[8..].try_into().unwrap());
+    if soft > hard {
+        return errno(EINVAL);
+    }
+    // Immutable per-boot quotas. A request to restore the already active
+    // pair (notably Chromium's RLIMIT_NOFILE initialization) is idempotent.
+    if soft == limit && hard == limit {
+        0
+    } else {
+        errno(1)
+    }
+}
+fn getrlimit(resource: u64, address: u64) -> u64 {
+    let Some(limit) = resource_limit(resource) else {
+        return errno(EINVAL);
     };
     let mut bytes = [0; 16];
     bytes[..8].copy_from_slice(&limit.to_le_bytes());
@@ -639,10 +687,17 @@ pub fn monitor() -> ! {
                 }
             }
             #[cfg(feature = "apk-runtime")]
-            if matches!(syscalls.failure, 0x7409..=0x740c)
+            if matches!(syscalls.failure, 0x7409..=0x740d)
                 && crate::scheduler::user_init_fault_snapshot().count == 0
                 && processes.live == 1
-                && processes.reaped == if syscalls.failure == 0x7409 { 3 } else { 5 }
+                && processes.reaped
+                    == if syscalls.failure == 0x7409 {
+                        3
+                    } else if cfg!(feature = "apk-webview") {
+                        6
+                    } else {
+                        5
+                    }
                 && memory.pages == 0
                 && memory.tables == 0
                 && bndroid_kernel::linux_fd::live_descriptions() == 0
@@ -653,6 +708,7 @@ pub fn monitor() -> ! {
                     0x7409 => ("package-stage", 1003),
                     0x740a => ("application-exit", 10000),
                     0x740b => ("manager-exit", 1001),
+                    0x740d => ("renderer-exit", bndr_sm::webview::ISOLATED_UID),
                     _ => ("controller-exit", 1002),
                 };
                 crate::kprintln!("APK_SESSION_FAILED reason={} uid={}", reason, uid);
@@ -663,7 +719,9 @@ pub fn monitor() -> ! {
             panic!("LINUX_RUNTIME_FAIL init_failure={}", syscalls.failure);
         }
         if syscalls.ready {
-            let children = if cfg!(feature = "apk-pair") {
+            let children = if cfg!(feature = "apk-webview") {
+                6
+            } else if cfg!(feature = "apk-pair") {
                 10
             } else if cfg!(any(
                 feature = "service-bridge-runtime",
@@ -677,7 +735,11 @@ pub fn monitor() -> ! {
             };
             assert_eq!(processes.created, children + 1);
             assert_eq!(processes.reaped, children);
-            let exits = if cfg!(feature = "apk-pair") {
+            // Init accepts only a clean renderer exit after its owner
+            // or a supervised termination, as verified by ProcessWait.
+            let exits = if cfg!(feature = "apk-webview") && processes.terminated_exited == 4 {
+                4
+            } else if cfg!(feature = "apk-pair") {
                 6
             } else if cfg!(any(
                 feature = "service-bridge-runtime",

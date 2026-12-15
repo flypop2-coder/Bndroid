@@ -32,6 +32,7 @@ macro_rules! load {
 #[derive(Clone, Copy)]
 pub struct Platform {
     add: unsafe extern "C" fn(BinderPtr, Str) -> i32,
+    add_flags: unsafe extern "C" fn(BinderPtr, Str, u32) -> i32,
     check: unsafe extern "C" fn(Str) -> BinderPtr,
     setup: unsafe extern "C" fn(*mut i32) -> i32,
     commands: unsafe extern "C" fn() -> i32,
@@ -59,6 +60,11 @@ impl Platform {
                 binder,
                 c"AServiceManager_addService",
                 unsafe extern "C" fn(BinderPtr, Str) -> i32
+            ),
+            add_flags: load!(
+                binder,
+                c"AServiceManager_addServiceWithFlags",
+                unsafe extern "C" fn(BinderPtr, Str, u32) -> i32
             ),
             check: load!(
                 binder,
@@ -139,6 +145,15 @@ impl Platform {
     }
     pub fn register(self, b: &Handle, name: &CStr) -> Result {
         check(unsafe { (self.add)(b.raw(), name.as_ptr()) })
+    }
+    /// Registry access remains subject to the requesting profile's FIND
+    /// grant and each transaction is checked again by the target endpoint.
+    pub fn register_isolated(self, b: &Handle, name: &CStr) -> Result {
+        const ALLOW_ISOLATED: u32 = 1;
+        const DEFAULT_PRIORITY: u32 = 16;
+        check(unsafe {
+            (self.add_flags)(b.raw(), name.as_ptr(), ALLOW_ISOLATED | DEFAULT_PRIORITY)
+        })
     }
     pub fn find(self, name: &CStr) -> Option<Handle> {
         unsafe { Handle::take((self.check)(name.as_ptr())) }

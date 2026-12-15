@@ -32,7 +32,7 @@ pub struct Installed {
     pub entry: Option<Obj>,
     pub split_proof: String,
 }
-fn declarations(
+pub(super) fn declarations(
     vm: &Vm,
     parsed: &Obj,
     name: &str,

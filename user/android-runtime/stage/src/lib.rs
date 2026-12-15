@@ -12,11 +12,13 @@ mod network;
 mod parcel;
 mod permissions;
 mod preview;
+mod properties;
 mod spec;
 mod splits;
 mod tasks;
 mod thread;
 mod vm;
+mod webview;
 
 use anyhow::{Context, Result, bail, ensure};
 use bndr_abi::android::installer::{self, CONTROL_SERVICE, VERSION};
@@ -87,6 +89,10 @@ fn publish(vm: &Vm, spec: &Spec, pkg: &Installed, catalog: &mut Catalog, fd: &Ob
         preview.bundle.as_ref(),
     )
     .context("binding")?;
+    if let Some(provider) = &catalog.webview {
+        boundaries.push(data.pos()?);
+        provider.bind(&data, spec, fd).context("renderer binding")?;
+    }
     boundaries.push(data.pos()?);
     if spec.is("activity") {
         tasks::write(&data, &manager, spec, pkg, &preview, &mut boundaries)

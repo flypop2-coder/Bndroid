@@ -1,6 +1,8 @@
 //! pipe2 and socketpair use the same scheduler wait path as eventfd. User
 //! data is never accessed by wakeup scans or while holding the poll lock.
 use super::*;
+mod message;
+use message::Message;
 use poll::{LOCAL_CAPACITY, LocalKind};
 
 const MSG_PEEK: u64 = 2;
@@ -27,6 +29,11 @@ pub(super) fn pair(r: &[u64; 31]) -> Result<u64, i64> {
         (kind, r[1] & !0xf, r[3])
     };
     let pair = FileRef::try_local_pair(kind, u32::try_from(flags).map_err(|_| 22)?)?;
+    if kind != LocalKind::Pipe {
+        let ids = [pair[0].poll().ok_or(9)?.id, pair[1].poll().ok_or(9)?.id];
+        let c = message::credentials()?;
+        poll::with(|hub| hub.set_pair_credentials(ids, c))?;
+    }
     let descriptors =
         crate::process::with_linux_files(|t| t.insert_pair(pair, flags & 0x80000 != 0))?;
     let mut bytes = [0; 8];
@@ -57,13 +64,35 @@ pub(super) struct Transfer {
     flags: u64,
     #[cfg(feature = "apk-runtime")]
     source: Option<(u64, u64)>,
+    unix: bool,
+    message: Option<Message>,
+    files: Vec<FileRef>,
     segments: Vec<Segment>,
     bytes: Vec<u8>,
 }
 
 impl Transfer {
     fn new(r: &[u64; 31], f: &FileRef, kind: LocalKind) -> Result<Self, i64> {
-        let send = matches!(r[8], 64 | 66 | 206);
+        let send = matches!(r[8], 64 | 66 | 206 | 211);
+        let unix = matches!(
+            kind,
+            LocalKind::Stream | LocalKind::Datagram | LocalKind::SeqPacket
+        );
+        let message = if matches!(r[8], 211 | 212) {
+            if !unix {
+                return Err(95);
+            }
+            Some(Message::read(r[1], send)?)
+        } else {
+            None
+        };
+        let files = if let Some(m) = &message
+            && send
+        {
+            m.capture(message::credentials()?)?
+        } else {
+            Vec::new()
+        };
         if send && !f.writable() || !send && !f.readable() {
             return Err(9);
         }
@@ -92,8 +121,23 @@ impl Transfer {
                 return Err(95);
             }
         }
-        let vector = matches!(r[8], 65 | 66);
-        let count = if vector { r[2] } else { 1 };
+        if message.is_some() {
+            flags = r[2];
+            let allowed = MSG_DONTWAIT
+                | if send {
+                    MSG_NOSIGNAL | 0x80
+                } else {
+                    MSG_PEEK | MSG_TRUNC | 0x4000_0000
+                };
+            if flags & !allowed != 0 {
+                return Err(95);
+            }
+        }
+        let vector = matches!(r[8], 65 | 66 | 211 | 212);
+        let count = message
+            .as_ref()
+            .map_or(if vector { r[2] } else { 1 }, |m| m.count);
+        let iov = message.as_ref().map_or(r[1], |m| m.iov);
         if count > 1024 {
             return Err(22);
         }
@@ -103,7 +147,7 @@ impl Transfer {
         for i in 0..count {
             let (address, length) = if vector {
                 let mut entry = [0; 16];
-                runtime::copy_in(r[1].checked_add(i * 16).ok_or(14)?, &mut entry)?;
+                runtime::copy_in(iov.checked_add(i * 16).ok_or(14)?, &mut entry)?;
                 (
                     u64::from_le_bytes(entry[..8].try_into().unwrap()),
                     u64::from_le_bytes(entry[8..].try_into().unwrap()),
@@ -139,6 +183,9 @@ impl Transfer {
         }
         Ok(Self {
             send,
+            unix,
+            message,
+            files,
             packet,
             flags,
             #[cfg(feature = "apk-runtime")]
@@ -163,7 +210,13 @@ impl Transfer {
             return Ok(Some(0));
         }
         let amount = if self.send {
-            match poll::with(|hub| hub.write_local(id, &self.bytes)) {
+            let result = if self.unix {
+                let sender = message::credentials()?;
+                poll::with(|hub| hub.write_message(id, &self.bytes, sender, &mut self.files))
+            } else {
+                poll::with(|hub| hub.write_local(id, &self.bytes))
+            };
+            match result {
                 Err(32) if self.flags & MSG_NOSIGNAL == 0 => {
                     signals::broken_pipe();
                     return Err(32);
@@ -201,6 +254,9 @@ impl Transfer {
             let end = (offset + s.length).min(amount);
             output(s.address, &self.bytes[offset..end])?;
             offset = end;
+        }
+        if let Some(message) = &self.message {
+            message.deliver(id, self.flags, self.packet && size > amount)?;
         }
         if self.flags & MSG_PEEK == 0 {
             poll::with(|hub| hub.consume_local(id, amount))?;

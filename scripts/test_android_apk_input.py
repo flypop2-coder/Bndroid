@@ -55,6 +55,9 @@ class PackageTests(unittest.TestCase):
 
     def test_archive_capacity_only_enlarges_oversize_apk_sessions(self):
         from android_apk_input import MIB, archive_capacity
+        self.assertEqual(archive_capacity(961 * MIB, framework=True, apk=True, webview=True), 1216 * MIB)
+        with self.assertRaises(ValueError):
+            archive_capacity(1216 * MIB + 1, framework=True, apk=True, webview=True)
         for size, expected in ((96, 320), (320, 320), (321, 352), (352, 352), (353, 640), (640, 640)):
             self.assertEqual(archive_capacity(size * MIB, framework=True, apk=True), expected * MIB)
         for size, expected in ((320, 352), (352, 640), (640, 960)):
@@ -178,7 +181,7 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         manager, app, broker, parser = profiles[1:]
         for profile in profiles:
-            self.assertLessEqual(len(profile["service_grants"]), 45)
+            self.assertLessEqual(len(profile["service_grants"]), 46)
         for service in ("role", "textservices", "surfaceflinger", "hal_graphics_allocator"):
             target = f"u:object_r:{service}_service:s0"
             grants = [(p["uid"], rights) for p in profiles for rights, name in p["service_grants"] if name == target]

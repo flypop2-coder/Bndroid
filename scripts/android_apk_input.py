@@ -64,7 +64,7 @@ def manifest(badging, component=None):
     return info
 
 
-def archive_capacity(size, *, framework, apk):
+def archive_capacity(size, *, framework, apk, webview=False):
     if apk and not framework:
         raise ValueError("APK requires the Framework runtime")
     if size < 0:
@@ -72,6 +72,8 @@ def archive_capacity(size, *, framework, apk):
     limit = STANDARD_ROOTFS if framework else 96 * MIB
     if apk and size > limit:
         limit = next((n for n in (LARGE_ROOTFS, EXPANDED_ROOTFS) if size <= n), EXTENDED_ROOTFS)
+        if webview and size > EXTENDED_ROOTFS:
+            limit = EXTENDED_ROOTFS + 256 * MIB
     if size > limit:
         raise ValueError("Rootfs exceeds the selected runtime profile's capacity")
     return limit

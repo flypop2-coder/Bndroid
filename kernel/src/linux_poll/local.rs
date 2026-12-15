@@ -13,6 +13,7 @@ mod inet_tests;
 pub const LOCAL_CAPACITY: usize = 16 * 1024;
 const PIPE_BUF: usize = 4096;
 const MAX_PACKETS: usize = 64;
+pub mod messages;
 pub const RDHUP: u32 = 0x2000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +41,7 @@ pub(super) struct Endpoint {
     shut_write: bool,
     bytes: VecDeque<u8>,
     sizes: VecDeque<u16>,
+    pub(super) messages: messages::Queue,
     #[cfg(feature = "apk-runtime")]
     inet: Option<inet::State>,
 }
@@ -62,6 +64,7 @@ impl Endpoint {
             shut_write: false,
             bytes,
             sizes,
+            messages: messages::Queue::default(),
             #[cfg(feature = "apk-runtime")]
             inet: None,
         })
@@ -91,7 +94,7 @@ impl Endpoint {
         if self.kind.packet() {
             self.sizes.front().map(|n| *n as usize)
         } else {
-            (!self.bytes.is_empty()).then_some(self.bytes.len())
+            (!self.bytes.is_empty()).then(|| self.messages.readable(self.bytes.len()))
         }
     }
 
@@ -263,21 +266,28 @@ impl Hub {
         Ok(Some(size))
     }
 
-    pub fn consume_local(&mut self, id: u64, amount: usize) -> Result<(), i64> {
+    /// Return removed references to the caller, who releases them outside
+    /// the hub lock. FileRef::drop can close another poll object.
+    pub fn consume_local(
+        &mut self,
+        id: u64,
+        amount: usize,
+    ) -> Result<alloc::vec::Vec<crate::linux_fd::FileRef>, i64> {
         let s = self.local_mut(id)?;
         if !s.readable() || amount > s.first().unwrap_or(0) {
             return Err(22);
         }
-        if s.first().is_none() {
-            return Ok(());
+        if s.first().is_none() || amount == 0 && !s.kind.packet() {
+            return Ok(alloc::vec::Vec::new());
         }
         let take = s.sizes.pop_front().map_or(amount, usize::from);
+        let retired = s.messages.consume(if s.kind.packet() { 1 } else { take });
         s.bytes.drain(..take);
         let peer = s.peer;
         self.stats.reads += 1;
         self.stats.local_reads += 1;
         self.notify(peer, OUT);
-        Ok(())
+        Ok(retired)
     }
 
     pub fn local_write_ready(&self, id: u64, length: usize) -> Result<bool, i64> {

@@ -8,7 +8,9 @@ use core::{
 };
 
 use bndroid_kernel::linux_fs::{Archive, Kind, Node, Path};
-const ROOTFS_BYTES: usize = if cfg!(feature = "apk-extended-rootfs") {
+const ROOTFS_BYTES: usize = if cfg!(feature = "apk-webview-large-rootfs") {
+    1216 * 1024 * 1024
+} else if cfg!(feature = "apk-extended-rootfs") {
     960 * 1024 * 1024
 } else if cfg!(feature = "apk-expanded-rootfs") {
     640 * 1024 * 1024
@@ -337,6 +339,16 @@ pub fn resolve(path: &Path, follow: bool) -> Result<Node<'static>, i64> {
 // by looking up the staging path directly or enumerating its directory.
 #[cfg(feature = "apk-runtime")]
 fn candidate_visible(path: &str) -> bool {
+    #[cfg(feature = "apk-webview")]
+    if crate::process::linux_security_profile(None) == Some(bndr_sm::webview::PROFILE as usize)
+        && (path.starts_with("data/app/")
+            || path.starts_with("system/etc/bndroid-")
+            || path.starts_with("system/peer/")
+            || path == "system/preview.apk")
+    {
+        return false;
+    }
+
     if matches!(path, "system/p.dex" | "system/lib64/libbndroid_stage.so") {
         return matches!(crate::process::linux_security_profile(None), Some(4 | 9));
     }

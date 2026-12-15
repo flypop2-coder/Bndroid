@@ -97,7 +97,19 @@ pub struct Grants {
     pub foreground: bool,
     pub media_playback: bool,
 }
+pub struct WebView {
+    pub package: Frame,
+    pub application: Frame,
+    pub descriptor: Frame,
+    pub service: Frame,
+    pub external: Frame,
+    pub compatibility: Frame,
+    pub request: Filter,
+    pub delivery: Filter,
+    pub components: Vec<String>,
+}
 pub struct Catalog {
+    pub webview: Option<WebView>,
     pub storage: Frame,
     pub volume: Frame,
     pub battery: Frame,
@@ -118,6 +130,7 @@ pub struct Catalog {
     pub source: Frame,
     pub features: Frame,
     pub feature_versions: Vec<(String, i32)>,
+    pub properties: std::collections::BTreeMap<(String, String), Frame>,
     pub signers: Vec<Signer>,
     pub permissions: Vec<Named>,
     pub runtime_permissions: Vec<usize>,
@@ -351,6 +364,35 @@ impl Catalog {
             check(name.len() < 128)?;
             feature_versions.push((name, bounded(p, 0, i32::MAX)?))
         }
+        let webview = if bit(p)? {
+            check(screen)?;
+            Some(WebView {
+                package: item(p)?,
+                application: item(p)?,
+                descriptor: item(p)?,
+                service: item(p)?,
+                external: item(p)?,
+                compatibility: item(p)?,
+                request: Filter::read(p)?,
+                delivery: Filter::read(p)?,
+                components: (0..bounded(p, 0, installer::MAX_COMPONENTS)?)
+                    .map(|_| p.name())
+                    .collect::<Result<Vec<_>>>()?,
+            })
+        } else {
+            None
+        };
+        check(
+            feature_versions
+                .iter()
+                .any(|(k, _)| k == "android.software.webview")
+                == webview.is_some(),
+        )?;
+        let mut properties = std::collections::BTreeMap::new();
+        for _ in 0..bounded(p, 0, installer::MAX_PROPERTIES)? {
+            let key = (p.name()?, p.optional()?.ok_or(BAD_VALUE)?);
+            check(properties.insert(key, item(p)?).is_none())?;
+        }
         let mut signers = Vec::new();
         for _ in 0..bounded(p, 1, 16)? {
             let raw = p.bytes(16384)?.filter(|v| !v.is_empty()).ok_or(BAD_VALUE)?;
@@ -390,6 +432,8 @@ impl Catalog {
             source,
             features,
             feature_versions,
+            webview,
+            properties,
             signers,
             permissions,
             runtime_permissions,

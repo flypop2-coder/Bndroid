@@ -6,6 +6,7 @@ use permissions::Grants;
 
 pub struct Catalog {
     pub features: Vec<Obj>,
+    pub webview: Option<webview::Provider>,
     pub signers: String,
     history: Vec<Vec<u8>>,
     pub grants: Grants,
@@ -27,13 +28,17 @@ fn certs(vm: &Vm, signing: &Obj, method: &str) -> Result<Vec<Vec<u8>>> {
 
 impl Catalog {
     pub fn new(vm: &Vm, spec: &Spec, pkg: &Installed) -> Result<Self> {
+        let webview = webview::Provider::read(vm, spec).context("WebView installation")?;
         let mut features = Vec::new();
         if spec.has("screen") {
             for key in [
                 "FEATURE_TOUCHSCREEN",
                 "FEATURE_FAKETOUCH",
                 "FEATURE_SCREEN_PORTRAIT",
-            ] {
+            ]
+            .into_iter()
+            .chain(webview.as_ref().map(|_| "FEATURE_WEBVIEW"))
+            {
                 let feature = vm.empty("android/content/pm/FeatureInfo")?;
                 let name = vm.static_field(
                     "android/content/pm/PackageManager",
@@ -77,6 +82,7 @@ impl Catalog {
         };
         Ok(Self {
             features,
+            webview,
             signers,
             history,
             grants,
@@ -175,6 +181,11 @@ impl Catalog {
             data.string(&vm.label(feature, "name")?)?;
             data.int(vm.num(feature, "version")?)?;
         }
+        data.int(i32::from(self.webview.is_some()))?;
+        if let Some(provider) = &self.webview {
+            provider.write(data, spec)?;
+        }
+        properties::write(data, pkg, boundaries).context("manifest properties")?;
         data.count(self.history.len())?;
         for cert in &self.history {
             for bytes in [cert.as_slice(), sha256(cert).as_slice()] {

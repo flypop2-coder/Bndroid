@@ -110,8 +110,43 @@ fn component(value: &str) -> bool {
 
 impl<'a> Binding<'a> {
     pub fn parse(profiles: &[Profile], input: &'a [u8]) -> Result<Self, &'static str> {
-        if profiles.len() != 5 || !requires_record(profiles) {
+        let has_renderer = cfg!(feature = "apk-webview");
+        if profiles.len() != 5 + has_renderer as usize || !requires_record(profiles) {
             return Err("unexpected APK boot record");
+        }
+        if has_renderer {
+            let web = &profiles[bndr_sm::webview::PROFILE as usize];
+            let app = &profiles[APPLICATION];
+            let uid = bndr_sm::webview::ISOLATED_UID;
+            if web.credentials != (Credentials { uid, gid: uid })
+                || web.manager_domains != 0
+                || web.device_grants != 0
+                || web.data_package.is_some()
+                || !web.property_grants.is_empty()
+                || !web.control_grants.is_empty()
+                || web.environment != app.environment
+                || web.arguments.len() != app.arguments.len()
+                || !web.arguments.ends_with(&[
+                    b"--nice-name=bndroid.webview",
+                    b"android.app.ActivityThread",
+                    b"seq=2",
+                ])
+                || web.arguments[..web.arguments.len() - 3]
+                    != app.arguments[..app.arguments.len() - 3]
+                || web.service_grants.iter().any(|grant| {
+                    grant.rights != bndr_sm::service_authority::FIND
+                        || !matches!(
+                            grant.target,
+                            "u:object_r:service_manager_service:s0"
+                                | "u:object_r:activity_service:s0"
+                                | "u:object_r:package_service:s0"
+                                | "u:object_r:permissionmgr_service:s0"
+                                | "u:object_r:webviewupdate_service:s0"
+                        )
+                })
+            {
+                return Err("invalid WebView launch");
+            }
         }
         let manager = &profiles[MANAGER];
         let app = &profiles[APPLICATION];
@@ -256,11 +291,13 @@ mod tests {
         PREFIX[0],
         b"/system/bin/app_process64",
         b"-Xint",
+        b"--nice-name=bndroid.framework",
         b"android.app.ActivityThread",
         b"seq=1",
     ];
 
-    fn profiles() -> [Profile; 5] {
+    const COUNT: usize = 5 + cfg!(feature = "apk-webview") as usize;
+    fn profiles() -> [Profile; COUNT] {
         let mut p = [Profile {
             arguments: &[],
             environment: &[b"LANG=C"],
@@ -271,13 +308,27 @@ mod tests {
             property_grants: &[],
             control_grants: &[],
             data_package: None,
-        }; 5];
+        }; COUNT];
         p[1].credentials = Credentials {
             uid: 1001,
             gid: 1001,
         };
         p[1].arguments = MANAGER_ARGS;
         p[2].arguments = APP_ARGS;
+        #[cfg(feature = "apk-webview")]
+        {
+            let uid = bndr_sm::webview::ISOLATED_UID;
+            p[5].credentials = Credentials { uid, gid: uid };
+            const RENDERER_ARGS: &[&[u8]] = &[
+                APP_ARGS[0],
+                APP_ARGS[1],
+                APP_ARGS[2],
+                b"--nice-name=bndroid.webview",
+                b"android.app.ActivityThread",
+                b"seq=2",
+            ];
+            p[5].arguments = RENDERER_ARGS;
+        }
         p
     }
 
@@ -350,6 +401,32 @@ mod tests {
             assert_eq!(decision, None);
         }
         assert_eq!(authorize_loopback(second, other, &mut None, 0), Ok(()));
+    }
+
+    #[cfg(feature = "apk-webview")]
+    #[test]
+    fn only_the_isolated_renderer_can_use_the_extra_slot() {
+        let p = profiles();
+        assert!(Binding::parse(&p[..5], RECORD).is_err());
+        for case in 0..7 {
+            let mut changed = p;
+            let web = &mut changed[5];
+            match case {
+                0 => web.credentials = Credentials::APPLICATION,
+                1 => web.arguments = APP_ARGS,
+                2 => web.device_grants = 1,
+                3 => web.property_grants = &["sys.user"],
+                4 => web.data_package = Some("org.demo"),
+                5 => web.environment = &[b"LANG=en_US"],
+                _ => {
+                    web.service_grants = &[bndr_sm::service_authority::Grant {
+                        target: "u:object_r:activity_service:s0",
+                        rights: bndr_sm::service_authority::ADD,
+                    }]
+                }
+            }
+            assert!(Binding::parse(&changed, RECORD).is_err());
+        }
     }
 
     #[test]

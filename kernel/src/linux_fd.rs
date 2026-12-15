@@ -150,6 +150,36 @@ impl FileRef {
         }
         Ok(view)
     }
+    /// An unnamed scratch file can retain its existing pages for IPC
+    /// without exporting a private inode, pathname or resize capability.
+    #[cfg(feature = "apk-webview")]
+    pub(crate) fn unnamed_view(&self) -> Result<Self, i64> {
+        if !self.readable()
+            || !matches!(
+                self.target(),
+                Target::Private {
+                    directory: false,
+                    ..
+                }
+            )
+        {
+            return Err(13);
+        }
+        let backing = self.inner().native_backing.as_ref().ok_or(13)?;
+        let memory = backing.memory().ok_or(13)?;
+        let view = Self::try_new(
+            Target::Memory {
+                inode: memory.inode(),
+                length: memory.len(),
+            },
+            0,
+        )?;
+        // Unpublished view. Only the backing is retained.
+        unsafe {
+            (*view.0.as_ptr()).native_backing = Some(backing.clone());
+        }
+        Ok(view)
+    }
     #[cfg(feature = "apk-runtime")]
     pub(crate) fn only_reference(&self) -> bool {
         self.inner().strong.load(Ordering::Acquire) == 1
@@ -536,7 +566,7 @@ impl FileRef {
     }
     /// Private data and read-only shares stay non-executable across mmap and mprotect.
     pub fn executable_backing(&self) -> bool {
-        #[cfg(feature = "apk-pair")]
+        #[cfg(any(feature = "apk-pair", feature = "apk-webview"))]
         if matches!(self.inner().target, Target::Memory { .. })
             && self.inner().native_backing.is_some()
         {

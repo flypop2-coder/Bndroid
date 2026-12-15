@@ -10,7 +10,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 pub const MAX_PAGES: usize = if memory::LARGE_GUEST {
     // Leave 256 MiB for tables, kernel, device storage and heap after
     // reserving the largest supported archive.
-    464 * 1024
+    if cfg!(feature = "apk-webview-large-rootfs") {
+        400 * 1024
+    } else {
+        464 * 1024
+    }
 } else if cfg!(feature = "apk-extended-rootfs") {
     // Retain headroom for page tables and kernel state with a large initrd.
     236 * 1024

@@ -116,6 +116,7 @@ fn main() -> Result<()> {
                 &environment,
                 heap.as_deref(),
                 reusable,
+                false,
             )?,
         )?,
         Request::Properties { session } => {

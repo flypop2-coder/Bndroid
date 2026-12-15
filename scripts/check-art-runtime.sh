@@ -72,6 +72,10 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
     FEATURES+=,apk-tcp
   fi
   USER_FEATURES+=,apk-runtime
+  if [[ "${BNDROID_QEMU_WEBVIEW:-0}" == 1 ]]; then
+    FEATURES+=,apk-webview
+    USER_FEATURES+=,apk-webview
+  fi
   if [[ -n "${BNDROID_APK_PAIR:-}" ]]; then
     FEATURES+=,apk-pair
     USER_FEATURES+=,apk-pair
@@ -81,7 +85,10 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
   # and record padding. Keep the normal kernel layout for smaller sessions.
   if [[ "$ROOTFS_FEATURE" != default ]]; then
     FEATURES+=",$ROOTFS_FEATURE"
-    if [[ "$ROOTFS_FEATURE" == apk-extended-rootfs ]]; then
+    if [[ "$ROOTFS_FEATURE" == apk-webview-large-rootfs ]]; then
+      MEMORY=3G
+      echo "本次会话启用 1216 MiB 只读系统镜像和 3 GiB 临时内存。"
+    elif [[ "$ROOTFS_FEATURE" == apk-extended-rootfs ]]; then
       FEATURES+=,apk-ram-3g
       MEMORY=3G
       echo "本次会话启用 960 MiB 只读系统镜像和 3 GiB 临时内存。"

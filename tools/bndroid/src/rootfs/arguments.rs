@@ -174,6 +174,7 @@ pub(super) fn compile(
             &env,
             props.get("dalvik.vm.heapsize").map(String::as_str),
             reusable,
+            receipt.get("webview").is_some(),
         )?;
         receipt["entrypoint"] = Value::String(
             launch

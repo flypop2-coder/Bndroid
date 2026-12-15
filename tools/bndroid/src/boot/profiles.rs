@@ -37,6 +37,7 @@ const SERVICES: &[&str] = &[
     "media_session",
     "trust",
     "sensorservice",
+    "webviewupdate",
     "location",
     "batterystats",
     "batteryproperties",
@@ -229,7 +230,7 @@ pub fn plan(mode: Mode, package: Option<&Identity>) -> Result<Vec<Profile>> {
     for (index, p) in rows.iter_mut().enumerate() {
         p.index = index;
         ensure!(
-            p.service_grants.len() <= 45
+            p.service_grants.len() <= bndr_sm::MAX_SERVICE_GRANTS
                 && p.service_grants
                     .iter()
                     .map(|(_, s)| s)
@@ -282,6 +283,7 @@ pub fn launch(
     environment: &[String],
     heap: Option<&str>,
     reusable: bool,
+    renderer: bool,
 ) -> Result<Launch> {
     let mut profiles = plan(mode, package)?;
     if matches!(mode, Mode::Apk | Mode::Activitythread | Mode::Client) {
@@ -327,11 +329,37 @@ pub fn launch(
             }
         }
     }
-    let compiled = if reusable {
+    let mut compiled = if reusable {
         template(profiles.clone(), package.context("missing identity")?)?
     } else {
         profiles.clone()
     };
+    if renderer {
+        use bndr_sm::webview;
+        ensure!(
+            mode == Mode::Apk
+                && package.is_some_and(|id| id.screen.is_some())
+                && profiles.len() == webview::PROFILE as usize,
+            "invalid renderer profile"
+        );
+        // A distinct Linux identity. No data_package, service publication,
+        // display, input, mutable properties or transport grants.
+        let mut child = Profile::role(webview::ISOLATED_UID, PROCESS);
+        child.index = profiles.len();
+        child.args = profiles[2].args.clone();
+        let entry = child
+            .args
+            .len()
+            .checked_sub(3)
+            .context("renderer VM arguments")?;
+        child.args[entry] = "--nice-name=bndroid.webview".into();
+        child.args[entry + 2] = format!("seq={}", webview::SEQUENCE);
+        for target in [ACTIVITY, "package", "permissionmgr", "webviewupdate"] {
+            child.grant(FIND, target);
+        }
+        compiled.push(child.clone());
+        profiles.push(child);
+    }
     let mut manifest = String::new();
     let mut put = |key: &str, item: &str| -> Result<()> {
         ensure!(
@@ -464,6 +492,7 @@ mod tests {
                 &[env.into()],
                 Some("128m"),
                 reuse,
+                false,
             )
         };
         let flags = "BOOTCLASSPATH=/system/framework/framework.jar";

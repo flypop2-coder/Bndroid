@@ -162,6 +162,7 @@ impl Target {
 pub struct Tasks {
     pub configuration: Frame,
     pub recent: [Frame; 2],
+    pub running: [Frame; 2],
     pub base: [Frame; 2],
     pub cover: Step,
     pub stop: Step,
@@ -335,6 +336,7 @@ impl Tasks {
         let n = bounded(p, 0, bndr_abi::android::installer::MAX_ACTIVITIES)?;
         let configuration = item(p)?;
         let recent = [item(p)?, item(p)?];
+        let running = [item(p)?, item(p)?];
         let base = [item(p)?, item(p)?];
         let cover = Step::read(p, 1)?;
         let stop = Step::read(p, 1)?;
@@ -383,6 +385,7 @@ impl Tasks {
         Ok(Self {
             configuration,
             recent,
+            running,
             base,
             cover,
             stop,

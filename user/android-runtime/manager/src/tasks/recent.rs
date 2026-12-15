@@ -27,6 +27,25 @@ impl Stack {
                 out.success()?;
                 out.copy(&tasks.configuration)
             }
+            TASK_RUNNING => {
+                let max = p.int()?;
+                let visible_recents = bit(p)?;
+                // Never include caller extras, including on a request to keep them.
+                bit(p)?;
+                let display = p.int()?;
+                p.finish()?;
+                let include = max > 0
+                    && matches!(display, -1 | 0)
+                    && self.in_history(cx)
+                    && !(visible_recents && self.excluded);
+                out.success()?;
+                out.put_int(i32::from(include))?;
+                if include {
+                    self.write_info(cx, out, false)?;
+                }
+                println!("APK_RUNNING_TASKS count={}", u8::from(include));
+                Ok(())
+            }
             TASK_LIST => {
                 if p.name()? != cx.pkg.id.name || !p.end() {
                     return out.status(Security);
@@ -46,6 +65,45 @@ impl Stack {
             }
         }
     }
+    fn write_info(&self, cx: &Context, out: &mut Parcel, recent: bool) -> Result {
+        let tasks = cx.pkg.data()?.tasks()?;
+        let visible = self.overview == Overview::Active;
+        let templates = if recent {
+            &tasks.recent
+        } else {
+            &tasks.running
+        };
+        let info = &templates[usize::from(visible)];
+        let root = self.name(cx.pkg, 0);
+        let depth = self.index();
+        // The package stage verifies this region of the installed
+        // framework's encoding before sending either task snapshot.
+        let before = if recent { 8 * 4 } else { 7 * 4 };
+        let after = before + 9 * 4;
+        check(info.size() > after)?;
+        out.append(info, 0, before)?;
+        out.copy(&tasks.base[usize::from(self.excluded)])?;
+        for class in [Some(root), Some(self.name(cx.pkg, depth)), None, Some(root)] {
+            if let Some(name) = class {
+                out.put_name(&cx.pkg.id.name)?;
+                out.put_name(name)?;
+            } else {
+                out.put_string(None)?;
+            }
+        }
+        out.put_int((depth + 1) as i32)?;
+        out.put_long(if visible {
+            time::uptime()
+        } else {
+            self.last_visible
+        })?;
+        if let Some(description) = &self.description {
+            out.copy(description)?;
+        } else {
+            out.put_int(0)?;
+        }
+        out.append(info, after, info.size() - after)
+    }
     pub fn app_task(
         &mut self,
         cx: &Context,
@@ -60,40 +118,13 @@ impl Stack {
         match code {
             APP_TASK_INFO => {
                 p.finish()?;
-                let tasks = cx.pkg.data()?.tasks()?;
-                let visible = self.overview == Overview::Active;
-                let info = &tasks.recent[usize::from(visible)];
-                let root = self.name(cx.pkg, 0);
-                let depth = self.index();
-                // The package stage verifies this region of the installed
-                // framework's encoding before sending either task snapshot.
-                const BEFORE: i32 = 8 * 4;
-                const AFTER: i32 = 17 * 4;
-                check(info.size() > AFTER)?;
                 out.success()?;
-                out.append(info, 0, BEFORE)?;
-                out.copy(&tasks.base[usize::from(self.excluded)])?;
-                for class in [Some(root), Some(self.name(cx.pkg, depth)), None, Some(root)] {
-                    if let Some(name) = class {
-                        out.put_name(&cx.pkg.id.name)?;
-                        out.put_name(name)?;
-                    } else {
-                        out.put_string(None)?;
-                    }
-                }
-                out.put_int((depth + 1) as i32)?;
-                out.put_long(if visible {
-                    time::uptime()
-                } else {
-                    self.last_visible
-                })?;
-                if let Some(description) = &self.description {
-                    out.copy(description)?;
-                } else {
-                    out.put_int(0)?;
-                }
-                out.append(info, AFTER, info.size() - AFTER)?;
-                println!("APK_TASK_INFO depth={depth} visible={}", u8::from(visible));
+                self.write_info(cx, out, true)?;
+                println!(
+                    "APK_TASK_INFO depth={} visible={}",
+                    self.index(),
+                    u8::from(self.overview == Overview::Active)
+                );
                 Ok(())
             }
             APP_TASK_FRONT => {

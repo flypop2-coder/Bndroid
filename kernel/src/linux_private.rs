@@ -477,6 +477,24 @@ impl Volume {
         Ok(self.entries[self.by_inode(inode)?].stat())
     }
 
+    /// Chromium passes unlinked scratch descriptors through local sockets.
+    /// Never pass a private descriptor itself or a linked file. This view
+    /// has only read access and cannot change the size or execute its pages.
+    #[cfg(feature = "apk-webview")]
+    pub fn scratch_view(&self, file: &FileRef) -> Result<FileRef, i64> {
+        let crate::linux_fd::Target::Private {
+            inode,
+            directory: false,
+        } = file.target()
+        else {
+            return Err(95);
+        };
+        if self.stat_inode(inode)?.linked {
+            return Err(95);
+        }
+        file.unnamed_view()
+    }
+
     pub fn record_mapping(&mut self, shared: bool) {
         let count = if shared {
             &mut self.shared_maps
@@ -889,6 +907,31 @@ mod tests {
     }
     fn path(value: &str) -> Path {
         Path::normalize("data/user/0/org.example", value).unwrap()
+    }
+
+    #[cfg(feature = "apk-webview")]
+    #[test]
+    fn local_ipc_cannot_export_linked_files_or_private_write_access() {
+        let mut t = Table::empty();
+        t.private = Volume::new("org.example").unwrap();
+        let name = path("cache/temp");
+        let fd = t
+            .open_private(&name, CREATE | 2, 0o600, 0, no_resize)
+            .unwrap();
+        let file = t.file(fd).unwrap();
+        assert!(t.private.scratch_view(&file).is_err());
+        t.private.unlink(&name, false, 0).unwrap();
+        let anonymous = t.private.scratch_view(&file).unwrap();
+        assert!(matches!(anonymous.target(), Target::Memory { .. }));
+        assert!(anonymous.readable());
+        assert!(!anonymous.writable() && !anonymous.executable_backing());
+        assert!(t.private.scratch_view(&anonymous).is_err());
+        assert!(
+            Volume::new("org.other")
+                .unwrap()
+                .scratch_view(&file)
+                .is_err()
+        );
     }
 
     #[test]

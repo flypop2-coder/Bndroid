@@ -54,7 +54,7 @@ def finishing_parent(text, prefix, sequence, finish):
     return True
 
 
-def apk_failure(text):
+def apk_failure(text, package=None):
     """Classify supervised failures only after Init's complete teardown."""
     if "kernel panic:" in text or "panicked at" in text:
         return "guest-failure"
@@ -64,8 +64,12 @@ def apk_failure(text):
             return None
         cleanup = parse_marker(text, "LINUX_RUNTIME_FAILURE_CLEANUP")
         reason = marker["reason"]
-        uid, reaped = {"package-stage": ("1003", "3"), "application-exit": ("10000", "5"),
-                       "manager-exit": ("1001", "5"), "controller-exit": ("1002", "5")}[reason]
+        webview = bool(package and package.get("webview"))
+        uid = {"package-stage": "1003", "application-exit": "10000", "manager-exit": "1001",
+               "controller-exit": "1002", "renderer-exit": "99000"}[reason]
+        if reason == "renderer-exit" and not webview:
+            return "invalid-apk-failure"
+        reaped = "3" if reason == "package-stage" else ("6" if webview else "5")
         if (marker["uid"] != uid or not cleanup or cleanup["reaped"] != reaped
                 or cleanup["live_processes"] != "1"
                 or any(cleanup[k] != "0" for k in ("live_pages", "live_tables", "live_files"))):
@@ -148,6 +152,14 @@ def apk_status(text, package, attached, client, exits):
             or "Warning: VM did not shut down cleanly" in text or "Warning: unable to detach main thread" in text):
         return "missing-package-shutdown"
     exits.remove(owner)
+    if package.get("webview"):
+        child = parse_marker(text, "APK_RENDERER_END")
+        if not child or child.get("uid") != "99000":
+            return "invalid-renderer-cleanup"
+        if child.get("reason") == "1":
+            if child.get("pid") not in exits or child.get("code") != "0":
+                return "invalid-renderer-exit"
+            exits.remove(child["pid"])
     if (any(record.get(k) != attached[k] for record in (sent, bound) for k in ("pid", "uid", "seq"))
             or any(record.get("package") != registered["package"] for record in (sent, bound))
             or int(bound.get("on_create_ns", "0")) <= 0):
@@ -162,7 +174,8 @@ def apk_status(text, package, attached, client, exits):
     ordered = ["APPLICATION_MANAGER_READY ", "APK_REGISTERED ", message, shutdown,
                f"LINUX_PROCESS_EXIT pid={owner} code=0 native_handles=0", "ACTIVITY_THREAD_ATTACHED ",
                "ACTIVITY_THREAD_LOOPER_OK ", "APK_BIND_SENT "]
-    entries = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry ([^ \n]+) *\n", text, re.MULTILINE)
+    from android_catalog import application_entries
+    entries = application_entries(text, package)
     if (len(entries) != 2 or entries[0] != (owner, "PackageStage") or entries[1][1] != "android.app.ActivityThread"
             or entries[1][0] == owner or int(entries[1][0]) & 0xffffffff != int(attached["pid"])):
         return "invalid-apk-entrypoints"
@@ -678,6 +691,17 @@ def completion_status(text, mode, package=None):
                 "live_anonymous_tables": "0", "live_file_descriptions": "0", "loader": "upstream-android-linker"}
     if mode == "framework-services":
         required.update(native_exits="1", native_killed="1")
+    elif mode == "framework-apk" and package and package.get("webview"):
+        end = re.findall(r"^APK_RENDERER_END pid=(\d+) uid=99000 reason=(\d+) code=(\d+)$", text, re.MULTILINE)
+        if (len(end) != 1 or end[0][1:] not in (("1", "0"), ("3", "137"))
+                or not 0 <= text.find("\nAPK_PROCESS_END ") < text.index("\nAPK_RENDERER_END ")
+                or complete_lines(text, f"APK_RENDERER_ATTACHED pid={int(end[0][0]) & 0xffffffff} uid=99000 profile=5 seq=2") != 1):
+            return "invalid-renderer-cleanup"
+        normal = end[0][1] == "1"
+        if complete_lines(text, f"LINUX_PROCESS_EXIT pid={end[0][0]} code=0 native_handles=0") != int(normal):
+            return "invalid-renderer-exit"
+        required.update(native_processes="6", native_exits="4" if normal else "3",
+                        native_killed="2" if normal else "3", native_reaped="6")
     elif mode in ("framework-bridge", "framework-client", "framework-apk"):
         required.update(native_processes="5", native_exits="3", native_killed="2", native_reaped="5")
     elif mode == "framework-activitythread":
@@ -920,7 +944,7 @@ def execute(artifacts, mode, timeout, package, files, share_directory=None):
                     continue
                 text = serial.read_text(errors="replace").replace("\r", "") if serial.exists() else ""
                 if mode == "framework-apk":
-                    failure = apk_failure(text)
+                    failure = apk_failure(text, package)
                     if failure is not None:
                         status = failure
                         break

@@ -68,7 +68,23 @@ impl Catalog {
 impl Package {
     fn setting(&self, set: bool, p: &Parcel, out: &mut Parcel) -> Result {
         let name = self.id.name.as_str();
-        if p.int() != Ok(1) || p.name().as_deref() != Ok(name) {
+        p.expect(1)?;
+        let package = p.name()?;
+        if package != name {
+            if !set
+                && package == installer::webview::NAME
+                && let Some(provider) = &self.data()?.catalog.webview
+            {
+                let component = p.name()?;
+                p.expect(0)?;
+                p.finish()?;
+                if !provider.components.contains(&component) {
+                    return out.status(IllegalArgument);
+                }
+                // The immutable provider has no per-user state overrides.
+                out.success()?;
+                return out.put_int(0);
+            }
             return out.status(Security);
         }
         let Ok(component) = p.name() else {
@@ -102,6 +118,21 @@ impl Package {
         let data = self.data()?;
         let c = &data.catalog;
         match code {
+            PM_PROPERTY => {
+                let key = p.name()?;
+                let name = p.name()?;
+                let class = p.optional()?.unwrap_or_default();
+                let user = p.int()?;
+                p.finish()?;
+                out.success()?;
+                if name == pkg
+                    && user == 0
+                    && let Some(property) = c.properties.get(&(key, class))
+                {
+                    return out.copy(property);
+                }
+                out.put_int(0)
+            }
             PM_COMPONENT_STATE | PM_SET_COMPONENT => self.setting(code == PM_SET_COMPONENT, p, out),
             PM_RESOLVE_INTENT | PM_QUERY_ACTIVITIES | PM_RESOLVE_SERVICE | PM_QUERY_SERVICES
             | PM_QUERY_RECEIVERS | PM_QUERY_PROVIDERS => c.resolve(code, p, out),
@@ -321,6 +352,21 @@ impl Package {
             return out.put_int(0);
         }
         let own = user == 0 && name == self.id.name;
+        if user == 0
+            && name == installer::webview::NAME
+            && let Some(provider) = &c.webview
+        {
+            match code {
+                PM_SERVICE_INFO if component == installer::webview::RENDERER => {
+                    return out.copy(&provider.service);
+                }
+                PM_PACKAGE_INFO => return out.copy(&provider.package),
+                PM_APPLICATION_INFO => return out.copy(&provider.application),
+                PM_PACKAGE_UID => return out.put_int(installer::webview::UID),
+                PM_PACKAGE_GIDS => return out.put_int(0),
+                _ => (),
+            }
+        }
         let value = match code {
             PM_PACKAGE_UID => return out.put_int(if own { uid } else { -1 }),
             PM_PACKAGE_GIDS => return out.put_int(if own { 0 } else { -1 }),

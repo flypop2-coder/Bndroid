@@ -301,6 +301,9 @@ pub(super) fn install(
         package["pair_quick"] = json!(true);
     }
     tree.add(SAMPLE, facts.probe.into_bytes())?;
+    if receipt.get("webview").is_some() {
+        package["webview"] = json!("com.google.android.webview");
+    }
     receipt["apk_sha256"] = package["sha256"].clone();
     receipt["package"] = package;
     Ok(())

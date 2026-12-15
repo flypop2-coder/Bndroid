@@ -5,7 +5,13 @@ use super::{Image, MIB};
 use crate::{command, digest};
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
-use std::{path::Path, process::Command, time::Duration};
+use std::{
+    env,
+    fs::File,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum Application {
@@ -17,9 +23,29 @@ pub enum Application {
 pub struct Source {
     pub component: &'static str,
     pub expected: &'static str,
-    partition: &'static str,
-    member: &'static str,
-    limit: u64,
+    pub(crate) partition: &'static str,
+    pub(crate) member: &'static str,
+    pub(crate) limit: u64,
+}
+
+pub fn dump() -> PathBuf {
+    env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("dump.erofs"))
+        .find(|file| file.is_file())
+        .unwrap_or_else(|| "/opt/homebrew/opt/erofs-utils/bin/dump.erofs".into())
+}
+
+pub fn image() -> Result<Image> {
+    let directory =
+        if let Some(path) = env::var_os("BNDROID_ANDROID_IMAGE").filter(|s| !s.is_empty()) {
+            PathBuf::from(path)
+        } else {
+            crate::runtime::sdk_root()?
+                .join("system-images/android-36.1/google_apis_playstore/arm64-v8a")
+        };
+    let disk =
+        File::open(directory.join("system.img")).context("missing local Android 16 SDK image")?;
+    Image::parse(disk)
 }
 
 impl Application {
@@ -79,12 +105,12 @@ impl Source {
             .parse::<u64>()?;
         ensure!(
             text.contains("regular file") && (1..=self.limit.min(*len)).contains(&size),
-            "missing or oversized SDK application"
+            "missing or oversized SDK member"
         );
         let payload = dump(*at, self.member, true)?;
         ensure!(
             payload.len() as u64 == size && digest(&payload) == self.expected,
-            "the APK differs from the frozen Android 16 SDK demo"
+            "member differs from the frozen Android 16 SDK"
         );
         Ok(payload)
     }
@@ -101,14 +127,15 @@ impl Source {
                 cmd.arg("--cat");
             }
             cmd.arg("/dev/fd/0");
-            let output = command::run(
+            let output = command::run_bounded(
                 cmd,
                 temporary,
                 image.disk.file.try_clone()?.into(),
                 Duration::from_secs(30),
+                if cat { self.limit } else { 16384 },
                 || image.disk.unchanged(),
             )?
-            .context("timed out reading SDK demo")?;
+            .context("timed out reading SDK member")?;
             ensure!(
                 output.status.success(),
                 "cannot read {} with dump.erofs",
