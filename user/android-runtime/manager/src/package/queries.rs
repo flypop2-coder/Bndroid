@@ -7,7 +7,7 @@ fn empty_list(out: &mut Parcel) -> Result {
 }
 
 impl Catalog {
-    fn resolve(&self, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
+    fn resolve(&self, code: u32, p: &Parcel, out: &mut Parcel, tasks: Option<&Tasks>) -> Result {
         let single = matches!(code, PM_RESOLVE_INTENT | PM_RESOLVE_SERVICE);
         let kind = match code {
             PM_RESOLVE_SERVICE | PM_QUERY_SERVICES => Kind::Service,
@@ -56,6 +56,19 @@ impl Catalog {
             } else {
                 &entry.list
             });
+        }
+        if kind == Kind::Activity
+            && let Some(tasks) = tasks
+        {
+            p.seek(start)?;
+            if let Ok((disabled, result)) = tasks.targets.resolve(p, self, single) {
+                let (mime, flags, user) = (p.int()?, p.long()?, p.int()?);
+                p.finish()?;
+                if mime == -1 && user == 0 && (!disabled || flags & 0x200 != 0) {
+                    out.success()?;
+                    return out.copy(&result);
+                }
+            }
         }
         out.success()?;
         if single {
@@ -135,7 +148,9 @@ impl Package {
             }
             PM_COMPONENT_STATE | PM_SET_COMPONENT => self.setting(code == PM_SET_COMPONENT, p, out),
             PM_RESOLVE_INTENT | PM_QUERY_ACTIVITIES | PM_RESOLVE_SERVICE | PM_QUERY_SERVICES
-            | PM_QUERY_RECEIVERS | PM_QUERY_PROVIDERS => c.resolve(code, p, out),
+            | PM_QUERY_RECEIVERS | PM_QUERY_PROVIDERS => {
+                c.resolve(code, p, out, data.tasks.as_ref())
+            }
             PM_MODULE_INFO | PM_INSTALLED_MODULES => {
                 if code == PM_MODULE_INFO {
                     p.name()?;
@@ -383,7 +398,7 @@ impl Package {
             PM_ACTIVITY_INFO if own && component != self.id.launcher => data
                 .tasks
                 .as_ref()
-                .and_then(|t| t.targets.iter().find(|t| t.name == component))
+                .and_then(|t| t.targets.get(component))
                 .map(|r| &r.info),
             PM_PROVIDER_INFO | PM_RESOLVE_PROVIDER if user == 0 => {
                 if c.contacts.is_some()

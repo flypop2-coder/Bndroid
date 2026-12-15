@@ -91,6 +91,86 @@ pub fn app_route(bytes: &[u8]) -> bool {
     read(&mut Cursor(bytes)).is_some()
 }
 
+/// Navigation data for an already verified, explicit, same-process
+/// Activity. No intent resolution, file access or URI grant follows from
+/// this check. In particular, content:// must use the provider checks.
+pub fn local_link(bytes: &[u8]) -> bool {
+    fn read(mut input: Cursor<'_>) -> Option<()> {
+        if input.word()? != 1 || input.word()? != -1 || !matches!(input.word()?, 1 | 3) {
+            return None;
+        }
+        let size = usize::try_from(input.word()?).ok()?;
+        if !(1..=MAX_URI).contains(&size) {
+            return None;
+        }
+        let value = core::str::from_utf8(input.take(size)?).ok()?;
+        if input.take(4 - size % 4)?.iter().any(|&v| v != 0)
+            || input.word()? != -1
+            || input.word()? != -1
+            || !input.0.is_empty()
+        {
+            return None;
+        }
+        let (scheme, location) = value.split_once("://")?;
+        let mut chars = scheme.bytes();
+        if !chars.next()?.is_ascii_alphabetic()
+            || scheme.len() > 64
+            || !chars.all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+            || [
+                "content",
+                "file",
+                "android.resource",
+                "android-app",
+                "intent",
+                "data",
+                "javascript",
+                "blob",
+                "about",
+                "jar",
+                "ftp",
+                "tel",
+                "sms",
+                "mailto",
+                "market",
+            ]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s))
+        {
+            return None;
+        }
+        let host = location.split(['/', '?', '#']).next()?;
+        if host.is_empty()
+            || host.len() > 255
+            || host.starts_with('.')
+            || host.ends_with('.')
+            || host.contains("..")
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+        {
+            return None;
+        }
+        if location
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+        {
+            return None;
+        }
+        let mut data = location.bytes();
+        while let Some(b) = data.next() {
+            if b == b'%' {
+                let hi = char::from(data.next()?).to_digit(16)?;
+                let lo = char::from(data.next()?).to_digit(16)?;
+                if (hi * 16 + lo) < 32 || hi * 16 + lo == 127 {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+    read(Cursor(bytes)).is_some()
+}
+
 fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
     let mut input = Cursor(bytes);
     if !matches!(input.word()?, 1 | 3) {
@@ -217,6 +297,42 @@ mod tests {
         bytes.extend(&parcel(uri)[4..]);
         bytes.extend([0xff; 8]);
         bytes
+    }
+
+    #[test]
+    fn explicit_navigation_accepts_queries_without_granting_an_authority() {
+        for uri in [
+            "reader://view/document?link=https%3A%2F%2Fexample.org%2Fterms",
+            "https://example.org/doc?locale=ja#top",
+        ] {
+            let b = intent(None, uri);
+            assert!(local_link(&b));
+            assert!(!local_link(&intent(
+                Some("android.intent.action.VIEW"),
+                uri
+            )));
+            for n in 0..b.len() {
+                assert!(!local_link(&b[..n]));
+            }
+            assert!(activity_data(&b).is_none());
+        }
+        for bad in [
+            "content://org.app/list",
+            "FILE://root/path",
+            "intent://route",
+            "data://uri",
+            "javascript://entry",
+            "http://user@host/path",
+            "app://",
+            "app://./test",
+            "app://a/\\x",
+            "app://a/%00",
+            "app://a/%1",
+            "app://x/%xx",
+            "app://a b",
+        ] {
+            assert!(!local_link(&intent(None, bad)), "{bad}");
+        }
     }
 
     #[test]

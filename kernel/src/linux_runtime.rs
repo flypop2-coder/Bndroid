@@ -12,6 +12,28 @@ static BAD_ADDRESS: AtomicU64 = AtomicU64::new(0);
 static PRIVATE_SVC: AtomicU64 = AtomicU64::new(0);
 static WRITTEN: AtomicU64 = AtomicU64::new(0);
 static EXITS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "apk-webview")]
+static RENDERERS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "apk-webview")]
+static RENDERER_EXITS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "apk-webview")]
+pub(crate) fn renderer_reaped(exited: bool) {
+    RENDERERS.fetch_add(1, Ordering::Release);
+    if exited {
+        RENDERER_EXITS.fetch_add(1, Ordering::Release);
+    }
+}
+
+fn renderer_counts() -> (u64, u64) {
+    #[cfg(feature = "apk-webview")]
+    return (
+        RENDERERS.load(Ordering::Acquire),
+        RENDERER_EXITS.load(Ordering::Acquire),
+    );
+    #[cfg(not(feature = "apk-webview"))]
+    (0, 0)
+}
 #[cfg(feature = "linux-syscall-trace")]
 static ABORT_MAPPING: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "linux-syscall-trace")]
@@ -694,7 +716,7 @@ pub fn monitor() -> ! {
                     == if syscalls.failure == 0x7409 {
                         3
                     } else if cfg!(feature = "apk-webview") {
-                        6
+                        5 + renderer_counts().0
                     } else {
                         5
                     }
@@ -719,8 +741,14 @@ pub fn monitor() -> ! {
             panic!("LINUX_RUNTIME_FAIL init_failure={}", syscalls.failure);
         }
         if syscalls.ready {
+            let (renderers, retired) = renderer_counts();
             let children = if cfg!(feature = "apk-webview") {
-                6
+                assert!(
+                    (1..=bndr_abi::android::installer::webview::MAX_GENERATIONS)
+                        .contains(&renderers)
+                );
+                assert!(retired == renderers || retired + 1 == renderers);
+                5 + renderers
             } else if cfg!(feature = "apk-pair") {
                 10
             } else if cfg!(any(
@@ -735,10 +763,10 @@ pub fn monitor() -> ! {
             };
             assert_eq!(processes.created, children + 1);
             assert_eq!(processes.reaped, children);
-            // Init accepts only a clean renderer exit after its owner
-            // or a supervised termination, as verified by ProcessWait.
-            let exits = if cfg!(feature = "apk-webview") && processes.terminated_exited == 4 {
-                4
+            // Every recycled renderer must have returned zero. Only the
+            // final child may be terminated after the owner has stopped.
+            let exits = if cfg!(feature = "apk-webview") {
+                3 + retired
             } else if cfg!(feature = "apk-pair") {
                 6
             } else if cfg!(any(

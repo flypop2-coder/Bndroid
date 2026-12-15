@@ -363,8 +363,8 @@ impl Stack {
                         .data()?
                         .tasks()?
                         .targets
-                        .iter()
-                        .any(|t| t.name == root_name && t.ordinary_task))
+                        .get(root_name)
+                        .is_some_and(|t| t.ordinary_task))
         } else {
             root_name == call.target.name
         };

@@ -167,6 +167,7 @@ fn run() -> Result {
             let mut guard = state.borrow_mut();
             let manager = guard.as_mut().ok_or(76)?;
             manager.observe_death().map_err(|_| 76)?;
+            manager.renderer.observe_death();
             if manager.failed || manager.services.failed {
                 return Err(76);
             }

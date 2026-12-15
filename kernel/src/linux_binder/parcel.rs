@@ -22,6 +22,10 @@ impl FileTransfer {
         {
             return Err(95);
         }
+        #[cfg(feature = "apk-webview")]
+        if file.scratch_inode().is_some() {
+            return Err(95);
+        }
         if file.binder().is_some() {
             return Err(95);
         }

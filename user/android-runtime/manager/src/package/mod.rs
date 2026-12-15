@@ -1,11 +1,13 @@
 //! Catalog handoff is atomic. The launch permit is immutable and no live
 //! object is published while the parser is still sending parts.
+mod activities;
 mod catalog;
 mod intents;
 mod permissions;
 mod providers;
 mod queries;
 mod templates;
+pub(crate) use activities::{Target, Targets};
 use bndr_binder::{codes::*, *};
 pub(crate) use catalog::*;
 pub(crate) use intents::{BroadcastRoute, Call, authority};
@@ -325,7 +327,7 @@ impl Installed {
             screen.pause = Some(item(p)?);
             screen.stop = Some(item(p)?);
             screen.destroy = Some(item(p)?);
-            Some(Tasks::read(p, &catalog, &id.launcher)?)
+            Some(Tasks::read(p, &catalog, id)?)
         } else {
             None
         };

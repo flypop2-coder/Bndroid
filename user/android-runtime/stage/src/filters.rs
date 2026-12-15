@@ -36,7 +36,7 @@ pub fn activity(target: &Wire, plain: &Obj) -> Result<()> {
     let bytes = |value: &Obj| -> Result<Vec<u8>> {
         let wire = Wire::new(vm)?;
         wire.typed(value)?;
-        vm.bytes(&vm.object(&wire.obj, "marshall", "()[B", &[])?)
+        wire.flat()
     };
     let flags = flag_slot(&bytes(plain)?, &bytes(&marked)?).context("ambiguous Activity flags")?;
     ensure!(
@@ -74,9 +74,8 @@ pub fn encode(target: &Wire, plain: &Obj, sample: &Obj) -> Result<()> {
         "(Landroid/os/Bundle;)V",
         &[o(&bundle)],
     )?;
-    let read = |wire: &Wire| vm.bytes(&vm.object(&wire.obj, "marshall", "()[B", &[])?);
-    let field = read(&extras)?;
-    let at = slot(&read(&intent)?, &field)?;
+    let field = extras.flat()?;
+    let at = slot(&intent.flat()?, &field)?;
     target.item(plain)?;
     target.item(sample)?;
     target.count(at)?;

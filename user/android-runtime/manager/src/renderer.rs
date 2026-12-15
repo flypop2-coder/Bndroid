@@ -25,12 +25,22 @@ struct Binding {
 pub(super) struct Renderer {
     pid: u32,
     thread: Option<Handle>,
+    watch: Option<DeathWatch>,
     bound: bool,
     bind_sent: bool,
     binding: Option<Binding>,
 }
 
 impl Renderer {
+    pub fn observe_death(&mut self) {
+        if self.watch.as_ref().is_some_and(|watch| watch.count() != 0) {
+            // Never replay the old service or its client handles into a
+            // new process. The browser opens a new connection on demand.
+            println!("APK_RENDERER_DETACHED pid={}", self.pid);
+            *self = Self::default();
+        }
+    }
+
     pub fn dispatch(
         &mut self,
         thread: Class,
@@ -58,6 +68,7 @@ impl Renderer {
                     check(handle.remote() && p.long()? == SEQUENCE)?;
                     p.finish()?;
                     handle.associate(thread)?;
+                    self.watch = Some(DeathWatch::new(&handle)?);
                     self.pid = peer.pid;
                     self.thread = Some(handle);
                     println!(
@@ -340,6 +351,9 @@ impl Renderer {
         p.finish()?;
         let b = self.binding.as_mut().ok_or(BAD_VALUE)?;
         b.clients.retain(|c| c.callback != callback);
+        if b.clients.is_empty() {
+            println!("APK_RENDERER_UNBOUND pid={}", self.pid);
+        }
         out.success()?;
         out.put_bool(true)
     }

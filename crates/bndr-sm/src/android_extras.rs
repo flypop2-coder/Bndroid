@@ -109,13 +109,25 @@ fn validate<'a>(
     template: Option<(&[u8], &[u8])>,
     local: Option<&str>,
 ) -> Option<Option<&'a [u8]>> {
+    validate_inner(&mut input, template, local, 0).filter(|_| input.0.is_empty())
+}
+
+fn validate_inner<'a>(
+    input: &mut Cursor<'a>,
+    template: Option<(&[u8], &[u8])>,
+    local: Option<&str>,
+    depth: u8,
+) -> Option<Option<&'a [u8]>> {
     let size = usize::try_from(input.word()?).ok()?;
+    if depth > 0 && size == 0 {
+        return Some(None);
+    }
     if input.word()? != BUNDLE_MAGIC || size % 4 != 0 {
         return None;
     }
     let mut map = Cursor(input.take(size)?);
     let has_intent = input.word()?;
-    if has_intent != i32::from(template.is_some()) || !input.0.is_empty() {
+    if has_intent != i32::from(template.is_some()) {
         return None;
     }
     let count = usize::try_from(map.word()?).ok()?;
@@ -137,7 +149,8 @@ fn validate<'a>(
         }
         keys[i] = key;
         previous_hash = hash;
-        match map.word()? {
+        let tag = map.word()?;
+        match tag {
             -1 => {} // null
             0 => {
                 map.string(4096)?;
@@ -148,6 +161,58 @@ fn validate<'a>(
             6 | 8 => {
                 map.take(8)?;
             } // Long, Double
+            3 if local.is_some() && depth < 3 => {
+                validate_inner(&mut map, None, local, depth + 1)?;
+            }
+            5 if local.is_some() => {
+                i16::try_from(map.word()?).ok()?;
+            }
+            20 if local.is_some() => {
+                i8::try_from(map.word()?).ok()?;
+            }
+            29 if local.is_some() => {
+                u16::try_from(map.word()?).ok()?;
+            }
+            13 | 14 | 18 | 19 | 23 | 28 | 30..=32 if local.is_some() => {
+                let count = usize::try_from(map.word()?).ok()?;
+                match tag {
+                    13 => {
+                        map.take(count)?;
+                        if map.take((4 - count % 4) % 4)?.iter().any(|&b| b != 0) {
+                            return None;
+                        }
+                    }
+                    14 => {
+                        if count > 256 {
+                            return None;
+                        }
+                        for _ in 0..count {
+                            if map.0.starts_with(&(-1i32).to_le_bytes()) {
+                                map.word()?;
+                            } else {
+                                map.string(4096)?;
+                            }
+                        }
+                    }
+                    19 | 28 => {
+                        map.take(count.checked_mul(8)?)?;
+                    }
+                    23 | 30 | 31 => {
+                        for _ in 0..count {
+                            let v = map.word()?;
+                            match tag {
+                                23 if !matches!(v, 0 | 1) => return None,
+                                30 if i16::try_from(v).is_err() => return None,
+                                31 if u16::try_from(v).is_err() => return None,
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {
+                        map.take(count.checked_mul(4)?)?;
+                    }
+                }
+            }
             4 if local.is_some() => {
                 let length = usize::try_from(map.word()?).ok()?;
                 if !length.is_multiple_of(4) {
@@ -336,6 +401,40 @@ mod tests {
         ] {
             assert!(startup(&rejected, &prefix, &suffix).is_none());
         }
+    }
+
+    #[test]
+    fn nested_local_bundles_and_arrays_require_exact_lengths_and_domains() {
+        let words = |v: Vec<u8>| {
+            v.chunks_exact(4)
+                .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let child = words(bundle(&[(65, 13, &[2, 0x201]), (66, 18, &[2, 17, 19])]));
+        let top = bundle(&[
+            (65, 3, &child),
+            (66, 23, &[2, 0, 1]),
+            (67, 14, &[2, -1, 1, 84]),
+        ]);
+        assert!(local_activity(&top, "org.example"));
+        assert!(!valid(&top));
+        for end in 0..top.len() {
+            assert!(!local_activity(&top[..end], "org.example"));
+        }
+        for (tag, value) in [
+            (13, &[1, 256][..]),
+            (14, &[257][..]),
+            (23, &[1, 2][..]),
+            (18, &[2, 1][..]),
+            (19, &[i32::MAX][..]),
+        ] {
+            assert!(!local_activity(&bundle(&[(65, tag, value)]), "org.example"));
+        }
+        let mut nested = child;
+        for _ in 0..3 {
+            nested = words(bundle(&[(65, 3, &nested)]));
+        }
+        assert!(!local_activity(&bundle(&[(65, 3, &nested)]), "org.example"));
     }
 
     #[test]

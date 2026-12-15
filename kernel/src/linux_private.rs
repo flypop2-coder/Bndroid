@@ -478,8 +478,8 @@ impl Volume {
     }
 
     /// Chromium passes unlinked scratch descriptors through local sockets.
-    /// Never pass a private descriptor itself or a linked file. This view
-    /// has only read access and cannot change the size or execute its pages.
+    /// Never pass a private descriptor or linked file. Keep the original
+    /// access mode. All pages stay non-executable and charged to this volume.
     #[cfg(feature = "apk-webview")]
     pub fn scratch_view(&self, file: &FileRef) -> Result<FileRef, i64> {
         let crate::linux_fd::Target::Private {
@@ -911,7 +911,7 @@ mod tests {
 
     #[cfg(feature = "apk-webview")]
     #[test]
-    fn local_ipc_cannot_export_linked_files_or_private_write_access() {
+    fn local_ipc_only_exports_anonymous_files_with_original_access_and_quota() {
         let mut t = Table::empty();
         t.private = Volume::new("org.example").unwrap();
         let name = path("cache/temp");
@@ -920,11 +920,21 @@ mod tests {
             .unwrap();
         let file = t.file(fd).unwrap();
         assert!(t.private.scratch_view(&file).is_err());
+        let ro = t.open_private(&name, 0, 0, 0, no_resize).unwrap();
         t.private.unlink(&name, false, 0).unwrap();
+        let read = t.private.scratch_view(&t.file(ro).unwrap()).unwrap();
+        assert!(read.readable() && !read.writable() && !read.executable_backing());
         let anonymous = t.private.scratch_view(&file).unwrap();
         assert!(matches!(anonymous.target(), Target::Memory { .. }));
         assert!(anonymous.readable());
-        assert!(!anonymous.writable() && !anonymous.executable_backing());
+        assert!(anonymous.writable() && !anonymous.executable_backing());
+        assert_eq!(read.scratch_inode(), anonymous.scratch_inode());
+        let inode = anonymous.scratch_inode().unwrap();
+        assert_eq!(
+            t.private.resize(inode, MAX_BYTES + 1, 0, no_resize),
+            Err(27)
+        );
+        assert!(crate::linux_binder::FileTransfer::new(0, anonymous.clone()).is_err());
         assert!(t.private.scratch_view(&anonymous).is_err());
         assert!(
             Volume::new("org.other")

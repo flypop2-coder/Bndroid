@@ -20,6 +20,29 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_webview_reuses_a_slot_only_after_retiring_its_generation(self):
+        from android_catalog import application_entries
+        from art_runtime_evidence import renderer_exits
+
+        def entry(pid, cls="android.app.ActivityThread"):
+            return f"ANDROID_LOG pid={pid} buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry {cls}\n"
+        join = "APK_RENDERER_ATTACHED pid=6 uid=99000 profile=5 seq=2\n"
+        first = "4294967302"
+        second = "8589934598"
+        end = f"APK_RENDERER_END pid={first} uid=99000 reason=1 code=0\n"
+        exited = f"LINUX_PROCESS_EXIT pid={first} code=0 native_handles=0\n"
+        stop = "APK_PROCESS_END pid=8589934596 uid=10000 profile=2 reason=3 code=137\n"
+        log = (entry(4294967300, "PackageStage") + entry(8589934596) + entry(first)
+               + join + exited + end + entry(second) + join + stop
+               + f"APK_RENDERER_END pid={second} uid=99000 reason=3 code=137\n")
+        self.assertEqual(application_entries(log, {"webview": True}),
+                         [("4294967300", "PackageStage"), ("8589934596", "android.app.ActivityThread")])
+        self.assertEqual(renderer_exits(log), (2, {first}))
+        for bad in (log.replace(second, first), log.replace(exited, ""), log.replace(stop, ""),
+                    log.replace(end, ""), log.replace("code=0", "code=9"), log.replace("pid=6 ", "pid=7 "),
+                    log.replace(join, "", 1), log.replace(entry(second), "", 1)):
+            self.assertIsNone(renderer_exits(bad))
+
     def test_loopback_requires_matching_manager_decision_and_live_app_work(self):
         from android_catalog import loopback_proof
         from art_runtime_evidence import poll_closed

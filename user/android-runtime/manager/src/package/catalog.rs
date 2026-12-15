@@ -261,11 +261,7 @@ fn receivers(p: &Parcel, components: &[Component], screen: bool) -> Result<Vec<R
 fn resolutions(p: &Parcel, components: &[Component]) -> Result<Vec<Resolution>> {
     let mut routes = 0;
     let mut entries = Vec::new();
-    for _ in 0..bounded(
-        p,
-        1,
-        bndr_abi::android::installer::MAX_ACTIVITIES + 5 + 3 * 16 + 16,
-    )? {
+    for _ in 0..bounded(p, 1, installer::MAX_INLINE_COMPONENTS + 5 + 3 * 16 + 16)? {
         let raw = p.int()?;
         let kind = match raw {
             0 | 4 => Kind::Activity,

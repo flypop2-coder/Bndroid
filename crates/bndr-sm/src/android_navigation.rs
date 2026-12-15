@@ -173,6 +173,12 @@ pub fn ordinary_task(package: &str, affinity: Option<&str>, document_mode: i32) 
 /// identifier. They are immutable and may be substituted by another
 /// validated prefix only after this check.
 pub fn flag_slot(plain: &[u8], marked: &[u8]) -> Option<usize> {
+    changed_word(plain, marked, 0, MASK).filter(|&at| at >= 20)
+}
+
+/// Identify one aligned, measured substitution in two Framework Parcels.
+/// Never guess a position from an integer that also appears elsewhere.
+pub fn changed_word(plain: &[u8], marked: &[u8], from: i32, to: i32) -> Option<usize> {
     if plain.len() != marked.len() || !plain.len().is_multiple_of(4) {
         return None;
     }
@@ -185,16 +191,43 @@ pub fn flag_slot(plain: &[u8], marked: &[u8]) -> Option<usize> {
         if a == b {
             continue;
         }
-        if i < 5 || slot.is_some() || a != [0; 4] || b != MASK.to_le_bytes() {
+        if slot.is_some() || a != from.to_le_bytes() || b != to.to_le_bytes() {
             return None;
         }
         slot = Some(i * 4);
     }
     slot
 }
+/// Locate one complete aligned field in an object-free, measured template.
+pub fn unique_slot(body: &[u8], field: &[u8]) -> Option<usize> {
+    if field.len() < 4 || !field.len().is_multiple_of(4) || !body.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut matches = body
+        .windows(field.len())
+        .step_by(4)
+        .enumerate()
+        .filter_map(|(word, bytes)| (bytes == field).then_some(4 * word));
+    let at = matches.next()?;
+    matches.next().is_none().then_some(at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn component_slots_use_unique_aligned_fields_and_exact_flag_changes() {
+        assert_eq!(unique_slot(b"AAAAclass-idBBBB", b"class-id"), Some(4));
+        assert_eq!(unique_slot(b"AAAAclass-idclass-id", b"class-id"), None);
+        assert_eq!(unique_slot(b"Aclass-idBBB", b"class-id"), None);
+        assert_eq!(unique_slot(b"AAAA", b""), None);
+        let a = [1, 0, 0, 0, 9, 0, 0, 0, 9, 0, 0, 0];
+        let b = [1, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0];
+        assert_eq!(changed_word(&a, &b, 9, 1), Some(8));
+        assert_eq!(changed_word(&a, &a, 9, 1), None);
+        assert_eq!(changed_word(&a, &b[..8], 9, 1), None);
+        assert_eq!(changed_word(&a, &b, 1, 9), None);
+    }
     #[test]
     fn clear_beats_reorder_and_single_top_keeps_the_selected_instance() {
         for decoration in [0, NO_ANIMATION] {

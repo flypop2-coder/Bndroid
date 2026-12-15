@@ -168,7 +168,7 @@ impl Catalog {
             )?
         }
         boundaries.push(data.pos()?);
-        discovery::write(data, pkg, boundaries)?;
+        discovery::write(data, pkg, boundaries, spec.has("screen"))?;
         boundaries.push(data.pos()?);
         discovery::list(data, std::slice::from_ref(&pkg.summary))?;
         boundaries.push(data.pos()?);

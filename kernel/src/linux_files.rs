@@ -456,6 +456,8 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
             }
             Ok(0)
         }),
+        #[cfg(feature = "art-runtime")]
+        232 => mincore(r[0], r[1], r[2]),
         233 => {
             process::with_current_linux_address_space(|space| space.linux_madvise(r[0], r[1], r[2]))
         }
@@ -489,6 +491,31 @@ fn memfd_create(address: u64, flags: u64) -> Result<u64, i64> {
     Err(EINVAL)
 }
 #[cfg(feature = "art-runtime")]
+#[inline(never)]
+fn mincore(start: u64, length: u64, output: u64) -> Result<u64, i64> {
+    use bndroid_kernel::linux_vm::{ARENA_END, ENOMEM, PAGE};
+    let start = runtime::user_address(start);
+    if !start.is_multiple_of(PAGE) {
+        return Err(EINVAL);
+    }
+    if start.checked_add(length).is_none_or(|end| end > ARENA_END) {
+        return Err(ENOMEM);
+    }
+    let mut vector = [0; 1024];
+    let mut offset = 0;
+    while offset < length {
+        let size = (length - offset).min(PAGE * vector.len() as u64);
+        let part = &mut vector[..size.div_ceil(PAGE) as usize];
+        process::with_current_linux_address_space(|s| {
+            s.linux_residency(start + offset, size, part)
+        })?;
+        out(output.checked_add(offset / PAGE).ok_or(14)?, part)?;
+        offset += size;
+    }
+    Ok(0)
+}
+
+#[cfg(feature = "art-runtime")]
 fn truncate(fd: u64, length: u64) -> Result<u64, i64> {
     let opened = file(fd)?;
     if !opened.writable() {
@@ -497,6 +524,10 @@ fn truncate(fd: u64, length: u64) -> Result<u64, i64> {
     #[cfg(feature = "apk-runtime")]
     if let Target::Private { inode, .. } = opened.target() {
         return private::resize(inode, length);
+    }
+    #[cfg(feature = "apk-webview")]
+    if let Some(inode) = opened.scratch_inode() {
+        return process::resize_app_file(inode, length, private::now());
     }
     let memory = opened.memory().ok_or(EINVAL)?;
     process::linux_memfd_resize(memory, length)
@@ -583,6 +614,13 @@ fn write_memory(file: &FileRef, address: u64, count: u64, offset: Option<u64>) -
                 #[cfg(feature = "apk-runtime")]
                 if let Target::Private { inode, .. } = file.target() {
                     private::resize(inode, end.max(memory.len()))?;
+                    return memory.write(position + total, &bytes[..length]);
+                }
+                #[cfg(feature = "apk-webview")]
+                if let Some(inode) = file.scratch_inode() {
+                    if end > memory.len() {
+                        process::resize_app_file(inode, end, private::now())?;
+                    }
                     return memory.write(position + total, &bytes[..length]);
                 }
                 if end > memory.len() {

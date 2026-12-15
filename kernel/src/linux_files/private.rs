@@ -68,6 +68,10 @@ pub fn stat_path(path: &Path) -> Result<Stat, i64> {
 
 pub fn resize(inode: u64, length: u64) -> Result<u64, i64> {
     let stamp = now();
+    #[cfg(feature = "apk-webview")]
+    if process::linux_security_profile(None) == Some(2) {
+        return process::resize_app_file(inode, length, stamp);
+    }
     process::with_linux_private_files(|table, space| {
         table
             .private

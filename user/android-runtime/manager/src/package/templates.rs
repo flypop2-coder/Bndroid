@@ -1,7 +1,6 @@
 //! A Framework transaction is an immutable template. Replace only the
 //! measured slots and retain the exact Binder object table for every copy.
 use super::*;
-use bndr_sm::android_navigation::Mode;
 
 pub struct Filter {
     pub plain: Frame,
@@ -44,10 +43,11 @@ pub struct Step {
 enum Change<'a> {
     Lifecycle,
     Intent(&'a Parcel, &'a Parcel),
+    Launch(&'a Target, &'a Parcel),
     Result(&'a Parcel),
 }
 impl Step {
-    fn read(p: &Parcel, count: usize) -> Result<Self> {
+    pub(super) fn read(p: &Parcel, count: usize) -> Result<Self> {
         check((1..=3).contains(&count))?;
         let mut tokens = Vec::new();
         for _ in 0..count {
@@ -94,6 +94,12 @@ impl Step {
                         matching(data, expected)?;
                         body.copy(intent)?
                     }
+                    Change::Launch(target, intent) => {
+                        matching(data, &target.model.normal.filter.plain)?;
+                        matching(data, &target.model.info)?;
+                        body.copy(intent)?;
+                        target.append_software(&mut body)?;
+                    }
                     Change::Result(result) => {
                         data.expect(0x12567a34)?;
                         data.expect(0x234589ab)?;
@@ -122,7 +128,7 @@ pub struct IntentLayout {
     pub flags: i32,
 }
 impl IntentLayout {
-    fn read(p: &Parcel) -> Result<Self> {
+    pub(super) fn read(p: &Parcel) -> Result<Self> {
         let filter = Filter::read(p)?;
         let flags = bounded(p, 20, 16384)?;
         check(flags % 4 == 0 && flags + 4 <= filter.before && flags + 4 <= filter.plain.size())?;
@@ -131,16 +137,6 @@ impl IntentLayout {
         }
         Ok(Self { filter, flags })
     }
-}
-pub struct Target {
-    pub name: String,
-    pub mode: Mode,
-    pub ordinary_task: bool,
-    pub info: Frame,
-    pub normal: IntentLayout,
-    pub forwarded_main: Option<IntentLayout>,
-    pub forwarded_document: Option<Filter>,
-    launch: Step,
 }
 impl Target {
     pub fn launch(
@@ -151,12 +147,9 @@ impl Target {
         intent: &Parcel,
     ) -> Result {
         check(token != root)?;
-        self.launch.send(
-            thread,
-            root,
-            token,
-            Change::Intent(&self.normal.filter.plain, intent),
-        )
+        self.model
+            .launch
+            .send(thread, root, token, Change::Launch(self, intent))
     }
 }
 pub struct Tasks {
@@ -169,7 +162,7 @@ pub struct Tasks {
     pub resume: Step,
     pub permission: PermissionReplies,
     pub children: Option<Children>,
-    pub targets: Vec<Rc<Target>>,
+    pub targets: Targets,
 }
 pub struct PermissionReplies {
     delivery: Step,
@@ -332,8 +325,8 @@ impl Share {
     }
 }
 impl Tasks {
-    pub fn read(p: &Parcel, catalog: &Catalog, launcher: &str) -> Result<Self> {
-        let n = bounded(p, 0, bndr_abi::android::installer::MAX_ACTIVITIES)?;
+    pub fn read(p: &Parcel, catalog: &Catalog, id: &Identity) -> Result<Self> {
+        let n = bounded(p, 0, bndr_abi::android::installer::MAX_COMPONENTS)?;
         let configuration = item(p)?;
         let recent = [item(p)?, item(p)?];
         let running = [item(p)?, item(p)?];
@@ -343,45 +336,13 @@ impl Tasks {
         let resume = Step::read(p, 1)?;
         let permission = PermissionReplies::read(p)?;
         let children = (n != 0).then(|| Children::read(p)).transpose()?;
-        let mut targets = Vec::<Rc<Target>>::new();
-        for _ in 0..n {
-            let name = p.name()?;
-            check(targets.iter().all(|t| t.name != name))?;
-            let mode = p.int()?;
-            let ordinary_task = bit(p)?;
-            targets.push(Rc::new(Target {
-                mode: Mode::read(mode, name == launcher || ordinary_task).ok_or(BAD_VALUE)?,
-                ordinary_task,
-                name,
-                info: item(p)?,
-                normal: IntentLayout::read(p)?,
-                forwarded_main: if bit(p)? {
-                    check(ordinary_task)?;
-                    let main = IntentLayout::read(p)?;
-                    for frame in [&main.filter.plain, &main.filter.sample] {
-                        check(frame.size() <= 4096)?;
-                        frame.flat(0, frame.size())?;
-                    }
-                    Some(main)
-                } else {
-                    None
-                },
-                forwarded_document: if ordinary_task
-                    && children.as_ref().is_some_and(|c| c.document.is_some())
-                {
-                    Some(Filter::read(p)?)
-                } else {
-                    None
-                },
-                launch: Step::read(p, 3)?,
-            }));
-        }
-        for resolution in &catalog.resolutions {
-            if matches!(resolution.query, Query::Action(_)) {
-                let name = &catalog.components[resolution.component].name;
-                check(targets.iter().any(|t| t.name == *name))?;
-            }
-        }
+        let targets = Targets::read(
+            p,
+            n,
+            catalog,
+            id,
+            children.as_ref().is_some_and(|c| c.document.is_some()),
+        )?;
         Ok(Self {
             configuration,
             recent,

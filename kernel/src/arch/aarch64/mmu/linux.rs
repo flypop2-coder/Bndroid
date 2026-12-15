@@ -1527,6 +1527,28 @@ impl UserAddressSpace {
         }
         Ok(text.finish())
     }
+    /// Query only the calling address space. Looking at sparse anonymous
+    /// mappings must not fault pages in. Immutable archive pages and the
+    /// current in-memory file extent already reside in physical RAM.
+    #[cfg(feature = "art-runtime")]
+    pub fn linux_residency(&self, start: u64, length: u64, bytes: &mut [u8]) -> Result<(), i64> {
+        self.linux_msync(start, length, 0)?;
+        if bytes.len() as u64 != length.div_ceil(linux_vm::PAGE) {
+            return Err(EINVAL);
+        }
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            let address = start + i as u64 * linux_vm::PAGE;
+            *byte = u8::from(match self.linux.layout.region_at(address) {
+                None => true, // validated fixed image or stack
+                Some(r) => {
+                    self.linux.resident(address as usize).is_some()
+                        || r.file_backed && address < r.file_page_end
+                }
+            });
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "art-runtime")]
     pub fn linux_msync(&self, address: u64, length: u64, flags: u64) -> Result<u64, i64> {
         // Writable shared mappings already alias charged guest pages. This

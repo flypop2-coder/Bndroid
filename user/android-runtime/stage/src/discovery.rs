@@ -130,12 +130,20 @@ fn local(vm: &Vm, pkg: &Installed, info: &Obj) -> Result<bool> {
             "uid",
         )? == vm.num(&pkg.app, "uid")?)
 }
-pub fn write(data: &Wire, pkg: &Installed, boundaries: &mut Vec<i32>) -> Result<()> {
+pub fn write(data: &Wire, pkg: &Installed, boundaries: &mut Vec<i32>, screen: bool) -> Result<()> {
     let vm = data.vm;
     let at = data.pos()?;
     data.int(0)?;
-    let mut visible = tasks::destinations(vm, pkg)?;
-    let mut count = directed(data, pkg, &visible)?;
+    let mut count = directed(data, pkg, &pkg.destinations)?;
+    // For a displayed task, one explicit ResolveInfo (and its list)
+    // describes the envelope for every ActivityInfo in the task index.
+    // The separate MAIN action queries remain unchanged.
+    let limit = if screen {
+        1
+    } else {
+        installer::MAX_INLINE_COMPONENTS as usize
+    };
+    let mut visible: Vec<_> = pkg.destinations.iter().take(limit).cloned().collect();
     let launcher = vm.label(&pkg.launcher, "name")?;
     let mut found = false;
     for item in &visible {

@@ -150,8 +150,8 @@ impl FileRef {
         }
         Ok(view)
     }
-    /// An unnamed scratch file can retain its existing pages for IPC
-    /// without exporting a private inode, pathname or resize capability.
+    /// Keep only an unlinked file's backing, never a private pathname or
+    /// directory. The owning volume still accounts for all scratch writes.
     #[cfg(feature = "apk-webview")]
     pub(crate) fn unnamed_view(&self) -> Result<Self, i64> {
         if !self.readable()
@@ -172,13 +172,21 @@ impl FileRef {
                 inode: memory.inode(),
                 length: memory.len(),
             },
-            0,
+            self.flags() & (3 | 0x400 | 0x800 | 0x20000),
         )?;
+        view.set_position(self.position());
         // Unpublished view. Only the backing is retained.
         unsafe {
             (*view.0.as_ptr()).native_backing = Some(backing.clone());
         }
         Ok(view)
+    }
+    #[cfg(feature = "apk-webview")]
+    pub fn scratch_inode(&self) -> Option<u64> {
+        match self.inner().target {
+            Target::Memory { inode, .. } if self.inner().native_backing.is_some() => Some(inode),
+            _ => None,
+        }
     }
     #[cfg(feature = "apk-runtime")]
     pub(crate) fn only_reference(&self) -> bool {

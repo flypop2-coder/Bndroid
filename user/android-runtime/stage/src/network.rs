@@ -218,6 +218,7 @@ fn capabilities(
     internet: bool,
     transport: Option<&str>,
     validated: bool,
+    include_vpn: bool,
 ) -> Result<Obj> {
     let builder = vm.empty("android/net/NetworkRequest$Builder")?;
     for (enabled, capability) in [
@@ -232,6 +233,16 @@ fn capabilities(
                 &[n(vm.constant(NC, capability)?)],
             )?;
         }
+    }
+    // Chromium listens for Internet networks regardless of the VPN
+    // transport. This only broadens its passive callback filter.
+    if include_vpn {
+        vm.object(
+            &builder,
+            "removeCapability",
+            "(I)Landroid/net/NetworkRequest$Builder;",
+            &[n(vm.constant(NC, "NET_CAPABILITY_NOT_VPN")?)],
+        )?;
     }
     if let Some(name) = transport {
         vm.object(
@@ -263,7 +274,7 @@ pub fn write(target: &Wire, addresses: Option<&str>, uid: i32, change: bool) -> 
     target.int(kind)?;
     template(target, None, &one, &two)?;
     if change {
-        let caps = capabilities(vm, uid, true, None, false)?;
+        let caps = capabilities(vm, uid, true, None, false, false)?;
         let (kind, a, b) = request_pair(vm, "REQUEST", &caps)?;
         target.int(kind)?;
         target.item(&caps)?;
@@ -272,17 +283,18 @@ pub fn write(target: &Wire, addresses: Option<&str>, uid: i32, change: bool) -> 
     // Passive listeners may observe an offline network without holding
     // CHANGE_NETWORK_STATE. Match complete framework parcels for this UID.
     let filters = [
-        (false, None, false),
-        (true, None, false),
-        (true, None, true),
-        (false, Some("TRANSPORT_WIFI"), false),
-        (false, Some("TRANSPORT_CELLULAR"), false),
-        (true, Some("TRANSPORT_WIFI"), false),
-        (true, Some("TRANSPORT_CELLULAR"), false),
+        (false, None, false, false),
+        (true, None, false, false),
+        (true, None, true, false),
+        (false, Some("TRANSPORT_WIFI"), false, false),
+        (false, Some("TRANSPORT_CELLULAR"), false, false),
+        (true, Some("TRANSPORT_WIFI"), false, false),
+        (true, Some("TRANSPORT_CELLULAR"), false, false),
+        (true, None, false, true),
     ];
     target.count(filters.len())?;
-    for (internet, transport, validated) in filters {
-        let caps = capabilities(vm, uid, internet, transport, validated)?;
+    for (internet, transport, validated, include_vpn) in filters {
+        let caps = capabilities(vm, uid, internet, transport, validated, include_vpn)?;
         let (_, a, b) = request_pair(vm, "LISTEN", &caps)?;
         target.item(&caps)?;
         template(target, None, &a, &b)?;

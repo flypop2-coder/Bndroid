@@ -424,7 +424,7 @@ impl Package {
         let len = end + 16 + ((bounded(p, 1, 1024)? + 4) & !3);
         check(len <= 1120)?;
         let bytes = p.flat(start, len)?;
-        if android_content::app_route(&bytes) {
+        if android_content::app_route(&bytes) || android_content::local_link(&bytes) {
             return Ok(bytes);
         }
         let key = android_content::activity_data(&bytes).ok_or(BAD_VALUE)?;
@@ -443,15 +443,10 @@ impl Package {
     pub fn pending_activity(&self, p: &Parcel) -> Result<(Call, Option<Vec<u8>>)> {
         let data = self.data()?;
         let prefix = explicit_action(p)?;
-        for target in &data.tasks()?.targets {
-            if !target.ordinary_task || data.catalog.disabled(&target.name) {
-                continue;
-            }
-            let Ok((intent, nested, launch)) =
-                trial(p, || target.decoded(p, prefix.as_deref(), None))
-            else {
-                continue;
-            };
+        {
+            let target = &data.tasks()?.targets.candidate(p)?;
+            check(target.ordinary_task && !data.catalog.disabled(&target.name))?;
+            let (intent, nested, launch) = trial(p, || target.decoded(p, prefix.as_deref(), None))?;
             check(
                 !nested
                     && matches!(
@@ -459,7 +454,7 @@ impl Package {
                         Launch::Push | Launch::SingleTop | Launch::SingleTask
                     ),
             )?;
-            return Ok((
+            Ok((
                 Call {
                     target: target.clone(),
                     intent,
@@ -469,9 +464,8 @@ impl Package {
                     launch,
                 },
                 prefix,
-            ));
+            ))
         }
-        Err(BAD_VALUE)
     }
 
     /// Return to the exact launcher, including its measured flags and
@@ -482,11 +476,8 @@ impl Package {
         p.expect(-1)?;
         let data = self.data()?;
         let tasks = data.tasks()?;
-        let target = tasks
-            .targets
-            .iter()
-            .find(|t| t.name == self.id.launcher && t.ordinary_task)
-            .ok_or(BAD_VALUE)?;
+        let target = &tasks.targets.target(&self.id.launcher)?;
+        check(target.ordinary_task)?;
         check(target.forwarded_main.is_some() && !data.catalog.disabled(&target.name))?;
         let intent = tasks.children()?.entry.parse(p)?;
         let call = Call::read(p, caller, target, intent, false, target.mode.implicit())?;
@@ -512,10 +503,9 @@ impl Package {
             self.data_prefix(p).ok()
         };
         p.seek(start)?;
-        for target in &tasks.targets {
-            if data.catalog.disabled(&target.name) {
-                continue;
-            }
+        if let Ok(target) = &tasks.targets.candidate(p)
+            && !data.catalog.disabled(&target.name)
+        {
             if startup
                 && target.name != self.id.launcher
                 && let Some(document) = &target.forwarded_document
@@ -568,13 +558,19 @@ impl Package {
             let decoded = trial(p, || target.decoded(p, prefix.as_deref(), entry));
             if decoded.is_err()
                 && !startup
-                && prefix.is_none()
+                && prefix.as_deref().is_none_or(android_content::local_link)
                 && target.mode.implicit() == Launch::Push
                 && target.ordinary_task
                 && let Ok(intent) = trial(p, || {
-                    // Only the measured explicit Intent with no flags,
-                    // URI or ClipData may contain app-private parcelables.
-                    let filter = &target.normal.filter;
+                    // Preserve only the explicit local delivery. No flags,
+                    // provider access, foreign targets, ClipData or grants.
+                    let shifted;
+                    let filter = if let Some(data) = &prefix {
+                        shifted = target.normal.filter.with_prefix(data)?;
+                        &shifted
+                    } else {
+                        &target.normal.filter
+                    };
                     let bundle = filter.extras(p)?;
                     check(android_extras::local_activity(&bundle, &self.id.name))?;
                     filter.with_bundle(&bundle)
@@ -603,18 +599,16 @@ impl Package {
             if component.state.get() == 2 {
                 continue;
             }
-            let target = tasks
-                .targets
-                .iter()
-                .find(|t| t.name == component.name)
-                .ok_or(BAD_VALUE)?;
             if let Ok(intent) = route.launch.deliver(p, &route.delivery) {
+                let target = &tasks.targets.target(&component.name)?;
                 let launch = target.mode.implicit();
                 let call = Call::read(p, caller, target, intent, false, launch)?;
                 println!("APK_ACTION_START result={}", u8::from(call.request >= 0));
                 return Ok(call);
             }
         }
+        p.seek(start)?;
+        tasks.targets.report_miss(p, &data.catalog);
         Err(BAD_VALUE)
     }
     pub fn share(&self) -> Option<&Share> {

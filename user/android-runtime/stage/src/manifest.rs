@@ -23,7 +23,7 @@ pub struct Installed {
     pub summary: Obj,
     pub app: Obj,
     pub launcher: Obj,
-    pub activities: Vec<Obj>,
+    pub destinations: Vec<Obj>,
     pub services: Vec<Obj>,
     pub receivers: Vec<Obj>,
     pub providers: Vec<Obj>,
@@ -256,7 +256,7 @@ impl Installed {
         // in a single Android Binder reply. Keep the complete parsed arrays
         // for local lookups and ask the platform to produce a summary for
         // ordinary package queries. Signing/permission fields are retained.
-        let summary = if declared.len() > installer::MAX_ACTIVITIES as usize {
+        let summary = if declared.len() > installer::MAX_INLINE_COMPONENTS as usize {
             let mut flags = options;
             for key in [
                 "GET_ACTIVITIES",
@@ -276,7 +276,7 @@ impl Installed {
         // A basic component query must not duplicate that Bundle for every
         // activity, receiver and service. Preserve each component's own
         // metadata and the complete app identity used for bindApplication.
-        if declared.len() > installer::MAX_ACTIVITIES as usize {
+        if declared.len() > installer::MAX_INLINE_COMPONENTS as usize {
             let basic = vm.construct(
                 APP_INFO,
                 "(Landroid/content/pm/ApplicationInfo;)V",
@@ -297,13 +297,15 @@ impl Installed {
                 )?;
             }
         }
+        let destinations =
+            tasks::destinations(vm, &launcher, &activities, vm.num(&installed, "uid")?)?;
         vm.log(&format!("Parsed {name} data_dir={data}"))?;
         Ok(Self {
             pkg,
             summary,
             app: installed,
             launcher,
-            activities,
+            destinations,
             services,
             receivers,
             providers,

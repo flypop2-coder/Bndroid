@@ -21,21 +21,36 @@ fn ordinary(vm: &Vm, info: &Obj, package: &str) -> Result<bool> {
     ))
 }
 
-pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
+pub fn destinations(vm: &Vm, root: &Obj, activities: &[Obj], uid: i32) -> Result<Vec<Obj>> {
     let mut out = Vec::new();
-    let root = &pkg.launcher;
     let name = vm.label(root, "packageName")?;
     let entry = vm.label(root, "name")?;
     let process = vm.label(root, "processName")?;
     let ordinary_root = ordinary(vm, root, &name)?;
-    let uid = vm.num(&pkg.app, "uid")?;
-    for info in &pkg.activities {
+    // Multiple modules of one APK can contribute the same declaration.
+    // Collapse byte-identical records. Do not choose between conflicting
+    // declarations, even when only one would pass the checks below.
+    let mut first = std::collections::BTreeMap::new();
+    let mut conflicting = std::collections::BTreeSet::new();
+    for info in activities {
+        let class = vm.label(info, "name")?;
+        if let Some(other) = first.get(&class) {
+            let current = Wire::new(vm)?;
+            let prior = Wire::new(vm)?;
+            current.typed(info)?;
+            prior.typed(other)?;
+            if current.flat()? != prior.flat()? {
+                conflicting.insert(class);
+            }
+            continue;
+        }
+        first.insert(class.clone(), info.clone());
         if !vm.flag(info, "enabled")?
             || vm.maybe(info, "targetActivity")?.is_some()
             || vm.maybe(info, "permission")?.is_some()
             || bndr_sm::android_navigation::Mode::read(
                 vm.num(info, "launchMode")?,
-                entry == vm.label(info, "name")? || ordinary_root && ordinary(vm, info, &name)?,
+                entry == class || ordinary_root && ordinary(vm, info, &name)?,
             )
             .is_none()
             || name != vm.label(info, "packageName")?
@@ -48,22 +63,16 @@ pub fn destinations(vm: &Vm, pkg: &Installed) -> Result<Vec<Obj>> {
                 )?,
                 "uid",
             )? != uid
-            || vm.label(info, "name")?.encode_utf16().count() > 255
+            || class.encode_utf16().count() > 255
         {
             continue;
         }
-        // Keep the catalog bounded, even if a late launcher follows
-        // hundreds of optional screens. Never lose its self-launch route.
-        if out.len() == bndr_abi::android::installer::MAX_ACTIVITIES as usize {
-            if vm.label(info, "name")? == entry {
-                out.pop();
-                out.push(info.clone());
-            }
-            continue;
-        }
-        out.push(info.clone());
+        out.push((class, info.clone()));
     }
-    Ok(out)
+    Ok(out
+        .into_iter()
+        .filter_map(|(name, info)| (!conflicting.contains(&name)).then_some(info))
+        .collect())
 }
 
 fn software(vm: &Vm, info: &Obj) -> Result<Obj> {
@@ -346,7 +355,7 @@ impl Task<'_, '_, '_> {
         for step in [&pause, &stop, &destroy] {
             thread::schedule(target, self.code, &[step])?
         }
-        let destinations = destinations(vm, pkg)?;
+        let destinations = &pkg.destinations;
         target.count(destinations.len())?;
         self.recent(pkg, entry)?;
         for step in [&self.pause(false)?, &stop, resume] {
@@ -413,35 +422,74 @@ impl Task<'_, '_, '_> {
         }
         let package = self.spec.get("package")?;
         let root_ordinary = ordinary(vm, &pkg.launcher, package)?;
-        for info in destinations {
-            boundaries.push(target.pos()?);
-            let intent = vm.empty(INTENT)?;
-            set_component(vm, &intent, &component_for(vm, &info)?)?;
-            target.string(&vm.label(&info, "name")?)?;
-            target.int(vm.num(&info, "launchMode")?)?;
-            target.int(i32::from(root_ordinary && ordinary(vm, &info, package)?))?;
-            target.item(&info)?;
-            filters::activity(target, &intent)?;
-            // Preserve the installed MAIN action and categories. Measure
-            // task flags and scalar extras independently of the component.
-            let can_forward = pkg.entry.is_none() && root_ordinary && ordinary(vm, &info, package)?;
-            target.int(i32::from(can_forward))?;
-            if can_forward {
-                let main = clone_intent(vm, entry)?;
-                set_component(vm, &main, &component_for(vm, &info)?)?;
-                vm.object(&main, "setFlags", "(I)Landroid/content/Intent;", &[n(0)])?;
-                filters::activity(target, &main)?;
-            }
-            if document && root_ordinary && ordinary(vm, &info, package)? {
-                let forwarded = clone_intent(vm, entry)?;
-                set_component(vm, &forwarded, &component_for(vm, &info)?)?;
-                filter(target, &forwarded, Some(false))?;
-            }
-            let launch = self.launch(&info, &intent, 2)?;
-            self.transaction(
-                size(vm, &[&intent, &software(vm, &info)?])?,
-                &[&launch, start, resume],
+        let model = &destinations[0];
+        let component = component_for(vm, model)?;
+        let intent = vm.empty(INTENT)?;
+        set_component(vm, &intent, &component)?;
+        // One measured transaction for all same-process launches. Only its
+        // two adjacent typed fields vary. Keep every Binder object intact.
+        boundaries.push(target.pos()?);
+        target.string(&vm.label(model, "name")?)?;
+        filters::activity(target, &intent)?;
+        let main = pkg.entry.is_none();
+        target.int(i32::from(main))?;
+        if main {
+            let forwarded = clone_intent(vm, entry)?;
+            set_component(vm, &forwarded, &component)?;
+            vm.object(
+                &forwarded,
+                "setFlags",
+                "(I)Landroid/content/Intent;",
+                &[n(0)],
             )?;
+            filters::activity(target, &forwarded)?;
+        }
+        if document {
+            let forwarded = clone_intent(vm, entry)?;
+            set_component(vm, &forwarded, &component)?;
+            filter(target, &forwarded, Some(false))?;
+        }
+        let sample = software(vm, model)?;
+        target.item(&sample)?;
+        let launch = self.launch(model, &intent, 2)?;
+        self.transaction(size(vm, &[&intent, &sample])?, &[&launch, start, resume])?;
+
+        // The ActivityInfo in a PM reply retains its installed flags. The
+        // display copy changes only the platform's acceleration bit. Prove
+        // the offset by comparing the two Framework encodings at install.
+        let flag = vm.constant(
+            "android/content/pm/ActivityInfo",
+            "FLAG_HARDWARE_ACCELERATED",
+        )?;
+        target.int(flag)?;
+        for (index, info) in destinations.iter().enumerate() {
+            if index.is_multiple_of(8) {
+                boundaries.push(target.pos()?);
+            }
+            target.string(&vm.label(info, "name")?)?;
+            target.int(vm.num(info, "launchMode")?)?;
+            target.int(i32::from(root_ordinary && ordinary(vm, info, package)?))?;
+            let flags = vm.num(info, "flags")?;
+            if flags & flag == 0 {
+                target.int(-1)?;
+                target.item(info)?;
+                continue;
+            }
+            let original = Wire::new(vm)?;
+            original.typed(info)?;
+            let live = Wire::new(vm)?;
+            live.typed(&software(vm, info)?)?;
+            let at = bndr_sm::android_navigation::changed_word(
+                &original.flat()?,
+                &live.flat()?,
+                flags,
+                flags & !flag,
+            )
+            .context("ambiguous ActivityInfo flags")?;
+            target.count(at)?;
+            let length = original.size()?;
+            target.int(length)?;
+            target.append(&original, 0, length)?;
         }
         Ok(())
     }

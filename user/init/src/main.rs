@@ -2388,7 +2388,7 @@ fn linux_abi_init(system_root: u64) -> ! {
 }
 
 #[cfg(feature = "apk-webview")]
-fn supervise_renderer(children: &mut [u64]) -> bool {
+fn supervise_renderer(children: &mut [u64], generations: &mut u64) -> bool {
     // Killing the renderer first aborts live WebViews. Chromium may exit
     // cleanly on its own as soon as the application closes its IPC pipe.
     let child = children[4];
@@ -2419,13 +2419,30 @@ fn supervise_renderer(children: &mut [u64]) -> bool {
         return false;
     }
     children[4] = 0;
-    stopping
-        && if terminated {
-            waited.out1 == PROCESS_KILLED_EXIT_CODE
-                && waited.out2 == ProcessTerminationReason::Killed.raw()
-        } else {
-            waited.out1 == 0 && waited.out2 == ProcessTerminationReason::Exited.raw()
-        }
+    if terminated {
+        return stopping
+            && waited.out1 == PROCESS_KILLED_EXIT_CODE
+            && waited.out2 == ProcessTerminationReason::Killed.raw();
+    }
+    if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
+        return false;
+    }
+    // Chromium closes its process when the last WebView goes away.
+    // The next instance needs a fresh ART VM, UID policy and Binder table.
+    // Reap the old generation completely before reusing its profile.
+    if stopping || children[3] == 0 {
+        return true;
+    }
+    use bndr_abi::android::installer::webview;
+    if *generations >= webview::MAX_GENERATIONS {
+        return false;
+    }
+    let Some(next) = spawn_linux_profile(u64::from(webview::PROFILE)) else {
+        return false;
+    };
+    *generations += 1;
+    children[4] = next;
+    true
 }
 
 #[cfg(feature = "activity-thread-runtime")]
@@ -2463,9 +2480,11 @@ fn linux_abi_init(system_root: u64) -> ! {
         };
         children[index] = pid;
     }
+    #[cfg(feature = "apk-webview")]
+    let mut generations = 1;
     while children.iter().any(|pid| *pid != 0) {
         #[cfg(feature = "apk-webview")]
-        if children[4] != 0 && !supervise_renderer(&mut children) {
+        if children[4] != 0 && !supervise_renderer(&mut children, &mut generations) {
             cleanup_linux_children(&mut children);
             fail(0x740d);
         }

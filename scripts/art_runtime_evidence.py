@@ -69,7 +69,10 @@ def apk_failure(text, package=None):
                "controller-exit": "1002", "renderer-exit": "99000"}[reason]
         if reason == "renderer-exit" and not webview:
             return "invalid-apk-failure"
-        reaped = "3" if reason == "package-stage" else ("6" if webview else "5")
+        renderers = len(re.findall(r"^APK_RENDERER_END pid=\d+ uid=99000 reason=\d+ code=\d+$", text, re.MULTILINE))
+        if webview and reason != "package-stage" and not 1 <= renderers <= 16:
+            return "invalid-apk-failure"
+        reaped = "3" if reason == "package-stage" else str(5 + (renderers if webview else 0))
         if (marker["uid"] != uid or not cleanup or cleanup["reaped"] != reaped
                 or cleanup["live_processes"] != "1"
                 or any(cleanup[k] != "0" for k in ("live_pages", "live_tables", "live_files"))):
@@ -116,6 +119,36 @@ def before_frame_status(text, attached, client, control):
     return "apk-closed-before-frame"
 
 
+def renderer_exits(text):
+    """Only one renderer at a time. No stale process generation or lost exit."""
+    rows = list(re.finditer(r"^APK_RENDERER_END pid=(\d+) uid=99000 reason=(\d+) code=(\d+)$", text, re.MULTILINE))
+    joins = list(re.finditer(r"^APK_RENDERER_ATTACHED pid=(\d+) uid=99000 profile=5 seq=2$", text, re.MULTILINE))
+    if not 1 <= len(rows) <= 16 or len(rows) != len(joins):
+        return None
+    owner_end = text.find("\nAPK_PROCESS_END ")
+    seen, normal = set(), set()
+    for i, (join, end) in enumerate(zip(joins, rows)):
+        pid, reason, code = end.groups()
+        start = 0 if i == 0 else rows[i - 1].end()
+        if (pid in seen or int(pid) & 0xffffffff != int(join[1])
+                or not start < join.start() < end.start()
+                or (reason, code) not in (("1", "0"), ("3", "137"))):
+            return None
+        seen.add(pid)
+        entry = (f"ANDROID_LOG pid={pid} buffer=0 priority=3 tag=AndroidRuntime "
+                 "message=Calling main entry android.app.ActivityThread")
+        if entry not in text[start:join.start()]:
+            return None
+        if reason == "1":
+            normal.add(pid)
+            exit_line = f"LINUX_PROCESS_EXIT pid={pid} code=0 native_handles=0"
+            if complete_lines(text[join.start():end.start()], exit_line) != 1:
+                return None
+        elif i + 1 != len(rows) or not 0 <= owner_end < end.start():
+            return None
+    return len(rows), normal
+
+
 def apk_status(text, package, attached, client, exits):
     if re.search(r"^ANDROID_LOG pid=\d+ buffer=\d+ priority=[67] tag=AndroidRuntime message=FATAL EXCEPTION", text, re.MULTILINE):
         return "apk-runtime-crash"
@@ -153,13 +186,13 @@ def apk_status(text, package, attached, client, exits):
         return "missing-package-shutdown"
     exits.remove(owner)
     if package.get("webview"):
-        child = parse_marker(text, "APK_RENDERER_END")
-        if not child or child.get("uid") != "99000":
+        retired = renderer_exits(text)
+        if retired is None:
             return "invalid-renderer-cleanup"
-        if child.get("reason") == "1":
-            if child.get("pid") not in exits or child.get("code") != "0":
+        for child in retired[1]:
+            if child not in exits:
                 return "invalid-renderer-exit"
-            exits.remove(child["pid"])
+            exits.remove(child)
     if (any(record.get(k) != attached[k] for record in (sent, bound) for k in ("pid", "uid", "seq"))
             or any(record.get("package") != registered["package"] for record in (sent, bound))
             or int(bound.get("on_create_ns", "0")) <= 0):
@@ -692,16 +725,12 @@ def completion_status(text, mode, package=None):
     if mode == "framework-services":
         required.update(native_exits="1", native_killed="1")
     elif mode == "framework-apk" and package and package.get("webview"):
-        end = re.findall(r"^APK_RENDERER_END pid=(\d+) uid=99000 reason=(\d+) code=(\d+)$", text, re.MULTILINE)
-        if (len(end) != 1 or end[0][1:] not in (("1", "0"), ("3", "137"))
-                or not 0 <= text.find("\nAPK_PROCESS_END ") < text.index("\nAPK_RENDERER_END ")
-                or complete_lines(text, f"APK_RENDERER_ATTACHED pid={int(end[0][0]) & 0xffffffff} uid=99000 profile=5 seq=2") != 1):
+        retired = renderer_exits(text)
+        if retired is None:
             return "invalid-renderer-cleanup"
-        normal = end[0][1] == "1"
-        if complete_lines(text, f"LINUX_PROCESS_EXIT pid={end[0][0]} code=0 native_handles=0") != int(normal):
-            return "invalid-renderer-exit"
-        required.update(native_processes="6", native_exits="4" if normal else "3",
-                        native_killed="2" if normal else "3", native_reaped="6")
+        count, normal = retired
+        required.update(native_processes=str(5 + count), native_exits=str(3 + len(normal)),
+                        native_killed=str(2 + count - len(normal)), native_reaped=str(5 + count))
     elif mode in ("framework-bridge", "framework-client", "framework-apk"):
         required.update(native_processes="5", native_exits="3", native_killed="2", native_reaped="5")
     elif mode == "framework-activitythread":

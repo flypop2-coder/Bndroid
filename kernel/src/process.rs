@@ -1415,6 +1415,9 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
     if image_id == UserImageId::LinuxApp
         && process.linux_profile == bndr_sm::webview::PROFILE as usize
     {
+        crate::linux_runtime::renderer_reaped(
+            termination_reason == bndr_abi::ProcessTerminationReason::Exited && terminal.exit_code == 0,
+        );
         crate::kprintln!(
             "APK_RENDERER_END pid={} uid={} reason={} code={}",
             id.raw(),
@@ -2660,6 +2663,39 @@ pub fn with_current_linux_address_space<R>(
             .as_mut()
             .expect("Linux process owns an address space"),
     )
+}
+
+/// An offline WebView session has a single app volume. Only a previously
+/// validated open file can reach this operation. Split the owner out of
+/// the table so every process can withdraw aliases before a shrink.
+#[cfg(feature = "apk-webview")]
+pub fn resize_app_file(inode: u64, length: u64, now: u64) -> Result<u64, i64> {
+    assert!(crate::arch::aarch64::irq_is_masked());
+    let slots = slots_mut();
+    let index = slots
+        .iter()
+        .position(|slot| {
+            slot.process
+                .as_deref()
+                .is_some_and(|p| p.image_id == UserImageId::LinuxApp && p.linux_profile == 2)
+        })
+        .ok_or(9)?;
+    let (before, tail) = slots.split_at_mut(index);
+    let (slot, after) = tail.split_first_mut().ok_or(9)?;
+    let owner = slot.process.as_deref_mut().ok_or(9)?;
+    let spaces = owner.address_space.iter_mut().chain(
+        before
+            .iter_mut()
+            .chain(after)
+            .filter_map(|slot| slot.process.as_deref_mut())
+            .filter_map(|p| p.address_space.as_mut()),
+    );
+    owner
+        .linux_files
+        .private
+        .resize(inode, length, now, |memory, n| {
+            mmu::UserAddressSpace::linux_resize_memory_file(memory, n, spaces)
+        })
 }
 
 #[cfg(feature = "art-runtime")]

@@ -82,7 +82,7 @@ pub mod display {
 pub mod installer {
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
-    pub const VERSION: i32 = 38;
+    pub const VERSION: i32 = 39;
     pub mod webview {
         pub const NAME: &str = "com.google.android.webview";
         pub const LIBRARY: &str = "com.google.android.trichromelibrary";
@@ -92,10 +92,14 @@ pub mod installer {
         pub const ISOLATED_UID: u32 = 99000;
         pub const PROFILE: u32 = 5;
         pub const SEQUENCE: i64 = 2;
+        // Bound the total number of renderer generations during this
+        // temporary session. At most one is alive at any time.
+        pub const MAX_GENERATIONS: u64 = 16;
     }
     pub const MAX_PROPERTIES: i32 = 512;
-    // Independent of the depth of the live Activity stack.
-    pub const MAX_ACTIVITIES: i32 = 128;
+    // Flat PackageInfo replies must fit one Binder transaction. The per-
+    // component index is independent of both this limit and stack depth.
+    pub const MAX_INLINE_COMPONENTS: i32 = 128;
     pub const MAX_COMPONENTS: i32 = 4096;
     pub const MAX_SERVICES: i32 = 512;
     pub const MAX_RECEIVERS: i32 = 256;

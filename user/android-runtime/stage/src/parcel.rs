@@ -133,6 +133,10 @@ impl<'a, 'j> Wire<'a, 'j> {
         self.typed(x)?;
         self.patch(start, self.pos()? - start - 4)
     }
+    pub fn flat(&self) -> Result<Vec<u8>> {
+        self.vm
+            .bytes(&self.vm.object(&self.obj, "marshall", "()[B", &[])?)
+    }
     pub fn publish(&self, manager: &Obj, boundaries: &mut Vec<i32>) -> Result<()> {
         let size = self.size()?;
         if size <= PART && boundaries.len() <= RECORDS_PER_PART {

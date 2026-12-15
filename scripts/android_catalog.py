@@ -471,11 +471,13 @@ def application_entries(text, package):
     if not package.get("webview"):
         return entries
     children = re.findall(r"^APK_RENDERER_ATTACHED pid=(\d+) uid=99000 profile=5 seq=2$", text, re.MULTILINE)
-    if (len(entries) != 3 or len({pid for pid, _ in entries}) != 3 or len(children) != 1
+    if (not 1 <= len(children) <= 16 or len(entries) != len(children) + 2
+            or len({pid for pid, _ in entries}) != len(entries)
             or entries[0][1] != "PackageStage"
             or any(name != "android.app.ActivityThread" for _, name in entries[1:])):
         return []
-    return [(pid, name) for pid, name in entries if int(pid) & 0xffffffff != int(children[0])]
+    slots = {int(pid) for pid in children}
+    return [row for row in entries if int(row[0]) & 0xffffffff not in slots]
 
 
 def catalog_proof(text, package, *, before_frame=False):
