@@ -279,7 +279,17 @@ extern "C" fn glColorMask(r: u8, g: u8, b: u8, a: u8) {
 }
 #[unsafe(no_mangle)]
 extern "C" fn glViewport(x: i32, y: i32, w: i32, h: i32) {
-    state(|s| s.box_state(true, x, y, w, h));
+    let mut display = lock();
+    let Some((id, binding)) = display.bound(thread::current().id()) else {
+        return;
+    };
+    let resized = display.sync_window(binding.draw);
+    let state = &mut display.contexts.get_mut(&id).unwrap().gl;
+    match resized {
+        Ok(()) => state.box_state(true, x, y, w, h),
+        Err(super::BAD_ALLOC) => state.error(OUT_OF_MEMORY),
+        Err(_) => state.error(INVALID_OPERATION),
+    }
 }
 #[unsafe(no_mangle)]
 extern "C" fn glScissor(x: i32, y: i32, w: i32, h: i32) {

@@ -75,6 +75,7 @@ struct Binding {
     draw: usize,
     read: usize,
 }
+type Frame = (Vec<[u8; 4]>, Vec<u16>);
 struct Surface {
     config: usize,
     depth: Vec<u16>,
@@ -144,26 +145,54 @@ impl Display {
                     .any(|c| c.binding.is_some_and(|b| b.draw == *id || b.read == *id))
         });
     }
-    fn create_surface(
-        &mut self,
+    // Keep contexts, programs and textures alive across an Android layout
+    // change. Resize only the default framebuffer and its depth attachment.
+    fn sync_window(&mut self, id: usize) -> Result<(), i32> {
+        let surface = self.surfaces.get(&id).ok_or(BAD_SURFACE)?;
+        if let Some(window) = &surface.window {
+            let (width, height) = window.dimensions();
+            if (surface.width, surface.height) != (width, height) {
+                self.resize(id, width, height)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resize(&mut self, id: usize, width: i32, height: i32) -> Result<(), i32> {
+        let surface = self.surfaces.get(&id).ok_or(BAD_SURFACE)?;
+        if surface.presenting {
+            return Err(BAD_ACCESS);
+        }
+        if width <= 0 || height <= 0 {
+            return Err(BAD_PARAMETER);
+        }
+        let (pixels, depth) = self.allocate_frame(surface.config, width, height, Some(id))?;
+        let surface = self.surfaces.get_mut(&id).unwrap();
+        surface.pixels = pixels;
+        surface.depth = depth;
+        surface.width = width;
+        surface.height = height;
+        Ok(())
+    }
+
+    fn allocate_frame(
+        &self,
         config: usize,
         width: i32,
         height: i32,
-        window: Option<Window>,
-    ) -> Result<usize, i32> {
+        replacing: Option<usize>,
+    ) -> Result<Frame, i32> {
         if !(0..=MAX_DIM).contains(&width) || !(0..=MAX_DIM).contains(&height) {
             return Err(BAD_PARAMETER);
         }
         let count = width as usize * height as usize;
         let total: usize = self
             .surfaces
-            .values()
-            .map(|s| s.width as usize * s.height as usize)
+            .iter()
+            .filter(|(id, _)| Some(**id) != replacing)
+            .map(|(_, s)| s.width as usize * s.height as usize)
             .sum();
-        if self.surfaces.len() >= MAX_OBJECTS
-            || count > MAX_PIXELS
-            || total + count > 2 * MAX_PIXELS
-        {
+        if count > MAX_PIXELS || total + count > 2 * MAX_PIXELS {
             return Err(BAD_ALLOC);
         }
         let mut pixels = Vec::new();
@@ -172,6 +201,20 @@ impl Display {
         let mut depth = Vec::new();
         depth.try_reserve_exact(count).map_err(|_| BAD_ALLOC)?;
         depth.resize(count, u16::MAX);
+        Ok((pixels, depth))
+    }
+
+    fn create_surface(
+        &mut self,
+        config: usize,
+        width: i32,
+        height: i32,
+        window: Option<Window>,
+    ) -> Result<usize, i32> {
+        if self.surfaces.len() >= MAX_OBJECTS {
+            return Err(BAD_ALLOC);
+        }
+        let (pixels, depth) = self.allocate_frame(config, width, height, None)?;
         let id = self.allocate()?;
         self.surfaces.insert(
             id,
@@ -233,4 +276,28 @@ impl Display {
         context.gl.initialize(surface.width, surface.height);
         Ok(1)
     }
+}
+
+#[test]
+fn resize_keeps_surface_identity_and_rejects_bad_dimensions_atomically() {
+    let mut display = Display {
+        initialized: true,
+        next: 16,
+        contexts: BTreeMap::new(),
+        surfaces: BTreeMap::new(),
+    };
+    let id = display.create_surface(RGB, 72, 138, None).unwrap();
+    for height in [90, 138] {
+        display.resize(id, 72, height).unwrap();
+        let frame = &display.surfaces[&id];
+        assert_eq!((frame.width, frame.height), (72, height));
+        assert_eq!(frame.pixels.len(), (72 * height) as usize);
+        assert!(frame.pixels.iter().all(|p| p[3] == 255));
+        assert_eq!(frame.depth.len(), frame.pixels.len());
+    }
+    assert_eq!(display.resize(id, 72, 0), Err(BAD_PARAMETER));
+    assert_eq!(display.resize(id, 4096, 4096), Err(BAD_ALLOC));
+    display.surfaces.get_mut(&id).unwrap().presenting = true;
+    assert_eq!(display.resize(id, 72, 90), Err(BAD_ACCESS));
+    assert_eq!(display.surfaces[&id].height, 138);
 }

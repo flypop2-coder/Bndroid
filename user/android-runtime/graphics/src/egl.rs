@@ -294,7 +294,10 @@ extern "C" fn eglDestroySurface(dpy: usize, id: usize) -> u32 {
 #[unsafe(no_mangle)]
 extern "C" fn eglQuerySurface(dpy: usize, id: usize, name: i32, out: *mut i32) -> u32 {
     run(|| {
-        let d = display(dpy)?;
+        let mut d = display(dpy)?;
+        if matches!(name, 0x3056 | 0x3057) {
+            d.sync_window(id)?;
+        }
         let s = d.surfaces.get(&id).ok_or(BAD_SURFACE)?;
         write(
             out,
@@ -412,6 +415,13 @@ extern "C" fn eglSwapBuffers(dpy: usize, id: usize) -> u32 {
         s.window = Some(window);
         if result.is_ok() {
             s.posted = Some(std::time::Instant::now());
+        }
+        d.sync_window(id)?;
+        // A resize racing swap invalidates the old frame. The buffer
+        // was cancelled without exposing stale rows to the reader.
+        let current = &d.surfaces[&id];
+        if (w, h) != (current.width, current.height) {
+            return Ok(1);
         }
         result.map(|_| 1)
     })

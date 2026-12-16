@@ -1,12 +1,14 @@
-//! Leaf JNI entry points for the launcher and hardware APKs. No JNI calls, object
-//! ownership, pointers to Java storage, mutable globals or platform services.
-//! Only primitive values cross this boundary. Java booleans use jboolean.
+//! Value-only JNI entry points for the launcher and hardware APKs.
+//! The optional preview window adapter is linked only in the QEMU runtime.
 #![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
 use bndr_handset::{
     clock::{self, Countdown},
     desktop, finder, gesture, hardware, motion, preferences, recents, shade, units, window,
 };
 use core::ffi::c_void;
+
+#[cfg(all(feature = "preview-window", target_os = "android"))]
+mod surface;
 
 #[cfg(all(target_os = "android", panic = "abort", not(test)))]
 #[panic_handler]

@@ -30,6 +30,7 @@ mod native {
     type Queue = unsafe extern "C" fn(Raw, Raw, i32) -> i32;
     type Hardware = unsafe extern "C" fn(Raw) -> Raw;
     type Usage = unsafe extern "C" fn(Raw, u64) -> i32;
+    type Query = unsafe extern "C" fn(Raw, i32, *mut i32) -> i32;
     type Format = unsafe extern "C" fn(Raw, i32) -> i32;
     const WRITE_OFTEN: u64 = 0x30;
     const RGBA: u32 = 1;
@@ -78,6 +79,7 @@ mod native {
         hardware: Hardware,
         usage: Usage,
         format: Format,
+        query: Query,
     }
     impl QueueApi {
         fn load() -> Option<Self> {
@@ -103,6 +105,7 @@ mod native {
                 hardware: symbol!(c"ANativeWindowBuffer_getHardwareBuffer", Hardware),
                 usage: symbol!(c"ANativeWindow_setUsage", Usage),
                 format: symbol!(c"ANativeWindow_setBuffersFormat", Format),
+                query: symbol!(c"ANativeWindow_query", Query),
             })
         }
     }
@@ -140,11 +143,34 @@ mod native {
                 {
                     return Err(BAD_WINDOW);
                 }
-                let (w, h) = (ANativeWindow_getWidth(raw), ANativeWindow_getHeight(raw));
+                let (w, h) = window.dimensions();
                 if w <= 0 || h <= 0 {
                     return Err(BAD_WINDOW);
                 }
                 Ok((window, w, h))
+            }
+        }
+
+        // ANativeWindow_getWidth returns the queue default. A client
+        // override from setBuffersGeometry is exposed by the VNDK queries.
+        pub fn dimensions(&self) -> (i32, i32) {
+            const DEFAULT_WIDTH: i32 = 6;
+            const DEFAULT_HEIGHT: i32 = 7;
+            let (mut w, mut h) = (0, 0);
+            // SAFETY: self owns a native window reference throughout.
+            unsafe {
+                if (self.api.query)(self.raw, DEFAULT_WIDTH, &mut w) == 0
+                    && (self.api.query)(self.raw, DEFAULT_HEIGHT, &mut h) == 0
+                    && w > 0
+                    && h > 0
+                {
+                    (w, h)
+                } else {
+                    (
+                        ANativeWindow_getWidth(self.raw),
+                        ANativeWindow_getHeight(self.raw),
+                    )
+                }
             }
         }
 
@@ -227,6 +253,9 @@ pub struct Window;
 impl Window {
     pub unsafe fn open(_raw: *mut std::ffi::c_void) -> Result<(Self, i32, i32), i32> {
         Err(crate::BAD_WINDOW)
+    }
+    pub fn dimensions(&self) -> (i32, i32) {
+        (0, 0)
     }
     pub fn present(&self, _w: i32, _h: i32, _pixels: &[[u8; 4]]) -> Result<(), i32> {
         Err(crate::BAD_SURFACE)

@@ -69,18 +69,30 @@ fn files(dir: &Path, ext: &str) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn handset() -> Result<Vec<u8>> {
+fn handset(sdk: &Path, preview: bool) -> Result<Vec<u8>> {
     let repo = root().canonicalize()?;
     let target = repo.join("target/android-runtime");
-    // This no_std, allocation-free cdylib has no NDK symbols. rust-lld
-    // suffices on SDK-only installs. Keep 16 KiB LOAD alignment in both APKs.
+    // Only the guest SurfaceView adapter needs libandroid. Home and
+    // Hardware stay self-contained and can be built with just the SDK.
     let flags = "-C linker-flavor=ld.lld -C link-arg=-z -C link-arg=max-page-size=16384 -C link-arg=-z -C link-arg=separate-loadable-segments -C link-arg=--no-undefined -C link-arg=-soname -C link-arg=libbndrdesk.so";
-    run(Command::new("cargo")
+    let mut command = Command::new("cargo");
+    command.env_remove("CARGO_ENCODED_RUSTFLAGS");
+    if preview {
+        let libs = ndk(sdk)?.join("../sysroot/usr/lib/aarch64-linux-android/35");
+        command.env(
+            "CARGO_ENCODED_RUSTFLAGS",
+            format!(
+                "{}\x1f-Lnative={}",
+                flags.replace(' ', "\x1f"),
+                libs.display()
+            ),
+        );
+    }
+    run(command
         .current_dir(&repo)
         .env("CARGO_TARGET_DIR", &target)
         .env("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", "rust-lld")
         .env("CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS", flags)
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .args([
             "build",
@@ -92,7 +104,8 @@ fn handset() -> Result<Vec<u8>> {
             "bndroid-handset",
             "--target",
             "aarch64-linux-android",
-        ]))?;
+        ])
+        .args(preview.then_some("--features=preview-window")))?;
     Ok(fs::read(target.join(
         "aarch64-linux-android/release/libbndroid_handset.so",
     ))?)
@@ -325,7 +338,7 @@ fn compile_app(sdk: &Path, out: &Path, app: App<'_>, signing: Option<&kit::Signi
     let code_package = if name == "home" { "preview" } else { name };
     let dex = compile(sdk, dir, code_package, api, &sources)?;
     let rust = matches!(name, "home" | "preview" | "device")
-        .then(handset)
+        .then(|| handset(sdk, name == "preview"))
         .transpose()?;
     let assembled = dir.join("assembled.apk");
     assemble(

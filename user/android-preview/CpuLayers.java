@@ -33,6 +33,8 @@ import java.util.IdentityHashMap;
  * native Surface. The app never receives the broker's scanout image. */
 final class CpuLayers {
     private static final String TAG = "bndroid-preview";
+    static { System.loadLibrary("bndrdesk"); }
+    private static native boolean resizeWindow(Surface surface, int width, int height);
     private static final int PIXEL_LIMIT = 3 * 1024 * 1024;
     private final IdentityHashMap<SurfaceView, Layer> live = new IdentityHashMap<>();
     private final ArrayList<SurfaceView> visible = new ArrayList<>();
@@ -152,11 +154,9 @@ final class CpuLayers {
                     && supportedContext(view) && !unsupportedGraphics()
                     && w <= 4096 && h <= 4096 && pixels <= available
                     && (format == PixelFormat.RGBA_8888 || format == PixelFormat.RGB_565);
-            // ImageReader's default buffer size is immutable. Recreate the
-            // queue when the requested buffer changes, even for layout-sized
-            // views. Otherwise native clients keep drawing at the old size.
-            if (layer != null && (!supported || format != layer.format
-                    || w != layer.width || h != layer.height)) {
+            // Resizing must not tear down the EGL context or decoder. Only
+            // replace the queue when its format changes or resizing fails.
+            if (layer != null && (!supported || format != layer.format || !layer.resize(w, h))) {
                 live.remove(view).close();
                 layer = null;
             }
@@ -192,8 +192,10 @@ final class CpuLayers {
         private final SurfaceHolder original;
         private final ImageReader reader;
         private final Surface surface;
-        private int pixels, posted;
-        private final int width, height, format;
+        private int width, height, pixels, posted;
+        private int resizeFrame;
+        private long resizeAfter;
+        private final int format;
         private boolean rejected;
         private final Rect bounds;
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -250,12 +252,42 @@ final class CpuLayers {
             original.getSurfaceFrame().set(bounds);
             view.setWillNotDraw(false);
             view.getOverlay().add(content);
-            notifyCreated();
+            notifyChanged(true);
         }
 
-        private void notifyCreated() throws ReflectiveOperationException {
+        boolean resize(int w, int h) throws ReflectiveOperationException {
+            if (w == width && h == height) {
+                // A producer that received a parcelled Surface in a different
+                // process has its own size override. Give old in-flight frames
+                // time to drain, then replace the queue if it still uses the
+                // original defaults. Respect explicit padding and crops.
+                synchronized (this) {
+                    if (resizeAfter == 0 || android.os.SystemClock.uptimeMillis() < resizeAfter
+                            || bitmap == null || posted == resizeFrame) return true;
+                    resizeAfter = 0;
+                    return bitmap.getWidth() != reader.getWidth()
+                            || bitmap.getHeight() != reader.getHeight();
+                }
+            }
+            if (!resizeWindow(surface, w, h)) return false;
+            width = w;
+            height = h;
+            synchronized (this) {
+                resizeAfter = 0;
+                if (w != reader.getWidth() || h != reader.getHeight()) {
+                    resizeFrame = posted;
+                    resizeAfter = android.os.SystemClock.uptimeMillis() + 180;
+                    view.postInvalidateDelayed(192);
+                }
+            }
+            original.getSurfaceFrame().set(0, 0, w, h);
+            notifyChanged(false);
+            return true;
+        }
+
+        private void notifyChanged(boolean creating) throws ReflectiveOperationException {
             Callback[] listeners = callbacks();
-            field("mIsCreating").setBoolean(view, true);
+            field("mIsCreating").setBoolean(view, creating);
             // SurfaceHolder.lockCanvas checks for a non-null parent while
             // callbacks are drawing. An empty control has no native handle,
             // cannot submit transactions and must never survive detachment.
@@ -268,7 +300,7 @@ final class CpuLayers {
             }
             field("mDrawingStopped").setBoolean(view, false);
             try {
-                for (Callback callback : listeners) callback.surfaceCreated(original);
+                if (creating) for (Callback callback : listeners) callback.surfaceCreated(original);
                 for (Callback callback : listeners) callback.surfaceChanged(original, format, width, height);
                 for (Callback callback : listeners)
                     if (callback instanceof Callback2) ((Callback2)callback).surfaceRedrawNeededAsync(original,

@@ -9,5 +9,8 @@ crate-type = ["cdylib"]
 test = false
 doctest = false
 
+[features]
+preview-window = []
+
 [dependencies]
 bndr-handset = { path = "../../../crates/bndr-handset" }
