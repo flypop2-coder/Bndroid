@@ -33,6 +33,12 @@ fn unix_socket(domain: u64, kind: u64, protocol: u64) -> Result<u64, i64> {
     if protocol != 0 {
         return Err(93);
     }
+    #[cfg(feature = "apk-runtime")]
+    if socket_kind == 1 {
+        let owner = process::current_live_user_process_id().ok_or(3)?;
+        let socket = FileRef::try_unix_stream(owner, kind as u32 & !0xf)?;
+        return process::with_linux_files(|table| table.insert(socket, 0, kind & 0x80000 != 0));
+    }
     let target = if socket_kind == 1 {
         Target::Control(bndroid_kernel::linux_control::Kind::Property)
     } else {
@@ -44,10 +50,14 @@ fn unix_socket(domain: u64, kind: u64, protocol: u64) -> Result<u64, i64> {
 #[cfg(feature = "art-runtime")]
 fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
     let socket = file(fd)?;
-    if !matches!(
+    #[cfg(feature = "apk-runtime")]
+    let stream = socket.is_named_stream();
+    #[cfg(not(feature = "apk-runtime"))]
+    let stream = matches!(
         socket.target(),
-        Target::UnixDatagram | Target::Control(bndroid_kernel::linux_control::Kind::Property)
-    ) {
+        Target::Control(bndroid_kernel::linux_control::Kind::Property)
+    );
+    if !stream && !matches!(socket.target(), Target::UnixDatagram) {
         return Err(88);
     }
     if !(3..=110).contains(&length) {
@@ -64,10 +74,7 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
         .position(|byte| *byte == 0)
         .unwrap_or(path.len());
     #[cfg(feature = "linux-launch-runtime")]
-    if matches!(
-        socket.target(),
-        Target::Control(bndroid_kernel::linux_control::Kind::Property)
-    ) {
+    if stream {
         use bndroid_kernel::linux_control::Stream;
         let stream = match &path[..end] {
             b"/dev/socket/property_service" => Stream::Property,
@@ -84,6 +91,9 @@ fn unix_connect(fd: u64, address: u64, length: u64) -> Result<u64, i64> {
             }
             _ => return Err(2),
         };
+        #[cfg(feature = "apk-runtime")]
+        return socket.connect_service(stream);
+        #[cfg(not(feature = "apk-runtime"))]
         return socket.control().with(|s| {
             if s.stream.is_some() {
                 return Err(106);
@@ -225,9 +235,14 @@ fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
             }
             (1, 3) => kind, // SO_TYPE
             (1, 4) => 0,    // SO_ERROR, no asynchronous transport errors
-            (1, 30) => 0,   // SO_ACCEPTCONN
-            (1, 38) => 0,   // SO_PROTOCOL
-            (1, 39) => 1,   // SO_DOMAIN (AF_UNIX)
+            #[cfg(feature = "apk-runtime")]
+            (1, 30) if socket.uses_unix_hub() => {
+                let id = unix_id()?;
+                u32::from(bndroid_kernel::linux_poll::with(|h| h.unix_listening(id))?)
+            }
+            (1, 30) => 0, // SO_ACCEPTCONN
+            (1, 38) => 0, // SO_PROTOCOL
+            (1, 39) => 1, // SO_DOMAIN (AF_UNIX)
             _ => return Err(92),
         };
         bytes[..4].copy_from_slice(&value.to_le_bytes());

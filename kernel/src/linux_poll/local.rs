@@ -7,6 +7,8 @@ use alloc::collections::VecDeque;
 pub mod bridge;
 #[cfg(feature = "apk-runtime")]
 pub mod inet;
+#[cfg(feature = "apk-runtime")]
+mod unix;
 #[cfg(all(test, feature = "apk-runtime"))]
 mod inet_tests;
 
@@ -44,6 +46,8 @@ pub(super) struct Endpoint {
     pub(super) messages: messages::Queue,
     #[cfg(feature = "apk-runtime")]
     inet: Option<inet::State>,
+    #[cfg(feature = "apk-runtime")]
+    named: Option<unix::State>,
 }
 
 impl Endpoint {
@@ -67,12 +71,16 @@ impl Endpoint {
             messages: messages::Queue::default(),
             #[cfg(feature = "apk-runtime")]
             inet: None,
+            #[cfg(feature = "apk-runtime")]
+            named: None,
         })
     }
 
     fn require_connected(&self) -> Result<(), i64> {
         #[cfg(feature = "apk-runtime")]
-        if self.inet.as_ref().is_some_and(|s| !s.connected()) {
+        if self.inet.as_ref().is_some_and(|s| !s.connected())
+            || (self.named.is_some() && self.peer == 0)
+        {
             return Err(107);
         }
         Ok(())
@@ -151,6 +159,12 @@ impl Hub {
 
     pub(super) fn local_mask(&self, s: &Endpoint) -> u32 {
         #[cfg(feature = "apk-runtime")]
+        if let Some(ref state) = s.named
+            && s.peer == 0
+        {
+            return state.mask();
+        }
+        #[cfg(feature = "apk-runtime")]
         if let Some(ref socket) = s.inet
             && !socket.connected()
         {
@@ -188,6 +202,14 @@ impl Hub {
     }
 
     pub(super) fn local_closed(&mut self, endpoint: &Endpoint) {
+        #[cfg(feature = "apk-runtime")]
+        if let Some(ref state) = endpoint.named {
+            // Unaccepted endpoints cannot receive descriptor rights. It is
+            // safe to discard their plain bytes under this exclusive borrow.
+            for &id in &state.pending {
+                self.close(id);
+            }
+        }
         #[cfg(feature = "apk-runtime")]
         if let Some(ref state) = endpoint.inet {
             // Only listeners have pending children, with no nested listeners.

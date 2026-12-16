@@ -567,8 +567,9 @@ def poll_closed(poll):
     tcp = int(poll.get("tcp", 0))
     accepts = int(poll.get("accepts", 0))
     connects = int(poll.get("connects", 0))
-    return (watches >= 0 and 0 <= accepts <= connects <= tcp
-            and int(poll["closed"]) == opened + local + watches + tcp)
+    unix = int(poll.get("unix", 0))
+    return (watches >= 0 and unix >= 0 and 0 <= accepts <= connects <= tcp
+            and int(poll["closed"]) == opened + local + watches + tcp + unix)
 
 
 def apk_thread_pool(text, created, required=False):

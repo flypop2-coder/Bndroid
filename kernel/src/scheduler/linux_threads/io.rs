@@ -108,6 +108,14 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         #[cfg(feature = "apk-runtime")]
         200..=205 | 242 => match file(r[0]) {
             Err(err) => Err(err),
+            Ok(f) if f.uses_unix_hub() && matches!(r[8], 202 | 242) => {
+                return Some(inet::accept(frame, r, f));
+            }
+            Ok(f) if f.uses_unix_hub() => match local::named(&f, r) {
+                Ok(None) => return None, // Reserved Android services are path-based.
+                Ok(Some(value)) => Ok(value),
+                Err(error) => Err(error),
+            },
             Ok(f) if !f.is_tcp() && r[8] == 203 => return None,
             #[cfg(feature = "apk-tcp")]
             Ok(f) if f.is_tcp() && r[8] == 203 => return Some(inet::connect(frame, r, f)),
@@ -602,7 +610,7 @@ fn ready(call: &Call) -> Result<bool, i64> {
         Operation::Read(_) => poll::with(|h| h.can_read(id)),
         #[cfg(feature = "apk-runtime")]
         Operation::Accept { .. } => {
-            poll::with(|h| h.tcp_pending(id).map(|pending| pending.is_some()))
+            inet::pending(call.file.as_ref().unwrap()).map(|pending| pending.is_some())
         }
         #[cfg(feature = "apk-tcp")]
         Operation::Connect => poll::with(|h| h.bridge_connected(id)),
@@ -865,7 +873,7 @@ pub(super) fn evidence() {
     assert!((0..CONTEXT_COUNT).all(|c| slot(c).is_none()));
     let s = poll::with(|h| h.stats());
     crate::kprintln!(
-        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={} inotify={} watch_adds={} watch_reads={} tcp={} connects={} accepts={}",
+        "LINUX_POLL_OK eventfds={} epolls={} closed={} reads={} writes={} delivered={} controls={} blocked={} ready={} expired={} cancelled={} live={} watches={} external={} external_delivered={} timers={} local={} local_reads={} local_writes={} inotify={} watch_adds={} watch_reads={} tcp={} connects={} accepts={} unix={}",
         s.eventfds,
         s.epolls,
         s.closed,
@@ -890,7 +898,8 @@ pub(super) fn evidence() {
         s.watch_reads,
         s.tcp,
         s.connects,
-        s.accepts
+        s.accepts,
+        s.unix
     );
     assert_eq!((s.live, s.watches), (0, 0));
 }

@@ -316,3 +316,45 @@ pub(super) fn transfer(
         Err(error) => runtime::complete(frame, errno(error)),
     }
 }
+
+#[cfg(feature = "apk-runtime")]
+pub(super) fn named(f: &FileRef, r: &[u64; 31]) -> Result<Option<u64>, i64> {
+    let id = f.poll().ok_or(9)?.id;
+    match r[8] {
+        200 | 203 => {
+            if !(3..=110).contains(&r[2]) {
+                return Err(22);
+            }
+            let mut address = [0; 110];
+            let bytes = &mut address[..r[2] as usize];
+            runtime::copy_in(r[1], bytes)?;
+            if bytes[..2] != [1, 0] {
+                return Err(97);
+            }
+            if bytes[2] != 0 {
+                return if r[8] == 203 { Ok(None) } else { Err(13) };
+            }
+            // sockaddr_un.sun_path[0] is the abstract namespace marker.
+            // The rest is a byte string, including any trailing NULs.
+            if r[8] == 200 {
+                poll::with(|h| h.unix_bind(id, &bytes[2..]))?;
+            } else {
+                let c = message::credentials()?;
+                poll::with(|h| h.unix_connect(id, &bytes[2..], c))?;
+            }
+        }
+        201 => {
+            let c = message::credentials()?;
+            poll::with(|h| h.unix_listen(id, r[1] as i32, c))?;
+        }
+        204 | 205 => write_name(id, r[8] == 205, r[1], r[2])?,
+        _ => return Err(22),
+    }
+    Ok(Some(0))
+}
+
+#[cfg(feature = "apk-runtime")]
+pub(super) fn write_name(id: u64, peer: bool, address: u64, length: u64) -> Result<(), i64> {
+    let (bytes, size) = poll::with(|h| h.unix_address(id, peer))?;
+    super::inet::write_address(&bytes[..size], address, length)
+}

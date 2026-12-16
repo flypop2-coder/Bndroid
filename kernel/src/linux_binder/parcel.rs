@@ -15,6 +15,7 @@ impl FileTransfer {
         // one outside that process would bypass its lifetime and accounting.
         #[cfg(feature = "apk-runtime")]
         if file.is_tcp()
+            || file.is_named_stream()
             || matches!(
                 file.target(),
                 crate::linux_fd::Target::Private { .. } | crate::linux_fd::Target::Inotify

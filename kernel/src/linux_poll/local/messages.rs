@@ -106,6 +106,10 @@ impl Endpoint {
     }
 }
 pub fn transferable(file: &FileRef) -> bool {
+    #[cfg(feature = "apk-runtime")]
+    if file.is_named_stream() {
+        return false;
+    }
     // Keep handles to private files, devices, Binder connections,
     // loopback and host transports outside a Unix message.
     match file.target() {
@@ -207,6 +211,12 @@ impl Hub {
         }
         let peer = e.peer;
         let dest = self.local_mut(peer)?;
+        // Pending, unaccepted streams are owned by a listener queue.
+        // Do not retain any FileRef until accept has transferred ownership.
+        #[cfg(feature = "apk-runtime")]
+        if !files.is_empty() && dest.named.as_ref().is_some_and(|s| s.queued) {
+            return Err(95);
+        }
         let pass = dest.messages.pass;
         let packet = dest.kind.packet();
         let offset = if packet {

@@ -70,7 +70,7 @@ struct Description {
     flags: AtomicU32,
     target: Target,
     snapshot: Option<Vec<u8>>,
-    log_connected: AtomicBool,
+    registered_service: AtomicBool,
     socket_shutdown: AtomicU32,
     socket_timeouts_us: [AtomicU64; 2],
     memory: Option<crate::linux_memfd::MemoryFile>,
@@ -257,6 +257,72 @@ impl FileRef {
         )
     }
     #[cfg(feature = "apk-runtime")]
+    pub fn try_unix_stream(owner: u64, flags: u32) -> Result<Self, i64> {
+        if flags & !(0x800 | 0x80000) != 0 {
+            return Err(EINVAL);
+        }
+        let id = crate::linux_poll::with(|h| h.unix_stream(owner))?;
+        Self::named_description(id, flags)
+    }
+    // Preserve the open description across dup. A stream can connect
+    // either to a private abstract endpoint or a registered OS service.
+    #[cfg(feature = "apk-runtime")]
+    fn named_description(id: u64, flags: u32) -> Result<Self, i64> {
+        Self::create(
+            Target::Control(crate::linux_control::Kind::Property),
+            2 | (flags & 0x800),
+            None,
+            None,
+            None,
+            Some(PollFile { id }),
+        )
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn is_named_stream(&self) -> bool {
+        matches!(
+            self.inner().target,
+            Target::Control(crate::linux_control::Kind::Property)
+        ) && self.inner().poll.is_some()
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn uses_unix_hub(&self) -> bool {
+        self.is_named_stream() && !self.inner().registered_service.load(Ordering::Acquire)
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn accept_unix(&self, flags: u32) -> Result<Option<Self>, i64> {
+        if !self.uses_unix_hub() {
+            return Err(88);
+        }
+        if flags & !(0x800 | 0x80000) != 0 {
+            return Err(EINVAL);
+        }
+        let listener = self.poll().ok_or(EBADF)?.id;
+        let Some(id) = crate::linux_poll::with(|h| h.unix_accept(listener))? else {
+            return Ok(None);
+        };
+        Self::named_description(id, flags).map(Some)
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn connect_service(&self, stream: crate::linux_control::Stream) -> Result<u64, i64> {
+        if !self.uses_unix_hub() {
+            return Err(106);
+        }
+        let id = self.poll().ok_or(EBADF)?.id;
+        if !crate::linux_poll::with(|h| h.unix_idle(id))? {
+            return Err(106);
+        }
+        self.control().with(|state| {
+            if state.stream.is_some() {
+                return Err(106);
+            }
+            state.stream = Some(stream);
+            self.inner()
+                .registered_service
+                .store(true, Ordering::Release);
+            Ok(0)
+        })
+    }
+    #[cfg(feature = "apk-runtime")]
     pub fn try_tcp(owner: u64, domain: u16, flags: u32) -> Result<Self, i64> {
         if flags & !(0x800 | 0x80000) != 0 {
             return Err(EINVAL);
@@ -410,7 +476,7 @@ impl FileRef {
                 flags: AtomicU32::new(flags),
                 target,
                 snapshot,
-                log_connected: AtomicBool::new(false),
+                registered_service: AtomicBool::new(false),
                 socket_shutdown: AtomicU32::new(0),
                 socket_timeouts_us: [const { AtomicU64::new(0) }; 2],
                 memory,
@@ -429,6 +495,13 @@ impl FileRef {
         unsafe { self.0.as_ref() }
     }
     pub fn target(&self) -> Target {
+        #[cfg(feature = "apk-runtime")]
+        if self.uses_unix_hub() {
+            return Target::Local {
+                kind: crate::linux_poll::LocalKind::Stream,
+                inode: self.inner().poll.as_ref().unwrap().id,
+            };
+        }
         #[cfg(feature = "apk-runtime")]
         if matches!(self.inner().target, Target::Private { .. }) {
             return self.inner().target;
@@ -468,6 +541,10 @@ impl FileRef {
         self.inner().binder.as_ref()
     }
     pub fn poll(&self) -> Option<&PollFile> {
+        #[cfg(feature = "apk-runtime")]
+        if self.is_named_stream() && !self.uses_unix_hub() {
+            return None;
+        }
         self.inner().poll.as_ref()
     }
     pub fn control(&self) -> &crate::linux_control::Control {
@@ -483,11 +560,13 @@ impl FileRef {
         if !matches!(self.target(), Target::UnixDatagram) {
             return Err(88);
         }
-        self.inner().log_connected.store(true, Ordering::Release);
+        self.inner()
+            .registered_service
+            .store(true, Ordering::Release);
         Ok(())
     }
     pub fn log_connected(&self) -> bool {
-        self.inner().log_connected.load(Ordering::Acquire)
+        self.inner().registered_service.load(Ordering::Acquire)
     }
     pub fn socket_type(&self) -> Result<u32, i64> {
         match self.target() {

@@ -103,6 +103,11 @@ pub(super) fn control(f: FileRef, r: &[u64; 31]) -> Result<u64, i64> {
 
 pub(super) fn write_name(id: u64, peer: bool, addr: u64, addrlen: u64) -> Result<(), i64> {
     let (bytes, size) = poll::with(|h| h.tcp_address(id, peer))?;
+    write_address(&bytes[..size], addr, addrlen)
+}
+
+pub(super) fn write_address(bytes: &[u8], addr: u64, addrlen: u64) -> Result<(), i64> {
+    let size = bytes.len();
     let mut len = [0; 4];
     runtime::copy_in(addrlen, &mut len)?;
     let len = usize::try_from(i32::from_le_bytes(len))
@@ -137,6 +142,17 @@ pub(super) fn accept(frame: *mut TrapFrame, r: &[u64; 31], f: FileRef) -> *mut T
     )
 }
 
+pub(super) fn pending(listener: &FileRef) -> Result<Option<u64>, i64> {
+    let id = listener.poll().ok_or(9)?.id;
+    poll::with(|h| {
+        if listener.uses_unix_hub() {
+            h.unix_pending(id)
+        } else {
+            h.tcp_pending(id)
+        }
+    })
+}
+
 pub(super) fn accept_ready(
     listener: &FileRef,
     flags: u64,
@@ -144,8 +160,7 @@ pub(super) fn accept_ready(
     addrlen: u64,
     deadline: Option<u64>,
 ) -> Result<Option<u64>, i64> {
-    let id = listener.poll().ok_or(9)?.id;
-    let Some(pending) = poll::with(|h| h.tcp_pending(id))? else {
+    let Some(pending) = pending(listener)? else {
         if deadline
             .is_some_and(|d| deadline_reached(crate::arch::aarch64::timer::counter_value(), d))
         {
@@ -157,8 +172,17 @@ pub(super) fn accept_ready(
     // dequeuing. A failed userspace copy leaves the listener queue intact.
     crate::process::with_linux_files(|table| table.require_free_slot())?;
     if addr != 0 {
-        write_name(pending, true, addr, addrlen)?;
+        if listener.uses_unix_hub() {
+            local::write_name(pending, true, addr, addrlen)?;
+        } else {
+            write_name(pending, true, addr, addrlen)?;
+        }
     }
-    let client = listener.accept_tcp(flags as u32)?.ok_or(11)?;
+    let client = if listener.uses_unix_hub() {
+        listener.accept_unix(flags as u32)?
+    } else {
+        listener.accept_tcp(flags as u32)?
+    }
+    .ok_or(11)?;
     insert(client, flags).map(Some)
 }
