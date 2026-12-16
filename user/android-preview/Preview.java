@@ -1027,7 +1027,9 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
     @Override public void onActivityPrePaused(Activity activity) {
-        if (current == activity && activity.isFinishing() && grant != null && surface != null) {
+        // Intent dispatchers can finish before the posted draw acquires a
+        // display. The grant already knows which Activity owns the handoff.
+        if (current == activity && activity.isFinishing() && grant != null) {
             Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
             try {
                 data.writeInterfaceToken(ToastOverlay.GRANT);

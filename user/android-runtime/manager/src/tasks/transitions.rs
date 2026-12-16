@@ -275,18 +275,13 @@ impl Stack {
         }
         Ok(())
     }
-    pub(super) fn replace_entry(
-        &mut self,
-        cx: &mut Context,
-        services: &services::Services,
-        out: &mut Parcel,
-    ) -> Result {
+    pub(super) fn replace_entry(&mut self, cx: &mut Context, out: &mut Parcel) -> Result {
         // An entry Activity can startActivityForResult and then finish
         // synchronously. Its token will be retired before the new root
         // starts. No result may be delivered to the replacement.
-        if !matches!(&self.pending, Pending::Entry { peer, .. } if *peer == cx.peer)
-            || !services.empty()
-        {
+        // Application-scoped bindings can already be active. They keep
+        // their original service tokens until the process or client exits.
+        if !matches!(&self.pending, Pending::Entry { peer, .. } if *peer == cx.peer) {
             return out.status(IllegalState);
         }
         let token = self.class.token()?;

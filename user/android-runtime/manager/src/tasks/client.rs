@@ -121,7 +121,7 @@ impl Stack {
                         .finish(cx.pkg.data()?.tasks()?.children()?, p, result, present)?;
                 (ForwardChild, reply)
             } else {
-                if present != 0 || p.int() != Ok(0) || !p.end() || !services.empty() {
+                if present != 0 || p.int() != Ok(0) || !p.end() {
                     return out.status(IllegalState);
                 }
                 (ForwardRoot, None)
@@ -168,7 +168,7 @@ impl Stack {
             return out.status(IllegalArgument);
         }
         if !self.resumed && matches!(self.pending, Pending::Entry { .. }) && mode == 0 {
-            return self.replace_entry(cx, services, out);
+            return self.replace_entry(cx, out);
         }
         self.finish(cx, services, FinishEvent::Request, out)
     }

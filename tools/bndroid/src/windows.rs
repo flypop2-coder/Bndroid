@@ -81,7 +81,7 @@ impl<'a> Check<'a> {
         );
         Ok(v)
     }
-    fn open(&mut self, args: &str) -> Result<()> {
+    fn open(&mut self, args: &str, first: bool) -> Result<()> {
         let (s, v) = args.split_once(' ').context("task visit")?;
         let seq = self.seq(s)?;
         let visit = number(v, "visit=")?;
@@ -92,6 +92,10 @@ impl<'a> Check<'a> {
         self.last = visit;
         self.visits.push(visit);
         let replacing = self.rows.peek().is_some_and(|row| row.starts_with(REPLACE));
+        ensure!(
+            !first || replacing && self.visits.len() == 1,
+            "initial window did not replace the dispatcher"
+        );
         if replacing {
             let depth = self.visits.len();
             self.expect(&format!("{REPLACE}{args} depth={depth}"))?;
@@ -130,7 +134,7 @@ impl<'a> Check<'a> {
                 *top = self.last
             }
         }
-        self.attach(self.visits.is_empty(), false)
+        self.attach(self.visits.is_empty(), first)
     }
     fn pop(&mut self, args: &str) -> Result<()> {
         let (s, v) = args
@@ -263,23 +267,26 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
         visits: vec![],
         last: 0,
     };
-    // A child queued from onCreate can be admitted before the launcher's
-    // first draw. Require the authenticated grant and both attachments.
-    let queued = if state.rows.peek().is_some_and(|r| r.starts_with(OPEN)) {
+    if state.rows.peek().is_some_and(|r| r.starts_with(OPEN)) {
         let child = state.rows.next().unwrap().strip_prefix(OPEN).unwrap();
         ensure!(child.ends_with(" visit=1"), "invalid initial child");
-        state.expect("APK_SURFACE_COVERING depth=1")?;
-        Some(child)
+        if state.rows.peek().is_some_and(|r| r.starts_with(REPLACE)) {
+            // The dispatcher finished before its first draw. Authenticate
+            // all its retirement events and the successor's first attach.
+            state.open(child, true)?;
+        } else {
+            // A queued child can cover the launcher's first draw only
+            // after the authenticated grant and both attachments.
+            state.expect("APK_SURFACE_COVERING depth=1")?;
+            state.attach(true, true)?;
+            state.open(child, false)?;
+        }
     } else {
-        None
-    };
-    state.attach(true, true)?;
-    if let Some(child) = queued {
-        state.open(child)?;
+        state.attach(true, true)?;
     }
     while let Some(row) = state.rows.next() {
         if let Some(args) = row.strip_prefix(OPEN) {
-            state.open(args)?
+            state.open(args, false)?
         } else if let Some(args) = row.strip_prefix(STEP) {
             state.pop(args)?
         } else if let Some(args) = row.strip_prefix(RECREATE) {
@@ -298,6 +305,32 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dispatcher_can_retire_before_the_first_display_attachment() {
+        let p = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
+        let log = format!(
+            "APK_TASK_OPEN seq=7 visit=1\nAPK_TASK_REPLACE seq=7 visit=1 depth=1\n\
+             {p}RETIRING_PAUSED\nAPK_TASK_STEP seq=7 visit=1 step=14\n\
+             {p}RETIRING_STOPPED\nAPK_TASK_STEP seq=7 visit=1 step=15\n\
+             {p}RETIRED\nAPK_TASK_STEP seq=7 visit=1 step=16\nAPK_TASK_REPLACED seq=7 depth=0\n\
+             {p}METRICS width=720 height=1600 density=320 insets=56,48 child=0\n\
+             {p}ATTACHED display=0 focus=1\nAPK_FRAME seq=1 touches=0\n"
+        );
+        verify(&log, 41, true).unwrap();
+        for row in log.lines() {
+            assert!(verify(&log.replacen(row, "", 1), 41, true).is_err());
+        }
+        for (from, to) in [
+            ("pid=41", "pid=42"),
+            ("depth=1", "depth=2"),
+            ("step=15", "step=14"),
+            ("child=0", "child=1"),
+            ("seq=7", "seq=9"),
+        ] {
+            assert!(verify(&log.replacen(from, to, 1), 41, true).is_err());
+        }
+    }
+
     #[test]
     fn recreation_preserves_depth_and_requires_both_callback_pairs() {
         let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
