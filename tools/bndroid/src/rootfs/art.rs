@@ -188,17 +188,14 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
             result["boot_properties"]["ro.build.type"] = json!("userdebug");
         }
     }
-    // Pick the heap after verifying the installed package. Only large
-    // packages on expanded guests need the larger managed heap. Publish
-    // the same app limit for the property area, VM and session receipt.
+    // Even a small WebView host can hold the engine, injected scripts
+    // and a large Activity tree on the same managed heap. Keep the
+    // property area, VM arguments and session receipt in agreement.
     if !props.is_empty() {
         if let Some(size) = result["package"]["installed_bytes"].as_u64()
-            && size >= (128 * MIB) as u64
+            && (size >= (128 * MIB) as u64 || result.get("webview").is_some())
             && let Some(heap) = props.get_mut("dalvik.vm.heapsize")
         {
-            // A large Activity tree and the WebView browser share the
-            // application's managed heap. Only the combination gets extra
-            // headroom, in an expanded guest with lazy physical backing.
             *heap = if size >= (384 * MIB) as u64 && result.get("webview").is_some() {
                 "224m"
             } else if size >= (384 * MIB) as u64 {

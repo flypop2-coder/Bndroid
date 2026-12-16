@@ -408,7 +408,7 @@ def assembly_proof(text, parser_pid):
 
 def preview_heap_mib(package):
     installed = package.get("installed_bytes")
-    if not isinstance(installed, int) or installed < 128 * 1024 * 1024:
+    if not isinstance(installed, int) or (installed < 128 * 1024 * 1024 and not package.get("webview")):
         return 40
     if installed < 384 * 1024 * 1024:
         return 128

@@ -83,6 +83,9 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(heap_proof(text, "44"))
         from android_catalog import preview_heap_mib
         large = preview_heap_mib({"installed_bytes": 128 * 1024 * 1024})
+        host = {"installed_bytes": 110 * 1024 * 1024}
+        self.assertEqual(preview_heap_mib(host), 40)
+        self.assertEqual(preview_heap_mib(dict(host, webview="com.google.android.webview")), 128)
         multi = {"installed_bytes": 384 * 1024 * 1024}
         self.assertEqual(preview_heap_mib(multi), 192)
         self.assertEqual(preview_heap_mib(dict(multi, webview="com.google.android.webview")), 224)
