@@ -3,6 +3,7 @@
 mod audio;
 mod audio_host;
 pub(crate) use audio::attributes;
+mod camera;
 mod channels;
 mod clipboard;
 mod content;
@@ -62,6 +63,7 @@ pub enum Service {
     AudioFlinger,
     MediaRouter,
     Sensors,
+    Camera,
     WebView,
     Trust,
     Location,
@@ -121,6 +123,7 @@ pub const DIRECTORY: &[(&CStr, &CStr, Service)] = &[
         WebView,
     ),
     (c"sensorservice", c"android.gui.SensorServer", Sensors),
+    (c"media.camera", c"android.hardware.ICameraService", Camera),
     (c"location", c"android.location.ILocationManager", Location),
     (c"audio", c"android.media.IAudioService", Audio),
     (
@@ -175,6 +178,7 @@ pub struct System {
     power: power::Power,
     players: audio::Players,
     native_audio: audio_host::Audio,
+    cameras: camera::Cameras,
     routes: media_router::Routes,
     network: network::Connectivity,
     content: content::Content,
@@ -188,6 +192,7 @@ impl System {
             power: power::Power::new()?,
             players: audio::Players::new()?,
             native_audio: audio_host::Audio::new(state, api)?,
+            cameras: camera::Cameras::default(),
             routes: media_router::Routes::new()?,
             network: network::Connectivity::new()?,
             content: content::Content::new()?,
@@ -227,6 +232,7 @@ impl System {
             Uri => storage::uri(q),
             Volumes => storage::volumes(q),
             StorageStats => storage::stats(q),
+            Camera => self.cameras.query(q),
             Audio => self.players.query(q),
             AudioPolicy => self.native_audio.policy(q, self.players.active()),
             AudioFlinger => self.native_audio.flinger(q),
@@ -272,6 +278,7 @@ impl Service {
     pub fn after_destroy(self, code: u32) -> Option<&'static str> {
         match (self, code) {
             (Self::Audio, AUDIO_RELEASE) => Some("AUDIO_RELEASE"),
+            (Self::Camera, CAMERA_REMOVE) => Some("CAMERA_REMOVE"),
             (Self::MediaRouter, ROUTER_UNREGISTER) => Some("ROUTER_UNREGISTER"),
             (Self::Content, CONTENT_UNREGISTER | CONTENT_SYNC_REMOVE) => Some("UNREGISTER"),
             (
@@ -305,6 +312,7 @@ impl Service {
             MediaRouter => "MEDIA_ROUTER",
             Trust => "TRUST",
             Sensors => "SENSORS",
+            Camera => "CAMERA",
             Location => "LOCATION",
             Battery | Properties => "BATTERY",
             Thermal => "THERMAL",

@@ -199,10 +199,16 @@ impl Parcel {
         }
     }
     pub fn status(&mut self, kind: Exception) -> Result {
+        self.status_header(|| unsafe { AStatus_fromExceptionCode(kind as i32) })
+    }
+    pub fn service_error(&mut self, code: i32) -> Result {
+        self.status_header(|| unsafe { AStatus_fromServiceSpecificError(code) })
+    }
+    fn status_header(&mut self, make: impl FnOnce() -> *mut Status) -> Result {
         if self.0.is_null() {
             return Err(BAD_VALUE);
         }
-        let status = unsafe { AStatus_fromExceptionCode(kind as i32) };
+        let status = make();
         if status.is_null() {
             return Err(NO_MEMORY);
         }

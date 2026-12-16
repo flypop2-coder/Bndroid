@@ -181,8 +181,8 @@ class PackageTests(unittest.TestCase):
         profiles = builder.service_profiles("framework-apk", package)
         manager, app, broker, parser = profiles[1:]
         for profile in profiles:
-            self.assertLessEqual(len(profile["service_grants"]), 46)
-        for service in ("role", "textservices", "surfaceflinger", "hal_graphics_allocator"):
+            self.assertLessEqual(len(profile["service_grants"]), 47)
+        for service in ("role", "textservices", "surfaceflinger", "hal_graphics_allocator", "cameraserver"):
             target = f"u:object_r:{service}_service:s0"
             grants = [(p["uid"], rights) for p in profiles for rights, name in p["service_grants"] if name == target]
             self.assertEqual(grants, [(1001, 3), (10000, 2)])

@@ -20,7 +20,7 @@ mod android_parcel;
 pub mod android_sdk;
 pub mod android_service;
 /// Distinct Binder service contexts per immutable Linux launch role.
-pub const MAX_SERVICE_GRANTS: usize = 46;
+pub const MAX_SERVICE_GRANTS: usize = 47;
 pub use bndr_abi::android::installer::webview;
 pub mod application_lifecycle;
 pub mod health;

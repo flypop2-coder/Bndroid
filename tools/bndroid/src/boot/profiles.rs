@@ -33,6 +33,7 @@ const SERVICES: &[&str] = &[
     "storagestats",
     "audio",
     "audioserver",
+    "cameraserver",
     "media_router",
     "media_session",
     "trust",
@@ -458,7 +459,13 @@ mod tests {
         for i in [0, 1, 2, 4] {
             assert!(rows[i].device_grants.is_empty())
         }
-        for name in ["location", "sensorservice", "audio", "storagestats"] {
+        for name in [
+            "location",
+            "sensorservice",
+            "audio",
+            "cameraserver",
+            "storagestats",
+        ] {
             assert!(rows[1].service_grants.contains(&(PUBLISH, context(name))));
             assert!(rows[2].service_grants.contains(&(FIND, context(name))));
             assert!(

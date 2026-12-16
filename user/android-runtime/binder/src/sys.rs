@@ -87,6 +87,7 @@ unsafe extern "C" {
     pub fn AParcel_readStatusHeader(p: *const Parcel, status: *mut *mut Status) -> i32;
     pub fn AParcel_writeStatusHeader(p: *mut Parcel, status: *const Status) -> i32;
     pub fn AStatus_fromExceptionCode(code: i32) -> *mut Status;
+    pub fn AStatus_fromServiceSpecificError(code: i32) -> *mut Status;
     pub fn AStatus_getExceptionCode(s: *const Status) -> i32;
     pub fn AStatus_delete(s: *mut Status);
 }
