@@ -471,7 +471,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         keyboard.refresh(current, panels.keyboardWindow());
         int ime = keyboard.bottomInset(panels.keyboardWindow());
         window.keyboardInset(keyboard.visible(), ime, width, height);
-        if (!window.prepare(width, height, includeShell && switching ? awaitLayerUntil : 0)) return false;
+        if (!window.prepare(width, height)) return false;
         hiddenFrame = protectedWindow();
         sheetInFrame = includeShell && (share.visible() || picker.visible());
         Canvas canvas = new Canvas(bitmap);
@@ -482,8 +482,14 @@ public final class Preview extends Instrumentation implements Application.Activi
             boolean slide = includeShell && shell != null && shell.edgeMoving() && panels.webVisible();
             boolean dragging = includeShell && shell != null && !slide && shell.beginGesture(canvas, backPreview(), hiddenFrame);
             overlaidFrame = includeShell && shell != null && (dragging || slide || shell.shadeOpen());
+            // Wait until insets and layout have run. Apps that already
+            // moved the editor need no further translation.
+            window.pan=keyboard.pan(window,ime);
+            canvas.save();
+            canvas.translate(0,-window.pan);
             root.draw(canvas);
-            if (!panels.draw(canvas, this, keyboard.visible(), ime, slide ? shell : null)) return false;
+            canvas.restore();
+            if (!panels.draw(canvas, this, keyboard, ime, slide ? shell : null)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
             if (includeShell && shell != null) {
@@ -508,6 +514,9 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     private void draw(View root) throws RemoteException, ReflectiveOperationException {
         if (!paintWindow(root, true)) return;
+        // Surface producers can wait for the first draw to start. During a
+        // restore, defer publishing an empty layer but let draw callbacks run.
+        if (switching && window.awaitingLayer() && SystemClock.uptimeMillis() < awaitLayerUntil) return;
         if (switching) controls(root, 0, 0);
         present(root);
         SoftwareWindow active = panels.keyboardWindow();
@@ -838,7 +847,10 @@ public final class Preview extends Instrumentation implements Application.Activi
         MotionEvent e = MotionEvent.obtain(downTime, now, action, 1, finger, contact,
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
         try {
-            if (!panels.touch(e)) current.dispatchTouchEvent(e);
+            if (!panels.touch(e)) {
+                e.offsetLocation(0,window.pan);
+                current.dispatchTouchEvent(e);
+            }
         } finally {
             e.recycle();
         }
@@ -855,7 +867,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 // A stopped SurfaceView has to reconnect its producer.
                 // Keep the last allowed transition frame during this
                 // short handoff, without delaying a new Activity's enter.
-                awaitLayerUntil = restoring ? SystemClock.uptimeMillis()+420 : 0;
+                awaitLayerUntil = restoring ? SystemClock.uptimeMillis() + 800 : 0;
                 needsActivation = false;
             }
             if (finishOnResume) {

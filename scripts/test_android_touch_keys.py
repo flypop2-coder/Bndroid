@@ -27,7 +27,7 @@ class TouchChecks {
     public static void main(String[] args) {
         TouchKeys keys = new TouchKeys();
         assert keys.target(360, 1400) == TouchKeys.NONE;
-        keys.open(400, false);
+        keys.open(false);
         assert keys.top() == 1152;
         verify(keys);
         assert !keys.down(360, 1151);
@@ -35,7 +35,6 @@ class TouchChecks {
         assert keys.target(360, 1551) == ' ';
         for (int y=1552; y<1600; y++) assert keys.target(360, y) == TouchKeys.PANEL;
         assert keys.down(61, 1430);
-        keys.place(1240);
         assert keys.top() == 1152;
         assert keys.track(61, 1430, true) == TouchKeys.SHIFT;
         keys.toggleShift();
@@ -49,7 +48,7 @@ class TouchChecks {
         assert keys.down(360, 1542);
         keys.close();
         assert keys.captured();
-        keys.open(900, false);
+        keys.open(false);
         assert keys.track(360, 1542, true) == TouchKeys.NONE;
         assert !keys.captured();
         keys.toggleLayer();
@@ -64,11 +63,11 @@ class TouchChecks {
         for (int i = 0; i < args.length; i += 2)
             text.append((char) keys.target(Integer.parseInt(args[i]), Integer.parseInt(args[i+1])));
         assert text.toString().equals("nihao");
-        keys.place(1240);
-        assert keys.top() == 0;
-        assert keys.down(45, 62) && keys.track(45, 62, true) == 'q';
+        assert keys.top() == 1152;
+        assert !keys.down(45, 62);
+        assert keys.down(45, 1214) && keys.track(45, 1214, true) == 'q';
         assert keys.target(0, 448) == TouchKeys.NONE;
-        keys.open(400, true);
+        keys.open(true);
         assert keys.symbols() && keys.target(115,1214) == '2';
     }
 }

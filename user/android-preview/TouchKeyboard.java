@@ -26,11 +26,10 @@ final class TouchKeyboard {
 
     boolean visible() { return keys.visible(); }
     int edge() { return keys.top(); }
-    void place(int caret) { keys.place(caret); }
 
-    void open(int caret, int type) {
+    void open(int type) {
         int kind = type & InputType.TYPE_MASK_CLASS;
-        keys.open(caret, kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE
+        keys.open(kind == InputType.TYPE_CLASS_NUMBER || kind == InputType.TYPE_CLASS_PHONE
                 || kind == InputType.TYPE_CLASS_DATETIME);
     }
 

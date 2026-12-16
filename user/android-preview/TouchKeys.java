@@ -29,28 +29,22 @@ final class TouchKeys {
     }
 
     private final Key[] cells = new Key[35];
-    private int top, pressed = NONE;
+    private static final int TOP = 1600 - HEIGHT;
+    private int pressed = NONE;
     private boolean showing, captured, shifted, symbols;
 
-    int top() { return top; }
+    int top() { return TOP; }
     boolean visible() { return showing; }
     boolean shifted() { return shifted; }
     boolean symbols() { return symbols; }
     int pressed() { return pressed; }
     Key[] cells() { return cells; }
 
-    void open(int caret, boolean numbers) {
+    void open(boolean numbers) {
         showing = true;
         symbols = numbers;
         shifted = false;
-        place(caret);
         layout();
-    }
-
-    void place(int caret) {
-        // Use the opposite edge once the insertion point reaches the
-        // composition strip. Never move an active key under a held finger.
-        if (!captured) top = caret > 934 ? 0 : 1600 - HEIGHT;
     }
 
     void close() {
@@ -98,8 +92,8 @@ final class TouchKeys {
     }
 
     int target(int x, int y) {
-        if (!showing || y < top || y >= top + HEIGHT || x < 0 || x >= 720) return NONE;
-        for (Key key : cells) if (key.contains(x, y - top)) return key.value;
+        if (!showing || y < TOP || y >= TOP + HEIGHT || x < 0 || x >= 720) return NONE;
+        for (Key key : cells) if (key.contains(x, y - TOP)) return key.value;
         return PANEL;
     }
 

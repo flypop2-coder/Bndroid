@@ -58,7 +58,7 @@ final class FinderInput implements TouchKeyboard.Actions {
 
     String query() { return value; }
     boolean visible() { return keys.visible(); }
-    void open() { if (!visible()) keys.open(600, editor.inputType); }
+    void open() { if (!visible()) keys.open(editor.inputType); }
     void close() { hide(); clear(); }
 
     @Override public void hide() {

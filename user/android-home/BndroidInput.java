@@ -34,7 +34,7 @@ public final class BndroidInput extends InputMethodService implements TouchKeybo
         pressed = -1;
         composition.close(null);
         allowComposition = CompositionBar.text(info.inputType);
-        keys.open(0, info.inputType);
+        keys.open(info.inputType);
         pad.update();
     }
 

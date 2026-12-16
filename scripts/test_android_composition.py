@@ -117,7 +117,7 @@ class ComposeCheck {
         assert Hangul.label('r').equals("ㄱ") && Hangul.label('O').equals("ㅒ");
         assert Hangul.label('H').equals("ㅗ");
         TouchKeys keyboard = new TouchKeys();
-        keyboard.open(400, false);
+        keyboard.open(false);
         String keys = "";
         for (int i = 0; i < args.length; i += 2)
             keys += (char)keyboard.target(Integer.parseInt(args[i]), Integer.parseInt(args[i+1]));

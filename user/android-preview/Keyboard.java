@@ -142,7 +142,7 @@ final class Keyboard implements TouchKeyboard.Actions {
         }
         boolean wanted = automatic && window.input.requested();
         if (owner != null || wanted) connect(window, focus);
-        if (wanted && allowed()) show(window);
+        if (wanted && allowed()) show();
         else {
             if (wanted && owner != null) window.input.request(false);
             if (keys.visible()) hide();
@@ -211,10 +211,10 @@ final class Keyboard implements TouchKeyboard.Actions {
         }
     }
 
-    private void show(SoftwareWindow window) {
+    private void show() {
         if (keys.visible() || !allowed()) return;
         source.request(true);
-        keys.open(composition.caret(owner, window.bounds.top), editor.inputType);
+        keys.open(editor.inputType);
         Log.i("bndroid-preview", "PREVIEW_TOUCH_KEYS visible=1");
     }
 
@@ -235,9 +235,17 @@ final class Keyboard implements TouchKeyboard.Actions {
 
     int bottomInset(SoftwareWindow window) {
         if (!keys.visible() || owner == null || window == null) return 0;
-        keys.place(composition.caret(owner, window.bounds.top));
-        if (keys.edge() == 0) return 0;
         return TouchKeys.HEIGHT + (canCompose() ? composition.stripHeight() + 8 : 0);
+    }
+
+    private final int[] location = new int[2];
+
+    int pan(SoftwareWindow window, int inset) {
+        if (inset==0 || owner==null || source!=window.input || !keys.visible()) return 0;
+        int caret=composition.caret(owner,window.bounds.top);
+        owner.getLocationInWindow(location);
+        int bottom=location[1]+window.bounds.top+owner.getHeight();
+        return Handset.editorPan(caret,bottom,inset);
     }
 
     @Override public void erase(boolean before) {
@@ -294,7 +302,7 @@ final class Keyboard implements TouchKeyboard.Actions {
         if (code == KeyEvent.KEYCODE_F3 && connection != null) {
             if (!repeat) {
                 if (keys.visible()) hide();
-                else show(window);
+                else show();
             }
             return;
         }

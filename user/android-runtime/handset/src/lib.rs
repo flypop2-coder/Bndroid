@@ -38,6 +38,9 @@ bridge!(Java_org_bndroid_preview_Handset_pull(distance:i32,full:i32)->f32{motion
 bridge!(Java_org_bndroid_preview_Handset_predecessor(left:i32)->i32{
     window::predecessor(left)
 });
+bridge!(Java_org_bndroid_preview_Handset_editorPan(caret:i32,bottom:i32,inset:i32)->i32{
+    window::editor_pan(caret,bottom,inset)
+});
 bridge!(Java_org_bndroid_preview_Handset_opening(dock:u8,t:f32)->i64{
     window::opening(dock != 0,t)
 });

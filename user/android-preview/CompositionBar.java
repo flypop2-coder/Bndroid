@@ -337,7 +337,7 @@ final class CompositionBar {
         if (!switcher && !active()) return;
         int height = stripHeight();
         int bottom = canvas.getHeight() - TOP - height;
-        top = withKeys ? (keys.edge() == 0 ? TouchKeys.HEIGHT + 8 : keys.edge() - height - 8)
+        top = withKeys ? keys.edge() - height - 8
                 : caret > bottom - 16 ? TOP : bottom;
         if (switcher) {
             box(canvas, 0, 0, 720, height+8, 0, PAPER);

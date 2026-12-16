@@ -4,6 +4,16 @@ use crate::{gesture, motion};
 
 pub const RESTORE: i32 = -1;
 
+/// Scroll only the part still hidden after Android applies the IME insets.
+/// The fixed display has a 48px navigation inset and a 56px status bar.
+pub fn editor_pan(caret: i32, bottom: i32, inset: i32) -> i32 {
+    if !(1..=800).contains(&inset) || !(0..=1600).contains(&caret) {
+        return 0;
+    }
+    let line = bottom.clamp(caret, (caret + 68).min(1600));
+    (line + 16 - (1600 - inset)).clamp(0, inset)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rect {
     x: f32,
@@ -136,6 +146,21 @@ pub fn placement(track: i32, start_x: i32, dx: i32, rise: i32, target: i32, prog
 mod tests {
     use super::*;
     use crate::gesture::*;
+    #[test]
+    fn pan_keeps_the_editor_visible_and_preserves_screen_bounds() {
+        assert_eq!(editor_pan(1494, 1552, 524), 492);
+        assert_eq!(editor_pan(990, 1044, 524), 0);
+        assert_eq!(editor_pan(759, 1552, 524), 0);
+        assert_eq!(editor_pan(1500, 1552, 0), 0);
+        assert_eq!(editor_pan(i32::MAX, i32::MAX, 524), 0);
+        for inset in [448, 524, 630] {
+            for y in 0..=1600 {
+                let delta = editor_pan(y, 1600, inset);
+                assert!(delta <= inset && delta <= y);
+                assert!(y - delta <= 1600 - inset);
+            }
+        }
+    }
     #[test]
     fn release_is_continuous_and_lands_on_each_destination() {
         let pose = |target, t| placement(TRACK_BOTTOM, 350, -30, 658, target, t);

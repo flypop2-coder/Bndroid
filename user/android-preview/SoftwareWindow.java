@@ -38,6 +38,7 @@ final class SoftwareWindow {
     private final WindowIdentity identity;
     private final Object insetState;
     private boolean surfaceMissing;
+    int pan;
     private final CpuLayers layers;
     private int keyboardHeight;
     private Insets barInsets = Insets.NONE;
@@ -232,7 +233,7 @@ final class SoftwareWindow {
         Field visibility = field(info, "mWindowVisibility");
         int state = active ? View.VISIBLE : View.INVISIBLE;
         boolean changed = visibility.getInt(info) != state;
-        if (!active) layers.close();
+        if (!active) { pan=0; layers.close(); }
         visibility.setInt(info, state);
         if (active && !panel) decor.setVisibility(View.VISIBLE);
         if (changed) {
@@ -301,11 +302,9 @@ final class SoftwareWindow {
                 || decor.isLayoutRequested() || decor.isDirty();
     }
 
-    boolean prepare(int width, int height) throws ReflectiveOperationException {
-        return prepare(width,height,0);
-    }
+    boolean awaitingLayer() { return surfaceMissing; }
 
-    boolean prepare(int width, int height, long awaitLayerUntil) throws ReflectiveOperationException {
+    boolean prepare(int width, int height) throws ReflectiveOperationException {
         drawingTime.setLong(info, SystemClock.uptimeMillis());
         if (needsInsets.getBoolean(root)) dispatchInsets.invoke(root, decor);
         boolean layout = needsLayout.getBoolean(root) || decor.isLayoutRequested() || !decor.isLaidOut();
@@ -330,10 +329,6 @@ final class SoftwareWindow {
         if (!panel && missing != surfaceMissing) {
             surfaceMissing = missing;
             android.util.Log.i("bndroid-preview", "PREVIEW_LAYER_MISSING value=" + (missing ? 1 : 0));
-        }
-        if (missing && awaitLayerUntil>0 && SystemClock.uptimeMillis()<awaitLayerUntil) {
-            dirty.set(0,0,width,height);
-            return false;
         }
         observer.dispatchOnDraw();
         return true;

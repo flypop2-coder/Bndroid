@@ -289,7 +289,7 @@ final class PanelHost {
         MotionEvent local = MotionEvent.obtain(event);
         try {
             Rect r = panel.root.bounds;
-            local.offsetLocation(-r.left, -r.top);
+            local.offsetLocation(-r.left, panel.root.pan-r.top);
             if (outside) local.setAction(MotionEvent.ACTION_OUTSIDE);
             if (local.getActionMasked() == MotionEvent.ACTION_DOWN) panel.root.touchMode(true);
             panel.view.dispatchTouchEvent(local);
@@ -307,7 +307,7 @@ final class PanelHost {
             for (int i = snapshot.length - 1; i >= 0; --i) {
                 Panel panel = snapshot[i];
                 if (!visible(panel) || !panels.contains(panel) || panel.flag(LayoutParams.FLAG_NOT_TOUCHABLE)) continue;
-                boolean inside = panel.root.bounds.contains((int)event.getX(), (int)event.getY());
+                boolean inside = panel.root.bounds.contains((int)event.getX(), (int)event.getY()+panel.root.pan);
                 if (inside || !panel.flag(LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_NOT_FOCUSABLE)) {
                     gesture = panel;
                     intercepted = true;
@@ -336,14 +336,14 @@ final class PanelHost {
         return false;
     }
 
-    boolean draw(Canvas canvas, Preview preview, boolean keysVisible, int ime, PhoneShell slide)
+    boolean draw(Canvas canvas, Preview preview, Keyboard keyboard, int ime, PhoneShell slide)
             throws ReflectiveOperationException {
         dirty = false;
         for (Panel panel : new ArrayList<>(panels)) {
             if (panel.owner != active || !panels.contains(panel)) continue;
             panel.drawn = visible(panel);
             if (!panel.drawn) continue;
-            panel.root.keyboardInset(keysVisible, ime, width, height);
+            panel.root.keyboardInset(keyboard.visible(), ime, width, height);
             if (!panel.root.prepare(width, height)) {
                 dirty = true;
                 return false;
@@ -354,6 +354,8 @@ final class PanelHost {
                 canvas.drawColor(Math.max(0, Math.min(255, Math.round(panel.params.dimAmount * 255))) << 24);
             int count = canvas.save();
             if (panel == web && slide != null) slide.slidePanel(canvas);
+            panel.root.pan=keyboard.pan(panel.root,ime);
+            canvas.translate(0,-panel.root.pan);
             canvas.clipRect(r);
             canvas.translate(r.left, r.top);
             panel.view.draw(canvas);
@@ -363,7 +365,7 @@ final class PanelHost {
                 ++shown;
                 Log.i(TAG, "PREVIEW_PANEL type=" + panel.params.type + " x=" + r.left + " y=" + r.top
                         + " width=" + r.width() + " height=" + r.height() + " focus=" + (focused == panel.root ? 1 : 0));
-                preview.controls(panel.view, r.left, r.top);
+                preview.controls(panel.view, r.left, r.top-panel.root.pan);
             }
         }
         return true;
