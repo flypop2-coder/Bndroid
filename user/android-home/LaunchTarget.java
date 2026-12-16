@@ -35,7 +35,6 @@ final class LaunchTarget {
     static final String SETTINGS = "com.android.settings";
     static final String[] CLOCK = {"com.google.android.deskclock", "com.android.deskclock"};
     static final String[] CALENDAR = {"com.google.android.calendar", "com.android.calendar"};
-    static final String[] CAMERA = {"com.android.camera2", "com.google.android.GoogleCamera", "com.android.camera"};
     static final String[] FILES = {"com.android.fileexplorer","com.mi.android.globalFileexplorer",
                                    "com.google.android.documentsui", "com.android.documentsui",
                                    "com.google.android.apps.nbu.files"};
@@ -158,9 +157,8 @@ final class LaunchTarget {
         return null;
     }
 
-    static LaunchTarget camera(List<LaunchTarget> apps, boolean preview) {
-        LaunchTarget own = byId(apps, DEVICE+"/"+DEVICE+".CameraActivity");
-        return own != null || preview ? own : find(apps, CAMERA);
+    static LaunchTarget camera(List<LaunchTarget> apps) {
+        return byId(apps, DEVICE+"/"+DEVICE+".CameraActivity");
     }
 
     int atlasSlot() {

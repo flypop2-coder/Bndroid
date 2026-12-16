@@ -28,7 +28,8 @@ fn main() -> Result<()> {
             return apps::application(&sdk, &out, Fixture::Counter(Counter::Split));
         }
         ["--relay-resources"] => return apps::relay_material(&out),
-        ["--android-home"] => App::Home(None),
+        ["--android-home"] if out.join("Installed.java").is_file() => App::Home(None),
+        ["--android-home"] => App::Home(Some(&[])),
         ["--android-transfer"] => App::Transfer,
         ["--android-notes"] => App::Notes,
         ["--address"] => App::Address,

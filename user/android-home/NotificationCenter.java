@@ -122,7 +122,7 @@ final class NotificationCenter extends PullPanel {
         access=button(SLIDERS,accessLabel(),v->permissions());
         addView(access,new LayoutParams(h.px(55),h.px(55),Gravity.BOTTOM|Gravity.START));
         if (home.previewOnly()) access.setVisibility(GONE);
-        LaunchTarget camera=LaunchTarget.camera(h.applications,h.previewOnly());
+        LaunchTarget camera=LaunchTarget.camera(h.applications);
         shortcut=camera==null ? button(TIMER,h.tools.title(DeskTools.TIMER),v->openTimer())
                 : button(CAMERA,camera.label,v->h.open(camera,v));
         addView(shortcut,new LayoutParams(h.px(55),h.px(55),Gravity.BOTTOM|Gravity.END));

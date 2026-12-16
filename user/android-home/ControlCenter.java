@@ -100,7 +100,9 @@ final class ControlCenter extends PullPanel {
                 home.t("Calculator", "计算器", "計算機", "계산기"));
         shortcut(2,4,PHOTO,home.t("Wallpaper", "壁纸", "壁紙", "배경화면"),
                 v -> home.show(LaunchTarget.WALL,false));
-        tool(3,CAMERA,LaunchTarget.CAMERA, null,home.t("Camera", "相机", "カメラ", "카메라"));
+        LaunchTarget camera=LaunchTarget.camera(home.applications);
+        if (camera!=null) shortcut(3,4,CAMERA,camera.label,v->home.open(camera,v));
+        else photoPicker(3,4);
         shortcut(0,5,GLOBE,home.t("Language", "语言", "言語", "언어"), v -> home.show(LaunchTarget.LANGUAGE,false));
         shortcut(1,5,FIND,home.t("Search", "搜索", "検索", "검색"), v -> home.show(LaunchTarget.LIBRARY,true));
         shortcut(2,5,SLIDERS,home.t("Settings", "设置", "設定", "설정"),
@@ -122,14 +124,17 @@ final class ControlCenter extends PullPanel {
     }
 
     private void tool(int x, int icon, String[] names, String fallback, String name, int row) {
-        LaunchTarget app = icon == CAMERA ? LaunchTarget.camera(home.applications,home.previewOnly())
-                : LaunchTarget.find(home.applications, names);
+        LaunchTarget app=LaunchTarget.find(home.applications,names);
         if (app != null) shortcut(x,row,icon,app.label,v -> home.open(app,v));
         else if (fallback != null) shortcut(x,row,icon,name,v -> settings(fallback));
         else if (icon == CALCULATOR)
             shortcut(x,row,TIMER,home.t("Time settings", "时间设置", "時刻設定", "시간 설정"),
                     v -> settings(Settings.ACTION_DATE_SETTINGS));
-        else shortcut(x,row,PHOTO,home.t("Choose a photo", "选择照片", "写真を選択", "사진 선택"),v -> {
+        else photoPicker(x,row);
+    }
+
+    private void photoPicker(int x,int row) {
+        shortcut(x,row,PHOTO,home.t("Choose a photo", "选择照片", "写真を選択", "사진 선택"),v -> {
             home.closeControls(false);
             home.choosePhoto();
         });

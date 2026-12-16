@@ -110,7 +110,7 @@ final class HomeApps {
                 if (pinned.size() == 4) break;
             }
         }
-        LaunchTarget camera = LaunchTarget.camera(applications,home.previewOnly());
+        LaunchTarget camera = LaunchTarget.camera(applications);
         if (camera != null && !fixed.contains(camera) && !pinned.contains(camera)) utilities.add(camera);
         extra(utilities, "com.google.android.apps.photos", "com.miui.gallery");
         extra(utilities, "com.google.android.apps.maps", "com.autonavi.minimap", "com.baidu.BaiduMap");
