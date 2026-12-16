@@ -19,6 +19,8 @@ enum Operation {
     Transfer(local::Transfer),
     #[cfg(feature = "apk-runtime")]
     Flock(u32),
+    #[cfg(feature = "apk-runtime")]
+    Record(bndroid_kernel::linux_private::RecordLock),
     #[cfg(feature = "apk-tcp")]
     Connect,
     #[cfg(feature = "apk-runtime")]
@@ -79,6 +81,33 @@ pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut Trap
         20 => FileRef::try_epoll(r[0] as u32).and_then(|f| insert(f, r[0])),
         21 => control(r),
         22 | 441 => return Some(wait_epoll(frame, r)),
+        #[cfg(feature = "apk-runtime")]
+        25 if r[1] as u32 == 7 => {
+            let opened = file(r[0]).ok()?;
+            if !matches!(opened.target(), Target::Private { .. }) {
+                return None;
+            }
+            let _ = signals::restart_deadline(frame, r);
+            let mut bytes = [0; 32];
+            match runtime::copy_in(r[2], &mut bytes).and_then(|()| {
+                crate::process::with_linux_files(|t| t.prepare_record_lock(&opened, &bytes))
+            }) {
+                Ok(lock) => {
+                    return Some(run(
+                        frame,
+                        Call {
+                            file: Some(opened),
+                            operation: Operation::Record(lock),
+                            deadline: None,
+                            args: r[..6].try_into().unwrap(),
+                            owner: owner(current_running_context()),
+                            tid: current_tid() as u32,
+                        },
+                    ));
+                }
+                Err(e) => Err(e),
+            }
+        }
         #[cfg(feature = "apk-runtime")]
         32 => match file(r[0]) {
             Err(error) => Err(error),
@@ -588,6 +617,10 @@ fn pollfds_ready(
 }
 fn ready(call: &Call) -> Result<bool, i64> {
     #[cfg(feature = "apk-runtime")]
+    if let Operation::Record(lock) = &call.operation {
+        return Ok(lock.blocker()?.is_none());
+    }
+    #[cfg(feature = "apk-runtime")]
     if let Operation::Flock(op) = call.operation {
         return call.file.as_ref().ok_or(9)?.flock_ready(op);
     }
@@ -604,7 +637,7 @@ fn ready(call: &Call) -> Result<bool, i64> {
     }
     match &call.operation {
         #[cfg(feature = "apk-runtime")]
-        Operation::Flock(_) => unreachable!(),
+        Operation::Flock(_) | Operation::Record(_) => unreachable!(),
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { .. } => poll::with(|h| h.can_read(id)),
         Operation::Read(_) => poll::with(|h| h.can_read(id)),
@@ -653,8 +686,59 @@ fn read_inotify(id: u64, address: u64, count: u64) -> Result<Option<u64>, i64> {
     Ok(Some(total))
 }
 
+// A process can have multiple threads waiting for byte ranges. Follow
+// only live dependencies on this same mount. No process state is borrowed
+// while inspecting a different blocked call.
+#[cfg(feature = "apk-runtime")]
+fn lock_cycle(request: &bndroid_kernel::linux_private::RecordLock) -> Result<bool, i64> {
+    let Some(first) = request.blocker()? else {
+        return Ok(false);
+    };
+    // One app and its private processes share a mount.
+    let mut owners = [0u32; 1 + bndr_sm::workers::SLOTS];
+    owners[0] = first;
+    let mut n = 1;
+    let mut cursor = 0;
+    while cursor < n {
+        for c in DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT {
+            let Some(Call {
+                operation: Operation::Record(other),
+                ..
+            }) = slot(c).as_ref()
+            else {
+                continue;
+            };
+            if other.owner() != owners[cursor] || !request.same_volume(other) {
+                continue;
+            }
+            if let Ok(Some(next)) = other.blocker() {
+                if next == request.owner() {
+                    return Ok(true);
+                }
+                if !owners[..n].contains(&next) && n < owners.len() {
+                    owners[n] = next;
+                    n += 1;
+                }
+            }
+        }
+        cursor += 1;
+    }
+    Ok(false)
+}
+
 #[inline(never)]
 fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
+    #[cfg(feature = "apk-runtime")]
+    if let Operation::Record(lock) = &call.operation {
+        if !file(call.args[0])?.same_description(call.file.as_ref().ok_or(9)?) {
+            return Err(9);
+        }
+        let result = lock.attempt()?;
+        if result.is_none() && lock_cycle(lock)? {
+            return Err(35);
+        }
+        return Ok(result);
+    }
     #[cfg(feature = "apk-runtime")]
     if let Operation::Flock(op) = call.operation {
         return call.file.as_ref().ok_or(9)?.flock(op);
@@ -694,7 +778,7 @@ fn attempt(call: &mut Call) -> Result<Option<u64>, i64> {
     let id = call.file.as_ref().unwrap().poll().unwrap().id;
     match &mut call.operation {
         #[cfg(feature = "apk-runtime")]
-        Operation::Flock(_) => unreachable!(),
+        Operation::Flock(_) | Operation::Record(_) => unreachable!(),
         #[cfg(feature = "apk-runtime")]
         Operation::Inotify { address, count } => read_inotify(id, *address, *count),
         #[cfg(feature = "apk-tcp")]
@@ -783,9 +867,11 @@ fn run(frame: *mut TrapFrame, mut call: Call) -> *mut TrapFrame {
     let result = attempt(&mut call);
     wake_ready(crate::arch::aarch64::timer::counter_value());
     let result = match result {
-        // flock uses LOCK_NB on this call, independent of O_NONBLOCK.
+        // flock and F_SETLKW are independent of the open O_NONBLOCK flag.
         #[cfg(feature = "apk-runtime")]
-        Ok(None) if matches!(call.operation, Operation::Flock(_)) => return suspend(frame, call),
+        Ok(None) if matches!(call.operation, Operation::Flock(_) | Operation::Record(_)) => {
+            return suspend(frame, call);
+        }
         Ok(None) if call.file.as_ref().is_some_and(|f| f.flags() & 0x800 != 0) => Err(11),
         Ok(None) => return suspend(frame, call),
         Ok(Some(value)) => Ok(value),

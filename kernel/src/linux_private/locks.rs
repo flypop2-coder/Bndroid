@@ -116,14 +116,56 @@ impl Ranges {
     }
 }
 
-impl Volume {
-    pub(crate) fn record_lock(
-        &mut self,
+/// A sleeping request retains the original inode and absolute byte range.
+/// Moving a shared descriptor or truncating the file cannot retarget it.
+pub struct RecordLock {
+    volume: alloc::rc::Rc<core::cell::RefCell<Volume>>,
+    inode: u64,
+    request: Lock,
+}
+impl RecordLock {
+    pub(crate) fn prepare(
+        volume: &alloc::rc::Rc<core::cell::RefCell<Volume>>,
         owner: u32,
         file: &FileRef,
-        command: u64,
-        bytes: &mut [u8; 32],
-    ) -> Result<u64, i64> {
+        bytes: &[u8; 32],
+    ) -> Result<Self, i64> {
+        let (inode, request) = volume.borrow().request(owner, file, bytes, false)?;
+        Ok(Self {
+            volume: volume.clone(),
+            inode,
+            request,
+        })
+    }
+    pub fn owner(&self) -> u32 {
+        self.request.owner
+    }
+    pub fn same_volume(&self, other: &Self) -> bool {
+        alloc::rc::Rc::ptr_eq(&self.volume, &other.volume)
+    }
+    pub fn blocker(&self) -> Result<Option<u32>, i64> {
+        let volume = self.volume.borrow();
+        let index = volume.by_inode(self.inode)?;
+        Ok(volume.entries[index]
+            .locks
+            .conflict(self.request)
+            .map(|l| l.owner))
+    }
+    pub fn attempt(&self) -> Result<Option<u64>, i64> {
+        self.volume
+            .borrow_mut()
+            .update_lock(self.inode, self.request)
+    }
+}
+
+impl Volume {
+    fn request(
+        &self,
+        owner: u32,
+        file: &FileRef,
+        bytes: &[u8; 32],
+        query: bool,
+    ) -> Result<(u64, Lock), i64> {
         let Target::Private {
             inode,
             directory: false,
@@ -135,11 +177,42 @@ impl Volume {
             return Err(9);
         }
         let index = self.by_inode(inode)?;
-        let entry = &mut self.entries[index];
+        let entry = &self.entries[index];
         let mut request = Lock::decode(bytes, file.position(), entry.length())?;
         request.owner = owner;
-        let conflict = entry.locks.conflict(request);
-        if command == 5 && request.kind != UNLOCK {
+        if query && request.kind == UNLOCK {
+            return Err(22);
+        }
+        if !query
+            && ((request.kind == WRITE && !file.writable())
+                || (request.kind == READ && !file.readable()))
+        {
+            return Err(9);
+        }
+        Ok((inode, request))
+    }
+
+    fn update_lock(&mut self, inode: u64, request: Lock) -> Result<Option<u64>, i64> {
+        let index = self.by_inode(inode)?;
+        let entry = &mut self.entries[index];
+        if entry.locks.conflict(request).is_some() {
+            return Ok(None);
+        }
+        entry.locks.apply(request)?;
+        self.lock_updates = self.lock_updates.saturating_add(1);
+        Ok(Some(0))
+    }
+
+    pub(crate) fn record_lock(
+        &mut self,
+        owner: u32,
+        file: &FileRef,
+        command: u64,
+        bytes: &mut [u8; 32],
+    ) -> Result<u64, i64> {
+        let (inode, request) = self.request(owner, file, bytes, command == 5)?;
+        if command == 5 {
+            let conflict = self.entries[self.by_inode(inode)?].locks.conflict(request);
             if let Some(lock) = conflict {
                 let length = if lock.end == END {
                     0
@@ -159,16 +232,7 @@ impl Volume {
         if !matches!(command, 6 | 7) {
             return Err(22);
         }
-        if (request.kind == WRITE && !file.writable()) || (request.kind == READ && !file.readable())
-        {
-            return Err(9);
-        }
-        if conflict.is_some() {
-            return Err(11);
-        }
-        entry.locks.apply(request)?;
-        self.lock_updates = self.lock_updates.saturating_add(1);
-        Ok(0)
+        self.update_lock(inode, request)?.ok_or(11)
     }
 
     /// POSIX releases this process's record locks on close of any ordinary
@@ -312,7 +376,17 @@ mod tests {
         let mut expected = bytes(READ, 0, 2, 8);
         expected[24..28].copy_from_slice(&4u32.to_le_bytes());
         assert_eq!(result, expected);
+        two.set_position(9);
+        let pending = worker
+            .prepare_record_lock(&two, &bytes(WRITE, 1, -7, 1))
+            .unwrap();
+        assert_eq!(pending.blocker(), Ok(Some(4)));
+        assert_eq!(pending.attempt(), Ok(None));
+        two.set_position(19);
+        assert_eq!(pending.attempt(), Ok(None));
         app.close(a).unwrap();
+        assert_eq!(pending.blocker(), Ok(None));
+        assert_eq!(pending.attempt(), Ok(Some(0)));
         worker
             .record_lock(&two, 6, &mut bytes(WRITE, 0, 0, 0))
             .unwrap();

@@ -885,6 +885,14 @@ impl Table {
         Ok(())
     }
     #[cfg(feature = "apk-runtime")]
+    pub fn prepare_record_lock(
+        &self,
+        file: &FileRef,
+        bytes: &[u8; 32],
+    ) -> Result<crate::linux_private::RecordLock, i64> {
+        crate::linux_private::RecordLock::prepare(&self.volume, self.owner, file, bytes)
+    }
+    #[cfg(feature = "apk-runtime")]
     pub fn record_lock(
         &self,
         file: &FileRef,

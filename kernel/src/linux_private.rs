@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 mod links;
 mod locks;
+pub use locks::RecordLock;
 pub mod state;
 
 // Checkpoints retain their versioned entry budget. A temporary volume
