@@ -62,9 +62,54 @@ pub fn release(
     }
 }
 
+// The 720x1600 guest also offers compact shortcuts from the centre.
+// Lock the choice on DOWN, before the pointer can cross another zone.
+pub const GUEST_SHORTCUTS: i32 = 0;
+pub const GUEST_CONTROLS: i32 = 13;
+pub const GUEST_NOTICES: i32 = 14;
+pub fn guest_panel(start_x: i32) -> i32 {
+    match start_x {
+        0..=307 => GUEST_NOTICES,
+        508..=719 => GUEST_CONTROLS,
+        _ => GUEST_SHORTCUTS,
+    }
+}
+
+// Reveal the full sheet by half a screen of pull. Preserve a one-to-one
+// relationship during dismissal, with a gentle stop near the top.
+pub fn guest_reveal(down: i32, up: i32, height: i32) -> f32 {
+    if height <= 0 {
+        return 0.;
+    }
+    if down >= 0 {
+        let t = (down as f32 / (height as f32 * 0.52)).clamp(0., 1.);
+        t * (2. - t)
+    } else {
+        (1. - up as f32 / height as f32).clamp(0., 1.)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guest_panels_have_distinct_origins_and_bounded_motion() {
+        assert_eq!(guest_panel(85), GUEST_NOTICES);
+        assert_eq!(guest_panel(360), GUEST_SHORTCUTS);
+        assert_eq!(guest_panel(608), GUEST_CONTROLS);
+        for height in [986, 1514, 1600] {
+            let mut prior = 0.;
+            for y in 0..=1600 {
+                let reveal = guest_reveal(y, 0, height);
+                assert!((prior..=1.).contains(&reveal));
+                prior = reveal;
+            }
+            assert_eq!(prior, 1.);
+            assert_eq!(guest_reveal(-1, 0, height), 1.);
+            assert_eq!(guest_reveal(-1, height, height), 0.);
+        }
+        assert_eq!(guest_reveal(i32::MAX, 0, 0), 0.);
+    }
     #[test]
     fn top_respects_insets_bounds_and_editor() {
         for x in 0..360 {

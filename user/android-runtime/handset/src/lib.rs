@@ -4,7 +4,7 @@
 #![cfg_attr(all(target_os = "android", panic = "abort", not(test)), no_std)]
 use bndr_handset::{
     clock::{self, Countdown},
-    desktop, finder, gesture, hardware, motion, preferences, recents, shade, units,
+    desktop, finder, gesture, hardware, motion, preferences, recents, shade, units, window,
 };
 use core::ffi::c_void;
 
@@ -35,6 +35,9 @@ bridge!(Java_org_bndroid_preview_Handset_card(complete:u8,protected:u8,drawn:u8,
 bridge!(Java_org_bndroid_preview_Handset_spring(t:f32)->f32{motion::spring(t)});
 bridge!(Java_org_bndroid_preview_Handset_ease(t:f32)->f32{motion::ease(t)});
 bridge!(Java_org_bndroid_preview_Handset_pull(distance:i32,full:i32)->f32{motion::pull(distance,full)});
+bridge!(Java_org_bndroid_preview_Handset_placement(track:i32,start:i32,dx:i32,rise:i32,target:i32,t:f32)->i64{
+    window::placement(track,start,dx,rise,target,t)
+});
 bridge!(Java_org_bndroid_preview_Handset_moved(x:i32,y:i32,ax:i32,ay:i32)->u8{u8::from(gesture::moved(x,y,ax,ay))});
 bridge!(Java_org_bndroid_preview_Handset_held(start:i64,end:i64)->u8{u8::from(gesture::held(start,end))});
 bridge!(Java_org_bndroid_preview_Handset_release(track:i32,x:i32,dx:i32,dy:i32,peer:u8,held:u8)->i32{
@@ -58,6 +61,10 @@ bridge!(Java_org_bndroid_preview_Handset_convert(pair:i32,reverse:u8,value:f64)-
     units::convert(pair,reverse!=0,value).unwrap_or(f64::NAN)
 });
 
+bridge!(Java_org_bndroid_preview_Handset_guestPanel(x:i32)->i32{shade::guest_panel(x)});
+bridge!(Java_org_bndroid_preview_Handset_guestReveal(down:i32,up:i32,height:i32)->f32{
+    shade::guest_reveal(down,up,height)
+});
 bridge!(Java_org_bndroid_preview_Handset_panel(x:i32,y:i32,width:i32,edit:u8)->i32{
     shade::panel(x,y,width,edit!=0)
 });

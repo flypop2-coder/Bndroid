@@ -10,7 +10,7 @@ final class ControlGlyphs {
     static final int SUN = 0, SPEAKER = 1, MUTE = 2, WIFI = 3, BLUETOOTH = 4, FLIGHT = 5,
             CELL = 6, PLAY = 7, PAUSE = 8, PREVIOUS = 9, NEXT = 10, WAVE = 11, ADD = 12, CLOSE = 13,
             TIMER = 14, CAMERA = 15, CALCULATOR = 16, MEDIA = 17, MOON = 18, GLOBE = 19,
-            LOCK = 20, WINDOWS = 21, PHOTO = 22, SLIDERS = 23, ROTATE = 24, CHECK = 25, FIND = 26, REDUCE = 27;
+            LOCK = 20, WINDOWS = 21, PHOTO = 22, SLIDERS = 23, ROTATE = 24, CHECK = 25, FIND = 26, REDUCE = 27, BELL = 28;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path();
@@ -231,6 +231,18 @@ final class ControlGlyphs {
             break;
         case CHECK:
             path.moveTo(5,16); path.lineTo(12,23); path.lineTo(27,8); c.drawPath(path,p);
+            break;
+        case BELL:
+            path.moveTo(16,4);
+            path.cubicTo(10.6f,4,7,8,7,14);
+            path.cubicTo(7,19,4,20,4,22);
+            path.cubicTo(4,24,11,24,16,24);
+            path.cubicTo(21,24,28,24,28,22);
+            path.cubicTo(28,20,25,19,25,14);
+            path.cubicTo(25,8,21.4f,4,16,4);
+            c.drawPath(path,p);
+            line(c,16,2.2f,16,4);
+            c.drawArc(12.8f,23,19.2f,29,22,136,false,p);
             break;
         case FIND:
             c.drawCircle(13,13,9.7f,p); line(c,20.3f,20.3f,28.5f,28.5f);

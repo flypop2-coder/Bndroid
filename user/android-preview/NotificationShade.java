@@ -108,20 +108,32 @@ final class NotificationShade {
         if (gesture) send(entry.getNotification().deleteIntent);
     }
 
-    boolean tap(int x, int y, int dx, int dy) {
-        if (y < 917 || y > 1440 || x < 45 || x >= 675 || entries.isEmpty()) return false;
+    boolean hasItems() { return !entries.isEmpty(); }
+    private int rows(boolean cover) { return cover ? Math.min(3,entries.size()) : 2; }
+    private int firstTop(boolean cover) { return cover ? 1346-204*rows(true) : 1022; }
+    private int start(boolean cover) { return Math.min(page,Math.max(0,entries.size()-rows(cover))); }
+
+    boolean contains(boolean cover, int x, int y) {
+        int top=firstTop(cover);
+        return hasItems() && y>=top-105 && y<top+204*rows(cover) && x>=45 && x<675;
+    }
+
+    boolean tap(boolean cover, int x, int y, int dx, int dy, long elapsed) {
+        if (!contains(cover,x,y)) return false;
+        int top=firstTop(cover);
         if (Math.abs(dy) > 72 && Math.abs(dy) > Math.abs(dx)) {
-            page = Math.max(0, Math.min(Math.max(0, entries.size() - 2), page + (dy < 0 ? 1 : -1)));
-        } else if (y < 1022) {
-            if (x > 503 && Math.abs(dx) < 30 && Math.abs(dy) < 30)
+            page = Math.max(0, Math.min(Math.max(0, entries.size()-rows(cover)), start(cover)+(dy<0?1:-1)));
+        } else if (y < top) {
+            if (x > 503 && Handset.notice(dx/2,dy/2,312,elapsed,false,false)==1)
                 for (StatusBarNotification item : entries) dismiss(item, true);
         } else {
-            if ((y - 1022) % 204 >= 186) return false;
-            int index = page + (y - 1022) / 204;
-            if (index >= entries.size() || index >= page + 2) return false;
+            if ((y-top)%204 >= 186) return false;
+            int index = start(cover) + (y-top)/204;
+            if (index >= entries.size()) return false;
             StatusBarNotification item = entries.get(index);
-            if (Math.abs(dx) > 122) dismiss(item, true);
-            else if (Math.abs(dx) < 22 && Math.abs(dy) < 22) {
+            int decision=Handset.notice(dx/2,dy/2,312,elapsed,item.isClearable(),false);
+            if (decision==2) dismiss(item, true);
+            else if (decision==1) {
                 Notification n = item.getNotification();
                 if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0) dismiss(item, false);
                 send(n.contentIntent);
@@ -140,10 +152,19 @@ final class NotificationShade {
         c.drawText(TextUtils.ellipsize(value, paint, width, TextUtils.TruncateAt.END).toString(), left, y, paint);
     }
 
-    void draw(Canvas c, int ink, int tile, boolean light, TaskHome home, int dragY, int dx) {
-        int secondary = light ? 0xff485f7d : 0xffd9e5ff;
+    void drawList(Canvas c, int ink, boolean light, TaskHome home, int dragY, int dx) {
+        render(c,ink,light,home,dragY,dx,true);
+    }
+
+    void draw(Canvas c, int ink, boolean light, TaskHome home, int dragY, int dx) {
+        render(c,ink,light,home,dragY,dx,false);
+    }
+
+    private void render(Canvas c, int ink, boolean light, TaskHome home, int dragY, int dx, boolean cover) {
+        int first=firstTop(cover), count=rows(cover), start=start(cover);
+        int secondary = light ? 0xff354263 : 0xffe3ebff;
         text(c, language.text("Notifications", "通知", "通知", "알림") + "  " + entries.size(),
-                65, 983, 38, 447, ink, true);
+                65, first-39, 38, 447, ink, true);
         if (entries.isEmpty()) {
             text(c, language.text("No notifications", "暂无通知", "通知はありません", "알림이 없습니다"),
                     65, 1096, 32, 570, secondary, false);
@@ -151,16 +172,20 @@ final class NotificationShade {
         }
         boolean clearable = false;
         for (StatusBarNotification item : entries) clearable |= item.isClearable();
-        if (clearable) text(c, language.text("Clear", "清除", "消去", "지우기"), 541, 981, 29, 125, secondary, true);
-        for (int i = 0; i < 2 && page+i < entries.size(); i++) {
-            int top = 1022 + i * 204;
-            StatusBarNotification item = entries.get(page+i);
+        if (clearable) {
+            home.panel(c,514,first-90,670,first-13,39,false,102);
+            text(c,language.text("Clear","清除","消去","지우기"),549,first-40,28,111,Color.WHITE,true);
+        }
+        if (cover && light) ink=0xff0c1635;
+        for (int i = 0; i < count && start+i < entries.size(); i++) {
+            int top = first + i * 204;
+            StatusBarNotification item = entries.get(start+i);
             c.save();
-            if (dragY >= top && dragY < top + 186 && Math.abs(dx) > 12 && item.isClearable()) {
+            if (dragY >= top && dragY < top + 186 && dx < -12 && item.isClearable()) {
                 paint.setColor(light ? 0xffd53346 : 0xffbc263c);
                 c.drawRoundRect(48, top, 672, top+186, 40, 40, paint);
                 // The close glyph stays visible as the card follows the pointer.
-                int cross = dx < 0 ? 614 : 106;
+                int cross = 614;
                 paint.setColor(Color.WHITE);
                 paint.setStrokeWidth(6);
                 paint.setStrokeCap(Paint.Cap.ROUND);
@@ -168,8 +193,7 @@ final class NotificationShade {
                 c.drawLine(cross-13, top+106, cross+13, top+80, paint);
                 c.translate(Math.max(-656, Math.min(656, dx)), 0);
             }
-            paint.setColor(tile);
-            c.drawRoundRect(48, top, 672, top+186, 40, 40, paint);
+            home.panel(c,48,top,672,top+186,49,light,light?212:183);
             String title = field(item, Notification.EXTRA_TITLE);
             String body = field(item, Notification.EXTRA_TEXT);
             if (body.isEmpty()) body = field(item, Notification.EXTRA_BIG_TEXT);
@@ -184,10 +208,10 @@ final class NotificationShade {
             text(c, body, 193, top + (subheading.isEmpty() ? 137 : 144), 29, 445, ink, false);
             c.restore();
         }
-        if (entries.size() > 2) {
-            paint.setColor(Color.WHITE);
-            int size = 390 / entries.size();
-            c.drawRoundRect(681, 1022+page*size, 687, 1022+(page+2)*size, 3, 3, paint);
+        if (entries.size() > count) {
+            paint.setColor(0xbfffffff);
+            float size = (204f*count-18)/entries.size();
+            c.drawRoundRect(681,first+start*size,687,first+(start+count)*size,3,3,paint);
         }
     }
 }

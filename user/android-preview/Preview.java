@@ -495,6 +495,7 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     private void overviewTick() {
         if (!parkedTask || resumePending) return;
+        long start=SystemClock.uptimeMillis();
         try {
             if (parking) {
                 if (!shell.command(grant, PhoneShell.STOPPED)) {
@@ -517,7 +518,10 @@ public final class Preview extends Instrumentation implements Application.Activi
                 }
             }
             if ((input() || shell.clockChanged(true)) && !resumePending) drawOverview();
-            if (!resumePending) handler.postDelayed(overview, 24);
+            if (!resumePending) {
+                long elapsed=SystemClock.uptimeMillis()-start;
+                handler.postDelayed(overview,shell.inMotion()?Math.max(1,16-elapsed):24);
+            }
         } catch (Exception failure) {
             throw new IllegalStateException("Overview failed", failure);
         }

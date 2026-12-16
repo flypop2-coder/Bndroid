@@ -11,6 +11,8 @@ final class Handset {
     static native int deckAction(int dx,int dy,int width,long elapsed,int axis);
     static native float deckOffset(float distance);
     static native int card(boolean complete, boolean protectedFrame, boolean drawn, boolean open);
+    static native int guestPanel(int x);
+    static native float guestReveal(int down, int up, int height);
     static native int panel(int x, int y, int width, boolean editing);
     static native float slide(int dx,int up,int height,boolean tracking);
     static native boolean closes(int up,long millis,boolean cancelled);
@@ -27,6 +29,7 @@ final class Handset {
     static native int axis(int dx, int dy, boolean corner);
     static native int swipe(int track, int dx, int dy, int width, long elapsed, boolean last);
     static native float offset(float delta, float width, boolean outer);
+    static native long placement(int track,int startX,int dx,int rise,int target,float progress);
     static native float spring(float progress);
     static native float ease(float progress);
     static native float pull(int distance, int full);

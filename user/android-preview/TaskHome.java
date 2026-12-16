@@ -28,7 +28,9 @@ final class TaskHome {
     private final ControlGlyphs symbols = new ControlGlyphs();
     private WidgetFace widgets;
     private Bitmap frosted;
-    private final RectF tile = new RectF();
+    private final RectF tile = new RectF(), appBox = new RectF();
+    private final Path appMask = new Path();
+    private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int monthShift;
     private long clockTick, start, elapsed, homeSecond;
     private boolean running;
@@ -109,22 +111,30 @@ final class TaskHome {
 
     void appIcon(Canvas c, boolean other, int x, int y, int size) {
         float radius = size * 0.255f;
-        RectF rect = new RectF(x, y, x + size, y + size);
-        box(c, 0x30040c25, x, y+4, x+size, y+size+4, radius);
-        Path mask = new Path();
-        Glass.shape(mask, rect, radius);
+        appBox.set(x, y, x + size, y + size);
+        Glass.shape(appMask, appBox, radius);
         c.save();
-        c.clipPath(mask);
+        c.translate(0, size*.038f);
+        rim.setStyle(Paint.Style.FILL);
+        rim.setColor(0x34030921);
+        c.drawPath(appMask,rim);
+        c.restore();
+        c.save();
+        c.clipPath(appMask);
         paint.setColor(Color.WHITE);
         c.drawColor(Color.WHITE);
         Bitmap source = other ? peerIcon : icon;
-        if (source != null) c.drawBitmap(source, null, rect, paint);
+        if (source != null) c.drawBitmap(source, null, appBox, paint);
         else {
             c.translate(x, y);
             c.scale(size / 128f, size / 128f);
             drawEmblem(c, peer, peerTitle);
         }
         c.restore();
+        rim.setColor(0x50ffffff);
+        rim.setStrokeWidth(Math.max(1,size*.009f));
+        rim.setStyle(Paint.Style.STROKE);
+        c.drawPath(appMask,rim);
     }
 
     private void drawEmblem(Canvas c, String name, String label) {
@@ -492,11 +502,11 @@ final class TaskHome {
         c.save();
         if (down) c.scale(.955f,.955f,x,208);
         tile.set(x-125, 84, x+125,334);
-        glass.panel(c,tile,49,2,null,0,0,0,0,light ? 0xfffafbff : 0xff0d0c12,252);
+        glass.panel(c,tile,54,2,frosted,720,1600,0,0,light ? 0xfff6f9ff : 0xff071331,light ? 207 : 123);
         c.translate(tile.left,tile.top);
         c.scale(250/160f,250/160f);
-        widgets.draw(c,now,clock,light ? 0xff14141a : Color.WHITE,light ? 0xff85858d : 0xffb6b7c1,
-                light ? 0xfffa332d : 0xffff665c);
+        widgets.draw(c,now,clock,light ? 0xff14141a : Color.WHITE,light ? 0xff5c6478 : 0xffced8fe,
+                light ? 0xffd52a25 : 0xffff796c);
         c.restore();
     }
 

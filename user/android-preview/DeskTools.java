@@ -69,6 +69,7 @@ final class DeskTools {
     boolean complete() { return phase() == COMPLETE; }
     int phase() { return Handset.phase(duration,mark,SystemClock.elapsedRealtime()); }
     long remaining() { return Handset.remaining(duration,mark,SystemClock.elapsedRealtime()); }
+    float fraction() { return complete() ? 1 : remaining()/(float)duration; }
     long tick() {
         if (page == WORLD) return System.currentTimeMillis()/1000;
         return page == TIMER ? (remaining()+999)/1000 : 0;
@@ -208,9 +209,8 @@ final class DeskTools {
             pen.setStrokeWidth(14); pen.setStrokeCap(Paint.Cap.ROUND);
             pen.setColor(light ? 0x28905602 : 0x42ffa117);
             c.drawOval(ring,pen);
-            float fraction=state==COMPLETE?1:remaining()/(float)duration;
             pen.setColor(ORANGE);
-            c.drawArc(ring,-90,360*fraction,false,pen);
+            c.drawArc(ring,-90,360*fraction(),false,pen);
             text(c,readout(),360,349,83,ink,false,364);
             String subtitle=state==COMPLETE?t("Time’s up","计时结束","時間です","시간 종료"):
                     state==PAUSED?t("Paused","已暂停","一時停止中","일시 정지됨"):title(TIMER);

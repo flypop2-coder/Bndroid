@@ -14,3 +14,4 @@ pub mod preferences;
 pub mod recents;
 pub mod shade;
 pub mod units;
+pub mod window;

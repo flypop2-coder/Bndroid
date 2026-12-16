@@ -36,19 +36,33 @@ final class PhoneShell {
     private int panelMode;
     private final DeskIcons glyphs = new DeskIcons();
     private NotificationShade notices;
-    private static final int QUICK = 13;
+    private static final int QUICK = 13, NOTICES = 14;
+    private final CoverClock cover;
+    private long touchStart, revealStart;
+    private float revealFrom;
+    private boolean settling;
     private final QuickCenter quick;
     private int pendingPage = -1;
     private long transitionStart, deskStart;
     private int axis;
     private float fromScale, originX, originY;
     private boolean animating;
+    private final AppMotion motion = new AppMotion();
 
     void notifications(NotificationShade value) { notices = value; }
 
+    private boolean includesNotices() { return panelMode == 0 || panelMode == NOTICES; }
+    private int sheetHeight() {
+        if (panelMode == NOTICES || panelMode == QUICK) return 1600;
+        return notices != null && panelMode == 0 ? 1514 : 986;
+    }
+
     private void openShade() {
         shade = true;
-        if (notices != null && panelMode == 0) notices.refresh(true);
+        if (notices != null && includesNotices()) notices.refresh(true);
+        revealFrom = Handset.guestReveal(Math.max(0,y-startY),0,sheetHeight());
+        revealStart = android.os.SystemClock.uptimeMillis();
+        settling = !home.reduced() && startY < 78 && revealFrom < .999f;
         Log.i(TAG, "PREVIEW_SHADE opened");
     }
     private Bitmap wallpaper, frosted, icons, thumbnail;
@@ -100,6 +114,7 @@ final class PhoneShell {
     PhoneShell(PreviewLanguage language, String peer, String peerTitle) {
         this.language = language;
         home = new TaskHome(language, peer, peerTitle);
+        cover = new CoverClock(language);
         quick = new QuickCenter(language);
         localize();
     }
@@ -192,6 +207,7 @@ final class PhoneShell {
                 & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0;
         if (thumbnail != null) thumbnail.recycle();
         thumbnail = secure ? null : Bitmap.createScaledBitmap(frame, 468, 1040, true);
+        motion.stopped(goHome, thumbnail!=null && !home.reduced() && !home.content());
         track = 0;
         shade = false;
     }
@@ -201,6 +217,7 @@ final class PhoneShell {
         track = 0;
         pendingPage = -1;
         animating = false;
+        motion.reset();
         panelMode = 0;
         shade = false;
         if (thumbnail != null) thumbnail.recycle();
@@ -209,17 +226,21 @@ final class PhoneShell {
 
     boolean shadeOpen() { return shade || resting; }
     boolean clockChanged(boolean parked) {
-        return parked && animating || shade && panelMode==QUICK && quick.stale(home)
+        return motion.active() || parked && animating || shade && settling
+                || shade && panelMode==NOTICES && cover.stale(home)
+                || shade && panelMode==QUICK && quick.stale(home)
                 || (!parked && appMinute >= 0 && appMinute != System.currentTimeMillis() / 60000)
                 || (parked || shade || resting) && home.stale(shade || resting)
-                || (notices != null && shade && panelMode == 0 && track == 0 && notices.refresh(false));
+                || (notices != null && shade && includesNotices() && track == 0 && notices.refresh(false));
     }
     String frameName() {
-        if (!shade && animating) return "TRANSITION";
-        return resting ? "REST" : !shade ? home.frameName() : panelMode==QUICK ? "QUICK" :
+        if (!shade && (animating || motion.active())) return "TRANSITION";
+        return resting ? "REST" : !shade ? home.frameName() : panelMode==NOTICES ? "NOTIFICATIONS" :
+                panelMode==QUICK ? "QUICK" :
                 panelMode == WALL ? "WALLPAPER" : panelMode == LANGUAGE ? "LANGUAGE" : "CONTROL";
     }
     int parkedKey(int scan, int meta, boolean repeat) {
+        motion.reset();
         if (shade || resting || track != 0) return CONSUME;
         if (home.onHome() && (meta & 2) != 0 && scan == 33) {
             home.openFinder(true);
@@ -230,6 +251,7 @@ final class PhoneShell {
     }
 
     boolean parkedBack() {
+        motion.reset();
         if (back()) return true;
         if (home.recents()) return false;
         return home.back();
@@ -311,12 +333,34 @@ final class PhoneShell {
         return CONSUME;
     }
 
+    private boolean notificationRow() {
+        return includesNotices() && notices != null && notices.contains(panelMode==NOTICES,startX,startY);
+    }
+
     private int control(boolean parked, int dy, boolean tap) {
         if (panelMode==QUICK) return quickAction(parked,dy,tap);
-        if (panelMode == 0 && notices != null && startY >= 917 && startY <= 1440) {
-            if (notices.tap(startX, startY, x - startX, dy)) {
+        long elapsed = android.os.SystemClock.uptimeMillis()-touchStart;
+        if (notificationRow()) {
+            if (notices.tap(panelMode==NOTICES,startX,startY,x-startX,dy,elapsed)) {
                 back();
                 if (parked) return RESUME;
+            }
+            return CONSUME;
+        }
+        if (panelMode == NOTICES) {
+            if (tap && startY>=1370 && startY<1536 &&
+                    (Math.abs(startX-595)<86 || home.tools.active() && Math.abs(startX-360)<135)) {
+                back();
+                if (parked) openDestination(QuickCenter.TOOL+DeskTools.TIMER);
+                else {
+                    pendingPage=QuickCenter.TOOL+DeskTools.TIMER;
+                    return PARK;
+                }
+            } else if (tap && startY>=1370 && startY<1536 && Math.abs(startX-125)<86) {
+                back();
+                return parked ? RESUME : CONSUME;
+            } else if (tap || -dy>Math.abs(x-startX) && Handset.closes(-dy/2,elapsed,false)) {
+                back();
             }
             return CONSUME;
         }
@@ -375,7 +419,9 @@ final class PhoneShell {
         x = px;
         y = py;
         if (action == MotionEvent.ACTION_DOWN) {
-            animating=false;
+            animating=settling=false;
+            motion.reset();
+            touchStart=android.os.SystemClock.uptimeMillis();
             startX = x;
             startY = y;
             anchor();
@@ -384,7 +430,10 @@ final class PhoneShell {
                     : parked && home.finding() && !shade && home.finder.handles(y) ? TYPING
                     : (x < 30 || x >= 690) ? EDGE : shade ? PANEL
                     : parked ? (home.recents() ? CARD : DESK) : 0;
-            if (track==TOP) panelMode=startX>=508?QUICK:0;
+            if (track==TOP) {
+                panelMode=Handset.guestPanel(startX);
+                if (notices!=null && includesNotices()) notices.refresh(false);
+            }
             if (track==DESK) {
                 axis = 0;
                 deskStart = android.os.SystemClock.uptimeMillis();
@@ -452,6 +501,8 @@ final class PhoneShell {
         }
         if (gesture == PANEL) return control(parked, dy, tap);
         int nav = Handset.release(gesture,startX,dx,dy,hasPeer(),Handset.held(idleAt,lastPoll));
+        if (!parked && !shade && !home.reduced() && (gesture==EDGE || gesture==BOTTOM))
+            motion.release(gesture,startX,dx,-dy,nav);
         if (gesture == TOP && parked && tap && startX >= 208 && startX < 512 && home.onHome()) {
             home.tap(startX,startY);
         } else if (nav == SHADE) {
@@ -485,9 +536,22 @@ final class PhoneShell {
 
     private void handle(Canvas c, int color) { box(c, 244, 1570, 476, 1580, 5, color); }
 
+    boolean inMotion() { return motion.active() || animating || settling && shade; }
+
+    void desktop(Canvas c) {
+        backdrop(c,false);
+        home.desktop(c,icons,light,-1,-1,false);
+    }
+
     void overview(Canvas c) {
+        boolean moving=motion.overview();
+        if (moving && motion.desktop(c,this)) {
+            motion.draw(c,thumbnail);
+            overlay(c,0xff111b3a);
+            return;
+        }
         backdrop(c,home.recents() || home.finding());
-        if (home.recents()) drawCard(c);
+        if (home.recents()) drawCard(c,moving);
         else {
             float dx=x-startX, dy=startY-y;
             boolean edge=home.content() && !shade && !home.reduced() && track==EDGE &&
@@ -530,22 +594,23 @@ final class PhoneShell {
             home.draw(c,icons,light,track==DESK?startX:-1,track==DESK?startY:-1);
             if(transform)c.restore();
         }
+        if (moving) motion.draw(c,thumbnail);
         overlay(c, home.finding() && (light || home.finder.keyboard()) ? Color.WHITE : 0xff111b3a);
     }
 
-    private void drawCard(Canvas c) {
+    private void drawCard(Canvas c,boolean moving) {
         c.drawColor(0x45060d30);
         home.status(c);
         int slide = slide();
-        taskCard(c, false, -slide);
+        taskCard(c, false, -slide,moving);
         if (hasPeer()) {
-            taskCard(c, true, STRIDE - slide);
+            taskCard(c, true, STRIDE - slide,false);
             box(c, peerPage ? 353 : 334, 1379, peerPage ? 386 : 367, 1389, 5, Color.WHITE);
             box(c, peerPage ? 334 : 376, 1379, peerPage ? 344 : 386, 1389, 5, 0x80ffffff);
         }
     }
 
-    private void taskCard(Canvas c, boolean other, int offset) {
+    private void taskCard(Canvas c, boolean other, int offset, boolean moving) {
         c.save();
         c.translate(offset, 0);
         if (!other && !peerPage && track == CARD && card.contains(startX, startY)
@@ -556,11 +621,11 @@ final class PhoneShell {
         String label = TextUtils.ellipsize(home.taskLabel(other), new android.text.TextPaint(paint), 364,
                 TextUtils.TruncateAt.END).toString();
         text(c, label, 220 + (int)(paint.measureText(label) / 2), 259, 32, Color.WHITE, true);
+        if (moving) { c.restore(); return; }
         box(c, 121, 304, 599, 1354, 49, 0x44101839);
         box(c, 123, 298, 597, 1344, 48, 0x88ffffff);
-        Path mask = new Path();
-        mask.addRoundRect(card, 45, 45, Path.Direction.CW);
-        c.clipPath(mask);
+        Glass.shape(gestureClip,card,45);
+        c.clipPath(gestureClip);
         paint.setColor(Color.WHITE);
         if (other || secure || thumbnail == null) {
             c.drawColor(0xff172447);
@@ -612,31 +677,11 @@ final class PhoneShell {
      * No copy of a live app or a protected panel is needed. */
     boolean beginGesture(Canvas c) {
         if (shade || resting) return false;
-        int dx = x - startX, dy = startY-y;
-        float left, top, scale, radius;
-        if (home.reduced()) return false;
-        if (track == BOTTOM && dy > 22 && dy > Math.abs(dx)) {
-            float progress = Handset.pull(dy,480);
-            scale = 1-.35f*progress;
-            left = (1-scale)*360 + Math.max(-122,Math.min(122,dx*.52f));
-            top = progress*301 - Math.max(0,dy-480)*.23f;
-            radius = 45 * progress;
-        } else if (track == EDGE && (startX < 30 ? dx : -dx) > 16 && Math.abs(dx) > Math.abs(dy)) {
-            float progress = Handset.pull(Math.abs(dx),460);
-            scale = 1-progress*.046f;
-            left = (startX < 30 ? 1 : -1)*188*progress+(1-scale)*360;
-            top = (1-scale)*800;
-            radius = 50*progress;
-        } else return false;
+        if (home.reduced()) { motion.reset(); return false; }
+        if (!motion.live(track,startX,x-startX,startY-y)) return false;
         backdrop(c,true);
         c.drawColor(0x55071328);
-        c.save();
-        c.translate(left,top);
-        c.scale(scale,scale);
-        gestureClip.reset();
-        gestureClip.addRoundRect(0,0,720,1600,radius/scale,radius/scale,Path.Direction.CW);
-        c.clipPath(gestureClip);
-        c.drawColor(Color.WHITE);
+        motion.begin(c);
         return true;
     }
 
@@ -645,11 +690,15 @@ final class PhoneShell {
             rest(c);
             return;
         }
-        if (track == EDGE && (startX < 30 ? x - startX : startX - x) > 16) {
-            int cx = startX < 30 ? 36 : 684;
+        if (track == EDGE && !shade && (startX < 30 ? x - startX : startX - x) >
+                Math.max(24,Math.abs(y-startY))) {
+            float travel=Handset.pull(Math.abs(x-startX)-24,109);
+            int inset=(int)(15+travel*44);
+            int cx = startX < 30 ? inset : 720-inset;
             int cy = Math.max(124, Math.min(1476, y));
-            box(c, cx-33, cy-54, cx+33, cy+54, 33, 0xdd142044);
-            glyphs.chevron(c, cx, cy, startX < 30 ? 15 : -15, Color.WHITE);
+            int r=(int)(21+travel*18);
+            glass(c,cx-r,cy-r,cx+r,cy+r,r,0xff112551,128);
+            glyphs.chevron(c,cx,cy,(startX<30?1:-1)*(int)(r*.34f),Color.WHITE);
         }
         if (track == BOTTOM && hasPeer() && Math.abs(x - startX) > Math.max(30, Math.abs(y - startY))) {
             int delta = Math.min(176, Math.abs(x - startX));
@@ -662,30 +711,50 @@ final class PhoneShell {
         int pull = track == TOP ? Math.max(0, y - startY) : 0;
         if (shade || pull > 24) {
             ensureArt();
-            c.drawColor((shade ? 0x65 : Math.min(101,pull/6)) << 24);
             c.save();
             boolean extended = notices != null && panelMode == 0;
-            int height = extended || panelMode==QUICK ? 1514 : 986;
-            if (!shade) c.translate(0, Math.min(0, pull*(height/742f)-height));
-            else if (track == PANEL && y < startY && (panelMode==QUICK ? !quick.slider(startX,startY) :
-                    startY < 508 || startY > height-92)) c.translate(0,y-startY);
+            int height = sheetHeight();
+            float reveal=1;
+            if (!shade) reveal=Handset.guestReveal(pull,0,height);
+            else if (settling) {
+                long span=android.os.SystemClock.uptimeMillis()-revealStart;
+                reveal=revealFrom+(1-revealFrom)*Handset.ease(span/302f);
+                if (span>=302 || home.reduced()) { settling=false; reveal=1; }
+            } else if (track == PANEL && !notificationRow() && y<startY && startY-y>Math.abs(x-startX)
+                    && (panelMode==QUICK ? !quick.slider(startX,startY) :
+                    panelMode==NOTICES || startY<508 || startY>height-92)) {
+                reveal=Handset.guestReveal(-1,startY-y,height);
+            }
+            c.drawColor((int)(101*reveal) << 24);
+            c.translate(0,(reveal-1)*height);
             int ink = light ? 0xff192345 : 0xfff7f9ff;
             int tile = light ? 0xfaffffff : 0xdf354666;
-            Path panel = new Path();
-            panel.addRoundRect(new RectF(12, -60, 708, height), 68, 68, Path.Direction.CW);
-            c.clipPath(panel);
-            backdrop(c,true);
-            c.drawColor(light ? 0xadcfdfff : 0x88081430);
-            home.clockShown();
-            if (panelMode==QUICK) quick.draw(c,home,frosted,icons,light,dim,
-                    track==PANEL?quick.hit(startX,startY):-1);
-            else if (panelMode == WALL || panelMode == LANGUAGE) chooser(c, ink, tile);
-            else controls(c, ink, tile);
-            if (extended) notices.draw(c, ink, tile, light, home, track == PANEL ? startY : -1,
-                    Math.abs(x - startX) > Math.abs(y - startY) ? x - startX : 0);
+            boolean full=height==1600;
+            gestureClip.reset();
+            float radius=full ? (1-reveal)*88 : 68;
+            gestureClip.addRoundRect(full?0:12,-88,full?720:708,height,radius,radius,Path.Direction.CW);
+            c.clipPath(gestureClip);
+            int dragY=track==PANEL?startY:-1;
+            int dx=Math.abs(x-startX)>Math.abs(y-startY)?x-startX:0;
+            if (panelMode==NOTICES) {
+                backdrop(c,false);
+                cover.draw(c,home,time,date);
+                cover.center(c,home,notices,light,dragY,dx,startX);
+            } else {
+                backdrop(c,true);
+                c.drawColor(light ? 0xadcfdfff : 0x88081430);
+                home.clockShown();
+                if (panelMode==QUICK) quick.draw(c,home,frosted,icons,light,dim,
+                        track==PANEL?quick.hit(startX,startY):-1);
+                else if (panelMode == WALL || panelMode == LANGUAGE) chooser(c, ink, tile);
+                else controls(c, ink, tile);
+                if (extended) notices.draw(c,ink,light,home,dragY,dx);
+            }
             if (height<1500) box(c, 305, height - 48, 415, height - 40, 4, ink);
             c.restore();
         }
+        if (shade && panelMode==NOTICES) bottomColor=Color.BLACK;
+        if (shade && panelMode==QUICK) bottomColor=light?Color.WHITE:Color.BLACK;
         int luma = Color.red(bottomColor) * 3 + Color.green(bottomColor) * 6 + Color.blue(bottomColor);
         handle(c, luma < 1300 ? 0xeaffffff : 0xcf101628);
         if (dim > 0) c.drawColor(dim << 24);
@@ -780,17 +849,10 @@ final class PhoneShell {
         home.clockShown();
         backdrop(c,false);
         c.drawColor(0x22060f32);
-        Date now = new Date();
         int drag = track == PANEL ? Math.min(0, y-startY) : 0;
         c.save();
         c.translate(0, drag * .32f);
-        text(c, date.format(now), 360, 214, 40, Color.WHITE, true);
-        paint.setTypeface(Typeface.create(Typeface.DEFAULT, 630, false));
-        paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(197);
-        paint.setShader(new LinearGradient(0,233,0,419,0xffffffff,0x99dceeff,Shader.TileMode.CLAMP));
-        c.drawText(time.format(now),360,407,paint);
-        paint.setShader(null);
+        cover.draw(c,home,time,date);
         glass(c,127,1399,593,1504,53,0xff101933,72);
         c.save();
         c.rotate(90, 177, 1450);
