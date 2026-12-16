@@ -205,6 +205,16 @@ impl Pending {
         self.entries[31] = None;
         result
     }
+    pub fn discard_timer(&mut self, id: u32) {
+        let matches = |i: Info| i.code == crate::linux_posix_timer::SI_TIMER && i.pid == id;
+        if self.kill.is_some_and(matches) {
+            self.kill = None;
+        }
+        if let Some(index) = self.entries.iter().position(|e| e.is_some_and(matches)) {
+            self.entries.copy_within(index + 1.., index);
+            self.entries[31] = None;
+        }
+    }
     pub fn discard(&mut self, signal: u8) {
         while self.pop(bit(signal)).is_some() {}
     }

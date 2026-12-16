@@ -1,6 +1,9 @@
 //! Signal ownership and delivery for the single-CPU Linux thread personality.
 use super::*;
+mod timers;
+use bndroid_kernel::linux_posix_timer::{SI_TIMER, Timers};
 use bndroid_kernel::linux_signal::{self as wire, Action, AltStack, Context, Info, Pending};
+pub(super) use timers::expire_timers;
 
 #[derive(Clone, Copy)]
 pub(super) struct RestartCall {
@@ -17,7 +20,20 @@ enum Waiting {
     Signal { set: u64, info: u64 },
 }
 #[derive(Clone, Copy)]
+enum Deferred {
+    Signal {
+        destination: u64,
+        info: Info,
+    },
+    Remaining {
+        destination: u64,
+        deadline: u64,
+        sleep: bool,
+    },
+}
+#[derive(Clone, Copy)]
 struct Thread {
+    deferred: Option<Deferred>,
     stack: AltStack,
     pending: Pending,
     wait: Waiting,
@@ -28,6 +44,7 @@ struct Thread {
 }
 impl Thread {
     const EMPTY: Self = Self {
+        deferred: None,
         stack: AltStack::EMPTY,
         pending: Pending::EMPTY,
         wait: Waiting::None,
@@ -38,12 +55,14 @@ impl Thread {
     };
 }
 struct Group {
+    timers: Timers,
     actions: [Action; 64],
     pending: Pending,
     trampoline: u64,
 }
 impl Group {
     const EMPTY: Self = Self {
+        timers: Timers::new(),
         actions: [Action::EMPTY; 64],
         pending: Pending::EMPTY,
         trampoline: 0,
@@ -101,6 +120,7 @@ fn return_valid(pc: u64, sp: u64) -> bool {
 #[inline(never)]
 pub(super) fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> {
     let result = match r[8] {
+        107..=111 => timers::dispatch(r),
         129 | 130 | 131 | 138 | 240 => send(r),
         132 => altstack(frame, r),
         133 => return Some(suspend(frame, r)),
@@ -145,6 +165,7 @@ fn action(r: &[u64; 31]) -> Result<u64, i64> {
         group(context).actions[signal as usize - 1] = next;
         if next.handler == 1 || next.handler == 0 && wire::ignored_by_default(signal) {
             group(context).pending.discard(signal);
+            group(context).timers.discard_signal(signal);
             for c in DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT {
                 if owner(c) == owner(context) {
                     thread(c).pending.discard(signal);
@@ -194,10 +215,18 @@ fn ignored(context: usize, signal: u8) -> bool {
     a.handler == 1 || a.handler == 0 && (wire::ignored_by_default(signal) || signal == 18)
 }
 fn pop(context: usize, mask: u64) -> Option<Info> {
-    thread(context)
-        .pending
-        .pop(mask)
-        .or_else(|| group(context).pending.pop(mask))
+    loop {
+        let info = thread(context)
+            .pending
+            .pop(mask)
+            .or_else(|| group(context).pending.pop(mask))?;
+        if info.code != SI_TIMER {
+            return Some(info);
+        }
+        if let Some(timer) = group(context).timers.take(info) {
+            return Some(timer);
+        }
+    }
 }
 pub(super) fn has_pending(context: usize) -> bool {
     (thread(context).pending.mask() | group(context).pending.mask()) & !local(context).signal_mask
@@ -372,28 +401,27 @@ pub(super) fn interrupt(context: usize) {
     let wait = thread(context).wait;
     super::binder::cancel(context);
     super::io::cancel(context);
-    let mut result = errno(4);
+    let result = errno(4);
     if let Waiting::Restartable(call) = wait {
         thread(context).interrupted = Some(call);
     }
-    match wait {
-        Waiting::Sleep {
-            remaining,
+    if let Waiting::Sleep {
+        remaining,
+        deadline,
+    }
+    | Waiting::Poll {
+        remaining,
+        deadline,
+    } = wait
+        && remaining != 0
+    {
+        // A timer IRQ may run under another address space. Finish the
+        // remaining-time copy only when the interrupted owner is active.
+        thread(context).deferred = Some(Deferred::Remaining {
+            destination: remaining,
             deadline,
-        } if remaining != 0 => {
-            if let Err(error) = write_remaining(remaining, deadline) {
-                result = errno(error);
-            }
-        }
-        Waiting::Poll {
-            remaining,
-            deadline,
-        } => {
-            // Signals here target the same process. A read-only timeout
-            // must not hide the EINTR that interrupted a descriptor wait.
-            let _ = write_remaining(remaining, deadline);
-        }
-        _ => {}
+            sleep: matches!(wait, Waiting::Sleep { .. }),
+        });
     }
     wake_one(context, result);
     INTERRUPTED.fetch_add(1, Ordering::Relaxed);
@@ -607,6 +635,23 @@ extern "C" fn linux_signal_return(frame: *mut TrapFrame) -> *mut TrapFrame {
         || !current_process_id().is_some_and(crate::process::is_linux_process)
     {
         return frame;
+    }
+    let resumed = current_running_context();
+    if let Some(done) = thread(resumed).deferred.take() {
+        let result = match done {
+            Deferred::Signal { destination, info } => output(destination, &info.encode(false)),
+            Deferred::Remaining {
+                destination,
+                deadline,
+                sleep,
+            } => {
+                let copied = write_remaining(destination, deadline);
+                if sleep { copied } else { Ok(()) }
+            }
+        };
+        if let Err(error) = result {
+            runtime::complete(frame, errno(error));
+        }
     }
     // Binder completions can copy user buffers only here, after both TTBR and
     // SP belong to the resumed process. Signal delivery then sees the final

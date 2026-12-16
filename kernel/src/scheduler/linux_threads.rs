@@ -140,23 +140,32 @@ extern "C" fn linux_account_leave(frame: *mut TrapFrame) -> *mut TrapFrame {
 #[cfg(feature = "art-runtime")]
 pub fn cpu_counter(per_thread: bool) -> u64 {
     let current = current_running_context();
-    let process = owner(current);
+    task_cpu_counter(owner(current), per_thread.then_some(current))
+}
+
+#[cfg(feature = "art-runtime")]
+fn task_cpu_counter(process: u64, thread: Option<usize>) -> u64 {
     let mut total = 0u64;
-    for context in DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT {
-        if owner(context) == process && (!per_thread || context == current) {
+    let first = thread.unwrap_or(DYNAMIC_USER_CONTEXT_START);
+    let end = thread.map_or(CONTEXT_COUNT, |c| c + 1);
+    for context in first..end {
+        if owner(context) == process {
             total = total
                 .saturating_add(local(context).user_counter)
                 .saturating_add(local(context).kernel_counter);
         }
     }
-    if !per_thread {
+    if thread.is_none() {
         let main = local(leader(process));
         total = total
             .saturating_add(main.retired_user_counter)
             .saturating_add(main.retired_kernel_counter);
     }
+    let active = ACCOUNT_CONTEXT.load(Ordering::Relaxed) as usize;
     if ACCOUNT_DEPTH.load(Ordering::Relaxed) != 0
-        && ACCOUNT_CONTEXT.load(Ordering::Relaxed) == current as u64
+        && active < CONTEXT_COUNT
+        && owner(active) == process
+        && thread.is_none_or(|c| c == active)
     {
         total = total.saturating_add(
             crate::arch::aarch64::timer::counter_value()
@@ -855,6 +864,8 @@ fn wake_one(context: usize, result: u64) {
     transition_state(context, ThreadState::Waiting, ThreadState::Runnable);
 }
 pub(super) fn wake_expired(now: u64) {
+    #[cfg(feature = "art-runtime")]
+    signals::expire_timers();
     #[cfg(feature = "art-runtime")]
     io::wake_ready(now);
     #[cfg(feature = "art-runtime")]
