@@ -2,6 +2,8 @@
 //! internals. The kernel checks the active grant before dispatching each op.
 pub const SET_APP_LOOPBACK: u64 = 0x424e4c50;
 pub const GET_APP_TRAFFIC: u64 = 0x424e5453;
+/// Manager-only process snapshot in KiB (PSS, RSS, private, shared).
+pub const GET_PROCESS_MEMORY: u64 = 0x424e504d;
 /// The caller's assigned Android volume, in bytes (total, available).
 pub const GET_APP_STORAGE: u64 = 0x424e5354;
 /// A fixed 10 ms packet or a null pointer to query outstanding periods.
@@ -80,6 +82,9 @@ pub mod display {
 
 /// Private protocol between the one-shot package preparer and the manager.
 pub mod installer {
+    // A large APK may contribute hundreds of shared objects alongside
+    // the framework, WebView provider and factory TLS certificates.
+    pub const ROOTFS_NODES: usize = 1280;
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
     pub const VERSION: i32 = 41;

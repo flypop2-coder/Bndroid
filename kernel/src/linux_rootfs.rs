@@ -191,7 +191,7 @@ pub unsafe fn init(
         return Err("invalid runtime initrd bounds");
     }
     let bytes = unsafe { core::slice::from_raw_parts(image.start as *const u8, image.size) };
-    // The APK catalog has up to 896 entries. Returning/copying several such values
+    // Returning or copying the fixed-size APK catalog by value previously
     // crossed the fixed boot stack before the heap/scheduler were initialized.
     let catalog = unsafe { &mut *CATALOG.0.get() };
     catalog

@@ -222,6 +222,62 @@ impl Workers {
 }
 
 impl Manager {
+    /// Report only live instances belonging to this Binder session. Each
+    /// private process keeps its own service tokens and client lifetimes.
+    pub(crate) fn running_services(&self, p: &Parcel, out: &mut Parcel) -> Result {
+        let limit = p.int()?.max(0) as usize;
+        p.expect(0)?;
+        p.finish()?;
+        let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
+        let owner = self.owner.snapshot().2.ok_or(INVALID_OPERATION)?;
+        let installed = pkg.data()?;
+        let mut rows = Vec::new();
+        let mut collect = |pid, process: &str, services: &Services| {
+            for s in services.slots.iter().flatten() {
+                if !s.stopping && rows.len() < limit {
+                    rows.push((
+                        pid,
+                        process.to_string(),
+                        s.target,
+                        s.foreground.active(),
+                        s.active_since,
+                        s.state.started(),
+                        s.clients.iter().flatten().count(),
+                        s.last_activity,
+                    ));
+                }
+            }
+        };
+        collect(owner.pid, &pkg.id.name, &self.services);
+        for worker in self.workers.slots.iter().flatten().filter(|s| s.bound) {
+            collect(
+                worker.pid,
+                installed.workers.process(worker.target)?,
+                &worker.services,
+            );
+        }
+        out.success()?;
+        out.put_int(rows.len() as i32)?;
+        for (pid, name, target, foreground, since, started, clients, last) in rows {
+            out.put_int(1)?;
+            out.put_name(&pkg.id.name)?;
+            out.put_name(&installed.catalog.services[target].name)?;
+            out.put_int(pid as i32)?;
+            out.put_int(owner.uid as i32)?;
+            out.put_name(&name)?;
+            out.put_bool(foreground)?;
+            out.put_long(since)?;
+            out.put_bool(started)?;
+            out.put_int(clients as i32)?;
+            out.put_int(0)?;
+            out.put_long(last)?;
+            out.put_long(0)?;
+            out.put_int(i32::from(started) | (i32::from(foreground) << 1))?;
+            out.put_string(None)?;
+            out.put_int(0)?;
+        }
+        Ok(())
+    }
     pub(crate) fn worker_dispatch(
         &mut self,
         route: Route,
@@ -261,6 +317,9 @@ impl Manager {
         let Some(thread) = child.thread.as_ref() else {
             return out.status(Security);
         };
+        if matches!(route, Route::Activity) && code == ACTIVITY_GET_SERVICES {
+            return self.running_services(p, out);
+        }
         match route {
             Route::Activity if code == ACTIVITY_FINISH_ATTACH => child.finish_attach(slot, q),
             Route::Activity => match code {
@@ -276,6 +335,7 @@ impl Manager {
                 }
                 ACTIVITY_MEMORY
                 | ACTIVITY_MEMORY_INFO
+                | ACTIVITY_PROCESS_MEMORY
                 | ACTIVITY_CONFIGURATION
                 | ACTIVITY_BACKGROUND_RESTRICTED
                 | ACTIVITY_PROCESS_ERRORS

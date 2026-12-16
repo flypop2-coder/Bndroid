@@ -2761,6 +2761,72 @@ pub fn linux_current_credentials() -> bndroid_kernel::linux_launch::Credentials 
 }
 
 #[cfg(feature = "apk-runtime")]
+pub fn app_process_memory(pid: u64) -> Result<[u8; 16], i64> {
+    use crate::memory::{MANAGED_BYTES, PAGE_SIZE};
+    use bndroid_kernel::linux_apk::{is_manager, owns_app, worker_profile};
+    use bndroid_kernel::linux_launch::Credentials;
+
+    assert!(crate::arch::aarch64::irq_is_masked());
+    let caller = (
+        linux_security_profile(None).ok_or(1)?,
+        linux_current_credentials(),
+    );
+    if !is_manager(caller) {
+        return Err(1);
+    }
+    let pid = u32::try_from(pid).map_err(|_| 22)?;
+    let live = slots_ref()
+        .iter()
+        .filter_map(|slot| slot.process.as_deref())
+        .filter(|p| p.image_id == UserImageId::LinuxApp);
+    let target = live.clone().find(|p| p.id.raw() as u32 == pid).ok_or(3)?;
+    let subject = (target.linux_profile, target.linux_credentials);
+    if !(owns_app(caller, subject)
+        || (worker_profile(subject.0)
+            && subject.1 == Credentials::APPLICATION
+            && !cfg!(feature = "apk-pair")))
+    {
+        return Err(1);
+    }
+    let space = target.address_space.as_ref().ok_or(3)?;
+    let mut refs = alloc::vec::Vec::<u8>::new();
+    let entries = MANAGED_BYTES / PAGE_SIZE;
+    refs.try_reserve_exact(entries).map_err(|_| 12)?;
+    refs.resize(entries, 0);
+    for page in live
+        .filter_map(|p| p.address_space.as_ref())
+        .flat_map(|s| s.linux_shared_indices())
+    {
+        let count = refs.get_mut(page).ok_or(14)?;
+        *count = count.saturating_add(1);
+    }
+    let resident = space.linux_resident_pages();
+    let mut private = resident;
+    let mut proportional = 0u64;
+    const UNIT: u64 = 1 << 20;
+    for page in space.linux_shared_indices() {
+        let count = refs[page];
+        if count > 1 {
+            private -= 1;
+            proportional += UNIT / u64::from(count);
+        }
+    }
+    proportional += private as u64 * UNIT;
+    let kib = PAGE_SIZE / 1024;
+    let counts = [
+        (proportional * kib as u64 / UNIT) as u32,
+        (resident * kib) as u32,
+        (private * kib) as u32,
+        ((resident - private) * kib) as u32,
+    ];
+    let mut bytes = [0u8; 16];
+    for (chunk, value) in bytes.chunks_exact_mut(4).zip(counts) {
+        chunk.copy_from_slice(&value.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+#[cfg(feature = "apk-runtime")]
 pub fn app_storage() -> Result<[u8; 16], i64> {
     assert!(crate::arch::aarch64::irq_is_masked());
     let caller = (

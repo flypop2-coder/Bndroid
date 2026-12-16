@@ -8,7 +8,7 @@ pub const PATH_MAX: usize = 256;
 // APK sessions also expose the factory Aconfig maps and boot defaults.
 pub const FILE_MAX: usize = if cfg!(feature = "apk-runtime") {
     // Include extracted ABI libraries and any system CA certificates.
-    896
+    bndr_abi::android::installer::ROOTFS_NODES
 } else if cfg!(feature = "framework-runtime") {
     512
 } else if cfg!(feature = "art-runtime") {

@@ -50,6 +50,8 @@ ACTIVITY_HISTORY	android/app/IActivityManager	getHistoricalProcessExitReasons	(L
 ACTIVITY_SENDER_INFO	android/app/IActivityManager	getInfoForIntentSender	(Landroid/content/IIntentSender;)Landroid/app/ActivityManager$PendingIntentInfo;
 ACTIVITY_SENDER	android/app/IActivityManager	getIntentSenderWithFeature	(ILjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;Ljava/lang/String;I[Landroid/content/Intent;[Ljava/lang/String;ILandroid/os/Bundle;I)Landroid/content/IIntentSender;
 ACTIVITY_CONFIGURATION	android/app/IActivityManager	getConfiguration	()Landroid/content/res/Configuration;
+ACTIVITY_PROCESS_MEMORY	android/app/IActivityManager	getProcessMemoryInfo	([I)[Landroid/os/Debug$MemoryInfo;
+ACTIVITY_GET_SERVICES	android/app/IActivityManager	getServices	(II)Ljava/util/List;
 ACTIVITY_MEMORY_INFO	android/app/IActivityManager	getMemoryInfo	(Landroid/app/ActivityManager$MemoryInfo;)V
 ACTIVITY_START_HISTORY	android/app/IActivityManager	getHistoricalProcessStartReasons	(Ljava/lang/String;II)Landroid/content/pm/ParceledListSlice;
 ACTIVITY_MEMORY	android/app/IActivityManager	getMyMemoryState	(Landroid/app/ActivityManager$RunningAppProcessInfo;)V

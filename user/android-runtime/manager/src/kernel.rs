@@ -94,6 +94,20 @@ pub fn memory() -> Result<(i64, i64)> {
     Ok((bytes(data.freeram)?, bytes(data.totalram)?))
 }
 
+pub fn process_memory(pid: i32) -> Result<[i32; 4]> {
+    let mut data = [0i32; 4];
+    match call(
+        android::GET_PROCESS_MEMORY,
+        data.as_mut_ptr() as u64,
+        pid as u64,
+        0,
+        0,
+    ) {
+        Ok(0) => Ok(data),
+        Err(e) if e == -libc::ESRCH || e == -libc::EPERM => Ok([0; 4]),
+        _ => Err(FAILED),
+    }
+}
 pub fn storage() -> Result<[i64; 2]> {
     snapshot(android::GET_APP_STORAGE)
 }

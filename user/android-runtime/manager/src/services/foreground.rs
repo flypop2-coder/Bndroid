@@ -29,6 +29,9 @@ pub(super) struct State {
     kind: i32,
 }
 impl State {
+    pub(super) fn active(&self) -> bool {
+        self.notification.is_some()
+    }
     pub(super) fn clear(&mut self, alerts: &mut Notifications) {
         if let Some(id) = self.notification.take() {
             alerts.remove_service(id);

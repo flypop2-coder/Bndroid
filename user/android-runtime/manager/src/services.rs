@@ -55,6 +55,8 @@ struct Binding {
     published: Option<Handle>,
 }
 struct Instance {
+    active_since: i64,
+    last_activity: i64,
     target: usize,
     token: Handle,
     binding: Option<Binding>,
@@ -134,10 +136,13 @@ impl Services {
             .ok_or(BAD_VALUE)
     }
     fn slot(&mut self, i: usize) -> Result<&mut Instance> {
-        self.slots
+        let service = self
+            .slots
             .get_mut(i)
             .and_then(Option::as_mut)
-            .ok_or(BAD_VALUE)
+            .ok_or(BAD_VALUE)?;
+        service.last_activity = time::uptime();
+        Ok(service)
     }
     fn lookup(&mut self, cx: &Context, target: usize, create: bool) -> Result<usize> {
         if let Some(i) = self.find(target) {
@@ -150,6 +155,8 @@ impl Services {
             .position(Option::is_none)
             .ok_or(BAD_VALUE)?;
         let s = Instance {
+            active_since: time::elapsed(),
+            last_activity: time::uptime(),
             target,
             token: self.class.token()?,
             binding: None,

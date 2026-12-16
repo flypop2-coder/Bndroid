@@ -20,7 +20,7 @@ const PREFIX: [&[u8]; 6] = [
 pub use bndr_abi::android::SET_APP_LOOPBACK;
 
 /// Manager-only snapshot of this boot's application stream counters.
-pub use bndr_abi::android::{GET_APP_STORAGE, GET_APP_TRAFFIC};
+pub use bndr_abi::android::{GET_APP_STORAGE, GET_APP_TRAFFIC, GET_PROCESS_MEMORY};
 
 pub fn is_manager(caller: (usize, Credentials)) -> bool {
     let (index, credentials) = caller;

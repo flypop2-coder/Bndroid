@@ -81,6 +81,47 @@ pub fn legacy(Query { code, p, out, .. }: Query<'_>) -> Result {
     p.finish()?;
     answer(out, -1)
 }
+// API 36.1 Debug.MemoryInfo. A missing or inaccessible PID has a zeroed
+// record in the same array position. The guest tracks physical mappings,
+// not Android allocator tags, so use "other" instead of guessing a heap.
+fn process_memory(p: &Parcel, out: &mut Parcel) -> Result {
+    let count = bounded(p, 0, 128)?;
+    let mut by_pid = std::collections::BTreeMap::new();
+    let mut rows = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let pid = p.int()?;
+        let data = if pid <= 0 {
+            [0; 4]
+        } else if let Some(row) = by_pid.get(&pid) {
+            *row
+        } else {
+            let row = crate::kernel::process_memory(pid)?;
+            by_pid.insert(pid, row);
+            row
+        };
+        rows.push(data);
+    }
+    p.finish()?;
+    answer(out, count)?;
+    for [pss, rss, private, shared] in rows {
+        out.put_int(1)?;
+        // Dalvik, native, other. No swap accounting or OEM extensions.
+        for _ in 0..18 {
+            out.put_int(0)?;
+        }
+        for value in [pss, 0, rss, 0, 0, private, shared, 0, 0, 0] {
+            out.put_int(value)?;
+        }
+        const STATS: i32 = 32 * 9;
+        out.put_int(STATS)?;
+        for _ in 0..STATS {
+            out.put_int(0)?;
+        }
+    }
+    println!("APK_PROCESS_MEMORY count={count}");
+    Ok(())
+}
+
 pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64) -> Result {
     let name = &pkg.id.name;
     if code == ACTIVITY_CONFIGURATION {
@@ -101,6 +142,9 @@ pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64
         // Only the calling application is visible. Fatal app exits close
         // its Binder session instead of retaining a crashed process record.
         return answer(out, -1); // No ProcessErrorStateInfo records.
+    }
+    if code == ACTIVITY_PROCESS_MEMORY {
+        return process_memory(p, out);
     }
     if code == ACTIVITY_MEMORY_INFO {
         p.finish()?;

@@ -44,6 +44,9 @@ pub enum Action {
 }
 
 impl Service {
+    pub fn started(&self) -> bool {
+        self.started != 0
+    }
     pub fn start(&mut self) -> Option<i32> {
         if self.destroying != 0
             || self.last - self.completed >= MAX_PENDING

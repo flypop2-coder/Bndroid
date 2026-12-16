@@ -309,8 +309,10 @@ impl Manager {
         let pkg = self.pkg.as_mut().ok_or(UNKNOWN)?;
         let app = self.app.as_ref().ok_or(INVALID_OPERATION)?;
         match code {
+            ACTIVITY_GET_SERVICES => self.running_services(p, out),
             ACTIVITY_MEMORY
             | ACTIVITY_MEMORY_INFO
+            | ACTIVITY_PROCESS_MEMORY
             | ACTIVITY_CONFIGURATION
             | ACTIVITY_BACKGROUND_RESTRICTED
             | ACTIVITY_PROCESS_ERRORS

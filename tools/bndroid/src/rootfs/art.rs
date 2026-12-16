@@ -60,7 +60,7 @@ fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
     const BASE: usize = 1 + 2 + 3 + 14 + 4;
     const LAUNCH: usize = BASE + 13;
     let (reserved, limit) = if mapped || work.app() {
-        (LAUNCH, 896)
+        (LAUNCH, bndr_sm::ROOTFS_NODES)
     } else if work.framework() {
         (
             if work == Work::Framework {
@@ -73,7 +73,10 @@ fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
     } else {
         (BASE, 128)
     };
-    ensure!(count <= limit - reserved, "rootfs exceeds catalog capacity");
+    ensure!(
+        count <= limit - reserved,
+        "rootfs exceeds catalog capacity (files={count} reserved={reserved} limit={limit})"
+    );
     Ok(())
 }
 
@@ -330,8 +333,8 @@ mod tests {
             (Work::Basic, false, 104),
             (Work::Framework, false, 488),
             (Work::Thread, false, 475),
-            (Work::Application, false, 859),
-            (Work::Application, true, 859),
+            (Work::Application, false, bndr_sm::ROOTFS_NODES - 37),
+            (Work::Application, true, bndr_sm::ROOTFS_NODES - 37),
         ] {
             check_count(count, work, tcp)?;
             assert!(check_count(count + 1, work, tcp).is_err());

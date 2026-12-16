@@ -490,6 +490,13 @@ fn prctl(registers: &[u64; 31]) -> u64 {
             crate::driver::virtio::sound::request(registers[1]).unwrap_or_else(errno)
         }
         #[cfg(feature = "apk-runtime")]
+        bndroid_kernel::linux_apk::GET_PROCESS_MEMORY if registers[3..5] == [0; 2] => {
+            match crate::process::app_process_memory(registers[2]) {
+                Ok(bytes) => copy_out(registers[1], &bytes),
+                Err(error) => errno(error),
+            }
+        }
+        #[cfg(feature = "apk-runtime")]
         bndroid_kernel::linux_apk::GET_APP_STORAGE if registers[2..5] == [0; 3] => {
             match crate::process::app_storage() {
                 Ok(bytes) => copy_out(registers[1], &bytes),

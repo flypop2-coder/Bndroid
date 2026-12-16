@@ -1325,6 +1325,22 @@ impl UserAddressSpace {
         result?;
         Ok(start)
     }
+    // Only external frames can alias other app mappings. Account each
+    // present virtual page; never count a reserved but unfaulted region.
+    #[cfg(feature = "apk-runtime")]
+    pub fn linux_shared_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.linux
+            .pages
+            .iter()
+            .filter(|p| p.frame.0 & 1 == 0)
+            .map(|p| p.frame.start_address().wrapping_sub(memory::RAM_START) / PAGE_SIZE)
+    }
+
+    #[cfg(feature = "apk-runtime")]
+    pub fn linux_resident_pages(&self) -> usize {
+        self.mappings.pages.len() + self.linux.pages.len()
+    }
+
     #[cfg(feature = "art-runtime")]
     pub fn linux_peak_pages(&self) -> u64 {
         (self.mappings.pages.len() + self.linux.pages.peak()) as u64
