@@ -500,6 +500,9 @@ WIDGET_BOUND	com/android/internal/appwidget/IAppWidgetService	isBoundWidgetPacka
 WIDGET_CONFIG_PENDING	com/android/internal/appwidget/IAppWidgetService	isFirstConfigActivityPending	(Ljava/lang/String;I)Z
 WIDGET_PIN_SUPPORTED	com/android/internal/appwidget/IAppWidgetService	isRequestPinAppWidgetSupported	()Z
 WIDGET_INHERITANCE	com/android/internal/appwidget/IAppWidgetService	notifyProviderInheritance	([Landroid/content/ComponentName;)V
+WIDGET_PREVIEW_SET	com/android/internal/appwidget/IAppWidgetService	setWidgetPreview	(Landroid/content/ComponentName;ILandroid/widget/RemoteViews;)Z
+WIDGET_PREVIEW_GET	com/android/internal/appwidget/IAppWidgetService	getWidgetPreview	(Ljava/lang/String;Landroid/content/ComponentName;II)Landroid/widget/RemoteViews;
+WIDGET_PREVIEW_REMOVE	com/android/internal/appwidget/IAppWidgetService	removeWidgetPreview	(Landroid/content/ComponentName;I)V
 WIDGET_METADATA	com/android/internal/appwidget/IAppWidgetService	updateAppWidgetProviderInfo	(Landroid/content/ComponentName;Ljava/lang/String;)V
 SPELL_CURRENT	com/android/internal/textservice/ITextServicesManager	getCurrentSpellChecker	(ILjava/lang/String;)Landroid/view/textservice/SpellCheckerInfo;
 SPELL_SUBTYPE	com/android/internal/textservice/ITextServicesManager	getCurrentSpellCheckerSubtype	(IZ)Landroid/view/textservice/SpellCheckerSubtype;

@@ -14,6 +14,7 @@ pub(crate) mod notifications;
 mod power;
 mod process;
 mod registry;
+mod widget_previews;
 mod sensors;
 mod storage;
 mod users;
@@ -182,6 +183,7 @@ pub struct System {
     routes: media_router::Routes,
     network: network::Connectivity,
     content: content::Content,
+    widget_previews: widget_previews::Previews,
     pub notifications: notifications::Notifications,
     pub clipboard: clipboard::Clipboard,
 }
@@ -196,6 +198,7 @@ impl System {
             routes: media_router::Routes::new()?,
             network: network::Connectivity::new()?,
             content: content::Content::new()?,
+            widget_previews: Default::default(),
             notifications: notifications::Notifications::new()?,
             clipboard: clipboard::Clipboard::new()?,
         })
@@ -252,6 +255,14 @@ impl System {
             Sensors => sensors::query(q),
             WebView => webview::query(q),
             Location => location::query(q),
+            Widgets
+                if matches!(
+                    q.code,
+                    WIDGET_PREVIEW_SET | WIDGET_PREVIEW_GET | WIDGET_PREVIEW_REMOVE
+                ) =>
+            {
+                self.widget_previews.request(q)
+            }
             Widgets => registry::widgets(q),
             Jobs => registry::jobs(q),
             Shortcuts => registry::shortcuts(q),

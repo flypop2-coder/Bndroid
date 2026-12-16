@@ -31,7 +31,14 @@ pub fn widgets(Query { code, p, out, pkg }: Query<'_>) -> Result {
         }
         WIDGET_BITMAP_LIMIT | WIDGET_PIN_SUPPORTED => {
             p.finish()?;
-            answer(out, 0)
+            answer(
+                out,
+                if code == WIDGET_BITMAP_LIMIT {
+                    widget_previews::LIMIT
+                } else {
+                    0
+                },
+            )
         }
         WIDGET_PROVIDERS => {
             if p.int().is_err() || p.int() != Ok(0) || p.optional().is_err() || !p.end() {
