@@ -320,6 +320,17 @@ pub fn launch(
                     && size.bytes().all(|c| c.is_ascii_alphanumeric()),
                 "invalid heap"
             );
+            // Compile hot app methods on expanded display guests only. The
+            // short-lived parser keeps the original interpreter arguments.
+            if size != "40m" {
+                let app = &mut profiles[2].args;
+                if let Some(first) = app
+                    .windows(2)
+                    .position(|args| args == ["-Xint", "-Xusejit:false"])
+                {
+                    app.splice(first..first + 2, ["-Xusejit:true".to_owned()]);
+                }
+            }
             for i in [2, 4] {
                 // The short-lived APK parser never builds the app's
                 // Activity tree. Keep its heap within its own budget.
@@ -515,6 +526,42 @@ mod tests {
         changed[2].service_grants.push((3, context(CONTROL)));
         assert!(template(changed, &target).is_err());
     }
+    #[test]
+    fn jit_is_bounded_to_app_processes_in_expanded_display_sessions() {
+        let package = fixture();
+        let vm = args([
+            "-Xint",
+            "-Xusejit:false",
+            "-Xmx16m",
+            "/system/bin",
+            "--application",
+            "--nice-name=bndroid.framework",
+            "android.app.ActivityThread",
+            "seq=1",
+        ]);
+        for heap in ["40m", "128m", "224m"] {
+            let launched = launch(
+                Mode::Apk,
+                Some(&package),
+                &vm,
+                &["BOOTCLASSPATH=/system/framework/framework.jar".to_owned()],
+                Some(heap),
+                false,
+                Children::default(),
+            )
+            .unwrap();
+            assert_eq!(launched.profiles[4].args[0], "-Xint");
+            assert_eq!(
+                launched.profiles[2].args[0],
+                if heap == "40m" {
+                    "-Xint"
+                } else {
+                    "-Xusejit:true"
+                }
+            );
+        }
+    }
+
     #[test]
     fn launch_policy_preserves_broker_mode_but_not_app_identity() {
         let first = fixture();

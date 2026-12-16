@@ -205,11 +205,22 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
             }
             .to_owned();
             result["boot_properties"]["dalvik.vm.heapsize"] = json!(heap);
+            let startup_burst = heap == "224m" && result["package"].get("workers").is_some();
+            // Use AndroidRuntime properties for the cache bounds instead of
+            // enlarging the app_process bootstrap stack for every worker.
+            for (key, value) in [
+                ("dalvik.vm.jitinitialsize", "64K"),
+                ("dalvik.vm.jitmaxsize", "8M"),
+            ] {
+                mutable.insert(key.into());
+                props.insert(key.into(), value.into());
+                result["boot_properties"][key] = json!(value);
+            }
             // ART reserves twice the heap for copying and another heap
             // for large objects. The 3 GiB guest's low arena has 832 MiB
             // including the boot image. Give the startup burst room to
             // grow without increasing the low-address reservation.
-            if heap == "224m" && result["package"].get("workers").is_some() {
+            if startup_burst {
                 for (key, value) in [
                     ("dalvik.vm.heapstartsize", "32m"),
                     ("dalvik.vm.heapminfree", "16m"),
