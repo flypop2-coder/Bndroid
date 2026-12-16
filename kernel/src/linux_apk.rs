@@ -32,6 +32,49 @@ pub fn is_manager(caller: (usize, Credentials)) -> bool {
             }
 }
 
+/// A single coalescing request from the manager to init. There are no
+/// caller-supplied images, handles, UIDs or arguments in this handoff.
+/// The low bit denotes one pending startup. The upper bits count starts.
+#[cfg(feature = "apk-webview")]
+#[derive(Default)]
+pub struct RendererRequests(core::sync::atomic::AtomicU64);
+
+#[cfg(feature = "apk-webview")]
+impl RendererRequests {
+    pub const fn new() -> Self {
+        Self(core::sync::atomic::AtomicU64::new(0))
+    }
+
+    pub fn request(&self, peer: (usize, Credentials)) -> Result<u64, i64> {
+        use bndr_abi::android::installer::webview;
+        use core::sync::atomic::Ordering;
+        if !is_manager(peer) || peer.0 != MANAGER {
+            return Err(1);
+        }
+        self.0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state / 2 < webview::MAX_GENERATIONS).then_some(state | 1)
+            })
+            .map(|_| 0)
+            .map_err(|_| 11)
+    }
+
+    /// Only init consumes requests, after reaping the previous generation.
+    pub fn take(&self) -> Option<u64> {
+        use core::sync::atomic::Ordering;
+        self.0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state & 1 != 0).then_some(state + 1)
+            })
+            .ok()
+            .map(|_| u64::from(bndr_abi::android::installer::webview::PROFILE))
+    }
+
+    pub fn started(&self) -> u64 {
+        self.0.load(core::sync::atomic::Ordering::Acquire) / 2
+    }
+}
+
 #[cfg(feature = "apk-pair")]
 pub fn manager_lane(caller: (usize, Credentials)) -> Result<usize, i64> {
     if !is_manager(caller) {
@@ -299,6 +342,32 @@ mod tests {
         b"android.app.ActivityThread",
         b"seq=1",
     ];
+
+    #[test]
+    #[cfg(feature = "apk-webview")]
+    fn renderer_demand_is_authenticated_coalesced_and_bounded() {
+        use bndr_abi::android::installer::webview;
+        let requests = RendererRequests::new();
+        let manager = (
+            1,
+            Credentials {
+                uid: 1001,
+                gid: 1001,
+            },
+        );
+        assert_eq!(requests.request((2, manager.1)), Err(1));
+        assert_eq!(requests.request((1, Credentials::APPLICATION)), Err(1));
+        assert_eq!(requests.take(), None);
+        for generation in 1..=webview::MAX_GENERATIONS {
+            assert_eq!(requests.request(manager), Ok(0));
+            assert_eq!(requests.request(manager), Ok(0));
+            assert_eq!(requests.take(), Some(u64::from(webview::PROFILE)));
+            assert_eq!(requests.take(), None);
+            assert_eq!(requests.started(), generation);
+        }
+        assert_eq!(requests.request(manager), Err(11));
+        assert_eq!(requests.take(), None);
+    }
 
     const COUNT: usize = 5 + cfg!(feature = "apk-webview") as usize;
     fn profiles() -> [Profile; COUNT] {

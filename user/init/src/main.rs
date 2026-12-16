@@ -2388,7 +2388,27 @@ fn linux_abi_init(system_root: u64) -> ! {
 }
 
 #[cfg(feature = "apk-webview")]
-fn supervise_renderer(children: &mut [u64], generations: &mut u64) -> bool {
+fn supervise_renderer(children: &mut [u64]) -> bool {
+    if children[4] == 0 {
+        if children[2] == 0 || children[3] == 0 {
+            return true;
+        }
+        let request = syscall(SyscallNumber::ProcessTakeLaunch, 0, 0, 0);
+        if request.status == Status::ShouldWait.raw() {
+            return true;
+        }
+        if request.status != Status::Ok.raw()
+            || request.out1 != u64::from(bndr_abi::android::installer::webview::PROFILE)
+            || request.out2 != 0
+        {
+            return false;
+        }
+        let Some(child) = spawn_linux_profile(request.out1) else {
+            return false;
+        };
+        children[4] = child;
+        return true;
+    }
     // Killing the renderer first aborts live WebViews. Chromium may exit
     // cleanly on its own as soon as the application closes its IPC pipe.
     let child = children[4];
@@ -2424,25 +2444,9 @@ fn supervise_renderer(children: &mut [u64], generations: &mut u64) -> bool {
             && waited.out1 == PROCESS_KILLED_EXIT_CODE
             && waited.out2 == ProcessTerminationReason::Killed.raw();
     }
-    if waited.out1 != 0 || waited.out2 != ProcessTerminationReason::Exited.raw() {
-        return false;
-    }
-    // Chromium closes its process when the last WebView goes away.
-    // The next instance needs a fresh ART VM, UID policy and Binder table.
-    // Reap the old generation completely before reusing its profile.
-    if stopping || children[3] == 0 {
-        return true;
-    }
-    use bndr_abi::android::installer::webview;
-    if *generations >= webview::MAX_GENERATIONS {
-        return false;
-    }
-    let Some(next) = spawn_linux_profile(u64::from(webview::PROFILE)) else {
-        return false;
-    };
-    *generations += 1;
-    children[4] = next;
-    true
+    // A replacement can only consume a new manager request after this
+    // generation has been fully reaped. Never prestart it on app teardown.
+    waited.out1 == 0 && waited.out2 == ProcessTerminationReason::Exited.raw()
 }
 
 #[cfg(feature = "activity-thread-runtime")]
@@ -2450,10 +2454,9 @@ fn linux_abi_init(system_root: u64) -> ! {
     const GROUPS: usize = if cfg!(feature = "apk-pair") { 2 } else { 1 };
     const CHILDREN: usize = 4 * GROUPS + cfg!(feature = "apk-webview") as usize;
     let mut children = [0; CHILDREN];
-    for index in 0..children.len() {
+    // The optional fifth slot is reserved for a renderer requested later.
+    for index in 0..4 * GROUPS {
         let base = index / 4 * 5;
-        // With one offline WebView provider the extra child at slot 4
-        // selects role 5, after the owner and before any service binding.
 
         // Release each parser's heap before starting the corresponding app.
         #[cfg(feature = "apk-runtime")]
@@ -2480,11 +2483,9 @@ fn linux_abi_init(system_root: u64) -> ! {
         };
         children[index] = pid;
     }
-    #[cfg(feature = "apk-webview")]
-    let mut generations = 1;
     while children.iter().any(|pid| *pid != 0) {
         #[cfg(feature = "apk-webview")]
-        if children[4] != 0 && !supervise_renderer(&mut children, &mut generations) {
+        if !supervise_renderer(&mut children) {
             cleanup_linux_children(&mut children);
             fail(0x740d);
         }

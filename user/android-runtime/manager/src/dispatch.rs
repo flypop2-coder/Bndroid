@@ -173,6 +173,25 @@ impl Manager {
                 if matches!(route, Route::Activity) && code == ACTIVITY_UNREGISTER {
                     return self.activity(peer, code, p, out);
                 }
+                // Chromium can post its final unbind after the last Activity
+                // and the isolated renderer have both been destroyed. Do not
+                // touch local services or a replacement renderer's handles.
+                if matches!(route, Route::Activity)
+                    && code == ACTIVITY_UNBIND_SERVICE
+                    && self
+                        .pkg
+                        .as_ref()
+                        .is_some_and(|pkg| pkg.data().is_ok_and(|p| p.catalog.webview.is_some()))
+                {
+                    if self.renderer.owns_connection(p)? {
+                        return self.renderer.unbind(p, out);
+                    }
+                    let handle = p.object()?;
+                    p.finish()?;
+                    check(handle.remote())?;
+                    out.success()?;
+                    return out.put_bool(false);
+                }
                 if let Route::UserService(service) = route
                     && let Some(operation) = service.after_destroy(code)
                 {

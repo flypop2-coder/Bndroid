@@ -91,6 +91,8 @@ pub mod installer {
         pub const RENDERER: &str = "org.chromium.content.app.SandboxedProcessService0";
         pub const ISOLATED_UID: u32 = 99000;
         pub const PROFILE: u32 = 5;
+        /// Manager-only request for the next isolated renderer generation.
+        pub const REQUEST: u64 = 0x424e5752;
         pub const SEQUENCE: i64 = 2;
 
         // A separate renderer only needs the small VM budget. Both the

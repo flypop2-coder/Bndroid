@@ -398,19 +398,26 @@ def network_proof(text, package):
         return None
     require(type(package["network_api"]) is int and package["network_api"] == 1)
     active, delivered, marked, bound = set(), set(), set(), set()
+    unavailable, observed = set(), set()
     for line in events:
         if match := re.fullmatch(r"APK_NETWORK_(TRACK|AVAILABLE|RELEASE) id=([1-9][0-9]*)( network=100)? uid=([0-9]+)", line):
             kind, key, network, uid = match.groups()
             require(uid == str(package["uid"]) and bool(network) == (kind == "AVAILABLE"))
             if kind == "TRACK":
-                require(key not in active and key not in delivered and len(active) < 16)
+                require(key not in observed and len(active) < 16)
+                observed.add(key)
                 active.add(key)
             elif kind == "AVAILABLE":
-                require(key in active and key not in delivered)
+                require(key in active and key not in delivered and key not in unavailable)
                 delivered.add(key)
             else:
-                require(key in active and key in delivered)
+                require(key in active and (key in delivered or key in unavailable))
                 active.remove(key)
+        elif match := re.fullmatch(r"APK_NETWORK_(LISTEN|REQUEST) id=([1-9][0-9]*)( internet=1 available=0)?", line):
+            kind, key, details = match.groups()
+            require(bool(details) == (kind == "REQUEST"))
+            require(key in active and key not in delivered and key not in unavailable)
+            unavailable.add(key)
         else:
             match = re.fullmatch(r"APK_(SOCKET_NETWORK|NETWORK_CONNECT) socket=([1-9][0-9]*) id=(0|100)", line)
             require(match)
@@ -423,8 +430,10 @@ def network_proof(text, package):
             else:
                 marked.discard(key)
     # The manager drops any retained listeners at process teardown.
-    require(active <= delivered)
-    return dict(callbacks=len(delivered), released=len(delivered) - len(active), bound=len(bound))
+    # Passive listeners and unsatisfied INTERNET requests have no
+    # availability callback. They still need matching track/release IDs.
+    require(active <= delivered | unavailable)
+    return dict(callbacks=len(delivered), released=len(delivered - active), bound=len(bound))
 
 
 def proof(text, package, host):

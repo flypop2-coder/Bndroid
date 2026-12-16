@@ -18,6 +18,15 @@ static RENDERERS: AtomicU64 = AtomicU64::new(0);
 static RENDERER_EXITS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(feature = "apk-webview")]
+static RENDERER_REQUESTS: bndroid_kernel::linux_apk::RendererRequests =
+    bndroid_kernel::linux_apk::RendererRequests::new();
+
+#[cfg(feature = "apk-webview")]
+pub(crate) fn take_launch() -> Option<u64> {
+    RENDERER_REQUESTS.take()
+}
+
+#[cfg(feature = "apk-webview")]
 pub(crate) fn renderer_reaped(exited: bool) {
     RENDERERS.fetch_add(1, Ordering::Release);
     if exited {
@@ -411,6 +420,15 @@ fn prctl(registers: &[u64; 31]) -> u64 {
         crate::linux_clipboard::TRANSFER => {
             crate::linux_clipboard::transfer(registers).unwrap_or_else(errno)
         }
+        #[cfg(feature = "apk-webview")]
+        bndr_abi::android::installer::webview::REQUEST if registers[1..5] == [0; 4] => {
+            let Some(profile) = crate::process::linux_security_profile(None) else {
+                return errno(1);
+            };
+            RENDERER_REQUESTS
+                .request((profile, crate::process::linux_current_credentials()))
+                .unwrap_or_else(errno)
+        }
         #[cfg(feature = "apk-runtime")]
         bndroid_kernel::linux_apk::SET_APP_LOOPBACK if registers[3..5] == [0; 2] => {
             crate::process::set_app_loopback(registers[1], registers[2]).unwrap_or_else(errno)
@@ -743,10 +761,13 @@ pub fn monitor() -> ! {
         if syscalls.ready {
             let (renderers, retired) = renderer_counts();
             let children = if cfg!(feature = "apk-webview") {
-                assert!(
-                    (1..=bndr_abi::android::installer::webview::MAX_GENERATIONS)
-                        .contains(&renderers)
-                );
+                #[cfg(feature = "apk-webview")]
+                {
+                    let started = RENDERER_REQUESTS.started();
+                    assert_eq!(renderers, started);
+                    crate::kprintln!("APK_RENDERER_POOL started={} reaped={}", started, renderers);
+                }
+                assert!(renderers <= bndr_abi::android::installer::webview::MAX_GENERATIONS);
                 assert!(retired == renderers || retired + 1 == renderers);
                 5 + renderers
             } else if cfg!(feature = "apk-pair") {

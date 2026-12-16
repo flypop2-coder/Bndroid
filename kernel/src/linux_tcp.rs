@@ -242,9 +242,9 @@ impl Port {
     }
 }
 
-pub fn init<const N: usize>(
+pub fn init<const OWNED: usize>(
     regions: &VirtioMmioRegions,
-    owned: [Option<usize>; N],
+    owned: [Option<usize>; OWNED],
 ) -> Result<(), &'static str> {
     assert!(irq_is_masked());
     let mut selected = None;
@@ -253,7 +253,7 @@ pub fn init<const N: usize>(
             continue;
         }
         // The input and storage scans have checked these Device ranges.
-        // Their three live drivers were excluded above.
+        // Devices already claimed by other drivers were excluded above.
         let dev = unsafe { MmioTransport::new(r.start, r.size) }.map_err(|e| e.as_str())?;
         let header = dev.header();
         if header.device_id != 3 {

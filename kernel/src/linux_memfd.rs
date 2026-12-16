@@ -130,6 +130,24 @@ impl MemoryFile {
     pub fn may_write(&self) -> bool {
         self.seals() & (SEAL_WRITE | SEAL_FUTURE_WRITE) == 0
     }
+    pub fn ashmem_ioctl(&self, command: u64, argument: u64) -> Result<u64, i64> {
+        if command == 0x7704 {
+            return Ok(self.len());
+        }
+        // Only fixed-size shared regions can use the ashmem protection
+        // protocol. Android maps a read-only transition to FUTURE_WRITE.
+        if self.seals() & (SEAL_SHRINK | SEAL_GROW) != SEAL_SHRINK | SEAL_GROW {
+            return Err(25);
+        }
+        let allowed = if self.may_write() { 3 } else { 1 };
+        match command {
+            0x7706 => Ok(allowed),
+            0x4008_7705 if argument & !allowed != 0 || argument & 1 == 0 => Err(22),
+            0x4008_7705 if argument == allowed => Ok(0),
+            0x4008_7705 => self.add_seals(u64::from(SEAL_FUTURE_WRITE), false),
+            _ => Err(25),
+        }
+    }
     pub fn add_seals(&self, seals: u64, writable_mapping: bool) -> Result<u64, i64> {
         if seals & !31 != 0 {
             return Err(22);
@@ -258,6 +276,26 @@ impl MemoryFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ashmem_permissions_only_restrict_fixed_regions() {
+        let memory = MemoryFile::new(b"shared", 3).unwrap();
+        assert_eq!(memory.ashmem_ioctl(0x7704, 0), Ok(0));
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 1), Err(25));
+        memory
+            .add_seals((SEAL_SHRINK | SEAL_GROW) as u64, false)
+            .unwrap();
+        assert_eq!(memory.ashmem_ioctl(0x7706, 0), Ok(3));
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 5), Err(22));
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 0), Err(22));
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 3), Ok(0));
+        assert!(memory.may_write());
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 1), Ok(0));
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 1), Ok(0));
+        assert_eq!(memory.ashmem_ioctl(0x7706, 0), Ok(1));
+        assert_eq!(memory.ashmem_ioctl(0x4008_7705, 3), Err(22));
+        assert_eq!(memory.write(0, b"x"), Err(1));
+    }
+
     #[test]
     fn flags_names_and_seals_fail_without_mutation() {
         assert!(matches!(MemoryFile::new(b"name", 4), Err(22)));

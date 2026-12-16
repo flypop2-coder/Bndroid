@@ -70,7 +70,7 @@ def apk_failure(text, package=None):
         if reason == "renderer-exit" and not webview:
             return "invalid-apk-failure"
         renderers = len(re.findall(r"^APK_RENDERER_END pid=\d+ uid=99000 reason=\d+ code=\d+$", text, re.MULTILINE))
-        if webview and reason != "package-stage" and not 1 <= renderers <= 16:
+        if webview and reason != "package-stage" and renderers > 16:
             return "invalid-apk-failure"
         reaped = "3" if reason == "package-stage" else str(5 + (renderers if webview else 0))
         if (marker["uid"] != uid or not cleanup or cleanup["reaped"] != reaped
@@ -123,8 +123,17 @@ def renderer_exits(text):
     """Only one renderer at a time. No stale process generation or lost exit."""
     rows = list(re.finditer(r"^APK_RENDERER_END pid=(\d+) uid=99000 reason=(\d+) code=(\d+)$", text, re.MULTILINE))
     joins = list(re.finditer(r"^APK_RENDERER_ATTACHED pid=(\d+) uid=99000 profile=5 seq=2$", text, re.MULTILINE))
-    if not 1 <= len(rows) <= 16 or len(rows) != len(joins):
+    pools = re.findall(r"^APK_RENDERER_POOL (.*)$", text, re.MULTILINE)
+    if pools and pools != [f"started={len(rows)} reaped={len(rows)}"]:
         return None
+    if len(rows) > 16 or len(rows) != len(joins):
+        return None
+    if not rows:
+        # A session without WebViews must have affirmative kernel evidence
+        # that no renderer was created, and no client waiting for a service.
+        if not pools or re.search(r"^APK_RENDERER_(?!POOL )", text, re.MULTILINE):
+            return None
+        return 0, set()
     owner_end = text.find("\nAPK_PROCESS_END ")
     seen, normal = set(), set()
     for i, (join, end) in enumerate(zip(joins, rows)):

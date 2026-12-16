@@ -1,4 +1,4 @@
-//! Optional offline provider for the pinned arm64 SDK. APKs stay in the
+//! Optional WebView provider for the pinned arm64 SDK. APKs stay in the
 //! per-boot read-only archive, with no emulated Android device or host mount.
 use super::{Catalog, MIB};
 use crate::{

@@ -20,6 +20,14 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_unused_webview_needs_explicit_empty_pool(self):
+        from art_runtime_evidence import renderer_exits
+        pool = "APK_RENDERER_POOL started=0 reaped=0\n"
+        self.assertEqual(renderer_exits(pool), (0, set()))
+        for bad in ("", pool + pool, "APK_RENDERER_CLIENT count=1 flags=1\n" + pool,
+                    pool.replace("started=0", "started=1"), pool.replace("reaped=0", "reaped=1")):
+            self.assertIsNone(renderer_exits(bad))
+
     def test_webview_reuses_a_slot_only_after_retiring_its_generation(self):
         from android_catalog import application_entries
         from art_runtime_evidence import renderer_exits

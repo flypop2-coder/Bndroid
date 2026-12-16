@@ -279,6 +279,7 @@ impl Service {
         match (self, code) {
             (Self::Audio, AUDIO_RELEASE) => Some("AUDIO_RELEASE"),
             (Self::Camera, CAMERA_REMOVE) => Some("CAMERA_REMOVE"),
+            (Self::Network, NET_RELEASE) => Some("NETWORK_RELEASE"),
             (Self::MediaRouter, ROUTER_UNREGISTER) => Some("ROUTER_UNREGISTER"),
             (Self::Content, CONTENT_UNREGISTER | CONTENT_SYNC_REMOVE) => Some("UNREGISTER"),
             (

@@ -13,6 +13,9 @@ fn call(op: u64, a: u64, b: u64, c: u64, d: u64) -> Result<i32> {
         Ok(n)
     }
 }
+pub fn request_renderer() -> Result {
+    call(android::installer::webview::REQUEST, 0, 0, 0, 0).map(|_| ())
+}
 /// A query never submits audio. The caller owns each packet until the
 /// kernel copies the entire period into a free DMA slot.
 pub fn playback(packet: Option<&[i16; android::audio::FRAMES * 2]>) -> Result<i32> {

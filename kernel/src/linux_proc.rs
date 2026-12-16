@@ -12,6 +12,26 @@ pub const MAX_SNAPSHOT: usize = if cfg!(feature = "framework-runtime") {
 } else {
     128 * 1024
 };
+/// Linux exposes a new RFC 4122 version 4 UUID once per boot, shared by
+/// all processes. It is independent of process IDs and host identities.
+pub fn boot_id(mut random: [u8; 16]) -> [u8; 37] {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    random[6] = (random[6] & 15) | 0x40;
+    random[8] = (random[8] & 63) | 0x80;
+    let mut text = [b'-'; 37];
+    let mut n = 0;
+    for (i, byte) in random.into_iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            n += 1;
+        }
+        text[n] = HEX[(byte >> 4) as usize];
+        text[n + 1] = HEX[(byte & 15) as usize];
+        n += 2;
+    }
+    text[36] = b'\n';
+    text
+}
+
 pub struct Text(Vec<u8>);
 impl Text {
     pub fn new() -> Self {
@@ -319,6 +339,14 @@ impl Map<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn boot_uuid_sets_only_version_and_variant_bits() {
+        assert_eq!(&boot_id([0; 16]), b"00000000-0000-4000-8000-000000000000\n");
+        assert_eq!(
+            &boot_id([255; 16]),
+            b"ffffffff-ffff-4fff-bfff-ffffffffffff\n"
+        );
+    }
     #[test]
     fn device_maps_preserve_an_absolute_path() {
         let mut text = Text::new();

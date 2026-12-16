@@ -55,9 +55,9 @@ fn image_capacity(bytes: usize, work: Work, record: &Value) -> Result<usize> {
 }
 fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
     // The guest adds the interpreter, two devices, three Binder domains,
-    // eleven proc entries and four CPU nodes. Launch profiles also publish
+    // fourteen proc entries and four CPU nodes. Launch profiles also publish
     // thirteen security interface entries in the same fixed-size catalog.
-    const BASE: usize = 1 + 2 + 3 + 13 + 4;
+    const BASE: usize = 1 + 2 + 3 + 14 + 4;
     const LAUNCH: usize = BASE + 13;
     let (reserved, limit) = if mapped || work.app() {
         (LAUNCH, 896)
@@ -172,12 +172,13 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
     if work.app() {
         if env::var("BNDROID_QEMU_WEBVIEW").as_deref() == Ok("1") {
             ensure!(
-                active("BNDROID_APK_SCREEN") && !mapped && !active("BNDROID_APK_PAIR"),
-                "local WebView requires one offline display session"
+                active("BNDROID_APK_SCREEN") && !active("BNDROID_APK_PAIR"),
+                "local WebView requires a single displayed app"
             );
             super::webview::add(&mut tree, &mut result, dir)?;
             // WebView reads its command line only on development builds.
-            // Keep this local to the offline QEMU profile. No debug service.
+            // Only the embedding APK can receive explicitly mapped routes.
+            // The isolated renderer has no network grant or debug service.
             props.insert("ro.build.type".into(), "userdebug".into());
             result["boot_properties"]["ro.build.type"] = json!("userdebug");
         }
@@ -331,11 +332,11 @@ mod tests {
         assert!(image_capacity(WEBVIEW_LARGE + 1, Work::Application, &provider).is_err());
         assert!(image_capacity(EXTENDED + 1, Work::Thread, &provider).is_err());
         for (work, tcp, count) in [
-            (Work::Basic, false, 105),
-            (Work::Framework, false, 489),
-            (Work::Thread, false, 476),
-            (Work::Application, false, 860),
-            (Work::Application, true, 860),
+            (Work::Basic, false, 104),
+            (Work::Framework, false, 488),
+            (Work::Thread, false, 475),
+            (Work::Application, false, 859),
+            (Work::Application, true, 859),
         ] {
             check_count(count, work, tcp)?;
             assert!(check_count(count + 1, work, tcp).is_err());

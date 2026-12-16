@@ -6919,6 +6919,10 @@ pub enum SyscallNumber {
     /// package-store location, or mutable authority.
     #[cfg(feature = "androidbox-icon-resources5")]
     AndroidPackageIconRead = 67,
+    /// Init receives the next requested, pre-authorized Linux profile.
+    /// All arguments must be zero. No guest application sees this ABI.
+    #[cfg(feature = "linux-abi-runtime")]
+    ProcessTakeLaunch = 68,
 }
 
 impl SyscallNumber {
@@ -7006,6 +7010,8 @@ impl SyscallNumber {
             66 => Some(Self::AndroidPackageDirectoryRead),
             #[cfg(feature = "androidbox-icon-resources5")]
             67 => Some(Self::AndroidPackageIconRead),
+            #[cfg(feature = "linux-abi-runtime")]
+            68 => Some(Self::ProcessTakeLaunch),
             _ => None,
         }
     }
@@ -8055,6 +8061,10 @@ mod tests {
         }
         #[cfg(not(feature = "androidbox-multipackage4"))]
         assert_eq!(SyscallNumber::from_raw(66), None);
+        #[cfg(feature = "linux-abi-runtime")]
+        assert_eq!(SyscallNumber::from_raw(68), Some(SyscallNumber::ProcessTakeLaunch));
+        #[cfg(not(feature = "linux-abi-runtime"))]
+        assert_eq!(SyscallNumber::from_raw(68), None);
         #[cfg(not(feature = "androidbox-apk-install0"))]
         {
             assert_eq!(SyscallNumber::from_raw(59), None);

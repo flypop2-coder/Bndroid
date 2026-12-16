@@ -3493,6 +3493,20 @@ pub fn dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
         SyscallNumber::ProcessSpawn => process_spawn(frame, arg0, arg1, arg2),
         SyscallNumber::ThreadExit => thread_exit(frame, arg0, arg1, arg2),
         SyscallNumber::ProcessWait => process_wait(frame, arg0, arg1, arg2),
+        #[cfg(feature = "linux-abi-runtime")]
+        SyscallNumber::ProcessTakeLaunch => {
+            if !crate::process::current_is_init() {
+                return complete(frame, Status::PermissionDenied, 0, 0);
+            }
+            if [arg0, arg1, arg2] != [0; 3] {
+                return complete(frame, Status::InvalidArgument, 0, 0);
+            }
+            #[cfg(feature = "apk-webview")]
+            if let Some(profile) = crate::linux_runtime::take_launch() {
+                return complete(frame, Status::Ok, profile, 0);
+            }
+            complete(frame, Status::ShouldWait, 0, 0)
+        }
         SyscallNumber::ChannelWriteTransfer => channel_write_transfer(frame, arg0, arg1, arg2),
         SyscallNumber::ChannelReadTransfer => channel_read_transfer(frame, arg0, arg1, arg2),
         SyscallNumber::ObjectWait => object_wait(frame, arg0, arg1, arg2),

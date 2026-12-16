@@ -26,6 +26,13 @@ const ROOTFS_BYTES: usize = if cfg!(feature = "apk-webview-large-rootfs") {
 struct Catalog(UnsafeCell<Archive<'static>>);
 unsafe impl Sync for Catalog {}
 static CATALOG: Catalog = Catalog(UnsafeCell::new(Archive::empty()));
+#[cfg(feature = "art-runtime")]
+struct BootId(UnsafeCell<[u8; 37]>);
+#[cfg(feature = "art-runtime")]
+// SAFETY: The boot CPU writes this once before publishing the catalog.
+unsafe impl Sync for BootId {}
+#[cfg(feature = "art-runtime")]
+static BOOT_ID: BootId = BootId(UnsafeCell::new([0; 37]));
 static READY: AtomicBool = AtomicBool::new(false);
 
 #[cfg(feature = "apk-runtime")]
@@ -221,6 +228,23 @@ pub unsafe fn init(
                 inode: 7 + domain as u64,
             })
             .map_err(|_| "reserved Binder device path")?;
+    }
+    #[cfg(feature = "art-runtime")]
+    {
+        let mut seed = [0; 16];
+        crate::linux_entropy::fill(&mut seed).map_err(|_| "missing boot ID entropy")?;
+        // SAFETY: no process can resolve this immutable file before READY.
+        let id = unsafe { &mut *BOOT_ID.0.get() };
+        *id = bndroid_kernel::linux_proc::boot_id(seed);
+        catalog
+            .insert(Node {
+                path: "proc/sys/kernel/random/boot_id",
+                data: id,
+                kind: Kind::File,
+                mode: 0o444,
+                inode: 0x10080,
+            })
+            .map_err(|_| "reserved boot ID path")?;
     }
     #[cfg(feature = "art-runtime")]
     for (index, path) in [

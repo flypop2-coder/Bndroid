@@ -120,6 +120,18 @@ class RoutesTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tcp.network_proof(bad, package)
 
+    def test_webview_releases_default_and_passive_listeners_independently(self):
+        package = dict(uid=10000, network_api=1)
+        events = ["APK_NETWORK_TRACK id=1 uid=10000", "APK_NETWORK_AVAILABLE id=1 network=100 uid=10000",
+                  "APK_NETWORK_TRACK id=2 uid=10000", "APK_NETWORK_LISTEN id=2",
+                  "APK_NETWORK_TRACK id=3 uid=10000", "APK_NETWORK_REQUEST id=3 internet=1 available=0",
+                  "APK_NETWORK_RELEASE id=1 uid=10000", "APK_NETWORK_RELEASE id=2 uid=10000"]
+        self.assertEqual(tcp.network_proof("\n".join(events), package), dict(callbacks=1, released=1, bound=0))
+        for invalid in [events[3], events[4], events[5], events[7],
+                        "APK_NETWORK_AVAILABLE id=3 network=100 uid=10000"]:
+            with self.assertRaises(ValueError):
+                tcp.network_proof("\n".join(events + [invalid]), package)
+
     def test_relay_requires_framework_delivery_and_both_bound_connections(self):
         sample = ("ANDROID_LOG pid=9 buffer=0 priority=4 tag=bndroid-network message=AVAILABLE "
                   "network=100 interface=bntcp0 hosts=2 default=1 legacy=1 callbacks=4 validated=0")

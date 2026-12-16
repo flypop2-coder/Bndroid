@@ -28,6 +28,7 @@ pub(super) struct Renderer {
     watch: Option<DeathWatch>,
     bound: bool,
     bind_sent: bool,
+    requested: bool,
     binding: Option<Binding>,
 }
 
@@ -223,9 +224,8 @@ impl Renderer {
         let Some(thread) = &self.thread else {
             return Ok(());
         };
-        // Prepare the isolated VM as soon as it attaches. A browser can
-        // request a replacement within a short timeout after the old VM
-        // exits. No service or callback is created without a valid client.
+        // A request can be cancelled while init is starting ART. Only
+        // publish a service if a corresponding client is still present.
         if !self.bound {
             if !self.bind_sent {
                 let bind = pkg.data()?.renderer_bind.as_ref().ok_or(BAD_VALUE)?;
@@ -304,7 +304,7 @@ impl Renderer {
             if self.binding.is_none() {
                 check(flags & 1 != 0)?;
                 let class = Class::define(c"org.bndroid.core.IServiceToken")?;
-                self.binding = Some(Binding {
+                let binding = Binding {
                     service: class.token()?,
                     token: class.token()?,
                     instance: instance.clone(),
@@ -313,7 +313,14 @@ impl Renderer {
                     published: None,
                     created: false,
                     sent: false,
-                });
+                };
+                // Multiple external bindings share a single isolated process.
+                // Queue it only after the entire intent and client are valid.
+                if self.thread.is_none() && !self.requested {
+                    kernel::request_renderer()?;
+                    self.requested = true;
+                }
+                self.binding = Some(binding);
             }
             let b = self.binding.as_mut().ok_or(BAD_VALUE)?;
             check(b.instance == instance)?;

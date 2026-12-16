@@ -382,11 +382,15 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         25 => fcntl(r[0], r[1], r[2]),
         #[cfg(feature = "apk-runtime")]
         26..=28 => private::watch(r),
-        // Android libcutils probes memfd compatibility using ASHMEM_GET_SIZE.
+        // Android's ashmem compatibility path uses these ioctls when the
+        // caller cannot inspect procfs. Never grant write or execute rights.
         #[cfg(feature = "art-runtime")]
-        29 if r[1] == 0x7704 => file(r[0]).and_then(|f| match f.target() {
-            Target::Memory { length, .. } => Ok(length),
-            _ => Err(25),
+        29 if matches!(r[1], 0x7704 | 0x7706 | 0x4008_7705) => file(r[0]).and_then(|f| {
+            if !matches!(f.target(), Target::Memory { .. }) {
+                return Err(25);
+            }
+            let memory = f.memory().ok_or(25)?;
+            memory.ashmem_ioctl(r[1], r[2])
         }),
         #[cfg(feature = "apk-display")]
         29 if matches!(

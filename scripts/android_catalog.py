@@ -473,7 +473,8 @@ def application_entries(text, package):
     if not package.get("webview"):
         return entries
     children = re.findall(r"^APK_RENDERER_ATTACHED pid=(\d+) uid=99000 profile=5 seq=2$", text, re.MULTILINE)
-    if (not 1 <= len(children) <= 16 or len(entries) != len(children) + 2
+    if (len(children) > 16 or len(entries) != len(children) + 2
+            or not children and "\nAPK_RENDERER_POOL started=0 reaped=0\n" not in text
             or len({pid for pid, _ in entries}) != len(entries)
             or entries[0][1] != "PackageStage"
             or any(name != "android.app.ActivityThread" for _, name in entries[1:])):
@@ -492,7 +493,7 @@ def catalog_proof(text, package, *, before_frame=False):
     features = "3" if package.get("screen") else "0"
     if "webview" in package:
         if (not package.get("screen") or package["webview"] != "com.google.android.webview"
-                or package.get("tcp")):
+                or package.get("tcp") and "network_api" not in package):
             return False
         features = "4"
     entries = application_entries(text, package)
