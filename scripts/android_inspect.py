@@ -46,7 +46,7 @@ ERRORS = {
     "APK signature verification failed": "签名验证失败，请使用原始签名 APK。",
     "Missing, oversized or ambiguous signer set": "无法确认签名证书集合。",
     "Expected one package, numeric SDK and exported launcher in the APK": "无法读取唯一的包名、版本或 Android API 级别。",
-    "APK requires an unsupported package name, component, SDK, version or split": "包名、版本或 API 级别不受支持。当前识别的 API 级别范围为 1 至 36。",
+    "APK requires an unsupported package name, component, SDK, version or split": "包名、版本或 API 级别不受支持。最低 API 需在 1 至 36 之间，目标 API 支持 1 至 37。",
 }
 
 
@@ -74,9 +74,12 @@ def components(xml, package, splits=(), *, filters=None):
     for _, kind, attrs, nested in children:
         if kind == "provider" and attrs.get("enabled") != "false":
             process = attrs.get("process", package)
-            if process != package and not (
-                    process.startswith(":") and len(process) > 1 and ":" not in process[1:]
-                    and attrs.get("authorities")):
+            # aapt2 prints a resource ID here for a string-valued process.
+            # The guest validates the resolved process, owner and authorities
+            # before it attaches or defers the provider.
+            private = process.startswith(":") and len(process) > 1 and ":" not in process[1:]
+            reference = re.fullmatch(r"@0x[0-9a-fA-F]{8}", process) and process != "@0x00000000"
+            if process != package and not ((private or reference) and attrs.get("authorities")):
                 reasons.append("内容提供程序的独立进程或授权名称无效，无法在本地启动。")
         if kind not in ("activity", "activity-alias"):
             continue

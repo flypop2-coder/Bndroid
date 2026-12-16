@@ -27,7 +27,7 @@ def split_permissions(xml, defaults=None):
 
 
 MIB = 1024 * 1024
-MAX_APK_BYTES = 384 * MIB
+MAX_APK_BYTES = 512 * MIB
 MAX_UNPACKED = 1024 * MIB
 # Count both copies of libraries when the APK contains an uncompressed ELF.
 MAX_INSTALLED = 640 * MIB

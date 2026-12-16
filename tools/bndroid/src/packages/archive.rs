@@ -101,6 +101,17 @@ pub(crate) fn arm64_shared_object(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x7fELF\x02\x01") && bytes.get(16..20) == Some(&[3, 0, 183, 0])
 }
 
+// Some published archives contain an ancillary object which was transcoded
+// as UTF-8 with replacements. It cannot be loaded as ELF. Keep the signed
+// data byte-for-byte and read-only, only alongside a usable arm64 object.
+// Never silently accept another ABI or attempt to repair executable bytes.
+fn transcoded_data(bytes: &[u8]) -> bool {
+    bytes.len() >= 64
+        && bytes.starts_with(b"\x7fELF\x02\x01\x01")
+        && bytes.get(16..22) == Some(&[3, 0, 0xef, 0xbf, 0xbd, 0])
+        && std::str::from_utf8(bytes).is_ok()
+}
+
 fn library_name(name: &str) -> bool {
     let Some(stem) = name.strip_prefix("lib").and_then(|s| s.strip_suffix(".so")) else {
         return false;
@@ -226,6 +237,9 @@ impl Member {
         let mut buffer = vec![0u8; 128 * 1024];
         let names: std::collections::BTreeSet<_> =
             self.native.iter().map(|(n, _)| n.as_str()).collect();
+        let mut has_elf = false;
+        let mut has_transcoded = false;
+        let error = "Expected little-endian AArch64 shared library";
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).context(INVALID)?;
             let path = entry.name().to_owned();
@@ -240,19 +254,21 @@ impl Member {
                 );
                 // Some apps store an extra DEX module under an ABI path.
                 // Preserve its signed bytes as read-only app data, never as
-                // a host library. Wrong-ABI and malformed ELF still fail.
+                // a host library. Only arm64_shared_object grants execute bits.
                 let mut header = [0u8; 44];
-                let error = "Expected little-endian AArch64 shared library";
                 entry.read_exact(&mut header[..20]).context(error)?;
+                let elf = arm64_shared_object(&header);
+                has_elf |= elf;
+                let mut check_text = false;
                 let prefix = if header.starts_with(b"dex\n") {
                     entry.read_exact(&mut header[20..]).context(error)?;
                     ensure!(standalone_dex(&header, left), error);
                     &header[..]
                 } else {
-                    ensure!(
-                        arm64_shared_object(&header) || container_data(name, &header, &names),
-                        error
-                    );
+                    if !elf && !container_data(name, &header, &names) {
+                        ensure!(left <= 4 << 20 && header[18..20] == [0xef, 0xbf], error);
+                        check_text = true;
+                    }
                     &header[..20]
                 };
                 let library = snapshot::copy(
@@ -260,6 +276,10 @@ impl Member {
                     left,
                     &root.join(format!("native-{}.bin", libs.len())),
                 )?;
+                if check_text {
+                    ensure!(transcoded_data(&std::fs::read(&library.path)?), error);
+                    has_transcoded = true;
+                }
                 libs.insert(name.to_owned(), library);
                 continue;
             }
@@ -280,6 +300,7 @@ impl Member {
                 bail!(INVALID)
             }
         }
+        ensure!(!has_transcoded || has_elf, error);
         Ok(())
     }
 }
@@ -289,6 +310,20 @@ mod tests {
     use super::*;
     use std::io::Write;
     use zip::{ZipWriter, write::SimpleFileOptions};
+    #[test]
+    fn only_complete_utf8_data_with_a_replaced_machine_field_is_inert() {
+        let mut data = [0u8; 66];
+        data[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        data[16..22].copy_from_slice(&[3, 0, 0xef, 0xbf, 0xbd, 0]);
+        assert!(transcoded_data(&data));
+        assert!(!arm64_shared_object(&data));
+        assert!(!transcoded_data(&data[..30]));
+        data[65] = 0x80;
+        assert!(!transcoded_data(&data));
+        data[65] = 0;
+        data[18..22].copy_from_slice(&[62, 0, 1, 0]);
+        assert!(!transcoded_data(&data));
+    }
     #[test]
     fn compressed_objects_stay_paired_and_cannot_change_the_archive_path() {
         for valid in ["libdata.$cso.so", "libdata.so", "libc++_shared.so"] {

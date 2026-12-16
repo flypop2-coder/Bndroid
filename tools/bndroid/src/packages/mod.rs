@@ -40,7 +40,9 @@ impl Profile {
     }
     fn limits(self, budget: u64) -> ProfileLimits {
         let (archive, unpacked, installed) = match self {
-            Self::Guest => (384 * MIB, 1024 * MIB, 640 * MIB),
+            // Large media clients pack more assets than native code. Keep the
+            // total installed and decompressed limits independent of APK size.
+            Self::Guest => (512 * MIB, 1024 * MIB, 640 * MIB),
             Self::Sdk => (1024 * MIB, 3072 * MIB, 1024 * MIB),
         };
         ProfileLimits {

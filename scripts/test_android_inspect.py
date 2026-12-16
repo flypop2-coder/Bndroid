@@ -77,6 +77,12 @@ class InspectionTests(unittest.TestCase):
             remote = provider + f'            A: {ANDROID}process(0x01010011)=":other"\n'
             self.assertTrue(components(remote, "org.example")[1])
             self.assertFalse(components(remote + f"            A: {ANDROID}enabled(0x0101000e)=false", "org.example")[1])
+        reference = xml + f'            A: {ANDROID}process(0x01010011)=@0x7f122e30\n'
+        self.assertTrue(components(reference, "org.example")[1])
+        resolved = reference + f'            A: {ANDROID}authorities(0x01010018)="org.example.data"\n'
+        self.assertFalse(components(resolved, "org.example")[1])
+        for bad in ("@0x00000000", "@0x7f00000z", "other.owner"):
+            self.assertTrue(components(resolved.replace("@0x7f122e30", bad), "org.example")[1])
         for wrong in ("", " E: activity", BASE + BASE,
                       BASE + f"        A: {ANDROID}hasCode(0x0101000c)=false"):
             with self.assertRaises(ValueError):

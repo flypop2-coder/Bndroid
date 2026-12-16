@@ -1,7 +1,7 @@
 //! Build an installed package from the platform parser, independently
 //! checking the identity and paths chosen by the host. No app classes run here.
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PARSER: &str = "android/content/pm/PackageParser";
 const APP_INFO: &str = "android/content/pm/ApplicationInfo";
@@ -317,7 +317,7 @@ impl Installed {
     }
 
     pub fn local_providers(&self, vm: &Vm) -> Result<Vec<Obj>> {
-        let mut components = BTreeSet::new();
+        let mut components = BTreeMap::new();
         let mut authorities = BTreeSet::from(["settings".to_owned()]);
         let mut local = Vec::new();
         let package = vm.label(&self.pkg, "packageName")?;
@@ -342,11 +342,19 @@ impl Installed {
                 package == vm.label(info, "packageName")?
                     && (local_process || private_process)
                     && vm.num(&owner, "uid")? == vm.num(&self.app, "uid")?
-                    && name.len() <= 255
-                    && components.insert(name)
+                    && (1..=255).contains(&name.len())
                     && authority.len() <= 511,
                 "unsupported provider identity or process"
             );
+            // Merged manifests can repeat the same provider, with metadata
+            // only on the first entry. Keep that instance and its permissions.
+            // A second component with new authorities or process is a conflict.
+            let identity = (process, authority.clone());
+            if let Some(previous) = components.get(&name) {
+                ensure!(previous == &identity, "conflicting provider identity");
+                continue;
+            }
+            components.insert(name, identity);
             // A package can include multiple SDK providers claiming the
             // same name. Android assigns each authority to its first owner.
             // Reserve even deferred names, never replacing system settings.
