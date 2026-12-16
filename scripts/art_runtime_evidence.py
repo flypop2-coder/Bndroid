@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from android_catalog import catalog_proof
+from android_catalog import THREAD_CAPACITIES, catalog_proof
 from linux_runtime_evidence import parse_marker
 
 
@@ -598,7 +598,7 @@ def apk_thread_pool(text, created, required=False):
         pool = parse_marker(text, "LINUX_THREAD_POOL")
         if pool is None:
             return not required  # older receipts
-        return (pool["capacity"] in ("96", "224", "352") and pool["exhausted"] == "0"
+        return (pool["capacity"] in map(str, THREAD_CAPACITIES) and pool["exhausted"] == "0"
                 and 0 < int(pool["peak"]) <= min(int(created), int(pool["capacity"])))
     except (KeyError, TypeError, ValueError):
         return False

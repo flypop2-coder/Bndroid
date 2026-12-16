@@ -5,6 +5,10 @@ from linux_runtime_evidence import parse_marker
 from android_aconfig import loaded_packages, verified as verified_flags
 
 
+# Accepted kernel generations, including historical session receipts.
+THREAD_CAPACITIES = (96, 224, 352, 480)
+
+
 def split_proof(stage, package):
     from android_splits import MAX_SPLITS, check_graph, install_digest, valid_name
     modules = "split_apks" in package

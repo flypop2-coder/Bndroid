@@ -315,6 +315,8 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(gaps(text), ["Package handoff exceeded Binder window", "Receiver registration rejected"])
 
     def test_thread_capacity_and_legacy_clone_diagnostics(self):
+        row = runtime_progress("LINUX_THREAD_POOL capacity=480 peak=359 exhausted=0")
+        self.assertEqual(row["thread_pool"], dict(capacity=480, peak=359, exhausted=0))
         line = "LINUX_THREAD_POOL capacity=96 peak=96 exhausted="
         self.assertEqual(gaps(line + "0\n"), [])
         self.assertEqual(gaps(line + "2\n"), ["Thread limit reached"])

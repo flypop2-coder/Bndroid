@@ -258,14 +258,25 @@ impl Layout {
     /// A private memory file can fault back to the retained file page.
     /// Eager archive mappings cannot reconstruct discarded bytes here.
     pub fn discardable_range(&self, address: u64, length: u64) -> Result<u64, i64> {
+        self.reclaim_range(address, length, false)
+    }
+
+    /// MADV_FREE on a guest without swap can reclaim pages immediately.
+    /// It must never discard private file COW data or shared memory.
+    pub fn free_anonymous_range(&self, address: u64, length: u64) -> Result<u64, i64> {
+        self.reclaim_range(address, length, true)
+    }
+
+    fn reclaim_range(&self, address: u64, length: u64, anonymous: bool) -> Result<u64, i64> {
         let end = checked_range(address, rounded_length(length)?)?;
         let mut cursor = address;
-        for region in &self.regions {
-            if region.end <= cursor {
-                continue;
-            }
+        let first = self.regions.partition_point(|r| r.end <= address);
+        for region in &self.regions[first..] {
             if region.start > cursor {
                 return Err(ENOMEM);
+            }
+            if anonymous && (region.shared || region.file_backed || region.file.is_some()) {
+                return Err(EINVAL);
             }
             if region.shared
                 || (region.file_backed && !region.private_memory() && region.deferred.is_none())
@@ -853,6 +864,10 @@ mod tests {
             .unwrap();
         assert_eq!(shared.layout.discardable_range(start, PAGE * 3), Err(38));
         assert_eq!(
+            shared.layout.free_anonymous_range(start, PAGE * 3),
+            Err(EINVAL)
+        );
+        assert_eq!(
             shared.layout.protect(start, PAGE * 3, 3).err(),
             Some(EACCES)
         );
@@ -919,6 +934,11 @@ mod tests {
             Ok(start + PAGE * 3)
         );
         let hole = guarded.unmap(start + PAGE, PAGE).unwrap().layout;
+        assert_eq!(
+            guarded.free_anonymous_range(start, PAGE * 3 - 1),
+            Ok(start + PAGE * 3)
+        );
+        assert_eq!(hole.free_anonymous_range(start, PAGE * 3), Err(ENOMEM));
         assert_eq!(hole.discardable_range(start, PAGE * 3), Err(ENOMEM));
         assert_eq!(hole.discardable_range(start + 1, PAGE), Err(EINVAL));
         assert_eq!(hole.discardable_range(start, u64::MAX), Err(ENOMEM));
@@ -931,6 +951,10 @@ mod tests {
             .map_with_backing(0, PAGE, 1, 0x22, 0, Some(file(PAGE)))
             .unwrap();
         assert_eq!(file.layout.discardable_range(file.start, PAGE), Err(38));
+        assert_eq!(
+            file.layout.free_anonymous_range(file.start, PAGE),
+            Err(EINVAL)
+        );
     }
     #[test]
     fn region_limit_failure_preserves_existing_mappings_and_recovers_after_unmap() {

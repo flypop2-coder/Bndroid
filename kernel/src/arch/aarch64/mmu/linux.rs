@@ -388,7 +388,13 @@ impl LinuxMappings {
     }
 
     #[cfg(feature = "art-runtime")]
-    fn discard(&mut self, asid: u8, address: u64, length: u64) -> Result<u64, i64> {
+    fn discard(
+        &mut self,
+        asid: u8,
+        address: u64,
+        length: u64,
+        anonymous: bool,
+    ) -> Result<u64, i64> {
         if length == 0 {
             return if address.is_multiple_of(linux_vm::PAGE) {
                 Ok(0)
@@ -396,7 +402,11 @@ impl LinuxMappings {
                 Err(EINVAL)
             };
         }
-        let end = self.layout.discardable_range(address, length)?;
+        let end = if anonymous {
+            self.layout.free_anonymous_range(address, length)?
+        } else {
+            self.layout.discardable_range(address, length)?
+        };
         let guard = PageTableGuard::acquire().map_err(|_| ENOMEM)?;
         let span = address as usize..end as usize;
         for page in self.pages.range(span.clone()) {
@@ -1696,8 +1706,10 @@ impl UserAddressSpace {
     #[cfg(feature = "bionic-dynamic-runtime")]
     pub fn linux_madvise(&mut self, address: u64, length: u64, advice: u64) -> Result<u64, i64> {
         #[cfg(feature = "art-runtime")]
-        if advice == 4 {
-            return self.linux.discard(self.asid(), address, length);
+        if matches!(advice, 4 | 8) {
+            return self
+                .linux
+                .discard(self.asid(), address, length, advice == 8);
         }
         #[cfg(feature = "art-runtime")]
         if matches!(advice, 0..=3 | 14..=17) {

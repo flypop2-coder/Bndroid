@@ -1,5 +1,6 @@
 //! Signal ownership and delivery for the single-CPU Linux thread personality.
 use super::*;
+use core::mem::MaybeUninit;
 mod timers;
 use bndroid_kernel::linux_posix_timer::{SI_TIMER, Timers};
 use bndroid_kernel::linux_signal::{self as wire, Action, AltStack, Context, Info, Pending};
@@ -68,11 +69,36 @@ impl Group {
         trampoline: 0,
     };
 }
-struct Threads(UnsafeCell<[Thread; CONTEXT_COUNT]>);
+// Thread::EMPTY includes nonzero signal and enum state. Keep the large
+// backing array in the non-executable BSS, and initialize each slot on
+// first use while IRQs are masked. Never materialize the array on a stack.
+struct ThreadSlot {
+    ready: bool,
+    value: MaybeUninit<Thread>,
+}
+impl ThreadSlot {
+    const EMPTY: Self = Self {
+        ready: false,
+        value: MaybeUninit::uninit(),
+    };
+
+    fn get(&mut self) -> &mut Thread {
+        if !self.ready {
+            self.value.write(Thread::EMPTY);
+            self.ready = true;
+        }
+        // SAFETY: The only transition to ready follows the complete write
+        // above. Reset replaces a Thread with another valid Thread.
+        unsafe { self.value.assume_init_mut() }
+    }
+}
+struct Threads(UnsafeCell<[ThreadSlot; CONTEXT_COUNT]>);
 struct Groups(UnsafeCell<[Group; DYNAMIC_USER_CONTEXT_COUNT]>);
 unsafe impl Sync for Threads {}
 unsafe impl Sync for Groups {}
-static THREADS: Threads = Threads(UnsafeCell::new([Thread::EMPTY; CONTEXT_COUNT]));
+static THREADS: Threads = Threads(UnsafeCell::new(
+    [const { ThreadSlot::EMPTY }; CONTEXT_COUNT],
+));
 static GROUPS: Groups = Groups(UnsafeCell::new(
     [const { Group::EMPTY }; DYNAMIC_USER_CONTEXT_COUNT],
 ));
@@ -81,7 +107,7 @@ static RETURNED: AtomicU64 = AtomicU64::new(0);
 static INTERRUPTED: AtomicU64 = AtomicU64::new(0);
 fn thread(context: usize) -> &'static mut Thread {
     assert!(crate::arch::aarch64::irq_is_masked());
-    unsafe { &mut (*THREADS.0.get())[context] }
+    unsafe { (*THREADS.0.get())[context].get() }
 }
 fn group(context: usize) -> &'static mut Group {
     let index = leader(owner(context)) - DYNAMIC_USER_CONTEXT_START;

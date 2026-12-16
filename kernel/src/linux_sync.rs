@@ -170,7 +170,7 @@ pub struct Wait {
 // Context numbers include kernel workers and process leaders. Walk just
 // the selected contexts in ascending order without allocating on wake.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WakeMask([u64; 6]);
+pub struct WakeMask([u64; 8]);
 
 impl WakeMask {
     const BITS: usize = core::mem::size_of::<Self>() * 8;
@@ -200,9 +200,10 @@ impl Iterator for WakeMask {
 }
 
 pub const APK_THREAD_SLOTS: usize = if crate::memory::LARGE_GUEST {
-    // The 3 GiB guest runs the app's media and web pools concurrently.
-    // Kernel stacks are allocated on clone and reclaimed on exit.
-    352
+    // Leave room for the overlap between app initialization, media
+    // workers, and a new renderer. Stacks are allocated only on clone.
+    // The wake bitmap also needs slots for kernel and process leaders.
+    480
 } else if cfg!(feature = "apk-demand-paging") {
     224
 } else {
@@ -463,7 +464,7 @@ mod tests {
     }
     #[test]
     fn high_contexts_remain_distinct_during_wake_requeue_timeout_and_reuse() {
-        let mut q = FutexQueue::<384>::new();
+        let mut q = FutexQueue::<512>::new();
         let wait = Wait {
             shared: false,
             process: 2,
@@ -471,19 +472,25 @@ mod tests {
             bitset: 3,
             deadline: Some(100),
         };
-        for i in [0, 63, 64, 95, 127, 128, 223, 255, 256, 319, 320, 383] {
+        for i in [
+            0, 63, 64, 95, 127, 128, 223, 255, 256, 319, 320, 383, 384, 447, 448, 492, 511,
+        ] {
             q.insert(i, wait).unwrap();
         }
-        assert_eq!(q.insert(384, wait), Err(EINVAL));
+        assert_eq!(q.insert(512, wait), Err(EINVAL));
         assert_eq!(q.requeue(2, 4096, 8192, 2, 2), (selected(&[0, 63]), 2));
         assert_eq!(q.wake(2, 8192, 4, 2), selected(&[64, 95]));
         assert_eq!(q.expire(99), selected(&[]));
         assert_eq!(
             q.expire(100),
-            selected(&[127, 128, 223, 255, 256, 319, 320, 383])
+            selected(&[
+                127, 128, 223, 255, 256, 319, 320, 383, 384, 447, 448, 492, 511
+            ])
         );
-        q.insert(127, wait).unwrap();
-        assert!(q.cancel(127));
+        q.insert(511, wait).unwrap();
+        assert_eq!(q.wake(2, 4096, 1, 1).collect::<alloc::vec::Vec<_>>(), [511]);
+        q.insert(492, wait).unwrap();
+        assert!(q.cancel(492));
         assert!(q.is_empty());
     }
 
