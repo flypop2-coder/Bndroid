@@ -101,6 +101,7 @@ APPLICATION_MANIFEST_RECEIVER	android/app/IApplicationThread	scheduleReceiver	(L
 APPLICATION_RECEIVER	android/app/IApplicationThread	scheduleRegisteredReceiver	(Landroid/content/IIntentReceiver;Landroid/content/Intent;ILjava/lang/String;Landroid/os/Bundle;ZZZIIILjava/lang/String;)V
 APPLICATION_SERVICE_ARGS	android/app/IApplicationThread	scheduleServiceArgs	(Landroid/os/IBinder;Landroid/content/pm/ParceledListSlice;)V
 APPLICATION_STOP_SERVICE	android/app/IApplicationThread	scheduleStopService	(Landroid/os/IBinder;)V
+APPLICATION_ENTER_COMPLETE	android/app/IApplicationThread	scheduleEnterAnimationComplete	(Landroid/os/IBinder;)V
 APPLICATION_TRANSACTION	android/app/IApplicationThread	scheduleTransaction	(Landroid/app/servertransaction/ClientTransaction;)V
 APPLICATION_UNBIND_SERVICE	android/app/IApplicationThread	scheduleUnbindService	(Landroid/os/IBinder;Landroid/os/IBinder;Landroid/content/Intent;)V
 NOTIFY_BUBBLES	android/app/INotificationManager	areBubblesAllowed	(Ljava/lang/String;)Z

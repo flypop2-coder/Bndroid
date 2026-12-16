@@ -23,6 +23,7 @@ struct Preferences {
     show_locked: bool,
     turn_on: bool,
     hide_preview: bool,
+    enter_complete: bool,
 }
 struct Visit {
     token: Handle,
@@ -176,6 +177,14 @@ impl Stack {
     }
     fn top(&self) -> &Handle {
         self.token(self.index())
+    }
+    fn top_display_mut(&mut self) -> &mut Preferences {
+        let depth = self.index();
+        if depth == 0 {
+            &mut self.root_display
+        } else {
+            &mut self.visits[depth - 1].display
+        }
     }
     fn name<'a>(&'a self, pkg: &'a Package, depth: usize) -> &'a str {
         if depth == 0 {

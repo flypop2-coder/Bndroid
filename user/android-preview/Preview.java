@@ -57,6 +57,7 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     private final ArrayDeque<Stopped> parked = new ArrayDeque<>();
     private boolean switching, restoring, reusing, needsActivation;
+    private long awaitLayerUntil;
     private Bitmap bitmap;
     private SharedMemory storage;
     private ByteBuffer buffer;
@@ -470,7 +471,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         keyboard.refresh(current, panels.keyboardWindow());
         int ime = keyboard.bottomInset(panels.keyboardWindow());
         window.keyboardInset(keyboard.visible(), ime, width, height);
-        if (!window.prepare(width, height)) return false;
+        if (!window.prepare(width, height, includeShell && switching ? awaitLayerUntil : 0)) return false;
         hiddenFrame = protectedWindow();
         sheetInFrame = includeShell && (share.visible() || picker.visible());
         Canvas canvas = new Canvas(bitmap);
@@ -541,11 +542,29 @@ public final class Preview extends Instrumentation implements Application.Activi
             picker.presented(sequence);
             panels.presented(sequence);
             toasts.presented(grant, sequence);
+            boolean entering = switching && !reusing && !restoring && !current.isFinishing();
             switching = reusing = false;
+            if (entering) enterComplete(current);
             if (sequence == 1) firstPresentation();
         } finally {
             reply.recycle();
             data.recycle();
+        }
+    }
+
+    private void enterComplete(Activity owner) throws RemoteException {
+        Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(ToastOverlay.GRANT);
+            data.writeStrongBinder((IBinder)Activity.class.getMethod("getActivityToken").invoke(owner));
+            if (!grant.transact(21, data, reply, 0)) throw new RemoteException("Enter transition");
+            reply.readException();
+            if (reply.dataAvail()!=0) throw new RemoteException("Invalid enter acknowledgement");
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Missing Activity token", failure);
+        } finally {
+            data.recycle();
+            reply.recycle();
         }
     }
 
@@ -833,6 +852,10 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (surface == null) attach();
             if (needsActivation) {
                 activate();
+                // A stopped SurfaceView has to reconnect its producer.
+                // Keep the last allowed transition frame during this
+                // short handoff, without delaying a new Activity's enter.
+                awaitLayerUntil = restoring ? SystemClock.uptimeMillis()+420 : 0;
                 needsActivation = false;
             }
             if (finishOnResume) {

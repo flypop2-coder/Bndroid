@@ -60,6 +60,28 @@ impl Stack {
         if !cx.pkg.id.screen {
             return out.status(Security);
         }
+        if code == 21 {
+            // Deliver Android's normal enter-complete callback only after
+            // scanout, once per Activity instance. A forwarding activity
+            // can already be retiring by the time a frame is acknowledged.
+            let token = p.object()?;
+            p.finish()?;
+            if cx.peer.pid == 0 || token != *self.top() {
+                return out.status(Security);
+            }
+            if self.resumed
+                && !self.draining
+                && !self.exiting
+                && self.overview == Overview::Active
+                && !self.top_display_mut().enter_complete
+            {
+                cx.app
+                    .oneway(APPLICATION_ENTER_COMPLETE, |tx| tx.put_binder(Some(&token)))?;
+                self.top_display_mut().enter_complete = true;
+                println!("APK_ENTER_COMPLETE depth={}", self.index());
+            }
+            return out.success();
+        }
         if code == 20 {
             // Only an active foreground window may open a local web panel.
             let token = p.object()?;

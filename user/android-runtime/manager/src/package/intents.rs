@@ -803,7 +803,11 @@ impl Call {
         } else {
             None
         };
-        p.expect(0)?;
+        // All Call records here are nested Activities. Android's
+        // FINISH_TASK_WITH_ROOT_ACTIVITY (finishAndRemoveTask) removes
+        // the task only at its root. A child still finishes normally
+        // and must deliver any pending result back to its caller.
+        check(matches!(p.int()?, 0 | 1))?;
         p.finish()?;
         if self.request >= 0 {
             let mut body = Frame::new()?;

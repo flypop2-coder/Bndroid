@@ -263,6 +263,7 @@ impl Stack {
         if self.recreating {
             check(cx.started() && self.overview == Overview::Active && cx.peer.pid == 0)?;
             self.recreating = false;
+            self.top_display_mut().enter_complete = false;
             self.resumed = true;
             println!("APK_RECREATE_RESUMED seq={} depth={}", cx.seq, self.index());
             self.after_start(cx)?;

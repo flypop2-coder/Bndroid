@@ -302,6 +302,10 @@ final class SoftwareWindow {
     }
 
     boolean prepare(int width, int height) throws ReflectiveOperationException {
+        return prepare(width,height,0);
+    }
+
+    boolean prepare(int width, int height, long awaitLayerUntil) throws ReflectiveOperationException {
         drawingTime.setLong(info, SystemClock.uptimeMillis());
         if (needsInsets.getBoolean(root)) dispatchInsets.invoke(root, decor);
         boolean layout = needsLayout.getBoolean(root) || decor.isLayoutRequested() || !decor.isLaidOut();
@@ -326,6 +330,10 @@ final class SoftwareWindow {
         if (!panel && missing != surfaceMissing) {
             surfaceMissing = missing;
             android.util.Log.i("bndroid-preview", "PREVIEW_LAYER_MISSING value=" + (missing ? 1 : 0));
+        }
+        if (missing && awaitLayerUntil>0 && SystemClock.uptimeMillis()<awaitLayerUntil) {
+            dirty.set(0,0,width,height);
+            return false;
         }
         observer.dispatchOnDraw();
         return true;
