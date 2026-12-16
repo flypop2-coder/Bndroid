@@ -87,9 +87,15 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
         Application app = super.newApplication(loader, name, context);
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
-        // Follow activities directly even when the application installs
-        // its own Instrumentation adapter during attach().
-        app.registerActivityLifecycleCallbacks(this);
+        // Some apps replace Instrumentation during attach() and forward only
+        // a subset of Application callbacks. Use that path just to discover
+        // each Activity, then follow the Activity's own lifecycle directly.
+        app.registerActivityLifecycleCallbacks(new ActivityObserver() {
+            @Override public void onActivityPreCreated(Activity activity, Bundle state) {
+                installWindow(activity);
+                activity.registerActivityLifecycleCallbacks(Preview.this);
+            }
+        });
         return app;
     }
 
@@ -152,7 +158,17 @@ public final class Preview extends Instrumentation implements Application.Activi
         return super.onException(source, failure);
     }
 
-    @Override public void onActivityPreCreated(Activity activity, Bundle saved) {
+    private abstract static class ActivityObserver implements Application.ActivityLifecycleCallbacks {
+        @Override public void onActivityCreated(Activity activity, Bundle state) {}
+        @Override public void onActivityStarted(Activity activity) {}
+        @Override public void onActivityResumed(Activity activity) {}
+        @Override public void onActivityPaused(Activity activity) {}
+        @Override public void onActivityStopped(Activity activity) {}
+        @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+        @Override public void onActivityDestroyed(Activity activity) {}
+    }
+
+    private void installWindow(Activity activity) {
         if (grant == null) configure(launchOptions());
         if (entryDigest != null) {
             verifyEntry(activity, entryDigest);

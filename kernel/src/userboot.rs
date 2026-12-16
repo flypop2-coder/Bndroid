@@ -538,7 +538,7 @@ fn populate_linux_stack(
         (12, launch.credentials.uid as u64),
         (13, launch.credentials.gid as u64),
         (14, launch.credentials.gid as u64),
-        (16, 0),
+        (16, crate::arch::aarch64::linux_cpu().hwcap),
         (17, 100),
         (23, 0),
         (26, 0),

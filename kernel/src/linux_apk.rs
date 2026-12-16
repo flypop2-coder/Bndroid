@@ -132,7 +132,11 @@ impl<'a> Binding<'a> {
                     b"seq=2",
                 ])
                 || web.arguments[..web.arguments.len() - 3]
-                    != app.arguments[..app.arguments.len() - 3]
+                    .iter()
+                    .copied()
+                    .ne(app.arguments[..app.arguments.len() - 3]
+                        .iter()
+                        .map(|arg| bndr_sm::webview::renderer_arg(arg)))
                 || web.service_grants.iter().any(|grant| {
                     grant.rights != bndr_sm::service_authority::FIND
                         || !matches!(
@@ -330,6 +334,27 @@ mod tests {
             p[5].arguments = RENDERER_ARGS;
         }
         p
+    }
+
+    #[cfg(feature = "apk-webview")]
+    #[test]
+    fn isolated_renderer_uses_only_the_derived_heap_argument() {
+        let mut plan = profiles();
+        let mut app = [b"".as_slice(); 6];
+        app.copy_from_slice(APP_ARGS);
+        app[2] = b"-Xmx224m";
+        let mut web = [b"".as_slice(); 6];
+        web.copy_from_slice(plan[5].arguments);
+        web[2] = b"-Xmx128m";
+        let app = Box::leak(Box::new(app));
+        plan[2].arguments = app;
+        plan[5].arguments = Box::leak(Box::new(web));
+        assert!(Binding::parse(&plan, RECORD).is_ok());
+        for invalid in [b"-Xmx224m".as_slice(), b"-Xmx512m", b"-Xms128m"] {
+            web[2] = invalid;
+            plan[5].arguments = Box::leak(Box::new(web));
+            assert!(Binding::parse(&plan, RECORD).is_err());
+        }
     }
 
     #[test]

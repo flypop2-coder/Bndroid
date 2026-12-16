@@ -21,6 +21,23 @@ global_asm!(include_str!("usercopy.S"));
 #[cfg(feature = "el0-fault-containment-self-test")]
 global_asm!(include_str!("user_init.S"));
 
+#[cfg(feature = "linux-abi-runtime")]
+pub fn linux_cpu() -> bndroid_kernel::linux_cpu::Cpu {
+    let (midr, pfr0, isar0): (u64, u64, u64);
+    // The Linux guest boots a single vCPU. Read its EL1 identity and feature
+    // registers, never a host model or values selected by an application.
+    unsafe {
+        asm!(
+            "mrs {midr}, MIDR_EL1",
+            "mrs {pfr0}, ID_AA64PFR0_EL1",
+            "mrs {isar0}, ID_AA64ISAR0_EL1",
+            midr = out(reg) midr, pfr0 = out(reg) pfr0, isar0 = out(reg) isar0,
+            options(nomem, nostack, preserves_flags)
+        );
+    }
+    bndroid_kernel::linux_cpu::Cpu::from_registers(midr, pfr0, isar0)
+}
+
 pub fn current_exception_level() -> u8 {
     let current_el: u64;
     unsafe {

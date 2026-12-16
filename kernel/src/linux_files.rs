@@ -920,6 +920,13 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
             stored,
             process::linux_proc_snapshot(view)?,
         )?
+    } else if node.path == "proc/cpuinfo" {
+        FileRef::try_snapshot(
+            node.path,
+            node.inode,
+            stored,
+            crate::arch::aarch64::linux_cpu().cpuinfo()?,
+        )?
     } else if node.path == "proc/meminfo" {
         let (total, free) = bndroid_kernel::memory::usable_and_free_bytes();
         FileRef::try_snapshot(

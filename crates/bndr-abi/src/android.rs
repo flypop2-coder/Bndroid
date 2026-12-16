@@ -92,6 +92,15 @@ pub mod installer {
         pub const ISOLATED_UID: u32 = 99000;
         pub const PROFILE: u32 = 5;
         pub const SEQUENCE: i64 = 2;
+
+        // A separate renderer only needs the small VM budget. Both the
+        // launch compiler and the kernel derive its argument from the app.
+        pub fn renderer_arg(argument: &[u8]) -> &[u8] {
+            match argument {
+                b"-Xmx192m" | b"-Xmx224m" => b"-Xmx128m",
+                _ => argument,
+            }
+        }
         // Bound the total number of renderer generations during this
         // temporary session. At most one is alive at any time.
         pub const MAX_GENERATIONS: u64 = 16;

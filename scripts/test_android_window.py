@@ -83,6 +83,9 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(heap_proof(text, "44"))
         from android_catalog import preview_heap_mib
         large = preview_heap_mib({"installed_bytes": 128 * 1024 * 1024})
+        multi = {"installed_bytes": 384 * 1024 * 1024}
+        self.assertEqual(preview_heap_mib(multi), 192)
+        self.assertEqual(preview_heap_mib(dict(multi, webview="com.google.android.webview")), 224)
         self.assertFalse(heap_proof(text, "44", large))
         self.assertTrue(heap_proof(text.replace("41943040", "134217728"), "44", large))
         for log in (text + heap, text.replace("44 ", "45 "), text.replace("41943040", "16777216"),

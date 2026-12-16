@@ -54,12 +54,24 @@ fn image_capacity(bytes: usize, work: Work, record: &Value) -> Result<usize> {
     Ok(normal)
 }
 fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
+    // The guest adds the interpreter, two devices, three Binder domains,
+    // nine proc entries and four CPU nodes. Launch profiles also publish
+    // thirteen security interface entries in the same fixed-size catalog.
+    const BASE: usize = 1 + 2 + 3 + 9 + 4;
+    const LAUNCH: usize = BASE + 13;
     let (reserved, limit) = if mapped || work.app() {
-        (24, 896)
+        (LAUNCH, 896)
     } else if work.framework() {
-        (24, 512)
+        (
+            if work == Work::Framework {
+                BASE
+            } else {
+                LAUNCH
+            },
+            512,
+        )
     } else {
-        (11, 128)
+        (BASE, 128)
     };
     ensure!(count <= limit - reserved, "rootfs exceeds catalog capacity");
     Ok(())
@@ -185,9 +197,12 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
             && size >= (128 * MIB) as u64
             && let Some(heap) = props.get_mut("dalvik.vm.heapsize")
         {
-            // The largest multi-DEX apps can retain over 120 MiB before
-            // the first window is drawn. This is a ceiling, not a prefill.
-            *heap = if size >= (384 * MIB) as u64 {
+            // A large Activity tree and the WebView browser share the
+            // application's managed heap. Only the combination gets extra
+            // headroom, in an expanded guest with lazy physical backing.
+            *heap = if size >= (384 * MIB) as u64 && result.get("webview").is_some() {
+                "224m"
+            } else if size >= (384 * MIB) as u64 {
                 "192m"
             } else {
                 "128m"
@@ -316,10 +331,11 @@ mod tests {
         assert!(image_capacity(WEBVIEW_LARGE + 1, Work::Application, &provider).is_err());
         assert!(image_capacity(EXTENDED + 1, Work::Thread, &provider).is_err());
         for (work, tcp, count) in [
-            (Work::Basic, false, 117),
-            (Work::Thread, false, 488),
-            (Work::Application, false, 872),
-            (Work::Application, true, 872),
+            (Work::Basic, false, 109),
+            (Work::Framework, false, 493),
+            (Work::Thread, false, 480),
+            (Work::Application, false, 864),
+            (Work::Application, true, 864),
         ] {
             check_count(count, work, tcp)?;
             assert!(check_count(count + 1, work, tcp).is_err());

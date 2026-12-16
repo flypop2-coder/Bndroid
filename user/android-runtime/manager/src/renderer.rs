@@ -220,14 +220,14 @@ impl Renderer {
     }
 
     fn start(&mut self, pkg: &Package, web: &WebView) -> Result {
-        let (Some(thread), Some(b)) = (&self.thread, &mut self.binding) else {
+        let Some(thread) = &self.thread else {
             return Ok(());
         };
-        if b.sent {
-            return Ok(());
-        }
+        // Prepare the isolated VM as soon as it attaches. A browser can
+        // request a replacement within a short timeout after the old VM
+        // exits. No service or callback is created without a valid client.
         if !self.bound {
-            if !b.clients.is_empty() && !self.bind_sent {
+            if !self.bind_sent {
                 let bind = pkg.data()?.renderer_bind.as_ref().ok_or(BAD_VALUE)?;
                 thread.oneway(APPLICATION_BIND, |tx| {
                     tx.copy(bind)?;
@@ -237,6 +237,12 @@ impl Renderer {
                 self.bind_sent = true;
                 println!("APK_RENDERER_BIND_SENT");
             }
+            return Ok(());
+        }
+        let Some(b) = &mut self.binding else {
+            return Ok(());
+        };
+        if b.sent || b.clients.is_empty() {
             return Ok(());
         }
         thread.oneway(APPLICATION_CREATE_SERVICE, |tx| {
@@ -353,6 +359,9 @@ impl Renderer {
         b.clients.retain(|c| c.callback != callback);
         if b.clients.is_empty() {
             println!("APK_RENDERER_UNBOUND pid={}", self.pid);
+            if !b.sent {
+                self.binding = None;
+            }
         }
         out.success()?;
         out.put_bool(true)

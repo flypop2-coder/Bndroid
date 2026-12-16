@@ -404,7 +404,9 @@ def preview_heap_mib(package):
     installed = package.get("installed_bytes")
     if not isinstance(installed, int) or installed < 128 * 1024 * 1024:
         return 40
-    return 192 if installed >= 384 * 1024 * 1024 else 128
+    if installed < 384 * 1024 * 1024:
+        return 128
+    return 224 if package.get("webview") else 192
 
 
 def heap_proof(text, pid, mib=40):

@@ -12,7 +12,10 @@ pub const ARENA_END: u64 = 0x80_0000_0000;
 // The MMU checks the actual device descriptors before enabling the range.
 const RAM: u64 = crate::memory::RAM_START as u64;
 pub const LOW_START: u64 = if crate::memory::LARGE_GUEST {
-    256 << 20
+    // Leave the complete virt device aperture (including the last
+    // 0x0a00_0000 virtio slot) below a 2 MiB boundary. The MMU verifies
+    // every L2 descriptor before granting this range to any process.
+    192 << 20
 } else if RAM == 1 << 30 {
     RAM + crate::memory::MANAGED_BYTES as u64
 } else {
@@ -962,6 +965,22 @@ mod tests {
             may_execute: true,
         }
     }
+    #[test]
+    #[cfg(feature = "apk-ram-3g")]
+    fn large_heap_spaces_stay_below_four_gib_without_crossing_ram() {
+        if !crate::memory::LARGE_GUEST {
+            return;
+        }
+        let mut layout = Layout::default();
+        for mib in [32, 224, 224, 224, 64, 32] {
+            let change = layout.map(0x7000_0000, mib << 20, 0, 0x22, 0).unwrap();
+            assert!(change.start >= LOW_START && change.end <= LOW_END);
+            layout = change.layout;
+        }
+        assert!(layout.map(LOW_START - PAGE, PAGE, 0, 0x32, 0).is_err());
+        assert!(layout.map(LOW_END, PAGE, 0, 0x32, 0).is_err());
+    }
+
     #[test]
     #[cfg(feature = "art-runtime")]
     fn low_arena_never_selects_kernel_tables_or_changes_high_first_fit() {

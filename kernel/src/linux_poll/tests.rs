@@ -356,3 +356,56 @@ fn nested_depth_and_registration_limits_have_no_partial_publication() {
     );
     assert_eq!(h.prepare(excessive, 0).err(), Some(22));
 }
+
+#[test]
+fn readiness_only_visits_the_requested_tree_and_expires_after_each_call() {
+    use core::cell::Cell;
+    let mut h = Hub::new();
+    let stale = h.external(9).unwrap();
+    let leaf = h.external(1).unwrap();
+    let child = h.epoll().unwrap();
+    let parent = h.epoll().unwrap();
+    let spare = h.epoll().unwrap();
+    h.control(child, 1, 3, leaf, IN, 3).unwrap();
+    h.control(parent, 1, 4, child, IN, 4).unwrap();
+    h.control(parent, 1, 5, child, IN, 5).unwrap();
+    h.control(spare, 1, 7, stale, IN, 7).unwrap();
+    let queries = Cell::new(0);
+    let events = h
+        .prepare_using(parent, 8, |key| {
+            assert_eq!(key, 1);
+            queries.set(queries.get() + 1);
+            IN
+        })
+        .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(queries.get(), 1);
+    assert_eq!(h.mask_using(parent, |_| 0), Ok(0));
+    h.close(stale);
+    assert_eq!(h.mask_using(parent, |_| IN), Ok(IN));
+    h.close(leaf);
+    assert_eq!(h.mask_using(parent, |_| IN), Ok(0));
+}
+
+#[cfg(feature = "apk-expanded-rootfs")]
+#[test]
+fn large_guests_can_wait_on_hundreds_of_independent_loopers() {
+    let mut hub = Hub::new();
+    let mut pairs = Vec::new();
+    for i in 0..340 {
+        let wake = hub.eventfd(0, false).unwrap();
+        let wait = hub.epoll().unwrap();
+        hub.control(wait, 1, 3, wake, IN, i).unwrap();
+        pairs.push((wake, wait));
+    }
+    assert_eq!(hub.stats().live, 680);
+    let (wake, wait) = pairs[333];
+    hub.write(wake, 1).unwrap();
+    assert_eq!(hub.prepare(wait, 1).unwrap()[0].data, 333);
+    assert!(!hub.epoll_ready(pairs[332].1).unwrap());
+    for (wake, wait) in pairs {
+        hub.close(wake);
+        hub.close(wait);
+    }
+    assert_eq!((hub.stats().live, hub.stats().watches), (0, 0));
+}

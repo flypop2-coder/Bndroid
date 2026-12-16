@@ -206,6 +206,10 @@ static USER_OBJECT_WAIT_SLOTS: UserObjectWaitSlots = UserObjectWaitSlots(UnsafeC
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CURRENT_CONTEXT: AtomicUsize = AtomicUsize::new(MONITOR_CONTEXT);
+// State transitions are serialized with IRQs masked on this single core.
+// Record the unique running slot at each transition so a syscall need not
+// walk every potential thread slot to verify the same invariant.
+static RUNNING_CONTEXT: AtomicUsize = AtomicUsize::new(CONTEXT_COUNT);
 static PREFERRED_CONTEXT: AtomicUsize = AtomicUsize::new(CONTEXT_COUNT);
 static PREFERRED_SCANS: AtomicU64 = AtomicU64::new(0);
 static PREFERRED_CANDIDATES: AtomicU64 = AtomicU64::new(0);
@@ -2071,13 +2075,9 @@ pub fn sleep_current(frame: *mut TrapFrame) -> *mut TrapFrame {
 
 fn current_running_context() -> usize {
     let current = CURRENT_CONTEXT.load(Ordering::Relaxed);
-    let running_count = CONTEXTS
-        .iter()
-        .filter(|context| context.state.load(Ordering::Relaxed) == STATE_RUNNING)
-        .count();
     if current >= CONTEXT_COUNT
+        || RUNNING_CONTEXT.load(Ordering::Relaxed) != current
         || CONTEXTS[current].state.load(Ordering::Relaxed) != STATE_RUNNING
-        || running_count != 1
     {
         panic!("scheduler current-context invariant failed");
     }
@@ -2108,7 +2108,18 @@ fn transition_state(context: usize, from: ThreadState, to: ThreadState) {
     if observed != from.raw() {
         panic!("scheduler thread-state source invariant failed");
     }
+    if from.raw() == STATE_RUNNING {
+        assert_eq!(RUNNING_CONTEXT.load(Ordering::Relaxed), context);
+        RUNNING_CONTEXT.store(CONTEXT_COUNT, Ordering::Relaxed);
+    } else if to.raw() == STATE_RUNNING {
+        claim_running_context(context);
+    }
     CONTEXTS[context].state.store(to.raw(), Ordering::Relaxed);
+}
+
+fn claim_running_context(context: usize) {
+    assert_eq!(RUNNING_CONTEXT.load(Ordering::Relaxed), CONTEXT_COUNT);
+    RUNNING_CONTEXT.store(context, Ordering::Relaxed);
 }
 
 fn select_next_context(previous: usize) -> *mut TrapFrame {
@@ -2203,6 +2214,7 @@ fn commit_selected_context(
     injected_blocked_run: bool,
 ) -> *mut TrapFrame {
     if injected_blocked_run {
+        claim_running_context(next);
         CONTEXTS[next].state.store(STATE_RUNNING, Ordering::Relaxed);
     } else {
         transition_state(next, ThreadState::Runnable, ThreadState::Running);

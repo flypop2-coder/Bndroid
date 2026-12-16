@@ -232,6 +232,7 @@ pub unsafe fn init(
         "proc/self/status",
         "proc/self/statm",
         "proc/meminfo",
+        "proc/cpuinfo",
     ]
     .into_iter()
     .enumerate()
@@ -249,6 +250,31 @@ pub unsafe fn init(
                 inode: 0x10000 + index as u64,
             })
             .map_err(|_| "reserved proc path")?;
+    }
+    #[cfg(feature = "art-runtime")]
+    for (index, path) in [
+        "sys/devices/system/cpu/possible",
+        "sys/devices/system/cpu/present",
+        "sys/devices/system/cpu/online",
+        "sys/devices/system/cpu/cpu0",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let directory = path.ends_with("/cpu0");
+        catalog
+            .insert(Node {
+                path,
+                data: if directory { b"" } else { b"0\n" },
+                kind: if directory {
+                    Kind::Directory
+                } else {
+                    Kind::File
+                },
+                mode: if directory { 0o555 } else { 0o444 },
+                inode: 0x10100 + index as u64,
+            })
+            .map_err(|_| "reserved processor path")?;
     }
     #[cfg(feature = "linux-launch-runtime")]
     for node in crate::linux_security::nodes() {

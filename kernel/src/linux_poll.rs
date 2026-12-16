@@ -23,7 +23,14 @@ pub const ERR: u32 = 8;
 pub const HUP: u32 = 16;
 pub const EDGE: u32 = 1 << 31;
 pub const ONESHOT: u32 = 1 << 30;
-pub const MAX_OBJECTS: usize = 256;
+// This table is shared by all processes. Large Android guests can have
+// hundreds of Looper eventfd/epoll pairs plus renderer channels. Entries
+// are allocated only on creation and retired on last close.
+pub const MAX_OBJECTS: usize = if cfg!(feature = "apk-expanded-rootfs") {
+    2 * crate::linux_fd::CAPACITY
+} else {
+    256
+};
 pub const MAX_WATCHES: usize = 256;
 const MAX_TOTAL_WATCHES: usize = 4096;
 const MAX_DEPTH: u8 = 5;
@@ -148,7 +155,10 @@ impl Hub {
         }
     }
     fn index(&self, id: u64) -> Result<usize, i64> {
-        self.entries.iter().position(|e| e.id == id).ok_or(9)
+        // Tokens increase monotonically. close() preserves entry order.
+        self.entries
+            .binary_search_by_key(&id, |entry| entry.id)
+            .map_err(|_| 9)
     }
     fn token(&mut self) -> Result<u64, i64> {
         let id = self.next;
@@ -375,7 +385,10 @@ impl Hub {
         if id == target {
             return Err(22);
         }
-        self.index(target)?;
+        let nested = matches!(
+            self.entries[self.index(target)?].object,
+            Object::Epoll { .. }
+        );
         let (watches, _) = self.watches(id)?;
         let found = watches
             .iter()
@@ -428,7 +441,8 @@ impl Hub {
             }
             _ => unreachable!(),
         }
-        if operation == 1 {
+        // Adding a non-epoll leaf cannot create a cycle or another level.
+        if operation == 1 && nested {
             let mut depths = [0; MAX_OBJECTS];
             for at in 0..self.entries.len() {
                 if let Err(error) = self.graph_depth(at, &mut depths) {
@@ -444,55 +458,60 @@ impl Hub {
         self.notify(id, IN);
         Ok(())
     }
-    fn readiness(&self, external: &impl Fn(u64) -> u32) -> [u32; MAX_OBJECTS] {
-        let mut ready = [0; MAX_OBJECTS];
-        for (i, e) in self.entries.iter().enumerate() {
-            if let Object::Counter { value, .. } = e.object {
-                ready[i] =
-                    if value > 0 { IN } else { 0 } | if value < MAX_COUNTER { OUT } else { 0 };
+    // Resolve only the requested subtree. The registration check bounds
+    // recursion, and per-query memoization visits each shared epoll once.
+    // Never reuse results between callers with different Binder snapshots.
+    fn ready_at(
+        &self,
+        at: usize,
+        external: &impl Fn(u64) -> u32,
+        memo: &mut [u8; MAX_OBJECTS],
+    ) -> u32 {
+        match &self.entries[at].object {
+            Object::Counter { value, .. } => {
+                (if *value > 0 { IN } else { 0 }) | if *value < MAX_COUNTER { OUT } else { 0 }
             }
             #[cfg(feature = "apk-runtime")]
-            if let Object::Inotify(ref instance) = e.object {
-                ready[i] = if instance.ready() { IN } else { 0 };
-            }
-            if let Object::Local(ref endpoint) = e.object {
-                ready[i] = self.local_mask(endpoint);
-            }
-            if let Object::External { key } = e.object {
-                ready[i] = external(key);
-            }
-            if let Object::Timer(ref timer) = e.object {
-                ready[i] = if timer.ready() { IN } else { 0 };
-            }
-        }
-        // The acyclic graph has at most MAX_DEPTH epoll levels. Bounded passes
-        // avoid exponential recursion through shared nested interest lists.
-        for _ in 0..MAX_DEPTH {
-            for (i, e) in self.entries.iter().enumerate() {
-                if let Object::Epoll { watches, .. } = &e.object {
-                    ready[i] = if watches.iter().any(|w| {
-                        w.armed
-                            && (w.mask & EDGE == 0 || w.pending)
-                            && self.index(w.target).is_ok_and(|at| ready[at] & w.mask != 0)
-                    }) {
-                        IN
-                    } else {
-                        0
-                    };
+            Object::Inotify(instance) => {
+                if instance.ready() {
+                    IN
+                } else {
+                    0
                 }
             }
+            Object::Local(endpoint) => self.local_mask(endpoint),
+            Object::External { key } => external(*key),
+            Object::Timer(timer) => {
+                if timer.ready() {
+                    IN
+                } else {
+                    0
+                }
+            }
+            Object::Epoll { watches, .. } => {
+                if memo[at] == 0 {
+                    let readable = watches.iter().any(|w| {
+                        w.armed
+                            && (w.mask & EDGE == 0 || w.pending)
+                            && self.index(w.target).is_ok_and(|child| {
+                                self.ready_at(child, external, memo) & w.mask != 0
+                            })
+                    });
+                    memo[at] = 1 + u8::from(readable);
+                }
+                if memo[at] == 2 { IN } else { 0 }
+            }
         }
-        ready
     }
     pub fn epoll_ready(&self, id: u64) -> Result<bool, i64> {
         self.epoll_ready_using(id, |_| 0)
     }
     pub fn mask_using(&self, id: u64, external: impl Fn(u64) -> u32) -> Result<u32, i64> {
-        Ok(self.readiness(&external)[self.index(id)?])
+        Ok(self.ready_at(self.index(id)?, &external, &mut [0; MAX_OBJECTS]))
     }
     pub fn epoll_ready_using(&self, id: u64, external: impl Fn(u64) -> u32) -> Result<bool, i64> {
         self.watches(id)?;
-        Ok(self.readiness(&external)[self.index(id)?] != 0)
+        Ok(self.mask_using(id, external)? != 0)
     }
     pub fn prepare(&self, id: u64, maximum: usize) -> Result<Vec<Event>, i64> {
         self.prepare_using(id, maximum, |_| 0)
@@ -511,13 +530,13 @@ impl Hub {
         result
             .try_reserve_exact(maximum.min(watches.len()))
             .map_err(|_| 12)?;
-        let ready = self.readiness(&external);
+        let mut memo = [0; MAX_OBJECTS];
         for at in 0..watches.len() {
             let w = &watches[(at + cursor) % watches.len()];
             if !w.armed || w.mask & EDGE != 0 && !w.pending {
                 continue;
             }
-            let mask = ready[self.index(w.target)?] & w.mask;
+            let mask = self.ready_at(self.index(w.target)?, &external, &mut memo) & w.mask;
             if mask != 0 {
                 result.push(Event {
                     mask,

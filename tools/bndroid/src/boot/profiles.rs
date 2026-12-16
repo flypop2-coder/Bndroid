@@ -316,7 +316,7 @@ pub fn launch(
             for i in [2, 4] {
                 // The short-lived APK parser never builds the app's
                 // Activity tree. Keep its heap within its own budget.
-                let limit = if i == 4 && size == "192m" {
+                let limit = if i == 4 && matches!(size, "192m" | "224m") {
                     "128m"
                 } else {
                     size
@@ -346,7 +346,15 @@ pub fn launch(
         // display, input, mutable properties or transport grants.
         let mut child = Profile::role(webview::ISOLATED_UID, PROCESS);
         child.index = profiles.len();
-        child.args = profiles[2].args.clone();
+        child.args = profiles[2]
+            .args
+            .iter()
+            .map(|arg| {
+                std::str::from_utf8(webview::renderer_arg(arg.as_bytes()))
+                    .expect("derived from a valid VM option")
+                    .to_owned()
+            })
+            .collect();
         let entry = child
             .args
             .len()
@@ -509,6 +517,20 @@ mod tests {
         assert!(text.contains("arg=PackageStage\nenv=CLASSPATH=/system/p.dex\n"));
         assert!(!text.contains("org.example"));
         assert_eq!(output.profiles[3].args, ["--capture"]);
+        let web = launch(
+            Mode::Apk,
+            Some(&first),
+            &vm,
+            &[flags.into()],
+            Some("224m"),
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(web.profiles[2].args[0], "-Xmx224m");
+        assert_eq!(web.profiles[4].args[0], "-Xmx128m");
+        assert_eq!(web.profiles[5].args[0], "-Xmx128m");
+        assert_eq!(web.profiles[5].args.last().unwrap(), "seq=2");
         assert!(
             compile(&first, false, flags)
                 .unwrap()
