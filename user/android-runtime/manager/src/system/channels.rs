@@ -141,8 +141,12 @@ impl Channels {
             body.seek(0)?;
             body.expect(1)?;
             let id = body.name()?;
-            if staged.iter().any(|c| c.id == id) {
-                return Err(BAD_VALUE);
+            // Android processes the slice in order. A repeated id updates
+            // its staged channel and consumes just one slot in the quota.
+            if let Some(previous) = staged.iter_mut().find(|c| c.id == id) {
+                total = total - previous.body.size() as usize + body.size() as usize;
+                *previous = Channel { id, group, body };
+                continue;
             }
             if let Some(old) = self.items.iter().find(|c| c.id == id) {
                 total -= old.body.size() as usize

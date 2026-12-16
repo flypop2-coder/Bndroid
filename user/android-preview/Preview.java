@@ -43,6 +43,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private IBinder surface;
     private volatile Activity current;
     private Activity rootActivity;
+    private boolean rootAttached;
     private ShareSheet share;
     private DocumentPicker picker;
     private WebPanel web;
@@ -344,12 +345,18 @@ public final class Preview extends Instrumentation implements Application.Activi
             Log.i(TAG, "PREVIEW_METRICS width=" + width + " height=" + height
                     + " density=320 insets=" + (statusHeight == 0 ? "0" : statusHeight + "," + handleHeight)
                     + " child=" + (current == rootActivity ? 0 : 1));
-            Log.i(TAG, current != rootActivity ? "PREVIEW_CHILD_ATTACHED" :
-                    sequence == 0 ? "PREVIEW_ATTACHED display=0 focus=1" : "PREVIEW_ROOT_REPLACED");
-        }
-        if (current == rootActivity && !restoring && !reusing && sequence == 0) {
-            Log.i(TAG, "PREVIEW_REGION timezone=" + java.util.TimeZone.getDefault().getID()
-                    + " locale=" + current.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
+            // A trampoline can finish and replace the root before the first
+            // frame. The display and its input client are already attached.
+            if (current != rootActivity) {
+                Log.i(TAG, "PREVIEW_CHILD_ATTACHED");
+            } else if (rootAttached) {
+                Log.i(TAG, "PREVIEW_ROOT_REPLACED");
+            } else {
+                rootAttached = true;
+                Log.i(TAG, "PREVIEW_ATTACHED display=0 focus=1");
+                Log.i(TAG, "PREVIEW_REGION timezone=" + java.util.TimeZone.getDefault().getID()
+                        + " locale=" + current.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
+            }
         }
         panels.activate(current, window, width, height);
         if (web != null) web.resume(current);
