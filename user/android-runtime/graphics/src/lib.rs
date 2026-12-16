@@ -15,6 +15,8 @@ use window::Window;
 
 const DISPLAY: usize = 1;
 const CONFIG: usize = 2;
+const RGB: usize = 3;
+const CONFIGS: [usize; 2] = [CONFIG, RGB];
 const MAX_OBJECTS: usize = 32;
 const MAX_DIM: i32 = 4096;
 const MAX_PIXELS: usize = 8 * 1024 * 1024;
@@ -61,6 +63,7 @@ impl Drop for Client {
 }
 
 struct Context {
+    config: usize,
     version: i32,
     gl: gl::State,
     binding: Option<Binding>,
@@ -73,6 +76,8 @@ struct Binding {
     read: usize,
 }
 struct Surface {
+    config: usize,
+    depth: Vec<u16>,
     width: i32,
     height: i32,
     pixels: Vec<[u8; 4]>,
@@ -141,6 +146,7 @@ impl Display {
     }
     fn create_surface(
         &mut self,
+        config: usize,
         width: i32,
         height: i32,
         window: Option<Window>,
@@ -162,11 +168,16 @@ impl Display {
         }
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(count).map_err(|_| BAD_ALLOC)?;
-        pixels.resize(count, [0; 4]);
+        pixels.resize(count, [0, 0, 0, if config == RGB { 255 } else { 0 }]);
+        let mut depth = Vec::new();
+        depth.try_reserve_exact(count).map_err(|_| BAD_ALLOC)?;
+        depth.resize(count, u16::MAX);
         let id = self.allocate()?;
         self.surfaces.insert(
             id,
             Surface {
+                config,
+                depth,
                 width,
                 height,
                 window,
@@ -197,6 +208,9 @@ impl Display {
                 .get(&surface)
                 .filter(|s| !s.retired)
                 .ok_or(BAD_SURFACE)?;
+            if target.config != self.contexts[&id].config {
+                return Err(BAD_MATCH);
+            }
             if target.presenting {
                 return Err(BAD_ACCESS);
             }

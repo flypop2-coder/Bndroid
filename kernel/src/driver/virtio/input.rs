@@ -204,6 +204,17 @@ impl VirtioInput {
         if self.state != DriverState::Ready {
             return Err(InputError::DriverStopped);
         }
+        // A coalesced MMIO notification can race the last interrupt ack.
+        // In the APK compositor, always check the DMA used index before
+        // reporting an empty input queue. IRQ and foreground drains share
+        // the same masked endpoint, so a descriptor is consumed only once.
+        #[cfg(feature = "apk-display")]
+        if self.stats.buffered == 0 && self.read_used_index() != self.stats.used_idx {
+            self.service_interrupt()?;
+            if self.stats.buffered == 0 {
+                self.reap_events()?;
+            }
+        }
         if self.stats.buffered == 0 {
             return Ok(None);
         }

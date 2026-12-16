@@ -1139,6 +1139,21 @@ pub fn evidence(marker: &str) {
             (0, 0, 0, 0, 0, 0, 0)
         );
     }
+    #[cfg(feature = "apk-display")]
+    if let Ok(input) = crate::input::runtime_snapshot(
+        bndroid_kernel::virtio_input::InputDeviceKind::AbsolutePointer,
+    ) {
+        let s = input.stats;
+        crate::kprintln!(
+            "LINUX_POINTER_QUEUE received={} delivered={} buffered={} peak={} dropped={} invalid={}",
+            s.completions,
+            s.delivered,
+            s.buffered,
+            s.max_buffered,
+            s.dropped,
+            s.invalid
+        );
+    }
     #[cfg(feature = "apk-runtime")]
     crate::kprintln!(
         "LINUX_THREAD_POOL capacity={} peak={} exhausted={}",

@@ -1,12 +1,15 @@
-//! All advertised attributes describe the one CPU RGBA8888 configuration.
+//! Two logical layouts use the same four-byte native buffer. Opaque RGB
+//! surfaces always read and present an alpha of one.
 use super::*;
 
-pub fn attribute(name: i32) -> Option<i32> {
+pub fn attribute(config: usize, name: i32) -> Option<i32> {
     Some(match name {
+        0x3020 if config == RGB => 24,
         0x3020 => 32,
+        0x3021 if config == RGB => 0,
         0x3021..=0x3024 => 8,
-        0x3025
-        | 0x3026
+        0x3025 => 16,
+        0x3026
         | 0x3029
         | 0x302d
         | 0x3031
@@ -17,7 +20,8 @@ pub fn attribute(name: i32) -> Option<i32> {
         | 0x303e
         | 0x3042 => 0,
         0x3027 => 0x3051, // EGL_NON_CONFORMANT_CONFIG
-        0x3028 | 0x302e | 0x303c => 1,
+        0x3028 => id(config),
+        0x302e | 0x303c => 1,
         0x302a | 0x302c => MAX_DIM,
         0x302b => MAX_PIXELS as i32,
         0x302f | 0x3034 => NONE,
@@ -49,7 +53,11 @@ pub unsafe fn pairs(
     Err(BAD_ATTRIBUTE)
 }
 
-pub unsafe fn choose(attrs: *const i32) -> Result<bool, i32> {
+pub fn id(config: usize) -> i32 {
+    (config - CONFIG + 1) as i32
+}
+
+pub unsafe fn choose(config: usize, attrs: *const i32) -> Result<bool, i32> {
     let mut matched = true;
     let mut by_id = None;
     let mut renderable = 1;
@@ -61,7 +69,7 @@ pub unsafe fn choose(attrs: *const i32) -> Result<bool, i32> {
                 }
                 return Ok(());
             }
-            let actual = attribute(key).ok_or(BAD_ATTRIBUTE)?;
+            let actual = attribute(config, key).ok_or(BAD_ATTRIBUTE)?;
             if key == 0x3040 {
                 renderable = value;
             }
@@ -81,6 +89,6 @@ pub unsafe fn choose(attrs: *const i32) -> Result<bool, i32> {
     }
     Ok(by_id.map_or(
         matched && (renderable == -1 || renderable & !4 == 0),
-        |id| id == 1,
+        |selected| selected == id(config),
     ))
 }

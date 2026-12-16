@@ -1,5 +1,6 @@
 //! Synchronous GLES 2 software rendering for Android window and pbuffer surfaces.
 #![allow(non_snake_case)]
+mod depth;
 mod execution;
 mod objects;
 mod program;
@@ -8,6 +9,7 @@ mod shader;
 mod texture;
 mod vertex;
 use super::{MAX_DIM, Surface, lock};
+use depth::*;
 use objects::*;
 use program::*;
 use raster::*;
@@ -30,6 +32,8 @@ pub struct State {
     pool: Shared,
     bind: Bindings,
     clear: [f32; 4],
+    opaque: bool,
+    depth: Depth,
     mask: [bool; 4],
     scissor: [i32; 4],
     viewport: [i32; 4],
@@ -46,6 +50,8 @@ impl Default for State {
             pool: Shared::default(),
             bind: Bindings::default(),
             clear: [0.; 4],
+            opaque: false,
+            depth: Depth::default(),
             mask: [true; 4],
             scissor: [0; 4],
             viewport: [0; 4],
@@ -68,6 +74,11 @@ impl Drop for State {
     }
 }
 impl State {
+    pub fn new(opaque: bool) -> Self {
+        let mut gl = Self::default();
+        gl.opaque = opaque;
+        gl
+    }
     pub fn share(&mut self, other: &Self) {
         self.pool = other.pool.clone();
     }
@@ -122,7 +133,7 @@ impl State {
         if flags & !(COLOR_BUFFER_BIT | 0x100 | 0x400) != 0 {
             return self.error(INVALID_VALUE);
         }
-        if flags & COLOR_BUFFER_BIT == 0 || surface.width == 0 {
+        if surface.width == 0 {
             return;
         }
         let [x, y, w, h] = if self.scissor_enabled {
@@ -134,8 +145,20 @@ impl State {
         let right = x.saturating_add(w).clamp(0, surface.width) as usize;
         let top = y.saturating_add(h).clamp(0, surface.height) as usize;
         let bottom = y.clamp(0, surface.height) as usize;
-        let rgba = self.clear.map(|f| (f * 255.).round() as u8);
         let pitch = surface.width as usize;
+        if flags & 0x100 != 0 && self.depth.mask {
+            let z = Depth::fixed(self.depth.clear);
+            for row in surface.depth[bottom * pitch..top * pitch].chunks_exact_mut(pitch) {
+                row[left..right].fill(z);
+            }
+        }
+        if flags & COLOR_BUFFER_BIT == 0 {
+            return;
+        }
+        let mut rgba = self.clear.map(|f| (f * 255.).round() as u8);
+        if self.opaque {
+            rgba[3] = 255;
+        }
         for row in surface.pixels[bottom * pitch..top * pitch].chunks_exact_mut(pitch) {
             let selected = &mut row[left..right];
             if self.mask == [true; 4] {
@@ -151,7 +174,18 @@ impl State {
             }
         }
     }
+    fn normalized(&self, name: u32) -> Option<([f32; 4], usize)> {
+        Some(match name {
+            0x0c22 => (self.clear, 4),
+            0x0b70 => ([self.depth.range[0], self.depth.range[1], 0., 0.], 2),
+            0x0b73 => ([self.depth.clear, 0., 0., 0.], 1),
+            _ => return None,
+        })
+    }
     fn integer(&mut self, name: u32) -> Option<([i32; 4], usize)> {
+        if let Some((v, n)) = self.normalized(name) {
+            return Some((v.map(|x| (x * i32::MAX as f32).round() as i32), n));
+        }
         let value = match name {
             0x0ba2 => return Some((self.viewport, 4)),
             0x0c10 => return Some((self.scissor, 4)),
@@ -179,8 +213,12 @@ impl State {
             0x8b4c => 0,
             0x0d05 => self.pack as i32,
             0x0cf5 => self.unpack as i32,
+            0x0b72 => self.depth.mask.into(),
+            0x0b74 => self.depth.func as i32,
+            0x0d55 if self.opaque => 0,
             0x0d52..=0x0d55 => 8,
-            0x0d56 | 0x0d57 | 0x80a8 | 0x80a9 | 0x8ca6 | 0x8ca7 | 0x8df9 | 0x86a2 => 0,
+            0x0d56 => 16,
+            0x0d57 | 0x80a8 | 0x80a9 | 0x8ca6 | 0x8ca7 | 0x8df9 | 0x86a2 => 0,
             0x8b9a => UNSIGNED_BYTE as i32,
             0x8b9b => RGBA as i32,
             _ => {
@@ -306,8 +344,8 @@ unsafe extern "C" fn glGetFloatv(key: u32, out: *mut f32) {
         if out.is_null() {
             return s.error(INVALID_VALUE);
         }
-        let (values, n) = if key == 0x0c22 {
-            (s.clear, 4)
+        let (values, n) = if let Some(pair) = s.normalized(key) {
+            pair
         } else if let Some((v, n)) = s.integer(key) {
             (v.map(|i| i as f32), n)
         } else {
@@ -412,6 +450,10 @@ pub fn address(name: &[u8]) -> Option<*const c_void> {
         glGetError,
         glGetString,
         glClearColor,
+        glClearDepthf,
+        glDepthFunc,
+        glDepthMask,
+        glDepthRangef,
         glColorMask,
         glViewport,
         glScissor,

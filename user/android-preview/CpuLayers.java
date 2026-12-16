@@ -103,6 +103,19 @@ final class CpuLayers {
         return unsupportedApi;
     }
 
+    private static boolean supportedContext(SurfaceView view) {
+        if (!(view instanceof GLSurfaceView)) return true;
+        try {
+            Field version = GLSurfaceView.class.getDeclaredField("mEGLContextClientVersion");
+            Field thread = GLSurfaceView.class.getDeclaredField("mGLThread");
+            version.setAccessible(true);
+            thread.setAccessible(true);
+            return version.getInt(view) == 2 && thread.get(view) != null;
+        } catch (ReflectiveOperationException | SecurityException unavailable) {
+            return false;
+        }
+    }
+
     private void collect(View view) {
         if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0) return;
         if (view instanceof SurfaceView && view.isShown() && view.getWidth() > 0 && view.getHeight() > 0)
@@ -130,10 +143,14 @@ final class CpuLayers {
             int w = requested(view, "mRequestedWidth", view.getWidth());
             int h = requested(view, "mRequestedHeight", view.getHeight());
             int format = requested(view, "mRequestedFormat", PixelFormat.RGBA_8888);
-            if (format == PixelFormat.RGBX_8888) format = PixelFormat.RGBA_8888;
+            // EGL window producers allocate four bytes per pixel, even
+            // when SurfaceView's default requested format is RGB_565.
+            // ImageReader reports the format it was constructed with.
+            if (view instanceof GLSurfaceView || format == PixelFormat.RGBX_8888)
+                format = PixelFormat.RGBA_8888;
             long pixels = (long)w * h;
             boolean supported = (field("mSurfaceFlags").getInt(view) & PROTECTED) == 0
-                    && !(view instanceof GLSurfaceView) && !unsupportedGraphics()
+                    && supportedContext(view) && !unsupportedGraphics()
                     && w <= 4096 && h <= 4096 && pixels <= available
                     && (format == PixelFormat.RGBA_8888 || format == PixelFormat.RGB_565);
             // A layout change keeps the producer connected. Only an explicit

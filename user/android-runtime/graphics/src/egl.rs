@@ -89,27 +89,39 @@ fn configs(
     output: *mut usize,
     size: i32,
     count: *mut i32,
-    matched: bool,
+    attrs: Option<*const i32>,
 ) -> Result<u32, i32> {
     drop(display(dpy)?);
     if count.is_null() || size < 0 {
         return Err(BAD_PARAMETER);
     }
-    let found = matched && (output.is_null() || size > 0);
-    // SAFETY: count is required, and write at most one config when the
-    // caller supplied storage for it.
-    unsafe {
-        if found && !output.is_null() {
-            output.write(CONFIG);
+    let mut written = 0;
+    for config in CONFIGS {
+        if let Some(list) = attrs
+            && !unsafe { config::choose(config, list)? }
+        {
+            continue;
         }
-        count.write(i32::from(found));
+        if !output.is_null() {
+            if written >= size {
+                break;
+            }
+            // SAFETY: caller supplies room for size EGLConfig handles.
+            unsafe {
+                output.add(written as usize).write(config);
+            }
+        }
+        written += 1;
+    }
+    unsafe {
+        count.write(written);
     }
     Ok(1)
 }
 
 #[unsafe(no_mangle)]
 extern "C" fn eglGetConfigs(dpy: usize, output: *mut usize, size: i32, count: *mut i32) -> u32 {
-    run(|| configs(dpy, output, size, count, true))
+    run(|| configs(dpy, output, size, count, None))
 }
 
 #[unsafe(no_mangle)]
@@ -120,7 +132,7 @@ unsafe extern "C" fn eglChooseConfig(
     size: i32,
     count: *mut i32,
 ) -> u32 {
-    run(|| configs(dpy, output, size, count, unsafe { config::choose(attrs)? }))
+    run(|| configs(dpy, output, size, count, Some(attrs)))
 }
 
 fn write(output: *mut i32, value: i32) -> Result<u32, i32> {
@@ -136,7 +148,7 @@ fn write(output: *mut i32, value: i32) -> Result<u32, i32> {
 
 fn configured(dpy: usize, config: usize) -> Result<MutexGuard<'static, Display>, i32> {
     let d = display(dpy)?;
-    if config != CONFIG {
+    if !CONFIGS.contains(&config) {
         return Err(BAD_CONFIG);
     }
     Ok(d)
@@ -146,7 +158,7 @@ fn configured(dpy: usize, config: usize) -> Result<MutexGuard<'static, Display>,
 extern "C" fn eglGetConfigAttrib(dpy: usize, config: usize, name: i32, out: *mut i32) -> u32 {
     run(|| {
         drop(configured(dpy, config)?);
-        write(out, config::attribute(name).ok_or(BAD_ATTRIBUTE)?)
+        write(out, config::attribute(config, name).ok_or(BAD_ATTRIBUTE)?)
     })
 }
 
@@ -178,7 +190,7 @@ unsafe extern "C" fn eglCreateContext(
         if d.contexts.len() >= MAX_OBJECTS {
             return Err(BAD_ALLOC);
         }
-        let mut gl = gl::State::default();
+        let mut gl = gl::State::new(config == RGB);
         if share != 0 {
             gl.share(&d.contexts[&share].gl);
         }
@@ -186,6 +198,7 @@ unsafe extern "C" fn eglCreateContext(
         d.contexts.insert(
             id,
             Context {
+                config,
                 version,
                 gl,
                 binding: None,
@@ -236,7 +249,7 @@ unsafe extern "C" fn eglCreatePbufferSurface(
             width = width.min(MAX_DIM);
             height = height.min(MAX_DIM).min(MAX_PIXELS as i32 / width);
         }
-        d.create_surface(width, height, None)
+        d.create_surface(config, width, height, None)
     })
 }
 
@@ -256,7 +269,7 @@ unsafe extern "C" fn eglCreateWindowSurface(
             })?;
         }
         let (window, w, h) = unsafe { Window::open(raw)? };
-        display(dpy)?.create_surface(w, h, Some(window))
+        display(dpy)?.create_surface(config, w, h, Some(window))
     })
 }
 
@@ -286,7 +299,7 @@ extern "C" fn eglQuerySurface(dpy: usize, id: usize, name: i32, out: *mut i32) -
         write(
             out,
             match name {
-                0x3028 => 1,
+                0x3028 => config::id(s.config),
                 0x3056 => s.height,
                 0x3057 => s.width,
                 0x3058 | 0x3082 | 0x3083 => 0,
@@ -308,7 +321,7 @@ extern "C" fn eglQueryContext(dpy: usize, id: usize, name: i32, out: *mut i32) -
         write(
             out,
             match name {
-                0x3028 => 1,
+                0x3028 => config::id(ctx.config),
                 0x3097 => ES_API as i32,
                 0x3098 => ctx.version,
                 0x3086 => {

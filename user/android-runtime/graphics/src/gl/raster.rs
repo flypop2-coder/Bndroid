@@ -29,6 +29,7 @@ impl Vertex {
         for i in 0..2 {
             self.pos[i] = view[i] as f32 + (self.pos[i] * inv + 1.) * (view[i + 2] as f32 * 0.5);
         }
+        self.pos[2] *= inv;
         self.pos[3] = inv;
     }
 }
@@ -140,6 +141,7 @@ impl Draw<'_> {
                 return Ok(());
             }
             v.screen(s.viewport);
+            v.pos[2] = s.depth.window(v.pos[2]);
         }
         let area = edge(&tri[0].pos, &tri[1].pos, tri[2].pos[0], tri[2].pos[1]);
         if area == 0. || !area.is_finite() {
@@ -199,6 +201,15 @@ impl Draw<'_> {
                 if (0..3).any(|i| e[i] < 0. || e[i] == 0. && !inclusive[i]) {
                     continue;
                 }
+                let at = (y * self.surface.width + x) as usize;
+                if s.bind.depth {
+                    // Window depth is affine in screen coordinates, unlike
+                    // perspective-correct vertex shader varyings.
+                    let z = (e[0] * a.pos[2] + e[1] * b.pos[2] + e[2] * c.pos[2]) * inv;
+                    if !s.depth.test(&mut self.surface.depth[at], z) {
+                        continue;
+                    }
+                }
                 let weights = if fixed {
                     e.map(|v| v * inv)
                 } else {
@@ -214,10 +225,10 @@ impl Draw<'_> {
                     });
                 }
                 let src = self.fs.run(&self.shader.fragment, &self.textures, &shrink);
-                let dst = &mut self.surface.pixels[(y * self.surface.width + x) as usize];
+                let dst = &mut self.surface.pixels[at];
                 let rgba = blend(&s.bind, src.map(|f| f.clamp(0., 1.)), *dst);
                 for i in 0..4 {
-                    if s.mask[i] {
+                    if s.mask[i] && (i != 3 || !s.opaque) {
                         dst[i] = (rgba[i] * 255.).round() as u8;
                     }
                 }
