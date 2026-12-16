@@ -186,6 +186,14 @@ impl Stat {
         .map_err(|_| 12)?;
         writeln!(
             text,
+            "NoNewPrivs:\t{}\nSeccomp:\t{}\nSeccomp_filters:\t{}",
+            u8::from(self.no_new_privs),
+            if self.filters > 0 { 2 } else { 0 },
+            self.filters
+        )
+        .map_err(|_| 12)?;
+        writeln!(
+            text,
             "voluntary_ctxt_switches:\t{}\nnonvoluntary_ctxt_switches:\t{}",
             self.usage.voluntary, self.usage.involuntary
         )
@@ -205,6 +213,8 @@ pub struct Stat {
     pub usage: crate::linux_abi::Usage,
     pub peak_pages: u64,
     pub umask: u32,
+    pub no_new_privs: bool,
+    pub filters: u32,
     pub nice: i8,
     pub threads: u64,
     pub start_ticks: u64,
@@ -369,6 +379,8 @@ mod tests {
             },
             peak_pages: 12,
             umask: 0o022,
+            no_new_privs: true,
+            filters: 1,
             nice: 7,
             threads: 4,
             start_ticks: 8,

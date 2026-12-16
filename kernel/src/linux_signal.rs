@@ -137,7 +137,13 @@ impl Info {
         let mut out = [0; 128];
         put32(&mut out, 0, self.signal as u32);
         put32(&mut out, 8, self.code as u32);
-        if self.code > 0 {
+        if self.signal == 31 && self.code == 1 {
+            // SYS_SECCOMP uses the sigsys union, distinct from si_addr.
+            put32(&mut out, 4, self.value as u32);
+            put64(&mut out, 16, self.address);
+            put32(&mut out, 24, self.pid);
+            put32(&mut out, 28, self.uid);
+        } else if self.code > 0 {
             put64(
                 &mut out,
                 16,

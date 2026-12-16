@@ -55,6 +55,7 @@ pub mod linux_proc;
 pub mod linux_properties;
 #[cfg(feature = "apk-pair")]
 pub mod linux_recents;
+pub mod linux_seccomp;
 pub mod linux_signal;
 pub mod linux_sync;
 pub mod linux_timerfd;

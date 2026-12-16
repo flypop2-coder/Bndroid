@@ -12,6 +12,8 @@ pub(crate) mod binder;
 #[cfg(feature = "art-runtime")]
 mod io;
 #[cfg(feature = "art-runtime")]
+mod seccomp;
+#[cfg(feature = "art-runtime")]
 pub mod signals;
 
 #[derive(Clone, Copy)]
@@ -19,6 +21,8 @@ struct Local {
     tid: u32,
     clear_tid: u64,
     signal_mask: u64,
+    #[cfg(feature = "art-runtime")]
+    filter: bndroid_kernel::linux_seccomp::Policy,
     leader_exited: bool,
     #[cfg(feature = "art-runtime")]
     private_barrier: bool,
@@ -40,6 +44,8 @@ impl Local {
         tid: 0,
         clear_tid: 0,
         signal_mask: 0,
+        #[cfg(feature = "art-runtime")]
+        filter: bndroid_kernel::linux_seccomp::Policy::EMPTY,
         leader_exited: false,
         #[cfg(feature = "art-runtime")]
         private_barrier: false,
@@ -261,6 +267,8 @@ pub fn proc_stat(
         usage,
         peak_pages: 0,
         umask: 0,
+        no_new_privs: local(subject).filter.no_new_privs,
+        filters: seccomp::depth(local(subject).filter),
         nice: local(subject).nice.value(),
         threads,
         start_ticks: ticks(if subject == main {
@@ -417,6 +425,10 @@ fn membarrier(command: u32, flags: u32) -> Result<u64, i64> {
 // Keep thread/VM branch temporaries out of the common syscall frame under LTO.
 #[cfg_attr(feature = "art-runtime", inline(never))]
 pub fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> {
+    #[cfg(feature = "art-runtime")]
+    if let Some(next) = seccomp::dispatch(frame, r) {
+        return Some(next);
+    }
     #[cfg(feature = "art-runtime")]
     if let Some(next) = io::dispatch(frame, r) {
         return Some(next);
@@ -598,6 +610,8 @@ fn clone_thread(frame: *mut TrapFrame, r: &[u64; 31]) -> Result<u64, i64> {
             0
         },
         signal_mask: parent.signal_mask,
+        #[cfg(feature = "art-runtime")]
+        filter: seccomp::inherit(parent.filter),
         name: parent.name,
         #[cfg(feature = "art-runtime")]
         nice: parent.nice,
@@ -1036,6 +1050,8 @@ pub(super) fn reset_context(context: usize) {
     binder::cancel(context);
     #[cfg(feature = "art-runtime")]
     signals::reset(context);
+    #[cfg(feature = "art-runtime")]
+    seccomp::release(local(context).filter);
     *local(context) = Local::EMPTY;
 }
 pub fn reap() {

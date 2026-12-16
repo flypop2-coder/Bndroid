@@ -689,6 +689,29 @@ extern "C" fn linux_signal_return(frame: *mut TrapFrame) -> *mut TrapFrame {
     }
     frame
 }
+pub(super) fn seccomp_trap(frame: *mut TrapFrame, data: u16, syscall: u32) -> *mut TrapFrame {
+    const SIGSYS: u8 = 31;
+    let context = current_running_context();
+    let action = group(context).actions[SIGSYS as usize - 1];
+    if action.handler <= 1 || local(context).signal_mask & wire::bit(SIGSYS) != 0 {
+        return exit(frame, 128 + SIGSYS as u64, true);
+    }
+    // The svc instruction has advanced PC. x0 still holds argument 0,
+    // so a handler can choose the result in its saved ucontext.
+    let info = Info {
+        signal: SIGSYS,
+        code: 1,
+        pid: syscall,
+        uid: bndroid_kernel::linux_seccomp::ARCH,
+        address: unsafe { (*frame).elr_el1 },
+        value: u64::from(data),
+    };
+    if deliver(frame, info, 0).is_ok() {
+        frame
+    } else {
+        fatal(frame, wire::SIGSEGV)
+    }
+}
 pub fn synchronous(frame: *mut TrapFrame, esr: u64, far: u64) -> Option<*mut TrapFrame> {
     if !current_process_id().is_some_and(crate::process::is_linux_process) {
         return None;
