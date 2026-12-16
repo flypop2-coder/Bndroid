@@ -56,6 +56,59 @@ fn axis(i: usize, size: usize, extent: usize) -> (usize, usize, usize) {
     (uv >> 8, ((uv >> 8) + 1).min(extent - 1), uv & 255)
 }
 
+// Bilinear interpolation only needs the two nearest source rows. Consecutive
+// source rows land in opposite slots. Each is scaled horizontally just once.
+struct Rows {
+    data: [[Pixel; W]; 2],
+    cached: [usize; 2],
+}
+
+impl Rows {
+    fn new() -> Self {
+        Self {
+            data: [[[0; 4]; W]; 2],
+            cached: [usize::MAX; 2],
+        }
+    }
+
+    fn fetch(&mut self, image: &[Pixel], y: usize, samples: &[(u16, u16, u16)]) -> usize {
+        let slot = y % 2;
+        if self.cached[slot] != y {
+            let row = &image[y * CW..(y + 1) * CW];
+            for (dst, &(left, right, mix)) in self.data[slot].iter_mut().zip(samples) {
+                *dst = blend(
+                    row[usize::from(left)],
+                    row[usize::from(right)],
+                    usize::from(mix),
+                );
+            }
+            self.cached[slot] = y;
+        }
+        slot
+    }
+
+    fn interpolate(&self, output: &mut [Pixel], a: usize, b: usize, mix: usize, start: usize) {
+        let span = start..start + output.len();
+        let left = &self.data[a][span.clone()];
+        let right = &self.data[b][span];
+        if a == b || mix == 0 {
+            output.copy_from_slice(left);
+            return;
+        }
+        // Adjacent byte slices allow LLVM to use widening SIMD. Both input
+        // alphas are already opaque and weights sum to 256.
+        let f = mix as u16;
+        for ((dst, &x), &y) in output
+            .as_flattened_mut()
+            .iter_mut()
+            .zip(left.as_flattened())
+            .zip(right.as_flattened())
+        {
+            *dst = ((u16::from(x) * (256 - f) + u16::from(y) * f + 128) >> 8) as u8;
+        }
+    }
+}
+
 fn compose(output: &mut [Pixel], background: &[Pixel], source: &[Pixel], dock: bool, t: f32) {
     let (icon, image) = source.split_at(ICON * ICON);
     let Bounds {
@@ -77,7 +130,10 @@ fn compose(output: &mut [Pixel], background: &[Pixel], source: &[Pixel], dock: b
         let (s0, s1, a) = axis(i, w, CW);
         *key = (s0 as u16, s1 as u16, a as u16);
     }
-    output.copy_from_slice(background);
+    let mut rows = Rows::new();
+    // The broker's private output can be reused. Only restore pixels
+    // outside the opaque card, including the uncovered rounded corners.
+    let mut cursor = 0;
     for j in 0..h {
         let dy = r.saturating_sub(j.min(h - j - 1));
         let inset = if dy == 0 {
@@ -86,19 +142,19 @@ fn compose(output: &mut [Pixel], background: &[Pixel], source: &[Pixel], dock: b
             r - (r * r - dy * dy).isqrt()
         };
         let (top, bottom, fy) = axis(j + shift, ih, CH);
-        let p = &image[top * CW..(top + 1) * CW];
-        let q = &image[bottom * CW..(bottom + 1) * CW];
         let base = (j + y) * W + x;
-        let row = &mut output[base..base + w];
         let inside = inset..w - inset;
-        let line = &mut row[inside.clone()];
+        let start = base + inset;
+        output[cursor..start].copy_from_slice(&background[cursor..start]);
+        cursor = base + w - inset;
+        let line = &mut output[start..cursor];
         if w == CW && ih == CH {
+            let p = &image[top * CW..(top + 1) * CW];
             line.copy_from_slice(&p[inside.clone()]);
         } else {
-            for (pixel, &(left, right, mix)) in line.iter_mut().zip(&samples[inside.clone()]) {
-                let (l, u, a) = (usize::from(left), usize::from(right), usize::from(mix));
-                *pixel = blend(blend(p[l], p[u], a), blend(q[l], q[u], a), fy);
-            }
+            let a = rows.fetch(image, top, &samples[..w]);
+            let b = rows.fetch(image, bottom, &samples[..w]);
+            rows.interpolate(line, a, b, fy, inset);
         }
         // The app graphic is always square, even as the window unfolds.
         if logo != 0 && j >= (h - w) / 2 && j - (h - w) / 2 < w {
@@ -109,6 +165,7 @@ fn compose(output: &mut [Pixel], background: &[Pixel], source: &[Pixel], dock: b
             }
         }
     }
+    output[cursor..].copy_from_slice(&background[cursor..]);
 }
 
 #[cfg(target_os = "android")]
@@ -322,6 +379,35 @@ mod tests {
             }
             compose(&mut frame, &bg, &src, dock, 1.);
             assert!(frame.iter().all(|p| *p == app));
+        }
+    }
+
+    #[test]
+    fn cached_rows_match_pixel_interpolation_at_clipped_edges() {
+        let src: Vec<_> = (0..CW * 7)
+            .map(|i| [(i % 255) as u8, (i / 5) as u8, (i / 13) as u8, 31])
+            .collect();
+        for w in [120, CW, 681, W] {
+            let samples: Vec<_> = (0..w)
+                .map(|i| {
+                    let (a, b, c) = axis(i, w, CW);
+                    (a as u16, b as u16, c as u16)
+                })
+                .collect();
+            let mut rows = Rows::new();
+            let mut line = vec![[0; 4]; w];
+            for j in 0..15 {
+                let (t, b, m) = axis(j, 15, 7);
+                let x = rows.fetch(&src, t, &samples);
+                let y = rows.fetch(&src, b, &samples);
+                let inset = j % 8;
+                rows.interpolate(&mut line[inset..w - inset], x, y, m, inset);
+                for (i, pixel) in line.iter().enumerate().take(w - inset).skip(inset) {
+                    let (l, r, f) = axis(i, w, CW);
+                    let sample = |v: usize| blend(src[v * CW + l], src[v * CW + r], f);
+                    assert_eq!(*pixel, blend(sample(t), sample(b), m));
+                }
+            }
         }
     }
 
