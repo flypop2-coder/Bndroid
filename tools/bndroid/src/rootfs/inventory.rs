@@ -51,6 +51,18 @@ const FONTS: &[&str] = &[
     "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
     "/system/fonts/NotoColorEmoji.ttf",
     "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/NotoNaskhArabic-Regular.ttf",
+    "/system/fonts/NotoNaskhArabic-Bold.ttf",
+    "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
+    "/system/fonts/NotoNaskhArabicUI-Bold.ttf",
+    "/system/fonts/NotoSansHebrew-Regular.ttf",
+    "/system/fonts/NotoSansHebrew-Bold.ttf",
+    "/system/fonts/NotoSansThai-Regular.ttf",
+    "/system/fonts/NotoSansThai-Bold.ttf",
+    "/system/fonts/NotoSansThaiUI-Regular.ttf",
+    "/system/fonts/NotoSansThaiUI-Bold.ttf",
+    "/system/fonts/NotoSansDevanagari-VF.ttf",
+    "/system/fonts/NotoSansDevanagariUI-VF.ttf",
 ];
 const ROOTS: &str = "/apex/com.android.conscrypt/cacerts/";
 const LIMIT: usize = 512 * MIB;

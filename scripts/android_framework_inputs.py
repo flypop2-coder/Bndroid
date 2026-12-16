@@ -72,7 +72,13 @@ APK_INPUTS = (
         "Roboto-Regular.ttf", "RobotoFlex-Regular.ttf", "DroidSansMono.ttf",
         "NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf",
         "NotoSerif-BoldItalic.ttf", "NotoSansSymbols-Regular-Subsetted.ttf",
-        "NotoColorEmoji.ttf", "NotoSansCJK-Regular.ttc")),
+        "NotoColorEmoji.ttf", "NotoSansCJK-Regular.ttc",
+        "NotoNaskhArabic-Regular.ttf", "NotoNaskhArabic-Bold.ttf",
+        "NotoNaskhArabicUI-Regular.ttf", "NotoNaskhArabicUI-Bold.ttf",
+        "NotoSansHebrew-Regular.ttf", "NotoSansHebrew-Bold.ttf",
+        "NotoSansThai-Regular.ttf", "NotoSansThai-Bold.ttf",
+        "NotoSansThaiUI-Regular.ttf", "NotoSansThaiUI-Bold.ttf",
+        "NotoSansDevanagari-VF.ttf", "NotoSansDevanagariUI-VF.ttf")),
 )
 
 
