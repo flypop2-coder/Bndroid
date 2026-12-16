@@ -313,6 +313,7 @@ pub(crate) fn try_fixup_data_abort(frame: &mut TrapFrame, esr: u64, far: u64) ->
             space.linux_demand_fault(esr, far)
         })
     {
+        crate::scheduler::linux_threads::minor_fault();
         // Retry only the exact validated copy instruction/range. Other EL1
         // faults still require the existing fixup or fail-stop handling.
         return true;

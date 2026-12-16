@@ -101,8 +101,8 @@ class PackageTests(unittest.TestCase):
         private = {"system/lib64/libandroid_runtime.so": b"internal", "data/app/test/lib/arm64/libandroid.so": b"fake"}
         with self.assertRaisesRegex(ValueError, "libandroid.so"):
             builder.public_libraries(private, True)
-        names = ["libandroid.so", "libjnigraphics.so", "libstdc++.so", "libnativewindow.so", "libEGL.so",
-                 "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
+        names = ["libandroid.so", "libjnigraphics.so", "libstdc++.so", "libnativewindow.so",
+                 "libsync.so", "libbinder_ndk.so", "libEGL.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so",
                  "libcamera2ndk.so", "libaaudio.so", "libOpenSLES.so", "libOpenMAXAL.so",
                  "libmediandk.so", "libvulkan.so"]
         inputs = {**private, **{"system/lib64/" + name: b"verified" for name in names}}

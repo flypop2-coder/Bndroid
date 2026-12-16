@@ -1284,6 +1284,10 @@ impl UserAddressSpace {
         Ok(start)
     }
     #[cfg(feature = "art-runtime")]
+    pub fn linux_peak_pages(&self) -> u64 {
+        (self.mappings.pages.len() + self.linux.pages.peak()) as u64
+    }
+    #[cfg(feature = "art-runtime")]
     pub fn linux_demand_fault(&mut self, esr: u64, address: u64) -> bool {
         let class = (esr >> 26) & 63;
         if !matches!(class, 0x20 | 0x24 | 0x25)
@@ -1390,6 +1394,7 @@ impl UserAddressSpace {
         let mut memory = Breakdown::default();
         let layout = &self.mappings.metadata.layout;
         stat.resident_pages = (self.mappings.pages.len() + self.linux.pages.len()) as u64;
+        stat.peak_pages = self.linux_peak_pages();
         stat.resident_limit = ((MAX_PAGES + self.mappings.pages.len()) * PAGE_SIZE) as u64;
         for page in &self.mappings.pages {
             let start = page.virtual_address as u64;

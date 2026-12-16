@@ -90,6 +90,8 @@ pub fn public_libraries(available: &BTreeSet<String>, apk: bool) -> Result<Strin
             "libjnigraphics.so",
             "libstdc++.so",
             "libnativewindow.so",
+            "libsync.so",
+            "libbinder_ndk.so",
             "libEGL.so",
             "libGLESv1_CM.so",
             "libGLESv2.so",

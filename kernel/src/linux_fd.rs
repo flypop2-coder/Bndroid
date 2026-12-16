@@ -770,6 +770,7 @@ impl Drop for Descriptor {
     }
 }
 pub struct Table {
+    creation_mask: u32,
     // Process construction runs on a fixed kernel stack. Keep larger linker
     // descriptor tables in fallibly allocated storage, not in copied frames.
     entries: Vec<Option<Descriptor>>,
@@ -827,8 +828,15 @@ impl Table {
             }
         }
     }
+    pub fn umask(&self) -> u32 {
+        self.creation_mask
+    }
+    pub fn set_umask(&mut self, new: u32) -> u32 {
+        core::mem::replace(&mut self.creation_mask, new & 0o777)
+    }
     pub const fn empty() -> Self {
         Self {
+            creation_mask: 0o022,
             entries: Vec::new(),
             #[cfg(feature = "apk-runtime")]
             private: crate::linux_private::Volume::empty(),
@@ -918,7 +926,9 @@ impl Table {
         if self.entries.iter().all(Option::is_some) {
             return Err(EMFILE);
         }
-        let file = self.private.open(path, flags, mode, now, resize)?;
+        let file = self
+            .private
+            .open(path, flags, mode & !self.creation_mask, now, resize)?;
         self.insert(file, 0, flags & 0x80000 != 0)
     }
     pub fn insert_pair(

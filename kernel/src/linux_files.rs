@@ -398,7 +398,8 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         }
         29 => file(r[0]).and(Err(25)), // ENOTTY; no terminal ioctls.
         #[cfg(feature = "apk-runtime")]
-        34 | 35 | 37 | 38 | 45 | 47 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
+        34..=38 | 45 | 47 | 52 | 53 | 54 | 55 | 82 | 83 | 276 => private::modify(r),
+        166 => Ok(process::with_linux_files(|table| table.set_umask(r[0] as u32)) as u64),
         43 => statfs_path(r[0], r[1]),
         44 => file_statfs(r[0], r[1]),
         #[cfg(feature = "art-runtime")]
@@ -888,7 +889,11 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
     let mut buffer = [0; PATH_MAX + 1];
     let value = name(address, &mut buffer)?;
     #[cfg(feature = "apk-runtime")]
-    if let Some(path) = private::route(dir, value)? {
+    if let Some(path) = private::resolve(
+        dir,
+        value,
+        flags & O_NOFOLLOW == 0 && (flags & 0xc0 != 0xc0 || flags & O_PATH != 0),
+    )? {
         return private::open(&path, flags, _mode);
     }
     // RDONLY/WRONLY/RDWR, NONBLOCK, LARGEFILE, DIRECTORY, NOFOLLOW, CLOEXEC, PATH.
@@ -1293,7 +1298,7 @@ fn statat(dir: u64, pathname: u64, address: u64, flags: u64) -> Result<u64, i64>
         file(dir)?.target()
     } else {
         #[cfg(feature = "apk-runtime")]
-        if let Some(path) = private::route(dir, value)? {
+        if let Some(path) = private::resolve(dir, value, flags & 0x100 == 0)? {
             return private::stat(private::stat_path(&path)?, address);
         }
         target(node(dir, value, flags & 0x100 == 0)?)
@@ -1307,7 +1312,7 @@ fn access(dir: u64, pathname: u64, mode: u64, flags: u64) -> Result<u64, i64> {
     let mut buffer = [0; PATH_MAX + 1];
     let value = name(pathname, &mut buffer)?;
     #[cfg(feature = "apk-runtime")]
-    if let Some(path) = private::route(dir, value)? {
+    if let Some(path) = private::resolve(dir, value, flags & 0x100 == 0)? {
         let item = private::stat_path(&path)?;
         return if (item.mode as u64 >> 6) & mode == mode {
             Ok(0)
@@ -1335,6 +1340,10 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
     }
     let mut buffer = [0; PATH_MAX + 1];
     let value = name(pathname, &mut buffer)?;
+    #[cfg(feature = "apk-runtime")]
+    if value.is_empty() {
+        return private::readlink(dir, value, output, capacity)?.ok_or(2);
+    }
     let path = path(dir, value)?;
     if let Some(number) = path.as_str().strip_prefix("proc/self/fd/") {
         let fd = number.parse::<u64>().map_err(|_| 2)?;
@@ -1407,9 +1416,8 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
         return out(output, &absolute[..length]).map(|_| length as u64);
     }
     #[cfg(feature = "apk-runtime")]
-    if let Some(path) = private::route(dir, value)? {
-        private::stat_path(&path)?;
-        return Err(EINVAL);
+    if let Some(length) = private::readlink(dir, value, output, capacity)? {
+        return Ok(length);
     }
     let node = node(dir, value, false)?;
     if node.kind != Kind::Symlink {

@@ -150,6 +150,57 @@ fn put_word(output: &mut [u8], cursor: &mut usize, value: u64) {
     *cursor += 8;
 }
 
+/// Per-thread accounting. Keep timer ticks at full precision until export
+/// so reaping short-lived workers doesn't round away their CPU time.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Usage {
+    pub user: u64,
+    pub kernel: u64,
+    pub minor: u64,
+    pub voluntary: u64,
+    pub involuntary: u64,
+}
+impl Usage {
+    pub const EMPTY: Self = Self {
+        user: 0,
+        kernel: 0,
+        minor: 0,
+        voluntary: 0,
+        involuntary: 0,
+    };
+    pub fn accumulate(&mut self, other: Self) {
+        self.user = self.user.saturating_add(other.user);
+        self.kernel = self.kernel.saturating_add(other.kernel);
+        self.minor = self.minor.saturating_add(other.minor);
+        self.voluntary = self.voluntary.saturating_add(other.voluntary);
+        self.involuntary = self.involuntary.saturating_add(other.involuntary);
+    }
+    /// AArch64 struct rusage contains two timevals followed by 14 longs.
+    /// The RAM-backed guest does no disk paging or swap I/O.
+    pub fn encode(self, frequency: u64, peak_pages: u64) -> Option<[u8; 144]> {
+        if frequency == 0 {
+            return None;
+        }
+        let mut bytes = [0; 144];
+        for (at, counter) in [(0, self.user), (16, self.kernel)] {
+            let sec = i64::try_from(counter / frequency).ok()?;
+            let us = (u128::from(counter % frequency) * 1_000_000 / u128::from(frequency)) as i64;
+            bytes[at..at + 8].copy_from_slice(&sec.to_le_bytes());
+            bytes[at + 8..at + 16].copy_from_slice(&us.to_le_bytes());
+        }
+        let peak = peak_pages.checked_mul((crate::memory::PAGE_SIZE / 1024) as u64)?;
+        for (offset, value) in [
+            (32, peak),
+            (64, self.minor),
+            (128, self.voluntary),
+            (136, self.involuntary),
+        ] {
+            bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        Some(bytes)
+    }
+}
+
 /// Linux timespec is two signed 64-bit values on arm64.
 pub fn monotonic_timespec(counter: u64, frequency: u64) -> Option<[u8; 16]> {
     if frequency == 0 {
@@ -289,6 +340,36 @@ mod tests {
             initial_stack_with_random(&mut page, 0, &[], &[], &[(25, 8)], Some(&bytes)),
             Err(StackError::InvalidAuxiliary)
         );
+    }
+
+    #[test]
+    fn thread_cpu_totals_encode_timevals_and_rss_without_treating_ticks_as_seconds() {
+        let mut u = Usage {
+            user: 13,
+            kernel: 2,
+            minor: 11,
+            voluntary: 4,
+            involuntary: 3,
+        };
+        u.accumulate(Usage {
+            user: 6,
+            kernel: 1,
+            minor: 5,
+            ..Usage::EMPTY
+        });
+        let b = u.encode(8, 37).unwrap();
+        let numbers: alloc::vec::Vec<_> = b
+            .chunks_exact(8)
+            .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+            .collect();
+        assert_eq!(
+            numbers,
+            [
+                2, 375000, 0, 375000, 148, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 4, 3
+            ]
+        );
+        assert!(u.encode(0, 0).is_none());
+        assert!(u.encode(1, u64::MAX).is_none());
     }
 
     #[test]

@@ -12,6 +12,9 @@ pub fn now() -> u64 {
 }
 
 pub fn route(dir: u64, name: &str) -> Result<Option<Path>, i64> {
+    resolve(dir, name, true)
+}
+pub fn resolve(dir: u64, name: &str, follow: bool) -> Result<Option<Path>, i64> {
     // Keep the ordinary linker/framework lookup path cheap. Only a relative
     // path or an alias may need a descriptor lookup or normalization.
     if name.starts_with('/')
@@ -29,12 +32,36 @@ pub fn route(dir: u64, name: &str) -> Result<Option<Path>, i64> {
         // The read-only archive checks the calling profile after resolution.
         return Ok(None);
     }
-    process::with_linux_files(|t| t.private.route(&path))
+    process::with_linux_files(|t| t.private.resolve(&path, follow))
 }
 
 fn owned(dir: u64, address: u64) -> Result<Path, i64> {
     let mut bytes = [0; PATH_MAX + 1];
-    route(dir, name(address, &mut bytes)?)?.ok_or(30)
+    resolve(dir, name(address, &mut bytes)?, true)?.ok_or(30)
+}
+fn leaf(dir: u64, address: u64) -> Result<Path, i64> {
+    let mut bytes = [0; PATH_MAX + 1];
+    resolve(dir, name(address, &mut bytes)?, false)?.ok_or(30)
+}
+pub fn readlink(dir: u64, value: &str, output: u64, capacity: u64) -> Result<Option<u64>, i64> {
+    let inode = if value.is_empty() {
+        let f = file(dir)?;
+        let Target::Private { inode, .. } = f.target() else {
+            return Err(2);
+        };
+        inode
+    } else if let Some(path) = resolve(dir, value, false)? {
+        stat_path(&path)?.inode
+    } else {
+        return Ok(None);
+    };
+    let mut bytes = [0u8; PATH_MAX];
+    let len = process::with_linux_files(|t| {
+        t.private
+            .readlink(inode, &mut bytes[..(capacity as usize).min(PATH_MAX)])
+    })?;
+    out(output, &bytes[..len])?;
+    Ok(Some(len as u64))
 }
 
 pub fn watch(r: &[u64; 31]) -> Result<u64, i64> {
@@ -53,7 +80,11 @@ pub fn watch(r: &[u64; 31]) -> Result<u64, i64> {
         linux_poll::with(|hub| hub.remove_watch(id, r[1] as i32))?;
         return Ok(0);
     }
-    let path = owned(AT_FDCWD as u64, r[1])?;
+    let path = if r[2] & 0x0200_0000 != 0 {
+        leaf(AT_FDCWD as u64, r[1])?
+    } else {
+        owned(AT_FDCWD as u64, r[1])?
+    };
     let stat = stat_path(&path)?;
     if stat.mode & 0o400 == 0 {
         return Err(13);
@@ -118,15 +149,24 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
     let stamp = now();
     match r[8] {
         34 => {
-            let path = owned(r[0], r[1])?;
-            process::with_linux_files(|t| t.private.mkdir(path, r[2] as u32, stamp))
+            let path = leaf(r[0], r[1])?;
+            process::with_linux_files(|t| {
+                let mode = r[2] as u32 & !t.umask();
+                t.private.mkdir(path, mode, stamp)
+            })
         }
         35 => {
             if r[2] & !0x200 != 0 {
                 return Err(EINVAL);
             }
-            let path = owned(r[0], r[1])?;
+            let path = leaf(r[0], r[1])?;
             process::with_linux_files(|t| t.private.unlink(&path, r[2] != 0, stamp))
+        }
+        36 => {
+            let mut bytes = [0; PATH_MAX + 1];
+            let text = name(r[0], &mut bytes)?;
+            let path = leaf(r[1], r[2])?;
+            process::with_linux_files(|t| t.private.symlink(path, text, stamp))
         }
         37 => {
             // This volume stores one name per inode. Report the filesystem
@@ -139,7 +179,7 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
             if stat_path(&source)?.directory {
                 return Err(1);
             }
-            let dest = owned(r[2], r[3])?;
+            let dest = leaf(r[2], r[3])?;
             match stat_path(&dest) {
                 Ok(_) => Err(17),
                 Err(2) => Err(95),
@@ -151,8 +191,8 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
             if flags & !1 != 0 {
                 return Err(EINVAL);
             }
-            let source = owned(r[0], r[1])?;
-            let dest = owned(r[2], r[3])?;
+            let source = leaf(r[0], r[1])?;
+            let dest = leaf(r[2], r[3])?;
             process::with_linux_files(|t| t.private.rename(&source, &dest, flags != 0, stamp))
         }
         45 => {
@@ -199,7 +239,12 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
                 if r[4] & !0x100 != 0 {
                     return Err(EINVAL);
                 }
-                stat_path(&owned(r[0], r[1])?)?;
+                let target = if r[4] & 0x100 == 0 {
+                    owned(r[0], r[1])?
+                } else {
+                    leaf(r[0], r[1])?
+                };
+                stat_path(&target)?;
                 (r[2], r[3])
             };
             let credentials = process::linux_current_credentials();
@@ -233,7 +278,14 @@ pub fn directory(file: &FileRef, inode: u64, address: u64, count: u64) -> Result
 pub fn stat(info: Stat, address: u64) -> Result<u64, i64> {
     let mut bytes = [0; 128];
     let credentials = process::linux_current_credentials();
-    let mode = info.mode | if info.directory { 0o040000 } else { 0o100000 };
+    let mode = info.mode
+        | if info.directory {
+            0o040000
+        } else if info.symlink {
+            0o120000
+        } else {
+            0o100000
+        };
     bytes[..8].copy_from_slice(&3u64.to_le_bytes());
     bytes[8..16].copy_from_slice(&info.inode.to_le_bytes());
     bytes[16..20].copy_from_slice(&mode.to_le_bytes());

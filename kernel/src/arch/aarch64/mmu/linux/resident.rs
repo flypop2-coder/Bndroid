@@ -11,6 +11,7 @@ const SPAN: usize = LEVEL_2_BLOCK_SIZE;
 pub(super) struct Resident {
     buckets: Vec<Bucket>,
     count: usize,
+    peak: usize,
 }
 
 struct Bucket {
@@ -26,6 +27,10 @@ impl Bucket {
 }
 
 impl Resident {
+    #[cfg(feature = "art-runtime")]
+    pub fn peak(&self) -> usize {
+        self.peak
+    }
     pub fn len(&self) -> usize {
         self.count
     }
@@ -130,6 +135,7 @@ impl Resident {
         assert!(pages.len() < pages.capacity());
         pages.insert(position, page);
         self.count += 1;
+        self.peak = self.peak.max(self.count);
     }
 
     pub fn protect(&mut self, span: Range<usize>, protection: Protection) {

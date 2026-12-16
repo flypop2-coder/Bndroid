@@ -2229,6 +2229,8 @@ fn commit_selected_context(
     CURRENT_CONTEXT.store(next, Ordering::Release);
     selection_counter(next).fetch_add(1, Ordering::Release);
     if next != previous {
+        #[cfg(feature = "art-runtime")]
+        linux_threads::switched_from(previous);
         CONTEXT_SWITCHES.fetch_add(1, Ordering::Relaxed);
     }
     next_frame

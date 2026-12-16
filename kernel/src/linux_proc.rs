@@ -145,6 +145,7 @@ impl Stat {
         let mut text = Text::new();
         let mut buf = [0; 16];
         writeln!(text, "Name:\t{}", self.comm(&mut buf)?).map_err(|_| 12)?;
+        writeln!(text, "Umask:\t{:04o}", self.umask).map_err(|_| 12)?;
         let state = if self.state == 'S' {
             "S (sleeping)"
         } else {
@@ -165,6 +166,7 @@ impl Stat {
             .saturating_sub(memory.file_pages + memory.shared_pages);
         for (key, bytes) in [
             ("VmSize", self.virtual_bytes),
+            ("VmHWM", self.peak_pages * page),
             ("VmRSS", self.resident_pages * page),
             ("RssAnon", anonymous * page),
             ("RssFile", memory.file_pages * page),
@@ -182,6 +184,12 @@ impl Stat {
             self.threads, self.blocked_signals
         )
         .map_err(|_| 12)?;
+        writeln!(
+            text,
+            "voluntary_ctxt_switches:\t{}\nnonvoluntary_ctxt_switches:\t{}",
+            self.usage.voluntary, self.usage.involuntary
+        )
+        .map_err(|_| 12)?;
         Ok(text.finish())
     }
 }
@@ -194,6 +202,9 @@ pub struct Stat {
     pub state: char,
     pub user_ticks: u64,
     pub kernel_ticks: u64,
+    pub usage: crate::linux_abi::Usage,
+    pub peak_pages: u64,
+    pub umask: u32,
     pub nice: i8,
     pub threads: u64,
     pub start_ticks: u64,
@@ -216,6 +227,7 @@ impl Stat {
             (4, self.parent as u64),
             (5, self.tgid as u64),
             (6, self.tgid as u64),
+            (10, self.usage.minor),
             (14, self.user_ticks),
             (15, self.kernel_ticks),
             (18, (20 + i32::from(self.nice)) as u64),
@@ -351,6 +363,12 @@ mod tests {
             state: 'R',
             user_ticks: 17,
             kernel_ticks: 23,
+            usage: crate::linux_abi::Usage {
+                minor: 12,
+                ..crate::linux_abi::Usage::EMPTY
+            },
+            peak_pages: 12,
+            umask: 0o022,
             nice: 7,
             threads: 4,
             start_ticks: 8,
@@ -374,6 +392,7 @@ mod tests {
         assert_eq!(fields.len(), 50);
         for (number, expected) in [
             (4, "1"),
+            (10, "12"),
             (14, "17"),
             (15, "23"),
             (18, "27"),

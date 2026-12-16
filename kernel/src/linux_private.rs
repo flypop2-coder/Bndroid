@@ -9,6 +9,7 @@ use crate::{
 };
 use alloc::vec::Vec;
 
+mod links;
 mod locks;
 pub mod state;
 
@@ -142,6 +143,7 @@ pub struct Volume {
 
 struct Entry {
     path: Option<Path>,
+    target: Option<alloc::string::String>,
     root: bool,
     directory: bool,
     mode: u32,
@@ -159,6 +161,7 @@ impl Entry {
     fn create(path: Path, directory: bool, root: bool, mode: u32, now: u64) -> Result<Self, i64> {
         Ok(Self {
             path: Some(path),
+            target: None,
             directory,
             root,
             mode: mode & 0o700,
@@ -184,8 +187,16 @@ impl Entry {
         Stat {
             inode: self.inode(),
             directory: self.directory,
-            mode: self.mode,
-            length: self.length(),
+            symlink: self.target.is_some(),
+            mode: if self.target.is_some() {
+                0o777
+            } else {
+                self.mode
+            },
+            length: self
+                .target
+                .as_ref()
+                .map_or_else(|| self.length(), |s| s.len() as u64),
             modified: self.modified,
             linked: self.path.is_some(),
         }
@@ -196,6 +207,7 @@ impl Entry {
 pub struct Stat {
     pub inode: u64,
     pub directory: bool,
+    pub symlink: bool,
     pub mode: u32,
     pub length: u64,
     pub modified: u64,
@@ -325,6 +337,9 @@ impl Volume {
     /// Route private mounts before immutable rootfs lookup. An ungranted
     /// process cannot even enumerate another application's private paths.
     pub fn route(&self, path: &Path) -> Result<Option<Path>, i64> {
+        self.resolve(path, true)
+    }
+    fn canonical(&self, path: &Path) -> Result<Option<Path>, i64> {
         let name = path.as_str();
         let alias = [
             ("data/data", MOUNTS[0]),
@@ -368,16 +383,6 @@ impl Volume {
             // Any modification requires an owned volume path. Returning None
             // makes this subtree read-only, including new names and rename targets.
             return Ok(None);
-        }
-        // A file before the final component is always ENOTDIR.
-        for (at, _) in name.match_indices('/').filter(|(at, _)| *at > base.len()) {
-            let ancestor = self.index(&name[..at]).ok_or(2)?;
-            if !self.entries[ancestor].directory {
-                return Err(20);
-            }
-            if self.entries[ancestor].mode & 0o100 == 0 {
-                return Err(13);
-            }
         }
         Ok(Some(canonical))
     }
@@ -489,7 +494,8 @@ impl Volume {
         else {
             return Err(95);
         };
-        if self.stat_inode(inode)?.linked {
+        let info = self.stat_inode(inode)?;
+        if info.linked || info.symlink {
             return Err(95);
         }
         file.unnamed_view()
@@ -577,6 +583,9 @@ impl Volume {
             if !item.directory && (flags & DIRECTORY != 0 || path.requires_directory()) {
                 return Err(20);
             }
+            if item.target.is_some() && (flags & (PATH | 0x8000)) != PATH | 0x8000 {
+                return Err(40);
+            }
             let writable = flags & 3 != 0 || flags & TRUNC != 0;
             if item.directory && (writable || flags & CREATE != 0) {
                 return Err(21);
@@ -633,6 +642,9 @@ impl Volume {
         if entry.directory {
             return Err(21);
         }
+        if entry.target.is_some() {
+            return Err(22);
+        }
         if length.div_ceil(PAGE) > free + entry.length().div_ceil(PAGE) {
             return Err(28);
         }
@@ -653,6 +665,9 @@ impl Volume {
             .is_some_and(|p| VOLUME_DIRS.contains(&p.as_str()))
         {
             return Err(1);
+        }
+        if self.entries[i].target.is_some() {
+            return Err(95);
         }
         self.entries[i].mode = mode & 0o700;
         self.event(i, inotify::ATTRIB, 0);
@@ -824,8 +839,8 @@ impl Volume {
         let album = self
             .pictures_inode
             .filter(|_| path == PRIMARY)
-            .map(|inode| ("Pictures", inode, true));
-        for (name, child_inode, directory) in self
+            .map(|inode| ("Pictures", inode, 4));
+        for (name, child_inode, kind) in self
             .entries
             .iter()
             .filter_map(|e| {
@@ -835,7 +850,17 @@ impl Volume {
                         .expansion_inode
                         .filter(|_| path == OBB && Some(suffix) == self.package)
                         .unwrap_or_else(|| e.inode());
-                    (suffix, inode, e.directory)
+                    (
+                        suffix,
+                        inode,
+                        if e.directory {
+                            4
+                        } else if e.target.is_some() {
+                            10
+                        } else {
+                            8
+                        },
+                    )
                 })
             })
             .chain(album)
@@ -854,7 +879,7 @@ impl Volume {
             bytes[at..at + 8].copy_from_slice(&child_inode.to_le_bytes());
             bytes[at + 8..at + 16].copy_from_slice(&(offset as u64).to_le_bytes());
             bytes[at + 16..at + 18].copy_from_slice(&(size as u16).to_le_bytes());
-            bytes[at + 18] = if directory { 4 } else { 8 };
+            bytes[at + 18] = kind;
             bytes[at + 19..at + 19 + name.len()].copy_from_slice(name.as_bytes());
         }
         Ok((bytes, offset))

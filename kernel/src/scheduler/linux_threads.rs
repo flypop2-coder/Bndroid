@@ -2,6 +2,8 @@
 //! boot CPU with IRQ masked; each context still owns a separate kernel stack.
 use super::*;
 use crate::linux_runtime as runtime;
+#[cfg(feature = "art-runtime")]
+use bndroid_kernel::linux_abi::Usage;
 use bndroid_kernel::linux_abi::errno;
 use bndroid_kernel::linux_sync::{self, FutexQueue, Wait};
 
@@ -25,13 +27,9 @@ struct Local {
     timeout_result: u64,
     name: [u8; 16],
     #[cfg(feature = "art-runtime")]
-    user_counter: u64,
+    usage: Usage,
     #[cfg(feature = "art-runtime")]
-    kernel_counter: u64,
-    #[cfg(feature = "art-runtime")]
-    retired_user_counter: u64,
-    #[cfg(feature = "art-runtime")]
-    retired_kernel_counter: u64,
+    retired: Usage,
     #[cfg(feature = "art-runtime")]
     resumed_counter: u64,
     #[cfg(feature = "art-runtime")]
@@ -50,13 +48,9 @@ impl Local {
         timeout_result: 0,
         name: [0; 16],
         #[cfg(feature = "art-runtime")]
-        user_counter: 0,
+        usage: Usage::EMPTY,
         #[cfg(feature = "art-runtime")]
-        kernel_counter: 0,
-        #[cfg(feature = "art-runtime")]
-        retired_user_counter: 0,
-        #[cfg(feature = "art-runtime")]
-        retired_kernel_counter: 0,
+        retired: Usage::EMPTY,
         #[cfg(feature = "art-runtime")]
         resumed_counter: 0,
         #[cfg(feature = "art-runtime")]
@@ -109,8 +103,9 @@ extern "C" fn linux_account_enter(frame: *mut TrapFrame) -> *mut TrapFrame {
         let now = crate::arch::aarch64::timer::counter_value();
         let context = current_running_context();
         let entry = local(context);
-        entry.user_counter = entry
-            .user_counter
+        entry.usage.user = entry
+            .usage
+            .user
             .saturating_add(now.wrapping_sub(entry.resumed_counter));
         ACCOUNT_CONTEXT.store(context as u64, Ordering::Relaxed);
         ACCOUNT_START.store(now, Ordering::Relaxed);
@@ -127,7 +122,8 @@ extern "C" fn linux_account_leave(frame: *mut TrapFrame) -> *mut TrapFrame {
     let context = ACCOUNT_CONTEXT.swap(CONTEXT_COUNT as u64, Ordering::Relaxed) as usize;
     if context < CONTEXT_COUNT {
         let delta = now.wrapping_sub(ACCOUNT_START.load(Ordering::Relaxed));
-        local(context).kernel_counter = local(context).kernel_counter.saturating_add(delta);
+        let usage = &mut local(context).usage;
+        usage.kernel = usage.kernel.saturating_add(delta);
     }
     if unsafe { (*frame).spsr_el1 & 0x1f } == 0
         && current_process_id().is_some_and(crate::process::is_linux_process)
@@ -145,34 +141,76 @@ pub fn cpu_counter(per_thread: bool) -> u64 {
 
 #[cfg(feature = "art-runtime")]
 fn task_cpu_counter(process: u64, thread: Option<usize>) -> u64 {
-    let mut total = 0u64;
-    let first = thread.unwrap_or(DYNAMIC_USER_CONTEXT_START);
-    let end = thread.map_or(CONTEXT_COUNT, |c| c + 1);
-    for context in first..end {
-        if owner(context) == process {
-            total = total
-                .saturating_add(local(context).user_counter)
-                .saturating_add(local(context).kernel_counter);
+    let usage = resource_usage(process, thread);
+    usage.user.saturating_add(usage.kernel)
+}
+
+#[cfg(feature = "art-runtime")]
+fn resource_usage(process: u64, thread: Option<usize>) -> Usage {
+    let mut total = if let Some(t) = thread {
+        local(t).usage
+    } else {
+        let mut all = local(leader(process)).retired;
+        for context in DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT {
+            if owner(context) == process {
+                all.accumulate(local(context).usage);
+            }
         }
-    }
-    if thread.is_none() {
-        let main = local(leader(process));
-        total = total
-            .saturating_add(main.retired_user_counter)
-            .saturating_add(main.retired_kernel_counter);
-    }
+        all
+    };
     let active = ACCOUNT_CONTEXT.load(Ordering::Relaxed) as usize;
     if ACCOUNT_DEPTH.load(Ordering::Relaxed) != 0
         && active < CONTEXT_COUNT
         && owner(active) == process
-        && thread.is_none_or(|c| c == active)
+        && thread.is_none_or(|t| t == active)
     {
-        total = total.saturating_add(
+        total.kernel = total.kernel.saturating_add(
             crate::arch::aarch64::timer::counter_value()
                 .wrapping_sub(ACCOUNT_START.load(Ordering::Relaxed)),
         );
     }
     total
+}
+
+#[cfg(feature = "art-runtime")]
+fn getrusage(who: i32, dest: u64) -> Result<u64, i64> {
+    let context = current_running_context();
+    let (usage, peak) = match who {
+        // This ABI only clones threads. There are no waitable descendants.
+        -1 => (Usage::EMPTY, 0),
+        0 | 1 => (
+            resource_usage(owner(context), (who == 1).then_some(context)),
+            crate::process::with_current_linux_address_space(|space| space.linux_peak_pages()),
+        ),
+        _ => return Err(22),
+    };
+    let bytes = usage
+        .encode(crate::arch::aarch64::timer::frequency_hz(), peak)
+        .ok_or(75)?;
+    output(dest, &bytes)?;
+    Ok(0)
+}
+
+#[cfg(feature = "art-runtime")]
+pub fn minor_fault() {
+    let ctx = current_running_context();
+    let stat = &mut local(ctx).usage;
+    stat.minor = stat.minor.saturating_add(1);
+}
+
+#[cfg(feature = "art-runtime")]
+pub(super) fn switched_from(context: usize) {
+    if context < DYNAMIC_USER_CONTEXT_START
+        || ACCOUNT_CONTEXT.load(Ordering::Relaxed) as usize != context
+    {
+        return;
+    }
+    let usage = &mut local(context).usage;
+    match CONTEXTS[context].state.load(Ordering::Relaxed) {
+        STATE_RUNNABLE => usage.involuntary = usage.involuntary.saturating_add(1),
+        STATE_WAITING | STATE_SLEEPING => usage.voluntary = usage.voluntary.saturating_add(1),
+        _ => {}
+    }
 }
 
 #[cfg(feature = "art-runtime")]
@@ -191,25 +229,11 @@ pub fn proc_stat(
     if name[0] == 0 {
         name[..8].copy_from_slice(b"linker64");
     }
-    let mut user = if thread.is_some() {
-        0
-    } else {
-        local(main).retired_user_counter
-    };
-    let mut kernel = if thread.is_some() {
-        0
-    } else {
-        local(main).retired_kernel_counter
-    };
-    let account = |context| thread.is_none() || context == subject;
+    let usage = resource_usage(process, thread.map(|_| subject));
     let mut threads = 0;
     for (context, state) in CONTEXTS.iter().enumerate().skip(DYNAMIC_USER_CONTEXT_START) {
         if owner(context) != process {
             continue;
-        }
-        if account(context) {
-            user = user.saturating_add(local(context).user_counter);
-            kernel = kernel.saturating_add(local(context).kernel_counter);
         }
         if matches!(
             state.state.load(Ordering::Relaxed),
@@ -218,13 +242,6 @@ pub fn proc_stat(
         {
             threads += 1;
         }
-    }
-    let active = ACCOUNT_CONTEXT.load(Ordering::Relaxed) as usize;
-    if active < CONTEXT_COUNT && owner(active) == process && account(active) {
-        kernel = kernel.saturating_add(
-            crate::arch::aarch64::timer::counter_value()
-                .wrapping_sub(ACCOUNT_START.load(Ordering::Relaxed)),
-        );
     }
     let ticks = |counter: u64| {
         (u128::from(counter) * 100 / u128::from(crate::arch::aarch64::timer::frequency_hz())) as u64
@@ -239,8 +256,11 @@ pub fn proc_stat(
         } else {
             'R'
         },
-        user_ticks: ticks(user),
-        kernel_ticks: ticks(kernel),
+        user_ticks: ticks(usage.user),
+        kernel_ticks: ticks(usage.kernel),
+        usage,
+        peak_pages: 0,
+        umask: 0,
         nice: local(subject).nice.value(),
         threads,
         start_ticks: ticks(if subject == main {
@@ -422,6 +442,8 @@ pub fn dispatch(frame: *mut TrapFrame, r: &[u64; 31]) -> Option<*mut TrapFrame> 
             return Some(block(frame, ThreadState::Runnable));
         }
         135 => signal_mask(r),
+        #[cfg(feature = "art-runtime")]
+        165 => getrusage(r[0] as i32, r[1]),
         #[cfg(feature = "art-runtime")]
         168 => {
             // The virt launch profile runs on CPU 0 in NUMA node 0.
@@ -1031,13 +1053,8 @@ pub fn reap() {
         #[cfg(feature = "art-runtime")]
         {
             let main = leader(owner(context));
-            let retired = *local(context);
-            local(main).retired_user_counter = local(main)
-                .retired_user_counter
-                .saturating_add(retired.user_counter);
-            local(main).retired_kernel_counter = local(main)
-                .retired_kernel_counter
-                .saturating_add(retired.kernel_counter);
+            let retired = local(context).usage;
+            local(main).retired.accumulate(retired);
         }
         transition_state(context, ThreadState::Zombie, ThreadState::Inactive);
         CONTEXTS[context]

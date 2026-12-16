@@ -8436,6 +8436,7 @@ pub fn linux_proc_snapshot(
         process.linux_started_counter,
         thread,
     )?;
+    stat.umask = process.linux_files.umask();
     if view == bndroid_kernel::linux_proc::View::Comm {
         return stat.command().map(Into::into);
     }

@@ -234,6 +234,7 @@ extern "C" fn lower_sync_dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
             if crate::process::with_current_linux_address_space(|space| {
                 space.linux_demand_fault(esr, address)
             }) {
+                crate::scheduler::linux_threads::minor_fault();
                 return frame;
             }
         }
