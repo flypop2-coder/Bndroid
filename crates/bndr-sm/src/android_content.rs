@@ -134,67 +134,77 @@ fn read_link(bytes: &[u8], action: Option<&[u8]>) -> bool {
         {
             return None;
         }
-        let (scheme, location) = value.split_once("://")?;
-        if action.is_some() && !matches!(scheme, "http" | "https") {
-            return None;
-        }
-        let mut chars = scheme.bytes();
-        if !chars.next()?.is_ascii_alphabetic()
-            || scheme.len() > 64
-            || !chars.all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
-            || [
-                "content",
-                "file",
-                "android.resource",
-                "android-app",
-                "intent",
-                "data",
-                "javascript",
-                "blob",
-                "about",
-                "jar",
-                "ftp",
-                "tel",
-                "sms",
-                "mailto",
-                "market",
-            ]
-            .iter()
-            .any(|s| scheme.eq_ignore_ascii_case(s))
-        {
-            return None;
-        }
-        let host = location.split(['/', '?', '#']).next()?;
-        if host.is_empty()
-            || host.len() > 255
-            || host.starts_with('.')
-            || host.ends_with('.')
-            || host.contains("..")
-            || !host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
-        {
-            return None;
-        }
-        if location
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
-        {
-            return None;
-        }
-        let mut data = location.bytes();
-        while let Some(b) = data.next() {
-            if b == b'%' {
-                let hi = char::from(data.next()?).to_digit(16)?;
-                let lo = char::from(data.next()?).to_digit(16)?;
-                if (hi * 16 + lo) < 32 || hi * 16 + lo == 127 {
-                    return None;
-                }
-            }
-        }
-        Some(())
+        valid_link(value, action.is_some())
     }
     read(Cursor(bytes), action).is_some()
+}
+
+/// Inline web panels transfer just a URL. Never forward the source Intent,
+/// selectors, cookies, caller-supplied headers or URI grants to the panel.
+pub fn panel_url(value: &str) -> bool {
+    value.len() <= MAX_URI && valid_link(value, true).is_some()
+}
+
+fn valid_link(value: &str, web: bool) -> Option<()> {
+    let (scheme, location) = value.split_once("://")?;
+    if web && !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let mut chars = scheme.bytes();
+    if !chars.next()?.is_ascii_alphabetic()
+        || scheme.len() > 64
+        || !chars.all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b))
+        || [
+            "content",
+            "file",
+            "android.resource",
+            "android-app",
+            "intent",
+            "data",
+            "javascript",
+            "blob",
+            "about",
+            "jar",
+            "ftp",
+            "tel",
+            "sms",
+            "mailto",
+            "market",
+        ]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s))
+    {
+        return None;
+    }
+    let host = location.split(['/', '?', '#']).next()?;
+    if host.is_empty()
+        || host.len() > 255
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.contains("..")
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+    {
+        return None;
+    }
+    if location
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+    {
+        return None;
+    }
+    let mut data = location.bytes();
+    while let Some(b) = data.next() {
+        if b == b'%' {
+            let hi = char::from(data.next()?).to_digit(16)?;
+            let lo = char::from(data.next()?).to_digit(16)?;
+            if (hi * 16 + lo) < 32 || hi * 16 + lo == 127 {
+                return None;
+            }
+        }
+    }
+    Some(())
 }
 
 fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
@@ -330,6 +340,11 @@ mod tests {
         let action = Some("android.intent.action.VIEW");
         let url = "https://example.org/doc?locale=ja#top";
         let good = intent(action, url);
+        assert!(panel_url(url));
+        assert!(!panel_url(&std::format!(
+            "https://example.org/{}",
+            "a".repeat(MAX_URI)
+        )));
         assert!(web_view(&good));
         assert!(web_view(&intent(action, "http://localhost/")));
         assert!(!web_view(&intent(None, url)));
@@ -345,6 +360,7 @@ mod tests {
             "https://a/%0a",
         ] {
             assert!(!web_view(&intent(action, bad)));
+            assert!(!panel_url(bad));
         }
     }
     #[test]

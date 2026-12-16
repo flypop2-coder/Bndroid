@@ -60,6 +60,22 @@ impl Stack {
         if !cx.pkg.id.screen {
             return out.status(Security);
         }
+        if code == 20 {
+            // Only an active foreground window may open a local web panel.
+            let token = p.object()?;
+            let link = p.read_string(bndr_sm::android_content::MAX_URI)?;
+            p.finish()?;
+            let allowed = cx.peer.pid != 0
+                && token == *self.top()
+                && !self.exiting
+                && self.can_park(cx)
+                && cx.pkg.data()?.catalog.webview.is_some()
+                && link
+                    .as_deref()
+                    .is_some_and(bndr_sm::android_content::panel_url);
+            out.success()?;
+            return out.put_bool(allowed);
+        }
         if code == 19 {
             // Query the current window at capture, or its direct predecessor
             // while the foreground is being dragged. Never expose a stale

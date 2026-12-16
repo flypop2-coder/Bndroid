@@ -280,6 +280,14 @@ impl Filter {
 // Narrow the set of templates before reading a variable-length Intent.
 // This is only a lookup hint. The complete template is validated afterwards.
 pub(super) fn component_hint(p: &Parcel, package: &str) -> Result<(String, i32)> {
+    component_header(p, package, false)
+}
+
+pub(super) fn component_header(
+    p: &Parcel,
+    package: &str,
+    diagnostic: bool,
+) -> Result<(String, i32)> {
     let at = p.pos();
     let answer = (|| {
         let skip = |p: &Parcel| -> Result {
@@ -291,17 +299,34 @@ pub(super) fn component_hint(p: &Parcel, package: &str) -> Result<(String, i32)>
         };
         p.expect(1)?;
         skip(p)?; // action
-        match p.int()? {
+        let action = p.pos() - at > 8;
+        let uri = p.int()?;
+        match uri {
             0 => {}
-            1..=3 => skip(p)?, // URI
+            1..=3 => skip(p)?,
             _ => return Err(BAD_VALUE),
         }
         skip(p)?; // type
         skip(p)?; // identifier
         let flags = p.int()?;
-        p.int()?; // extended flags
+        let extended = p.int()?;
+        let before = p.pos();
         skip(p)?; // explicit package
-        check(p.name()? == package)?;
+        let scoped = p.pos() - before > 4;
+        let owner = p.optional()?;
+        if diagnostic && owner.as_deref() != Some(package) {
+            // Count only routing fields. Never emit an arbitrary action,
+            // package, URL, component or application payload.
+            let route = if owner.is_some() {
+                "foreign"
+            } else {
+                "implicit"
+            };
+            eprintln!(
+                "APK_ACTIVITY_ROUTE kind={route} action={action} uri={uri} flags={flags:x} extended={extended:x} scoped={scoped}"
+            );
+        }
+        check(owner.as_deref() == Some(package))?;
         Ok((p.name()?, flags))
     })();
     p.seek(at)?;

@@ -87,6 +87,10 @@ final class AppMotion {
         c.drawColor((pose >>> 16) << 24);
     }
 
+    void dimParent(Canvas c) {
+        c.drawColor((Handset.predecessor((int)box.left) >>> 16) << 24);
+    }
+
     void begin(Canvas c) {
         float radius=Math.min(53,Math.max(0,(720-box.width())*.23f+Math.abs(box.left)*.19f));
         Glass.shape(mask,box,radius);

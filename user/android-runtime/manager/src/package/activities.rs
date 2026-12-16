@@ -229,7 +229,7 @@ impl Targets {
         super::intents::component_hint(p, &self.package)
     }
     pub fn report_miss(&self, p: &Parcel, catalog: &Catalog) {
-        if let Ok((name, flags)) = self.component_hint(p) {
+        if let Ok((name, flags)) = super::intents::component_header(p, &self.package, true) {
             let Some(c) = catalog.component(&name) else {
                 // Never log the untrusted string, intent extras or URI.
                 // Distinguish an omitted component from a malformed intent.

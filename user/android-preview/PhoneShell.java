@@ -692,6 +692,13 @@ final class PhoneShell {
 
     /** Transform the actual View hierarchy on the software canvas during a gesture.
      * No copy of a live app or a protected panel is needed. */
+    void slidePanel(Canvas canvas) {
+        if (motion.live(track, startX, x - startX, startY - y)) {
+            motion.dimParent(canvas);
+            motion.begin(canvas);
+        }
+    }
+
     boolean beginGesture(Canvas c, Bitmap previous) {
         if (shade || resting) return false;
         if (home.reduced()) { motion.reset(); return false; }

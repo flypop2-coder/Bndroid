@@ -51,7 +51,7 @@ final class PanelHost {
     private final ArrayList<Panel> panels = new ArrayList<>();
     private Activity active;
     private SoftwareWindow base, focused;
-    private Panel gesture;
+    private Panel gesture, web;
     private boolean intercepted, dirty, installed, closing;
     private int width, height;
     private int shown, removed;
@@ -163,7 +163,11 @@ final class PanelHost {
                 if (old.view == view) throw new IllegalStateException("Duplicate application window");
             Panel panel = new Panel(owner, view, params);
             view.setLayoutParams(params);
-            panels.add(panel);
+            // An app can recreate its own dialogs on every resume. Keep
+            // them behind the same foreground web sheet and restore their
+            // original focus order when that sheet goes away.
+            if (web != null && web.owner == owner) panels.add(panels.indexOf(web), panel);
+            else panels.add(panel);
             if (active == owner) attach(panel);
         } else {
             Panel panel = find(view);
@@ -185,7 +189,17 @@ final class PanelHost {
         }
     }
 
+    void webSheet(Activity owner, View view) {
+        Panel panel = find(view);
+        if (web != null || panel.owner != owner || active != owner)
+            throw new IllegalStateException("Mismatched web panel");
+        web = panel;
+    }
+
+    boolean webVisible() { return web != null && visible(web); }
+
     private void remove(Panel panel) throws ReflectiveOperationException {
+        if (web == panel) web = null;
         panels.remove(panel);
         if (gesture == panel) gesture = null;
         if (panel.root != null) {
@@ -322,7 +336,8 @@ final class PanelHost {
         return false;
     }
 
-    boolean draw(Canvas canvas, Preview preview, boolean keysVisible, int ime) throws ReflectiveOperationException {
+    boolean draw(Canvas canvas, Preview preview, boolean keysVisible, int ime, PhoneShell slide)
+            throws ReflectiveOperationException {
         dirty = false;
         for (Panel panel : new ArrayList<>(panels)) {
             if (panel.owner != active || !panels.contains(panel)) continue;
@@ -338,6 +353,7 @@ final class PanelHost {
             if (panel.flag(LayoutParams.FLAG_DIM_BEHIND))
                 canvas.drawColor(Math.max(0, Math.min(255, Math.round(panel.params.dimAmount * 255))) << 24);
             int count = canvas.save();
+            if (panel == web && slide != null) slide.slidePanel(canvas);
             canvas.clipRect(r);
             canvas.translate(r.left, r.top);
             panel.view.draw(canvas);

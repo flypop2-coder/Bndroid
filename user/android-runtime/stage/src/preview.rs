@@ -346,6 +346,8 @@ impl Preview {
         options.text("locale", spec.get("locale")?)?;
         let (receive, inbox) = options.sharing()?;
         options.flag("notifications", catalog.grants.notifications)?;
+        options.flag("webLinks", catalog.webview.is_some())?;
+        options.flag("webNetwork", spec.has("tcp_addresses"))?;
         let bars = spec.is("system_bars");
         options.flag("gestures", bars)?;
         if bars {

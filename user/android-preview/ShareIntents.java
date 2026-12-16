@@ -26,25 +26,27 @@ final class ShareIntents {
     private final Handler handler;
     private final ShareSheet sheet;
     private final DocumentPicker picker;
+    private final WebPanel web;
     private final Object thread, caller;
     private final Method token, sendResult;
     private final Set<String> authorities;
 
     static void install(Context context, Bundle options, Supplier<Activity> foreground,
-                        Handler handler, ShareSheet sheet, DocumentPicker picker) {
+                        Handler handler, ShareSheet sheet, DocumentPicker picker, WebPanel web) {
         try {
-            new ShareIntents(context, options, foreground, handler, sheet, picker);
+            new ShareIntents(context, options, foreground, handler, sheet, picker, web);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Cannot install local SEND receiver", error);
         }
     }
 
     private ShareIntents(Context context, Bundle options, Supplier<Activity> foreground,
-                         Handler handler, ShareSheet sheet, DocumentPicker picker) throws ReflectiveOperationException {
+                         Handler handler, ShareSheet sheet, DocumentPicker picker, WebPanel web) throws ReflectiveOperationException {
         this.foreground = foreground;
         this.handler = handler;
         this.sheet = sheet;
         this.picker = picker;
+        this.web = web;
         packageName = context.getPackageName();
         document = options.getString("documentUri");
         authorities = new HashSet<>(options.getStringArrayList("shareAuthorities"));
@@ -126,6 +128,8 @@ final class ShareIntents {
         String who = (String)args[6];
         int code = (int)args[7];
         try {
+            if (!chooser && web != null && code < 0 && !sheet.visible() && !picker.visible()
+                    && web.open(source, binder, request)) return true;
             Intent send = chooser ? request.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class) : request;
             PickerRequest selection = code < 0 ? null : picker.resolve(send);
             if (selection != null) {

@@ -45,6 +45,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     private Activity rootActivity;
     private ShareSheet share;
     private DocumentPicker picker;
+    private WebPanel web;
     private static final class Stopped {
         final Activity activity;
         final SoftwareWindow window;
@@ -134,7 +135,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         LocalSearch.install(getTargetContext().getPackageName());
         share = new ShareSheet(language, options, handler);
         picker = new DocumentPicker(language, PickedFiles.install(getTargetContext(), options));
-        ShareIntents.install(getTargetContext(), options, () -> current, handler, share, picker);
+        if (options.getBoolean("webLinks")) web = new WebPanel(grant, language, panels, options.getBoolean("webNetwork"));
+        ShareIntents.install(getTargetContext(), options, () -> current, handler, share, picker, web);
         if (options.containsKey("flow")) flow = new Flow(options.getString("flow"));
         if (options.containsKey("album")) LocalAlbum.install(getTargetContext(), options);
         if (options.containsKey("document")) LocalDocument.install(getTargetContext(), options);
@@ -347,6 +349,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                     + " locale=" + current.getResources().getConfiguration().getLocales().get(0).toLanguageTag());
         }
         panels.activate(current, window, width, height);
+        if (web != null) web.resume(current);
     }
 
     void controls(View view, int x, int y) {
@@ -471,10 +474,13 @@ public final class Preview extends Instrumentation implements Application.Activi
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
-            boolean dragging = includeShell && shell != null && shell.beginGesture(canvas, backPreview());
-            overlaidFrame = includeShell && shell != null && (dragging || shell.shadeOpen());
+            // Slide the foreground panel over the live app without
+            // moving the complete task. Never retain a panel snapshot.
+            boolean slide = includeShell && shell != null && shell.edgeMoving() && panels.webVisible();
+            boolean dragging = includeShell && shell != null && !slide && shell.beginGesture(canvas, backPreview());
+            overlaidFrame = includeShell && shell != null && (dragging || slide || shell.shadeOpen());
             root.draw(canvas);
-            if (!panels.draw(canvas, this, keyboard.visible(), ime)) return false;
+            if (!panels.draw(canvas, this, keyboard.visible(), ime, slide ? shell : null)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
             toasts.draw(canvas, width, height);
             if (includeShell && shell != null) {
@@ -873,6 +879,7 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     @Override public void onActivityPostDestroyed(Activity activity) {
         if (activity == previousOwner) dropPrevious();
+        if (web != null) web.destroy(activity);
         panels.destroy(activity);
         if (current != activity) {
             // CLEAR_TOP can destroy stopped windows without another resume.
@@ -971,6 +978,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             if (window != null) window.keyboardInset(false, 0, width, height);
             share.pause(activity);
             picker.pause(activity);
+            if (web != null) web.pause(activity);
             panels.pause(activity);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Panel pause failed", error);
