@@ -35,6 +35,12 @@ class EvidenceTests(unittest.TestCase):
         log = primary + request + entry(4294967302) + join + stop + end + pool
         self.assertEqual(worker_exits(log, config), ({"4294967302"}, set()))
         self.assertEqual(application_entries(log, config), application_entries(primary, {}))
+        high = log.replace("slot=0", "slot=6").replace("profile=5", "profile=11").replace("seq=3", "seq=9")
+        self.assertIsNone(worker_exits(high, config))
+        self.assertEqual(worker_exits(high, {"workers": 7}), ({"4294967302"}, set()))
+        high = high.replace("profile=11", "profile=12")
+        self.assertIsNone(worker_exits(high, {"workers": 7}))
+        self.assertEqual(worker_exits(high, {"workers": 7, "webview": True}), ({"4294967302"}, set()))
         for bad in (log.replace(request, ""), log.replace(join, ""), log.replace(stop, ""),
                     log.replace("reaped=1", "reaped=0"), log.replace("uid=10000", "uid=10001"),
                     log.replace("seq=3", "seq=4"), log.replace("slot=0", "slot=1"),

@@ -90,7 +90,9 @@ pub mod installer {
     pub const VERSION: i32 = 41;
     pub mod workers {
         pub const REQUEST: u64 = 0x424e5750;
-        pub const SLOTS: usize = 4;
+        // Two utility roles plus a small pool of concurrent tab/content
+        // processes. Cloning and physical backing remain demand driven.
+        pub const SLOTS: usize = 7;
         pub const MAX_GENERATIONS: u64 = 16;
         pub const fn first(webview: bool) -> usize {
             5 + webview as usize
@@ -98,7 +100,9 @@ pub mod installer {
         pub const fn sequence(slot: usize) -> i64 {
             3 + slot as i64
         }
-        pub const SEQUENCES: [&str; SLOTS] = ["seq=3", "seq=4", "seq=5", "seq=6"];
+        pub const SEQUENCES: [&str; SLOTS] = [
+            "seq=3", "seq=4", "seq=5", "seq=6", "seq=7", "seq=8", "seq=9",
+        ];
         pub const NICE: &str = "--nice-name=bndroid.worker";
         pub fn private_name(package: &str, process: &str) -> bool {
             process.len() <= 255

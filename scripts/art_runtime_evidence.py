@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from android_catalog import THREAD_CAPACITIES, catalog_proof
+from android_catalog import THREAD_CAPACITIES, WORKER_CAPACITIES, WORKER_GENERATIONS, catalog_proof
 from linux_runtime_evidence import parse_marker
 
 
@@ -72,9 +72,16 @@ def apk_failure(text, package=None):
         renderers = len(re.findall(r"^APK_RENDERER_END pid=\d+ uid=99000 reason=\d+ code=\d+$", text, re.MULTILINE))
         if webview and reason != "package-stage" and renderers > 16:
             return "invalid-apk-failure"
-        workers = len(re.findall(r"^APK_WORKER_END pid=\d+ uid=10000 profile=[5-9] reason=\d+ code=\d+$", text, re.MULTILINE))
-        if workers > 64 or (workers or reason == "worker-exit") and not (package and package.get("workers")):
-            return "invalid-apk-failure"
+        profiles = re.findall(r"^APK_WORKER_END pid=\d+ uid=10000 profile=(\d{1,2}) reason=\d+ code=\d+$", text, re.MULTILINE)
+        workers = len(profiles)
+        if workers or reason == "worker-exit":
+            slots = (package or {}).get("workers")
+            first = 6 if webview else 5
+            if (type(slots) is not int or slots not in WORKER_CAPACITIES
+                    or workers > slots * WORKER_GENERATIONS
+                    or any(not first <= int(i) < first + slots for i in profiles)
+                    or any(profiles.count(i) > WORKER_GENERATIONS for i in set(profiles))):
+                return "invalid-apk-failure"
         reaped = "3" if reason == "package-stage" else str(5 + workers + (renderers if webview else 0))
         if (marker["uid"] != uid or not cleanup or cleanup["reaped"] != reaped
                 or cleanup["live_processes"] != "1"

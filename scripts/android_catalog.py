@@ -7,6 +7,8 @@ from android_aconfig import loaded_packages, verified as verified_flags
 
 # Accepted kernel generations, including historical session receipts.
 THREAD_CAPACITIES = (96, 224, 352, 480)
+WORKER_CAPACITIES = (4, 7)
+WORKER_GENERATIONS = 16
 
 
 def split_proof(stage, package):
@@ -473,21 +475,26 @@ def network_catalog_proof(text, stage, package):
 
 def worker_exits(text, package):
     """Match each private process to its exact launch, attachment and reap."""
-    if type(package.get("workers")) is not int or package["workers"] != 4:
+    slots = package.get("workers")
+    if type(slots) is not int or slots not in WORKER_CAPACITIES:
         return None
     first = 6 if package.get("webview") else 5
     active, seen, normal, retired = {}, set(), set(), set()
     requests = set()
+    generations = [0] * slots
     owner_stopped = False
     for line in text.splitlines():
         if line.startswith("APK_PROCESS_END "):
             owner_stopped = True
-        elif match := re.fullmatch(r"APK_WORKER_REQUEST slot=([0-3]) target=(\d+)", line):
+        elif match := re.fullmatch(r"APK_WORKER_REQUEST slot=([0-6]) target=(\d+)", line):
             slot = int(match[1])
-            if slot in requests or owner_stopped or int(match[2]) >= 512:
+            if slot >= slots or slot in requests or owner_stopped or int(match[2]) >= 512:
+                return None
+            generations[slot] += 1
+            if generations[slot] > WORKER_GENERATIONS:
                 return None
             requests.add(slot)
-        elif match := re.fullmatch(r"APK_WORKER_ATTACHED pid=([1-9]\d*) uid=10000 profile=(\d+) seq=([3-6])", line):
+        elif match := re.fullmatch(r"APK_WORKER_ATTACHED pid=([1-9]\d*) uid=10000 profile=(\d+) seq=([3-9])", line):
             slot = int(match[3]) - 3
             if (int(match[2]) != first + slot or slot not in requests or slot in active
                     or int(match[1]) in active.values()):
@@ -510,7 +517,7 @@ def worker_exits(text, package):
         elif line.startswith(("APK_WORKER_REQUEST ", "APK_WORKER_ATTACHED ", "APK_WORKER_END ")):
             return None
     pools = re.findall(r"^APK_WORKER_POOL (.*)$", text, re.MULTILINE)
-    if (requests or active or len(seen) > 64 or normal != retired
+    if (requests or active or normal != retired
             or pools != [f"started={len(seen)} reaped={len(seen)}"]):
         return None
     return seen, retired

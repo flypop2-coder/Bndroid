@@ -2,7 +2,11 @@
 //! cannot choose credentials or change the executable of another process.
 use alloc::vec::Vec;
 
-pub const MAX_PROFILES: usize = if cfg!(feature = "apk-workers") { 10 } else { 8 };
+pub const MAX_PROFILES: usize = if cfg!(feature = "apk-workers") {
+    6 + bndr_sm::workers::SLOTS
+} else {
+    8
+};
 
 /// Each paired runtime uses the same five immutable role definitions.
 pub const fn role(index: usize) -> usize {
@@ -30,6 +34,12 @@ pub const SECURITY_CONTEXTS: [&str; MAX_PROFILES] = [
     "u:r:bndroid_profile_8:s0",
     #[cfg(feature = "apk-workers")]
     "u:r:bndroid_profile_9:s0",
+    #[cfg(feature = "apk-workers")]
+    "u:r:bndroid_profile_10:s0",
+    #[cfg(feature = "apk-workers")]
+    "u:r:bndroid_profile_11:s0",
+    #[cfg(feature = "apk-workers")]
+    "u:r:bndroid_profile_12:s0",
 ];
 pub use bndr_abi::PROCESS_SPAWN_LINUX_PROFILE_SHIFT as PROFILE_SHIFT;
 

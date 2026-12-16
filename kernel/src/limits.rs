@@ -4,9 +4,13 @@
 // kernel stack with the same zero-based dynamic index.  Keeping this limit in
 // one module prevents the process table from accepting an identity for which
 // the scheduler cannot construct (or later prove stopped) an execution slot.
-#[cfg(any(
+// Four resident roles, the optional isolated renderer, and the worker
+// pool. The short-lived package stage is replaced by the owning app.
+#[cfg(feature = "apk-workers")]
+pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 5 + bndr_abi::android::installer::workers::SLOTS;
+#[cfg(all(
     feature = "resident-platform-shutdown-runtime",
-    feature = "apk-workers"
+    not(feature = "apk-workers")
 ))]
 pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 9;
 #[cfg(all(
