@@ -60,6 +60,26 @@ impl Stack {
         if !cx.pkg.id.screen {
             return out.status(Security);
         }
+        if code == 19 {
+            // Query the current window at capture, or its direct predecessor
+            // while the foreground is being dragged. Never expose a stale
+            // token after CLEAR_TOP, a redirect, reordering or recreation.
+            let token = p.object()?;
+            let predecessor = p.boolean()?;
+            p.finish()?;
+            check(cx.peer.pid != 0 && self.home_ready)?;
+            let depth = self.index().checked_sub(usize::from(predecessor));
+            let allowed = depth.is_some_and(|i| {
+                let prefs = if i == 0 {
+                    &self.root_display
+                } else {
+                    &self.visits[i - 1].display
+                };
+                !prefs.hide_preview && *self.token(i) == token
+            });
+            out.success()?;
+            return out.put_bool(allowed);
+        }
         if code == 18 {
             // A local configuration relaunch keeps the current token but
             // replaces the Activity instance and its software window.

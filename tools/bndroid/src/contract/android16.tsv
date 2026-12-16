@@ -28,6 +28,7 @@ CLIENT_PENDING_TRANSITION	android/app/IActivityClientController	overridePendingT
 CLIENT_ORIENTATION	android/app/IActivityClientController	getRequestedOrientation	(Landroid/os/IBinder;)I
 CLIENT_SET_ORIENTATION	android/app/IActivityClientController	setRequestedOrientation	(Landroid/os/IBinder;I)V
 CLIENT_SIZES	android/app/IActivityClientController	reportSizeConfigurations	(Landroid/os/IBinder;Landroid/window/SizeConfigurationBuckets;)V
+CLIENT_RECENTS_SCREENSHOT	android/app/IActivityClientController	setRecentsScreenshotEnabled	(Landroid/os/IBinder;Z)V
 CLIENT_SHOW_LOCKED	android/app/IActivityClientController	setShowWhenLocked	(Landroid/os/IBinder;Z)V
 CLIENT_DESCRIPTION	android/app/IActivityClientController	setTaskDescription	(Landroid/os/IBinder;Landroid/app/ActivityManager$TaskDescription;)V
 CLIENT_TURN_ON	android/app/IActivityClientController	setTurnScreenOn	(Landroid/os/IBinder;Z)V

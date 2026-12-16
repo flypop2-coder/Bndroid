@@ -22,6 +22,7 @@ struct Preferences {
     orientation: Option<i32>,
     show_locked: bool,
     turn_on: bool,
+    hide_preview: bool,
 }
 struct Visit {
     token: Handle,

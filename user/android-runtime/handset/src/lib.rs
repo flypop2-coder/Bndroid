@@ -35,6 +35,9 @@ bridge!(Java_org_bndroid_preview_Handset_card(complete:u8,protected:u8,drawn:u8,
 bridge!(Java_org_bndroid_preview_Handset_spring(t:f32)->f32{motion::spring(t)});
 bridge!(Java_org_bndroid_preview_Handset_ease(t:f32)->f32{motion::ease(t)});
 bridge!(Java_org_bndroid_preview_Handset_pull(distance:i32,full:i32)->f32{motion::pull(distance,full)});
+bridge!(Java_org_bndroid_preview_Handset_predecessor(left:i32)->i32{
+    window::predecessor(left)
+});
 bridge!(Java_org_bndroid_preview_Handset_placement(track:i32,start:i32,dx:i32,rise:i32,target:i32,t:f32)->i64{
     window::placement(track,start,dx,rise,target,t)
 });

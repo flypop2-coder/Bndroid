@@ -62,7 +62,11 @@ public final class Preview extends Instrumentation implements Application.Activi
     private int width, height, sequence;
     private long downTime;
     private SoftwareWindow window;
-    private boolean pendingInput, hiddenFrame, completeFrame, sheetInFrame;
+    private boolean pendingInput, hiddenFrame, completeFrame, sheetInFrame, overlaidFrame;
+    // One approved frame, held only by this preview process. Never a live
+    // canvas, a different task or an arbitrary entry from an older stack.
+    private Activity previousOwner;
+    private Bitmap previousFrame;
     private Flow flow;
     private PhoneShell shell;
     private boolean paired, retiring;
@@ -227,6 +231,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             depth--;
             if (previous.activity != activity) continue;
             if (previous != parked.peek()) {
+                dropPrevious();
                 history.remove();
                 if (activity == rootActivity) {
                     rootActivity = parked.getLast().activity;
@@ -265,6 +270,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         // window cannot be pushed twice or left behind after recreation.
         restoring = !reusing && !parked.isEmpty() && parked.peek().activity == activity;
         if (restoring) window = parked.pop().window;
+        if (previousOwner != null && (previousOwner == activity || parked.isEmpty()
+                || previousOwner != parked.peek().activity)) dropPrevious();
         current = activity;
         // Never reuse a child, Home or old task buffer for another resume.
         completeFrame = false;
@@ -384,8 +391,51 @@ public final class Preview extends Instrumentation implements Application.Activi
                 & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0 || panels.hasSecurePanel();
     }
 
+    private boolean previewAllowed(Activity owner, boolean previous) {
+        if (grant == null || owner == null || owner.isFinishing() || owner.isDestroyed()
+                || owner.isChangingConfigurations()
+                || (owner.getWindow().getAttributes().flags
+                    & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0) return false;
+        Parcel data = Parcel.obtain(grant), reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(ToastOverlay.GRANT);
+            data.writeStrongBinder((IBinder) Activity.class.getMethod("getActivityToken").invoke(owner));
+            data.writeBoolean(previous);
+            if (!grant.transact(19, data, reply, 0)) return false;
+            reply.readException();
+            return reply.readBoolean() && reply.dataAvail() == 0;
+        } catch (RemoteException | ReflectiveOperationException | RuntimeException unavailable) {
+            return false;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private void dropPrevious() {
+        if (previousFrame != null) previousFrame.recycle();
+        previousFrame = null;
+        previousOwner = null;
+    }
+
+    private void rememberPrevious(Activity owner) {
+        dropPrevious();
+        if (overlaidFrame || shell.previewObscured() || keyboard.visible() || toasts.visible()
+                || cardPolicy() != Handset.REUSE_CARD || !previewAllowed(owner, false)) return;
+        previousFrame = PhoneShell.previewImage(bitmap, 468, 1040);
+        if (previousFrame != null) previousOwner = owner;
+    }
+
+    private Bitmap backPreview() {
+        if (previousFrame == null || !shell.edgeMoving() || keyboard.visible()
+                || panels.hasVisiblePanel() || protectedWindow()) return null;
+        if (parked.isEmpty() || previousOwner != parked.peek().activity
+                || !previewAllowed(previousOwner, true)) dropPrevious();
+        return previousFrame;
+    }
+
     private int cardPolicy() {
-        return Handset.card(completeFrame, hiddenFrame || protectedWindow(), sheetInFrame,
+        return Handset.card(completeFrame, hiddenFrame || protectedWindow(), sheetInFrame || overlaidFrame,
                 share.visible() || picker.visible());
     }
 
@@ -405,7 +455,9 @@ public final class Preview extends Instrumentation implements Application.Activi
             }
             Log.i(TAG, "PREVIEW_CARD_REFRESH visible=" + (decision == Handset.REUSE_CARD ? 1 : 0));
         }
-        shell.snapshot(owner, bitmap, decision != Handset.REUSE_CARD, home);
+        boolean allowed = decision == Handset.REUSE_CARD && previewAllowed(owner, false);
+        shell.snapshot(owner, bitmap, !allowed, home);
+        Log.i(TAG, "PREVIEW_CARD visible=" + (allowed ? 1 : 0));
     }
 
     private boolean paintWindow(View root, boolean includeShell) throws ReflectiveOperationException {
@@ -419,7 +471,8 @@ public final class Preview extends Instrumentation implements Application.Activi
         Canvas canvas = new Canvas(bitmap);
         canvas.drawColor(Color.WHITE);
         try {
-            boolean dragging = includeShell && shell != null && shell.beginGesture(canvas);
+            boolean dragging = includeShell && shell != null && shell.beginGesture(canvas, backPreview());
+            overlaidFrame = includeShell && shell != null && (dragging || shell.shadeOpen());
             root.draw(canvas);
             if (!panels.draw(canvas, this, keyboard.visible(), ime)) return false;
             keyboard.draw(canvas, current, panels.keyboardWindow());
@@ -770,6 +823,7 @@ public final class Preview extends Instrumentation implements Application.Activi
         handler.removeCallbacks(overview);
         if (picker.files != null) picker.files.closeSession();
         if (shell != null) shell.reset();
+        dropPrevious();
         current = null;
         toasts.clear();
         keyboard.close();
@@ -818,6 +872,7 @@ public final class Preview extends Instrumentation implements Application.Activi
     }
 
     @Override public void onActivityPostDestroyed(Activity activity) {
+        if (activity == previousOwner) dropPrevious();
         panels.destroy(activity);
         if (current != activity) {
             // CLEAR_TOP can destroy stopped windows without another resume.
@@ -903,6 +958,8 @@ public final class Preview extends Instrumentation implements Application.Activi
                 snapshot(activity, true);
                 parking = true;
                 Log.i(TAG, "PREVIEW_HOME_PARK");
+            } else {
+                rememberPrevious(activity);
             }
         } catch (RemoteException error) {
             throw new IllegalStateException("Home request failed", error);

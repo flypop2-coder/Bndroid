@@ -13,6 +13,7 @@ pub fn oneway(code: u32) -> bool {
             | CLIENT_DESTROYED
             | CLIENT_DRAWN
             | CLIENT_SHOW_LOCKED
+            | CLIENT_RECENTS_SCREENSHOT
     )
 }
 fn acknowledge(out: &mut Parcel) -> Result {
@@ -374,6 +375,23 @@ impl Stack {
         out: &mut Parcel,
     ) -> Result {
         let token = p.object();
+        // Android sends this as a one-way request. It can arrive just
+        // after the matching window stopped. Only update that token.
+        if code == CLIENT_RECENTS_SCREENSHOT {
+            let token = token?;
+            let enabled = bit(p)?;
+            p.finish()?;
+            let prefs = if token == *self.root() {
+                &mut self.root_display
+            } else if let Some(visit) = self.visits.iter_mut().find(|v| v.token == token) {
+                &mut visit.display
+            } else {
+                return Ok(());
+            };
+            prefs.hide_preview = !enabled;
+            println!("APK_RECENTS_SCREENSHOT enabled={}", u8::from(enabled));
+            return Ok(());
+        }
         if token.as_ref() != Ok(self.top()) {
             // ActivityThread reports idle for all activities drained in
             // this looper iteration. A just-covered parent's late report

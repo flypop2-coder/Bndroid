@@ -206,7 +206,8 @@ final class PhoneShell {
         secure = securePanel || (activity.getWindow().getAttributes().flags
                 & android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0;
         if (thumbnail != null) thumbnail.recycle();
-        thumbnail = secure ? null : Bitmap.createScaledBitmap(frame, 468, 1040, true);
+        thumbnail = secure ? null : previewImage(frame, 468, 1040);
+        secure |= thumbnail == null;
         motion.stopped(goHome, thumbnail!=null && !home.reduced() && !home.content());
         track = 0;
         shade = false;
@@ -224,7 +225,23 @@ final class PhoneShell {
         thumbnail = null;
     }
 
+    static Bitmap previewImage(Bitmap frame, int width, int height) {
+        // Never retain the mutable scanout itself, even on a small display.
+        if (frame == null || (frame.getWidth() == width && frame.getHeight() == height)) return null;
+        try {
+            return Bitmap.createScaledBitmap(frame, width, height, true);
+        } catch (OutOfMemoryError unavailable) {
+            return null;
+        }
+    }
+
     boolean shadeOpen() { return shade || resting; }
+    boolean previewObscured() { return shadeOpen() || inMotion() || track != 0; }
+    boolean edgeMoving() {
+        return !shadeOpen() && !home.reduced() &&
+                (track == EDGE && Math.abs(x-startX)>16 && Math.abs(x-startX)>Math.abs(y-startY)
+                    || motion.returning(EDGE));
+    }
     boolean clockChanged(boolean parked) {
         return motion.active() || parked && animating || shade && settling
                 || shade && panelMode==NOTICES && cover.stale(home)
@@ -675,12 +692,16 @@ final class PhoneShell {
 
     /** Transform the actual View hierarchy on the software canvas during a gesture.
      * No copy of a live app or a protected panel is needed. */
-    boolean beginGesture(Canvas c) {
+    boolean beginGesture(Canvas c, Bitmap previous) {
         if (shade || resting) return false;
         if (home.reduced()) { motion.reset(); return false; }
         if (!motion.live(track,startX,x-startX,startY-y)) return false;
-        backdrop(c,true);
-        c.drawColor(0x55071328);
+        if (previous != null && edgeMoving()) {
+            motion.behind(c, previous);
+        } else {
+            backdrop(c,true);
+            c.drawColor(0x55071328);
+        }
         motion.begin(c);
         return true;
     }

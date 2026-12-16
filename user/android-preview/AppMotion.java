@@ -8,6 +8,7 @@ import android.os.SystemClock;
 final class AppMotion {
     private static final int RESTORE = -1;
     private final RectF box = new RectF(), image = new RectF();
+    private final Rect sample = new Rect();
     private final Path mask = new Path();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private int track, start, dx, rise, waiting, target;
@@ -65,6 +66,25 @@ final class AppMotion {
     boolean live(int edge, int startX, int horizontal, int up) {
         if (target==RESTORE) return frame(200);
         return decode(Handset.placement(edge,startX,horizontal,up,0,0));
+    }
+
+    boolean returning(int edge) { return target == RESTORE && track == edge; }
+
+    void behind(Canvas c, Bitmap previous) {
+        int pose = Handset.predecessor((int)box.left);
+        int x = (short)pose;
+        // Extend only the navigation inset below the app. Its baked-in
+        // handle must not move alongside the live shell's fixed home bar.
+        int h = previous.getHeight() * 1564 / 1600;
+        sample.set(0, 0, previous.getWidth(), h);
+        image.set(x, 0, 720 + x, 1564);
+        paint.setColor(Color.WHITE);
+        c.drawBitmap(previous, sample, image, paint);
+        sample.top = h - 1;
+        image.top = 1564;
+        image.bottom = 1600;
+        c.drawBitmap(previous, sample, image, paint);
+        c.drawColor((pose >>> 16) << 24);
     }
 
     void begin(Canvas c) {

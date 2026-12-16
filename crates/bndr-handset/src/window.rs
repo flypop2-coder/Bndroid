@@ -62,17 +62,26 @@ fn drag(track: i32, start_x: i32, dx: i32, rise: i32) -> Rect {
         gesture::TRACK_EDGE if wide > 16 && wide > tall && (start_x < 30) == (dx > 0) => {
             let distance = (wide.min(720) - 16) as f32;
             let t = distance / 704.;
-            let inset = t * 18.;
-            let shift = distance * (0.93 - 0.18 * t);
+            // Slide at full height. Shrinking a page here would expose an
+            // unpainted strip above and below the previous page's far edge.
+            let shift = distance * (0.97 - 0.08 * t);
             Rect {
-                x: inset + if dx > 0 { shift } else { -shift },
-                y: inset * 1600. / 720.,
-                width: FULL.width - 2. * inset,
-                height: FULL.height - 2. * inset * 1600. / 720.,
+                x: if dx > 0 { shift } else { -shift },
+                ..FULL
             }
         }
         _ => FULL,
     }
+}
+
+/// Translate the previous Android window toward its final position as the
+/// front window moves away. The off-screen edge stays covered in both
+/// directions, including when a short drag springs back.
+pub fn predecessor(distance: i32) -> i32 {
+    let remaining = 720 - distance.unsigned_abs().min(720) as i32;
+    let offset = -distance.signum() * (remaining * 19 / 100);
+    let shade = remaining * 76 / 720;
+    (offset as u16 as i32) | (shade << 16)
 }
 
 /// Pack signed left, top, width and height in successive 16-bit lanes.
@@ -117,12 +126,27 @@ mod tests {
         assert_eq!(placement(TRACK_BOTTOM, 355, 0, 480, NONE, 0.), CARD.pack());
     }
     #[test]
+    fn previous_window_reaches_full_brightness_without_uncovering_the_edge() {
+        for dx in 1..=720 {
+            let a = predecessor(dx);
+            let b = predecessor(-dx);
+            assert_eq!(a as i16, -(b as i16));
+            assert_eq!(a >> 16, b >> 16);
+            assert!(i32::from(a as i16) + 720 >= dx);
+            assert!(a >> 16 <= predecessor(dx - 1) >> 16);
+        }
+        assert_eq!(predecessor(720), 0);
+        assert_eq!(predecessor(-720), 0);
+    }
+    #[test]
     fn wrong_direction_and_orthogonal_pulls_leave_the_window_alone() {
         for (edge, dx) in [(3, 290), (719, -290)] {
             assert_eq!(placement(TRACK_EDGE, edge, -dx, 0, NONE, 0.), 0);
             assert_eq!(placement(TRACK_EDGE, edge, dx, 310, NONE, 0.), 0);
             let position = placement(TRACK_EDGE, edge, dx, 12, NONE, 0.);
             assert_eq!((position as i16).signum(), dx.signum() as i16);
+            assert_eq!((position >> 16) as i16, 0);
+            assert_eq!((position >> 48) as i16, 1600);
             assert_eq!(placement(TRACK_EDGE, edge, dx, 12, RESTORE, 1.), 0);
         }
         for (dx, rise) in [(333, 36), (23, 21), (0, i32::MIN)] {

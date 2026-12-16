@@ -54,6 +54,8 @@ final class ToastOverlay {
         }
     }
 
+    boolean visible() { return desired != 0; }
+
     void draw(Canvas canvas, int width, int height) {
         if (text == null) return;
         if (lines == null) {
