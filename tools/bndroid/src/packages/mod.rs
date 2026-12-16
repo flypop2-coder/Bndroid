@@ -1,6 +1,6 @@
 //! Produce one immutable, signed installation set for either runtime.
 mod archive;
-pub(crate) use archive::checked_zip;
+pub(crate) use archive::{arm64_shared_object, checked_zip};
 mod container;
 mod index;
 mod manifest;

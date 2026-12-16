@@ -183,7 +183,9 @@ impl Catalog {
 }
 
 fn mode(path: &str, bytes: &[u8]) -> u32 {
-    if (path.starts_with("data/app/") && path.ends_with(".so") && bytes.starts_with(b"dex\n"))
+    if (path.starts_with("data/app/")
+        && path.ends_with(".so")
+        && !crate::packages::arm64_shared_object(bytes))
         || path == "system/etc/runtime-data"
         || [
             "metadata/aconfig/",
@@ -227,6 +229,20 @@ fn header(path: &str, kind: u8, mode: u32, size: usize, link: &str) -> Result<[u
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn app_data_in_a_library_directory_is_not_executable() {
+        let path = "data/app/org.sample/lib/arm64/libexample.so";
+        for data in [b"CSOS".as_slice(), b"CSOP", b"dex\n", b"", b"\x7fELF"] {
+            assert_eq!(mode(path, data), 0o444);
+        }
+        let mut elf = [0; 20];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..].copy_from_slice(&[3, 0, 183, 0]);
+        assert_eq!(mode(path, &elf), 0o555);
+        elf[18] = 62;
+        assert_eq!(mode(path, &elf), 0o444);
+    }
+
     #[test]
     fn canonical_names_only() {
         for invalid in [

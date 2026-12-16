@@ -97,6 +97,40 @@ fn standalone_dex(header: &[u8; 44], size: u64) -> bool {
         && header[40..44] == 0x1234_5678u32.to_le_bytes()
 }
 
+pub(crate) fn arm64_shared_object(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x7fELF\x02\x01") && bytes.get(16..20) == Some(&[3, 0, 183, 0])
+}
+
+fn library_name(name: &str) -> bool {
+    let Some(stem) = name.strip_prefix("lib").and_then(|s| s.strip_suffix(".so")) else {
+        return false;
+    };
+    let stem = stem.strip_suffix(".$cso").unwrap_or(stem);
+    !stem.is_empty()
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b))
+}
+
+// Some packages ship compressed objects, small descriptors, and an index
+// alongside the ELF files. The signed container stays opaque to the host.
+// Admit them only as a set; no executable permissions are granted to data.
+fn container_data(name: &str, header: &[u8], names: &std::collections::BTreeSet<&str>) -> bool {
+    if !names.contains("libcso.meta.so") {
+        return false;
+    }
+    if name == "libcso.meta.so" {
+        return names.iter().any(|s| s.ends_with(".$cso.so")) && !header.starts_with(b"\x7fELF");
+    }
+    if let Some(stem) = name.strip_suffix(".$cso.so") {
+        return header.starts_with(b"CSOP") && names.contains(format!("{stem}.so").as_str());
+    }
+    header.starts_with(b"CSOS")
+        && name
+            .strip_suffix(".so")
+            .is_some_and(|stem| names.contains(format!("{stem}.$cso.so").as_str()))
+}
+
 impl Member {
     pub fn inspect(
         original: String,
@@ -131,14 +165,7 @@ impl Member {
             if profile.is_guest() && path.starts_with("lib/") && path.ends_with(".so") {
                 has_lib = true;
                 if let Some(name) = path.strip_prefix("lib/arm64-v8a/") {
-                    ensure!(
-                        name.len() > 6
-                            && name.starts_with("lib")
-                            && name
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || b"_.+-".contains(&b)),
-                        "Unsupported native library path"
-                    );
+                    ensure!(library_name(name), "Unsupported native library path");
                     native.push((name.to_owned(), entry.size()));
                 }
             }
@@ -197,6 +224,8 @@ impl Member {
         }
         let mut archive = open(File::open(&self.snapshot.path)?, APK_ENTRIES, INVALID)?;
         let mut buffer = vec![0u8; 128 * 1024];
+        let names: std::collections::BTreeSet<_> =
+            self.native.iter().map(|(n, _)| n.as_str()).collect();
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).context(INVALID)?;
             let path = entry.name().to_owned();
@@ -221,7 +250,7 @@ impl Member {
                     &header[..]
                 } else {
                     ensure!(
-                        &header[..6] == b"\x7fELF\x02\x01" && header[16..20] == [3, 0, 183, 0],
+                        arm64_shared_object(&header) || container_data(name, &header, &names),
                         error
                     );
                     &header[..20]
@@ -260,6 +289,31 @@ mod tests {
     use super::*;
     use std::io::Write;
     use zip::{ZipWriter, write::SimpleFileOptions};
+    #[test]
+    fn compressed_objects_stay_paired_and_cannot_change_the_archive_path() {
+        for valid in ["libdata.$cso.so", "libdata.so", "libc++_shared.so"] {
+            assert!(library_name(valid));
+        }
+        for invalid in [
+            "lib.so",
+            "lib.$cso.so",
+            "libdata$HOME.so",
+            "lib/other.so",
+            "libname.so/../libx.so",
+        ] {
+            assert!(!library_name(invalid));
+        }
+        let names = ["liba.$cso.so", "liba.so", "libcso.meta.so"]
+            .into_iter()
+            .collect();
+        assert!(container_data("liba.$cso.so", b"CSOP", &names));
+        assert!(container_data("liba.so", b"CSOS", &names));
+        assert!(!container_data("libb.so", b"CSOS", &names));
+        assert!(!container_data("liba.so", b"CSOP", &names));
+        assert!(!container_data("libcso.meta.so", b"\x7fELF", &names));
+        assert!(!container_data("liba.so", b"CSOS", &Default::default()));
+    }
+
     #[test]
     fn features_require_contiguous_numbered_dex() {
         let tmp = tempfile::tempdir().unwrap();
