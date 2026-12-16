@@ -107,6 +107,35 @@ impl<'a> Manifest<'a> {
         );
         root.flag("isolatedSplits", false)
     }
+    // Only a launch sizing hint. The guest validates each ServiceInfo,
+    // its owner, permissions and process peers before accepting a bind.
+    pub fn private_services(&self, package: &str) -> bool {
+        self.children(self.root())
+            .filter(|e| e.tag == "application")
+            .any(|app| {
+                self.children(app).any(|service| {
+                    if service.tag != "service"
+                        || !service.get("permission").is_empty()
+                        || !service.flag("enabled", true).unwrap_or(false)
+                        || service.flag("isolatedProcess", false).unwrap_or(true)
+                        || service.flag("externalService", false).unwrap_or(true)
+                        || service
+                            .flag(
+                                "exported",
+                                self.children(service)
+                                    .any(|item| item.tag == "intent-filter"),
+                            )
+                            .unwrap_or(true)
+                    {
+                        return false;
+                    }
+                    let suffix = service.get("process");
+                    suffix.starts_with(':')
+                        && suffix.len() <= 255
+                        && bndr_sm::workers::private_name(package, &format!("{package}{suffix}"))
+                })
+            })
+    }
     pub fn declarations(&self, types: &mut Types) -> Result<()> {
         for (key, set) in [
             ("requiredSplitTypes", &mut types.needed),

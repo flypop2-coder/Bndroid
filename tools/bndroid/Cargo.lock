@@ -79,6 +79,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "getrandom",
+ "memchr",
  "png",
  "quick-xml",
  "regex-lite",

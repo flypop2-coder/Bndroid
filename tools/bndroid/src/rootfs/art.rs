@@ -170,18 +170,6 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
         active("BNDROID_APK_SCREEN"),
     )?;
     if work.app() {
-        if env::var("BNDROID_QEMU_WEBVIEW").as_deref() == Ok("1") {
-            ensure!(
-                active("BNDROID_APK_SCREEN") && !active("BNDROID_APK_PAIR"),
-                "local WebView requires a single displayed app"
-            );
-            super::webview::add(&mut tree, &mut result, dir)?;
-            // WebView reads its command line only on development builds.
-            // Only the embedding APK can receive explicitly mapped routes.
-            // The isolated renderer has no network grant or debug service.
-            props.insert("ro.build.type".into(), "userdebug".into());
-            result["boot_properties"]["ro.build.type"] = json!("userdebug");
-        }
         application::install(
             &mut tree,
             &mut result,
@@ -189,6 +177,13 @@ pub fn art(runtime: &Path, dex: &Path, output: &Path, mode: &str) -> Result<()> 
             mapped,
             active("BNDROID_APK_PAIR"),
         )?;
+        if result.get("webview").is_some() {
+            // WebView reads its command line only on development builds.
+            // Only the embedding APK can receive explicitly mapped routes.
+            // The isolated renderer has no network grant or debug service.
+            props.insert("ro.build.type".into(), "userdebug".into());
+            result["boot_properties"]["ro.build.type"] = json!("userdebug");
+        }
     }
     // Pick the heap after verifying the installed package. Only large
     // packages on expanded guests need the larger managed heap. Publish

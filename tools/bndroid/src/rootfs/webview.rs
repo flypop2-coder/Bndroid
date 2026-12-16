@@ -68,6 +68,10 @@ const FILES: [Input; 4] = [
         )),
     },
 ];
+pub(super) fn available(record: &Value) -> bool {
+    record["source"]["apk"]["source_image_sha256"] == ORIGIN && dump().is_file() && image().is_ok()
+}
+
 pub(super) fn add(tree: &mut Catalog, record: &mut Value, dir: &Path) -> Result<()> {
     ensure!(
         record["source"]["apk"]["source_image_sha256"] == ORIGIN,

@@ -109,6 +109,10 @@ def verified_package(source, tools, *, locale="en-US", selection_info=None, expa
                         Path(item["manifest"]).read_text()) for item in receipt["parts"]]
         selected = receipt["selection"]
         if selection_info is not None:
+            if expansion_data is not None:
+                for hint in ("private_services", "uses_webview"):
+                    if receipt.get(hint):
+                        selection_info[hint] = True
             if selected:
                 selection_info["device_set"] = dict(variant=selected["variant"], locale=locale,
                                                     selected=len(selected["paths"]), skipped=selected["skipped"])

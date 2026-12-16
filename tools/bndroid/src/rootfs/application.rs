@@ -46,6 +46,8 @@ fn factory(tree: &Catalog, source: &Value) -> Result<flags::Factory> {
 struct Staged {
     package: Value,
     order: Vec<String>,
+    private_services: bool,
+    uses_webview: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +96,8 @@ fn stage(
 }
 
 struct Overlay {
+    private_services: bool,
+    uses_webview: bool,
     name: String,
     package: Value,
     files: BTreeMap<String, Vec<u8>>,
@@ -182,6 +186,8 @@ impl Staged {
             "incorrect APK, permission parcel or preview payload"
         );
         Ok(Overlay {
+            private_services: self.private_services,
+            uses_webview: self.uses_webview,
             name: name.to_owned(),
             package,
             files,
@@ -272,7 +278,31 @@ pub(super) fn install(
     if mapped {
         first.package["cacerts"] = receipt["source"]["apk"]["cacerts"].clone();
     }
-    if std::env::var("BNDROID_QEMU_WORKERS").as_deref() == Ok("1") {
+    let automatic = first.package["screen"] == "window"
+        && !pair
+        && std::env::var_os("BNDROID_APK_PROFILE").is_none();
+    let webview = match std::env::var("BNDROID_QEMU_WEBVIEW").ok().as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        None | Some("auto") => {
+            automatic && first.uses_webview && super::webview::available(receipt)
+        }
+        _ => anyhow::bail!("BNDROID_QEMU_WEBVIEW must be auto, 1 or 0"),
+    };
+    if webview {
+        ensure!(
+            first.package["screen"].is_string() && !pair,
+            "local WebView requires a single displayed app"
+        );
+        super::webview::add(tree, receipt, work)?;
+    }
+    let workers = match std::env::var("BNDROID_QEMU_WORKERS").ok().as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        None | Some("auto") => automatic && first.private_services,
+        _ => anyhow::bail!("BNDROID_QEMU_WORKERS must be auto, 1 or 0"),
+    };
+    if workers {
         ensure!(
             first.package["screen"].is_string() && !pair,
             "private services require a single displayed application"

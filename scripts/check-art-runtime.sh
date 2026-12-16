@@ -72,12 +72,13 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
     FEATURES+=,apk-tcp
   fi
   USER_FEATURES+=,apk-runtime
-  if [[ "${BNDROID_QEMU_WORKERS:-0}" == 1 ]]; then
+  # Match the validated launch policy for both automatic and explicit pools.
+  if grep -Fxq 'arg=--nice-name=bndroid.worker' "$BNDROID_LINUX_LAUNCH_CONFIG"; then
     FEATURES+=,apk-workers,apk-ram-3g
     USER_FEATURES+=,apk-workers
     MEMORY=3G
   fi
-  if [[ "${BNDROID_QEMU_WEBVIEW:-0}" == 1 ]]; then
+  if grep -Fxq 'arg=--nice-name=bndroid.webview' "$BNDROID_LINUX_LAUNCH_CONFIG"; then
     FEATURES+=,apk-webview
     USER_FEATURES+=,apk-webview
   fi

@@ -104,6 +104,8 @@ pub struct Package {
     pub listing: PathBuf,
     pub manifest: PathBuf,
     pub isolated: bool,
+    pub private_services: bool,
+    pub uses_webview: bool,
     pub parts: Vec<Part>,
     pub expansions: Vec<Expansion>,
     pub libraries: BTreeMap<String, Snapshot>,
@@ -190,12 +192,12 @@ impl Request {
         let base_xml = inspector.xml(&base.snapshot.path)?;
         let manifest = Manifest::parse(&base_xml)?;
         let isolated = manifest.base()?;
+        let mut private_services = manifest.private_services(&identity.package);
         let mut types = Types::default();
         manifest.declarations(&mut types)?;
         let mut libraries = BTreeMap::new();
-        if self.profile.is_guest() {
-            base.materialize(work, true, &mut libraries)?
-        }
+        let mut uses_webview =
+            self.profile.is_guest() && base.materialize(work, true, &mut libraries)?;
         let mut parts = BTreeMap::new();
         for (i, item) in staged.members.into_iter().enumerate() {
             let mut signer = inspector.signers(&item.snapshot.path, Some(identity.minimum))?;
@@ -205,12 +207,13 @@ impl Request {
             let tree = Manifest::parse(&xml)?;
             let module = tree.split(&identity.package, identity.version)?;
             tree.declarations(&mut types)?;
+            private_services |= tree.private_services(&identity.package);
             item.check_code(module.kind)?;
             if let Some(index) = &staged.index {
                 index.verify(&identity, &item.original, &module.name)?
             }
             if self.profile.is_guest() {
-                item.materialize(work, false, &mut libraries)?
+                uses_webview |= item.materialize(work, false, &mut libraries)?;
             }
             let path = work.join(format!("split-{i}.xmltree"));
             save(&path, &xml)?;
@@ -241,6 +244,8 @@ impl Request {
             listing: listing_path,
             manifest: manifest_path,
             isolated,
+            private_services,
+            uses_webview,
             parts,
             expansions: staged.expansion,
             libraries,

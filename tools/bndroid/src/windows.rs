@@ -233,6 +233,15 @@ pub fn verify(text: &str, pid: u64, bars: bool) -> Result<()> {
     let mut first = false;
     let mut attached = false;
     for row in text.lines() {
+        // Validate before filtering. Otherwise a malformed parent resume
+        // vanishes from the stream as if its visit were still open.
+        if let Some(event) = row.strip_prefix(STEP) {
+            let mut fields = event.split(' ');
+            let seq = number(fields.next().context("missing task sequence")?, "seq=")?;
+            let visit = number(fields.next().context("missing task visit")?, "visit=")?;
+            let step = number(fields.next().context("missing task event")?, "step=")?;
+            ensure!(fields.next().is_none() && seq > 0 && visit > 0 && step > 0, "invalid task event");
+        }
         if row == "APK_FRAME seq=1 touches=0" {
             ensure!(!first && attached, "unexpected initial frame");
             first = true;

@@ -86,6 +86,8 @@ pub(super) fn package(name: &str) -> Package {
         listing: "listing".into(),
         manifest: "manifest".into(),
         isolated: false,
+        private_services: false,
+        uses_webview: false,
         parts: vec![],
         expansions: vec![],
         libraries: Default::default(),

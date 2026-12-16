@@ -15,7 +15,8 @@ def snapshot(directory, label, package, files):
     order = sorted(files)
     for index, name in enumerate(order):
         (directory / f"{label}-{index}").write_bytes(files[name])
-    return {"package": package, "order": order}
+    return {"private_services": package.pop("private_services", False),
+            "uses_webview": package.pop("uses_webview", False), "package": package, "order": order}
 
 
 def main():

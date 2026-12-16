@@ -229,7 +229,7 @@ impl Member {
         root: &Path,
         base: bool,
         libs: &mut BTreeMap<String, Snapshot>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if base {
             self.check_code("base")?
         }
@@ -239,6 +239,10 @@ impl Member {
             self.native.iter().map(|(n, _)| n.as_str()).collect();
         let mut has_elf = false;
         let mut has_transcoded = false;
+        // This is a sizing hint only. Scan standard dex entries while
+        // checking their CRCs, retaining a short overlap across reads.
+        const WEBVIEW: &[u8] = b"Landroid/webkit/WebView;";
+        let mut webview = false;
         let error = "Expected little-endian AArch64 shared library";
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).context(INVALID)?;
@@ -289,19 +293,27 @@ impl Member {
                 ensure!(&head == b"dex\n", "Corrupt APK or missing standard DEX");
                 left = left.checked_sub(4).context(INVALID)?;
             }
+            let dex = path.starts_with("classes") && path.ends_with(".dex") && !path.contains('/');
+            let mut overlap = 0;
             loop {
-                let used = entry.read(&mut buffer).context(INVALID)?;
+                let used = entry.read(&mut buffer[overlap..]).context(INVALID)?;
                 if used == 0 {
                     break;
                 }
                 left = left.checked_sub(used as u64).context(INVALID)?;
+                if dex && !webview {
+                    let end = overlap + used;
+                    webview = memchr::memmem::find(&buffer[..end], WEBVIEW).is_some();
+                    overlap = end.min(WEBVIEW.len() - 1);
+                    buffer.copy_within(end - overlap..end, 0);
+                }
             }
             if left != 0 {
                 bail!(INVALID)
             }
         }
         ensure!(!has_transcoded || has_elf, error);
-        Ok(())
+        Ok(webview)
     }
 }
 
