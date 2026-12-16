@@ -815,36 +815,35 @@ fn node(dir: u64, name: &str, follow: bool) -> Result<Node<'static>, i64> {
             }
             return Ok(node);
         }
-        if !suffix.starts_with('0')
-            && suffix.as_bytes().first().is_some_and(u8::is_ascii_digit)
-            && suffix.parse::<u32>() == Ok(pid)
+        let (group, leaf) = suffix.split_once('/').unwrap_or((suffix, ""));
+        if !group.starts_with('0')
+            && group.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            && group.parse::<u32>() == Ok(pid)
+            && matches!(
+                leaf,
+                "" | "cmdline"
+                    | "maps"
+                    | "smaps"
+                    | "smaps_rollup"
+                    | "stat"
+                    | "status"
+                    | "statm"
+                    | "exe"
+                    | "comm"
+                    | "task"
+            )
         {
-            Path::normalize("proc", "self")?
+            if path.requires_directory() && !matches!(leaf, "" | "task") {
+                return Err(20);
+            }
+            if leaf.is_empty() {
+                Path::normalize("proc", "self")?
+            } else {
+                Path::normalize("proc/self", leaf)?
+            }
         } else {
             path
         }
-    } else {
-        path
-    };
-    #[cfg(feature = "art-runtime")]
-    let path = if let Some((pid, leaf)) = path
-        .as_str()
-        .strip_prefix("proc/")
-        .and_then(|v| v.split_once('/'))
-        && matches!(
-            leaf,
-            "cmdline" | "maps" | "stat" | "status" | "statm" | "exe" | "comm" | "task"
-        )
-        && !pid.starts_with('0')
-        && pid.bytes().all(|b| b.is_ascii_digit())
-        && pid
-            .parse::<u32>()
-            .is_ok_and(|n| process::current_live_user_process_id().is_some_and(|id| n == id as u32))
-    {
-        if path.requires_directory() && leaf != "task" {
-            return Err(20);
-        }
-        Path::normalize("proc/self", leaf)?
     } else {
         path
     };
@@ -1086,7 +1085,21 @@ fn read(fd: u64, address: u64, count: u64, offset: Option<u64>) -> Result<u64, i
             };
         }
         Target::Node(node) if node.kind == Kind::File => node.data,
-        Target::Snapshot { .. } => file.snapshot().ok_or(EBADF)?,
+        Target::Snapshot { .. } => {
+            let mut cursor = address;
+            let n = file
+                .snapshot()
+                .ok_or(EBADF)?
+                .read_at(position, limit, |chunk| {
+                    out(cursor, chunk)?;
+                    cursor = cursor.checked_add(chunk.len() as u64).ok_or(14)?;
+                    Ok(())
+                })? as u64;
+            if offset.is_none() {
+                file.set_position(position + n);
+            }
+            return Ok(n);
+        }
         Target::Node(node) if node.kind == Kind::Directory => return Err(21),
         #[cfg(feature = "apk-runtime")]
         Target::Private {

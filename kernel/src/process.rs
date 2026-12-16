@@ -8426,7 +8426,7 @@ pub fn with_linux_private_files<R>(
 pub fn linux_proc_snapshot(
     view: bndroid_kernel::linux_proc::View,
     thread: Option<u32>,
-) -> Result<alloc::vec::Vec<u8>, i64> {
+) -> Result<bndroid_kernel::linux_proc::Snapshot, i64> {
     assert!(crate::arch::aarch64::irq_is_masked());
     let id = current_live_user_process_id().ok_or(3)?;
     let process = lookup(ProcessId(id)).ok_or(3)?;
@@ -8437,7 +8437,7 @@ pub fn linux_proc_snapshot(
         thread,
     )?;
     if view == bndroid_kernel::linux_proc::View::Comm {
-        return stat.command();
+        return stat.command().map(Into::into);
     }
     process
         .address_space

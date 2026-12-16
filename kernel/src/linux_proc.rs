@@ -1,7 +1,9 @@
 //! Bounded formatting of process-owned Linux proc snapshots.
+pub mod smaps;
 pub mod task;
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
+pub use smaps::Snapshot;
 
 // Framework permits four times the ART VMA count. Its real shutdown map scan
 // exceeds 128 KiB even with ample free heap; retain a proportional text bound.
@@ -49,6 +51,8 @@ pub enum View {
     Status,
     Statm,
     Maps,
+    Smaps,
+    Rollup,
     Comm,
 }
 impl View {
@@ -59,6 +63,8 @@ impl View {
             "proc/self/statm" => Some(Self::Statm),
             "proc/self/status" => Some(Self::Status),
             "proc/self/maps" => Some(Self::Maps),
+            "proc/self/smaps" => Some(Self::Smaps),
+            "proc/self/smaps_rollup" => Some(Self::Rollup),
             _ => None,
         }
     }

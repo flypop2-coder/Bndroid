@@ -1360,8 +1360,15 @@ impl UserAddressSpace {
         stat: &mut bndroid_kernel::linux_proc::Stat,
         view: bndroid_kernel::linux_proc::View,
         owner: bndroid_kernel::linux_launch::Credentials,
-    ) -> Result<Vec<u8>, i64> {
-        use bndroid_kernel::linux_proc::{Breakdown, Map, Text, View};
+    ) -> Result<bndroid_kernel::linux_proc::Snapshot, i64> {
+        use bndroid_kernel::linux_proc::{
+            Breakdown, Map, View,
+            smaps::{self, Mappings, Resident},
+        };
+        let detailed = view == View::Smaps;
+        let list = matches!(view, View::Maps | View::Smaps);
+        let mut low = u64::MAX;
+        let mut high = 0;
         let failure = |stage: &str, bytes: usize, error: i64| {
             crate::kprintln!(
                 "LINUX_PROC_SNAPSHOT_FAILED stage={} bytes={} limit={} regions={} native_pages={} heap_free={} errno={}",
@@ -1375,8 +1382,8 @@ impl UserAddressSpace {
             );
             error
         };
-        let mut rows: Vec<Map> = Vec::new();
-        if view == View::Maps {
+        let mut rows: Vec<(Map, Resident)> = Vec::new();
+        if list {
             rows.try_reserve_exact(self.mappings.pages.len() + self.linux.layout.regions.len())
                 .map_err(|_| failure("rows", 0, ENOMEM))?;
         }
@@ -1395,7 +1402,9 @@ impl UserAddressSpace {
                 };
                 stat.code_end = stat.code_end.max(end);
             }
-            if view != View::Maps {
+            if !list {
+                low = low.min(start);
+                high = high.max(end);
                 stat.virtual_bytes += PAGE_SIZE as u64;
                 if page.access == UserPageAccess::ReadExecute {
                     memory.code_bytes += PAGE_SIZE as u64;
@@ -1408,26 +1417,34 @@ impl UserAddressSpace {
                 }
                 continue;
             }
-            rows.push(Map {
-                start,
-                end,
-                read: page.access != UserPageAccess::NoAccess,
-                write: page.access == UserPageAccess::ReadWrite,
-                execute: page.access == UserPageAccess::ReadExecute,
-                shared: false,
-                offset: 0,
-                inode: 0,
-                name: if page.virtual_address >= layout.stack_start
-                    && page.virtual_address < layout.stack_end
-                {
-                    "[stack]"
-                } else {
-                    "[bndroid-loader]"
+            rows.push((
+                Map {
+                    start,
+                    end,
+                    read: page.access != UserPageAccess::NoAccess,
+                    write: page.access == UserPageAccess::ReadWrite,
+                    execute: page.access == UserPageAccess::ReadExecute,
+                    shared: false,
+                    offset: 0,
+                    inode: 0,
+                    name: if page.virtual_address >= layout.stack_start
+                        && page.virtual_address < layout.stack_end
+                    {
+                        "[stack]"
+                    } else {
+                        "[bndroid-loader]"
+                    },
                 },
-            });
+                Resident {
+                    pages: 1,
+                    anonymous: 1,
+                },
+            ));
         }
         for region in &self.linux.layout.regions {
-            if view != View::Maps {
+            if !list {
+                low = low.min(region.start);
+                high = high.max(region.end);
                 let bytes = region.end - region.start;
                 stat.virtual_bytes += bytes;
                 if view == View::Stat {
@@ -1471,31 +1488,54 @@ impl UserAddressSpace {
                     },
                 )
             });
-            rows.push(Map {
-                start: region.start,
-                end: region.end,
-                read: region.protection != Protection::None,
-                write: region.protection == Protection::ReadWrite,
-                execute: region.protection == Protection::ReadExecute,
-                shared: region.shared,
-                offset,
-                inode,
-                name,
-            });
+            let mut rss = Resident::default();
+            if detailed {
+                for page in self
+                    .linux
+                    .pages
+                    .range(region.start as usize..region.end as usize)
+                {
+                    rss.pages += 1;
+                    rss.anonymous += u32::from(region.file.is_none() || page.frame.0 & 1 != 0);
+                }
+            }
+            rows.push((
+                Map {
+                    start: region.start,
+                    end: region.end,
+                    read: region.protection != Protection::None,
+                    write: region.protection == Protection::ReadWrite,
+                    execute: region.protection == Protection::ReadExecute,
+                    shared: region.shared,
+                    offset,
+                    inode,
+                    name,
+                },
+                rss,
+            ));
         }
         match view {
-            View::Comm => return stat.command(),
-            View::Stat => return stat.text(),
-            View::Status => return stat.status(&memory, owner),
-            View::Statm => return stat.statm(&memory),
-            View::Maps => rows.sort_unstable_by_key(|row| row.start),
+            View::Comm => return stat.command().map(Into::into),
+            View::Stat => return stat.text().map(Into::into),
+            View::Status => return stat.status(&memory, owner).map(Into::into),
+            View::Statm => return stat.statm(&memory).map(Into::into),
+            View::Rollup => {
+                return smaps::rollup(
+                    low,
+                    high,
+                    stat.resident_pages,
+                    stat.resident_pages
+                        .saturating_sub(memory.file_pages + memory.shared_pages),
+                );
+            }
+            View::Maps | View::Smaps => rows.sort_unstable_by_key(|(row, _)| row.start),
         }
         // Merge adjacent native pages only when their effective rights/name
         // agree. Sparse mappings already retain their file offset identity.
-        let mut text = Text::new();
-        let mut previous: Option<Map> = None;
-        for row in rows {
-            if let Some(p) = previous.as_mut() {
+        let mut text = Mappings::new(view);
+        let mut previous: Option<(Map, Resident)> = None;
+        for (row, rss) in rows {
+            if let Some((p, count)) = previous.as_mut() {
                 if p.end == row.start
                     && p.read == row.read
                     && p.write == row.write
@@ -1507,23 +1547,25 @@ impl UserAddressSpace {
                         || p.offset.checked_add(p.end - p.start) == Some(row.offset))
                 {
                     p.end = row.end;
+                    count.add(rss);
                     continue;
                 }
-                p.append(&mut text)
-                    .map_err(|e| failure("text", text.bytes_written(), e))?;
+                text.append(p, *count)
+                    .map_err(|e| failure("text", text.header_bytes(), e))?;
             }
-            previous = Some(row);
+            previous = Some((row, rss));
         }
-        if let Some(row) = previous {
-            row.append(&mut text)
-                .map_err(|e| failure("text", text.bytes_written(), e))?;
+        if let Some((row, rss)) = previous {
+            text.append(&row, rss)
+                .map_err(|e| failure("text", text.header_bytes(), e))?;
         }
-        if text.bytes_written() > 128 * 1024 {
+        if text.header_bytes() > 128 * 1024 {
             crate::kprintln!(
-                "LINUX_PROC_SNAPSHOT_OK bytes={} limit={} regions={}",
-                text.bytes_written(),
+                "LINUX_PROC_SNAPSHOT_OK bytes={} limit={} regions={} smaps={}",
+                text.header_bytes(),
                 bndroid_kernel::linux_proc::MAX_SNAPSHOT,
-                self.linux.layout.regions.len()
+                self.linux.layout.regions.len(),
+                detailed as u8
             );
         }
         Ok(text.finish())

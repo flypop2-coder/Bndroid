@@ -235,6 +235,8 @@ pub unsafe fn init(
         "proc/cpuinfo",
         "proc/self/comm",
         "proc/self/task",
+        "proc/self/smaps",
+        "proc/self/smaps_rollup",
     ]
     .into_iter()
     .enumerate()

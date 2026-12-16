@@ -2,6 +2,7 @@
 //! serializes operations in its IRQ-masked process domain; references survive
 //! dup/close and are released automatically when the owning table is dropped.
 use crate::linux_fs::{Kind, Node};
+use crate::linux_proc::Snapshot;
 use alloc::alloc::{alloc, dealloc};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -26,6 +27,34 @@ pub const EINVAL: i64 = 22;
 pub const EMFILE: i64 = 24;
 pub const ESPIPE: i64 = 29;
 static LIVE_DESCRIPTIONS: AtomicUsize = AtomicUsize::new(0);
+
+// Charge retained capacity once per open description, including the compact
+// smaps index. A dup/fork shares the charge until the last close.
+static SNAPSHOT_BYTES: AtomicUsize = AtomicUsize::new(0);
+const SNAPSHOT_BUDGET: usize = if crate::memory::LARGE_GUEST {
+    8 << 20
+} else if cfg!(feature = "framework-runtime") {
+    2 << 20
+} else {
+    512 << 10
+};
+struct ChargedSnapshot(Snapshot);
+impl ChargedSnapshot {
+    fn new(snapshot: Snapshot) -> Result<Self, i64> {
+        SNAPSHOT_BYTES
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                n.checked_add(snapshot.capacity())
+                    .filter(|&total| total <= SNAPSHOT_BUDGET)
+            })
+            .map_err(|_| ENOMEM)?;
+        Ok(Self(snapshot))
+    }
+}
+impl Drop for ChargedSnapshot {
+    fn drop(&mut self) {
+        SNAPSHOT_BYTES.fetch_sub(self.0.capacity(), Ordering::Relaxed);
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Target {
@@ -69,7 +98,7 @@ struct Description {
     position: AtomicU64,
     flags: AtomicU32,
     target: Target,
-    snapshot: Option<Vec<u8>>,
+    snapshot: Option<ChargedSnapshot>,
     registered_service: AtomicBool,
     socket_shutdown: AtomicU32,
     socket_timeouts_us: [AtomicU64; 2],
@@ -114,12 +143,12 @@ impl FileRef {
         path: &'static str,
         inode: u64,
         flags: u32,
-        bytes: Vec<u8>,
+        bytes: impl Into<Snapshot>,
     ) -> Result<Self, i64> {
         Self::create(
             Target::Snapshot { path, inode },
             flags,
-            Some(bytes),
+            Some(ChargedSnapshot::new(bytes.into())?),
             None,
             None,
             None,
@@ -446,7 +475,7 @@ impl FileRef {
     fn create(
         target: Target,
         flags: u32,
-        snapshot: Option<Vec<u8>>,
+        snapshot: Option<ChargedSnapshot>,
         memory: Option<crate::linux_memfd::MemoryFile>,
         binder: Option<BinderFile>,
         poll: Option<PollFile>,
@@ -553,8 +582,8 @@ impl FileRef {
             .as_deref()
             .expect("native endpoint description")
     }
-    pub fn snapshot(&self) -> Option<&[u8]> {
-        self.inner().snapshot.as_deref()
+    pub fn snapshot(&self) -> Option<&Snapshot> {
+        self.inner().snapshot.as_ref().map(|s| &s.0)
     }
     pub fn connect_log(&self) -> Result<(), i64> {
         if !matches!(self.target(), Target::UnixDatagram) {
@@ -1013,12 +1042,21 @@ mod tests {
         table.file(original).unwrap().seek(2, 0).unwrap();
         table.close(original).unwrap();
         let kept = table.file(duplicate).unwrap();
-        assert_eq!(kept.snapshot(), Some(b"first".as_slice()));
+        assert_eq!(
+            kept.snapshot().and_then(Snapshot::bytes),
+            Some(b"first".as_slice())
+        );
         assert_eq!(kept.position(), 2);
         assert_eq!(kept.seek(0, 2), Err(EINVAL));
         let fresh = FileRef::try_snapshot("proc/self/stat", 10, 0, b"new".to_vec()).unwrap();
-        assert_eq!(fresh.snapshot(), Some(b"new".as_slice()));
-        assert_eq!(kept.snapshot(), Some(b"first".as_slice()));
+        assert_eq!(
+            fresh.snapshot().and_then(Snapshot::bytes),
+            Some(b"new".as_slice())
+        );
+        assert_eq!(
+            kept.snapshot().and_then(Snapshot::bytes),
+            Some(b"first".as_slice())
+        );
         let socket = FileRef::try_new(Target::UnixDatagram, 2).unwrap();
         let cloned = socket.clone();
         assert!(!cloned.log_connected());

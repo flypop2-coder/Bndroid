@@ -8,13 +8,19 @@ use core::fmt::Write;
 pub const TASKS: &str = "proc/self/task";
 const FIRST: u64 = 0x1_0000_0000_0000;
 const STRIDE: u64 = 8;
-const LEAVES: [(&str, &str, Option<View>); 6] = [
+const LEAVES: [(&str, &str, Option<View>); STRIDE as usize] = [
     ("", "proc/self/task/@", None),
     ("stat", "proc/self/task/@/stat", Some(View::Stat)),
     ("status", "proc/self/task/@/status", Some(View::Status)),
     ("statm", "proc/self/task/@/statm", Some(View::Statm)),
     ("comm", "proc/self/task/@/comm", Some(View::Comm)),
     ("maps", "proc/self/task/@/maps", Some(View::Maps)),
+    ("smaps", "proc/self/task/@/smaps", Some(View::Smaps)),
+    (
+        "smaps_rollup",
+        "proc/self/task/@/smaps_rollup",
+        Some(View::Rollup),
+    ),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
