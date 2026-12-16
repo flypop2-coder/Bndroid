@@ -1,6 +1,21 @@
 //! NDK window ownership and Android 16 queue operations. EGL's framework
 //! wrapper has already connected the window as an EGL producer. Calling
 //! ANativeWindow_lock here would attempt a second, incompatible CPU connect.
+#[cfg(any(test, target_os = "android"))]
+fn rgb565([r, g, b, _]: [u8; 4]) -> u16 {
+    (u16::from(r >> 3) << 11) | (u16::from(g >> 2) << 5) | u16::from(b >> 3)
+}
+
+#[cfg(test)]
+#[test]
+fn pack_native_rgb565() {
+    assert_eq!(rgb565([255, 0, 0, 255]), 0xf800);
+    assert_eq!(rgb565([0, 255, 0, 0]), 0x07e0);
+    assert_eq!(rgb565([0, 0, 255, 127]), 0x001f);
+    assert_eq!(rgb565([255; 4]), 0xffff);
+    assert_eq!(rgb565([0, 0, 0, 255]), 0);
+}
+
 #[cfg(target_os = "android")]
 mod native {
     use crate::{BAD_SURFACE, BAD_WINDOW};
@@ -18,6 +33,7 @@ mod native {
     type Format = unsafe extern "C" fn(Raw, i32) -> i32;
     const WRITE_OFTEN: u64 = 0x30;
     const RGBA: u32 = 1;
+    const RGB565: u32 = 4;
 
     #[repr(C)]
     #[derive(Default)]
@@ -35,6 +51,7 @@ mod native {
     unsafe extern "C" {
         fn ANativeWindow_acquire(window: Raw);
         fn ANativeWindow_release(window: Raw);
+        fn ANativeWindow_getFormat(window: Raw) -> i32;
         fn ANativeWindow_getWidth(window: Raw) -> i32;
         fn ANativeWindow_getHeight(window: Raw) -> i32;
         fn AHardwareBuffer_describe(buffer: Raw, desc: *mut Descriptor);
@@ -112,7 +129,15 @@ mod native {
             unsafe {
                 ANativeWindow_acquire(raw);
                 let window = Self { raw, api };
-                if (api.usage)(raw, WRITE_OFTEN) != 0 || (api.format)(raw, RGBA as i32) != 0 {
+                // EGL sets the producer format to the config's native visual.
+                // Clear that override to query the consumer. An ImageReader for
+                // an ordinary SurfaceView can still be expecting RGB565.
+                if (api.usage)(raw, WRITE_OFTEN) != 0 || (api.format)(raw, 0) != 0 {
+                    return Err(BAD_WINDOW);
+                }
+                if ANativeWindow_getFormat(raw) != RGB565 as i32
+                    && (api.format)(raw, RGBA as i32) != 0
+                {
                     return Err(BAD_WINDOW);
                 }
                 let (w, h) = (ANativeWindow_getWidth(raw), ANativeWindow_getHeight(raw));
@@ -153,7 +178,7 @@ mod native {
             unsafe {
                 AHardwareBuffer_describe(buffer, &mut desc);
             }
-            if desc.format != RGBA
+            if !matches!(desc.format, RGBA | RGB565)
                 || desc.layers != 1
                 || desc.width != w as u32
                 || desc.height != h as u32
@@ -165,7 +190,7 @@ mod native {
             {
                 return false;
             }
-            // SAFETY: the mapped single-layer RGBA buffer contains stride
+            // SAFETY: the mapped single-layer buffer contains stride
             // pixels per row. EGL's lower-left origin reverses the row order.
             unsafe {
                 if AHardwareBuffer_lock(buffer, WRITE_OFTEN, -1, ptr::null(), &mut dst) != 0 {
@@ -173,11 +198,19 @@ mod native {
                 }
                 if !dst.is_null() {
                     for (y, row) in pixels.rchunks_exact(w as usize).enumerate() {
-                        ptr::copy_nonoverlapping(
-                            row.as_ptr(),
-                            dst.cast::<[u8; 4]>().add(y * desc.stride as usize),
-                            row.len(),
-                        );
+                        let offset = y * desc.stride as usize;
+                        if desc.format == RGB565 {
+                            let line = dst.cast::<u16>().add(offset);
+                            for (x, &pixel) in row.iter().enumerate() {
+                                line.add(x).write_unaligned(super::rgb565(pixel));
+                            }
+                        } else {
+                            ptr::copy_nonoverlapping(
+                                row.as_ptr(),
+                                dst.cast::<[u8; 4]>().add(offset),
+                                row.len(),
+                            );
+                        }
                     }
                 }
                 AHardwareBuffer_unlock(buffer, ptr::null_mut()) == 0 && !dst.is_null()

@@ -143,9 +143,8 @@ final class CpuLayers {
             int w = requested(view, "mRequestedWidth", view.getWidth());
             int h = requested(view, "mRequestedHeight", view.getHeight());
             int format = requested(view, "mRequestedFormat", PixelFormat.RGBA_8888);
-            // EGL window producers allocate four bytes per pixel, even
-            // when SurfaceView's default requested format is RGB_565.
-            // ImageReader reports the format it was constructed with.
+            // GLSurfaceView uses a 32-bit native visual. Ordinary
+            // SurfaceView producers can also target a 16-bit reader.
             if (view instanceof GLSurfaceView || format == PixelFormat.RGBX_8888)
                 format = PixelFormat.RGBA_8888;
             long pixels = (long)w * h;
@@ -153,21 +152,20 @@ final class CpuLayers {
                     && supportedContext(view) && !unsupportedGraphics()
                     && w <= 4096 && h <= 4096 && pixels <= available
                     && (format == PixelFormat.RGBA_8888 || format == PixelFormat.RGB_565);
-            // A layout change keeps the producer connected. Only an explicit
-            // fixed buffer size or a format change needs a new BufferQueue.
-            boolean fixed = field("mRequestedWidth").getInt(view) > 0;
-            if (layer != null && (!supported || format != layer.format || fixed != layer.fixed
-                    || (fixed && (w != layer.width || h != layer.height)))) {
+            // ImageReader's default buffer size is immutable. Recreate the
+            // queue when the requested buffer changes, even for layout-sized
+            // views. Otherwise native clients keep drawing at the old size.
+            if (layer != null && (!supported || format != layer.format
+                    || w != layer.width || h != layer.height)) {
                 live.remove(view).close();
                 layer = null;
             }
             if (supported && layer == null && live.size() < 4 && !view.getHolder().getSurface().isValid()) {
-                layer = new Layer(view, w, h, format, fixed);
+                layer = new Layer(view, w, h, format);
                 live.put(view, layer);
                 layer.start();
             }
             if (layer != null) {
-                if (w != layer.width || h != layer.height) layer.resize(w, h);
                 available -= pixels;
                 layer.content.setBounds(0, 0, view.getWidth(), view.getHeight());
             }
@@ -194,9 +192,8 @@ final class CpuLayers {
         private final SurfaceHolder original;
         private final ImageReader reader;
         private final Surface surface;
-        private int width, height, pixels, posted;
-        private final int format;
-        private final boolean fixed;
+        private int pixels, posted;
+        private final int width, height, format;
         private boolean rejected;
         private final Rect bounds;
         private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -218,8 +215,7 @@ final class CpuLayers {
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
 
-        Layer(SurfaceView view, int width, int height, int format, boolean fixed) {
-            this.fixed = fixed;
+        Layer(SurfaceView view, int width, int height, int format) {
             this.view = view;
             this.width = width;
             this.height = height;
@@ -254,19 +250,12 @@ final class CpuLayers {
             original.getSurfaceFrame().set(bounds);
             view.setWillNotDraw(false);
             view.getOverlay().add(content);
-            notifyChanged(true);
+            notifyCreated();
         }
 
-        void resize(int w, int h) throws ReflectiveOperationException {
-            width = w;
-            height = h;
-            original.getSurfaceFrame().set(0, 0, w, h);
-            notifyChanged(false);
-        }
-
-        private void notifyChanged(boolean creating) throws ReflectiveOperationException {
+        private void notifyCreated() throws ReflectiveOperationException {
             Callback[] listeners = callbacks();
-            field("mIsCreating").setBoolean(view, creating);
+            field("mIsCreating").setBoolean(view, true);
             // SurfaceHolder.lockCanvas checks for a non-null parent while
             // callbacks are drawing. An empty control has no native handle,
             // cannot submit transactions and must never survive detachment.
@@ -279,7 +268,7 @@ final class CpuLayers {
             }
             field("mDrawingStopped").setBoolean(view, false);
             try {
-                if (creating) for (Callback callback : listeners) callback.surfaceCreated(original);
+                for (Callback callback : listeners) callback.surfaceCreated(original);
                 for (Callback callback : listeners) callback.surfaceChanged(original, format, width, height);
                 for (Callback callback : listeners)
                     if (callback instanceof Callback2) ((Callback2)callback).surfaceRedrawNeededAsync(original,
