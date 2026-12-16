@@ -2,12 +2,14 @@
 //! are selected from the package stage. The owner submits explicit intents,
 //! the child acknowledges lifecycles, and the manager owns all tokens.
 use super::*;
+use crate::Phase;
 use crate::{Manager, Peer, Route, events, kernel, system};
 use bndr_abi::android::installer::workers as abi;
 
 struct Worker {
     target: usize,
     pid: u32,
+    started: i64,
     thread: Option<Handle>,
     watch: Option<DeathWatch>,
     bound: bool,
@@ -84,6 +86,7 @@ impl Worker {
         let watch = DeathWatch::new(&handle)?;
         pkg.data()?.workers.attach(&handle, self.target)?;
         self.pid = peer.pid;
+        self.started = time::uptime();
         self.thread = Some(handle);
         self.watch = Some(watch);
         println!(
@@ -139,6 +142,7 @@ impl Workers {
         let child = Worker {
             target: request.target,
             pid: 0,
+            started: 0,
             thread: None,
             watch: None,
             bound: false,
@@ -222,6 +226,80 @@ impl Workers {
 }
 
 impl Manager {
+    /// Both getMyMemoryState and getRunningAppProcesses must agree on
+    /// identity. Never include another app's process or the isolated renderer.
+    pub(crate) fn process_list(&self, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
+        p.finish()?;
+        let (phase, _, owner) = self.owner.snapshot();
+        let owner = owner.ok_or(INVALID_OPERATION)?;
+        let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
+        let catalog = &pkg.data()?.workers;
+        let mut rows = Vec::with_capacity(abi::SLOTS + 1);
+        let mut add = |pid, name, started, activity, resumed, services: &Services| {
+            let mut active = services
+                .slots
+                .iter()
+                .flatten()
+                .filter(|s| !s.stopping)
+                .peekable();
+            let service = active.peek().is_some();
+            let foreground = active.any(|s| s.foreground.active());
+            rows.push(system::Process {
+                pid,
+                name,
+                started,
+                activity,
+                // The root receives top-process priority while its Application
+                // and Activity are starting, before the first focus callback.
+                top: resumed
+                    || activity
+                        && matches!(
+                            phase,
+                            Phase::BindingApplication | Phase::Bound | Phase::StartingActivity
+                        ),
+                focused: resumed,
+                service,
+                foreground,
+            });
+        };
+        add(
+            owner.pid,
+            pkg.id.name.as_str(),
+            self.uptime,
+            pkg.id.screen,
+            self.stack.resumed,
+            &self.services,
+        );
+        for child in self.workers.slots.iter().flatten() {
+            if child.pid == 0 || child.watch.as_ref().is_none_or(|w| w.count() != 0) {
+                continue;
+            }
+            add(
+                child.pid,
+                catalog.process(child.target)?,
+                child.started,
+                false,
+                false,
+                &child.services,
+            );
+        }
+        if code == ACTIVITY_MEMORY {
+            let caller = calling_pid();
+            rows.retain(|row| row.pid as i32 == caller);
+            if rows.len() != 1 {
+                return out.status(Security);
+            }
+        }
+        out.success()?;
+        if code == ACTIVITY_PROCESSES {
+            out.put_int(rows.len() as i32)?;
+        }
+        for row in rows {
+            row.write(out, &pkg.id.name, owner.uid)?;
+        }
+        Ok(())
+    }
+
     /// Report only live instances belonging to this Binder session. Each
     /// private process keeps its own service tokens and client lifetimes.
     pub(crate) fn running_services(&self, p: &Parcel, out: &mut Parcel) -> Result {
@@ -333,13 +411,12 @@ impl Manager {
                 ACTIVITY_CHECK_PERMISSION | ACTIVITY_CHECK_DEVICE => {
                     pkg.check_permission(code, p, out)
                 }
-                ACTIVITY_MEMORY
-                | ACTIVITY_MEMORY_INFO
+                ACTIVITY_MEMORY | ACTIVITY_PROCESSES => self.process_list(code, p, out),
+                ACTIVITY_MEMORY_INFO
                 | ACTIVITY_PROCESS_MEMORY
                 | ACTIVITY_CONFIGURATION
                 | ACTIVITY_BACKGROUND_RESTRICTED
-                | ACTIVITY_PROCESS_ERRORS
-                | ACTIVITY_PROCESSES => system::process_state(q, false, self.uptime),
+                | ACTIVITY_PROCESS_ERRORS => system::process_state(q),
                 ACTIVITY_RECEIVER | ACTIVITY_UNREGISTER => {
                     child.receivers.query(pkg, thread, code, p, out)
                 }

@@ -21,6 +21,7 @@ mod users;
 pub(crate) mod webview;
 use crate::package::{Package, bit, bounded, check};
 use bndr_binder::{codes::*, *};
+pub(crate) use process::Process;
 pub use process::state as process_state;
 use std::ffi::CStr;
 

@@ -310,19 +310,14 @@ impl Manager {
         let app = self.app.as_ref().ok_or(INVALID_OPERATION)?;
         match code {
             ACTIVITY_GET_SERVICES => self.running_services(p, out),
-            ACTIVITY_MEMORY
-            | ACTIVITY_MEMORY_INFO
+            ACTIVITY_MEMORY | ACTIVITY_PROCESSES => self.process_list(code, p, out),
+            ACTIVITY_MEMORY_INFO
             | ACTIVITY_PROCESS_MEMORY
             | ACTIVITY_CONFIGURATION
             | ACTIVITY_BACKGROUND_RESTRICTED
             | ACTIVITY_PROCESS_ERRORS
-            | ACTIVITY_PROCESSES
             | ACTIVITY_HISTORY
-            | ACTIVITY_START_HISTORY => system::process_state(
-                system::Query { pkg, code, p, out },
-                self.stack.resumed,
-                self.uptime,
-            ),
+            | ACTIVITY_START_HISTORY => system::process_state(system::Query { pkg, code, p, out }),
             ACTIVITY_RECEIVER | ACTIVITY_UNREGISTER | ACTIVITY_BROADCAST => {
                 self.events.receivers.query(pkg, app, code, p, out)
             }

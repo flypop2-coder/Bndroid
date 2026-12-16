@@ -122,7 +122,7 @@ fn process_memory(p: &Parcel, out: &mut Parcel) -> Result {
     Ok(())
 }
 
-pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64) -> Result {
+pub fn state(Query { code, p, out, pkg }: Query<'_>) -> Result {
     let name = &pkg.id.name;
     if code == ACTIVITY_CONFIGURATION {
         p.finish()?;
@@ -173,40 +173,62 @@ pub fn state(Query { code, p, out, pkg }: Query<'_>, resumed: bool, started: i64
         }
         return empty(out);
     }
-    if !p.end() {
-        return out.status(IllegalArgument);
+    Err(UNKNOWN)
+}
+
+pub(crate) struct Process<'a> {
+    pub pid: u32,
+    pub name: &'a str,
+    pub started: i64,
+    pub activity: bool,
+    pub top: bool,
+    pub focused: bool,
+    pub service: bool,
+    pub foreground: bool,
+}
+
+impl Process<'_> {
+    // RunningAppProcessInfo in the session's Android 36.1 framework.
+    // Each process has its own PID/name but the same owning package.
+    pub(crate) fn write(&self, out: &mut Parcel, package: &str, uid: u32) -> Result {
+        let (importance, state) = if self.top {
+            (100, 2) // TOP
+        } else if self.foreground {
+            (125, 4) // FOREGROUND_SERVICE
+        } else if self.service {
+            (300, 10) // SERVICE
+        } else if self.activity {
+            (400, 16) // CACHED_ACTIVITY
+        } else {
+            (400, 19) // CACHED_EMPTY
+        };
+        out.put_int(1)?;
+        let at = out.pos();
+        out.put_int(0)?;
+        out.put_name(self.name)?;
+        out.put_int(self.pid as i32)?;
+        out.put_int(uid as i32)?;
+        out.put_int(1)?;
+        out.put_name(package)?;
+        for value in [
+            -1,
+            if self.activity { 4 } else { 0 },
+            0,
+            importance,
+            0,
+            0,
+            0,
+            -1,
+            0,
+            state,
+            self.focused.into(),
+        ] {
+            out.put_int(value)?
+        }
+        out.put_long(self.started)?;
+        let end = out.pos();
+        out.seek(at)?;
+        out.put_int(end - at)?;
+        out.seek(end)
     }
-    out.success()?;
-    if code == ACTIVITY_PROCESSES {
-        out.put_int(1)?
-    }
-    out.put_int(1)?;
-    let at = out.pos();
-    out.put_int(0)?;
-    out.put_name(name)?;
-    out.put_int(calling_pid())?;
-    out.put_int(calling_uid() as i32)?;
-    out.put_int(1)?;
-    out.put_name(name)?;
-    let screen = pkg.id.screen;
-    for n in [
-        -1,
-        0,
-        0,
-        if screen { 100 } else { 400 },
-        0,
-        0,
-        0,
-        -1,
-        0,
-        if screen { 2 } else { 14 },
-        resumed.into(),
-    ] {
-        out.put_int(n)?
-    }
-    out.put_long(started)?;
-    let end = out.pos();
-    out.seek(at)?;
-    out.put_int(end - at)?;
-    out.seek(end)
 }
