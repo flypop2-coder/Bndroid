@@ -304,6 +304,9 @@ impl Manager {
             Route::Permission => pkg.permissions(code, p, out),
             Route::Settings => pkg.settings(code, p, out),
             Route::Display => self.display.display(pkg, code, p, out),
+            // An app can pass a Surface to its own content process. Import
+            // and allocate bounded buffers without granting scanout or input.
+            Route::Allocator => crate::allocator::query(code, p, out),
             Route::UserService(service) => self.system.query(service, q),
             _ => reject(peer, route, code, out),
         }

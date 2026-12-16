@@ -1,4 +1,4 @@
-//! Android graphics IAllocator v2. Only the active app can call this endpoint.
+//! Android graphics IAllocator v2. Shared by the owning app and its private processes.
 use crate::{check, kernel};
 use bndr_abi::android::buffer::Image;
 use bndr_binder::{IllegalArgument, Parcel, Result, UNKNOWN, Unsupported};

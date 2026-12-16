@@ -37,7 +37,7 @@ final class CpuLayers {
     private final IdentityHashMap<SurfaceView, Layer> live = new IdentityHashMap<>();
     private final ArrayList<SurfaceView> visible = new ArrayList<>();
     private final View root;
-    private Boolean needsGpu;
+    private Boolean unsupportedApi;
     private volatile boolean changed;
     private HandlerThread consumer;
     private int allocatedPixels;
@@ -79,27 +79,28 @@ final class CpuLayers {
         return value > 0 ? value : fallback;
     }
 
-    // A GLSurfaceView creates an EGL thread on its first surfaceCreated.
-    // Do not advertise accelerated surfaces without the corresponding driver.
-    private boolean gpuRequired() {
-        if (needsGpu != null) return needsGpu;
-        needsGpu = false;
+    // The guest EGL driver supports ES 2 window producers through the
+    // software BufferQueue. Higher versions and Vulkan need another driver.
+    private boolean unsupportedGraphics() {
+        if (unsupportedApi != null) return unsupportedApi;
+        unsupportedApi = false;
         final String android = "http://schemas.android.com/apk/res/android";
         try (XmlResourceParser xml = root.getContext().getAssets().openXmlResourceParser("AndroidManifest.xml")) {
             while (xml.next() != XmlResourceParser.END_DOCUMENT) {
                 if (xml.getEventType() != XmlResourceParser.START_TAG || !"uses-feature".equals(xml.getName())
                         || !xml.getAttributeBooleanValue(android, "required", true)) continue;
                 String name = xml.getAttributeValue(android, "name");
-                if (xml.getAttributeIntValue(android, "glEsVersion", 0) != 0
+                int es = xml.getAttributeIntValue(android, "glEsVersion", 0);
+                if ((es != 0 && es != 0x00020000)
                         || (name != null && name.startsWith("android.hardware.vulkan"))) {
-                    needsGpu = true;
+                    unsupportedApi = true;
                     break;
                 }
             }
         } catch (Exception ignored) {
-            needsGpu = true;
+            unsupportedApi = true;
         }
-        return needsGpu;
+        return unsupportedApi;
     }
 
     private void collect(View view) {
@@ -132,7 +133,7 @@ final class CpuLayers {
             if (format == PixelFormat.RGBX_8888) format = PixelFormat.RGBA_8888;
             long pixels = (long)w * h;
             boolean supported = (field("mSurfaceFlags").getInt(view) & PROTECTED) == 0
-                    && !(view instanceof GLSurfaceView) && !gpuRequired()
+                    && !(view instanceof GLSurfaceView) && !unsupportedGraphics()
                     && w <= 4096 && h <= 4096 && pixels <= available
                     && (format == PixelFormat.RGBA_8888 || format == PixelFormat.RGB_565);
             // A layout change keeps the producer connected. Only an explicit

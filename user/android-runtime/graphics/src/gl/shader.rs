@@ -1,6 +1,8 @@
 //! A bounded compiler for straight-line GLSL ES 1.00 expressions. No
 //! native code is generated. Unsupported syntax fails compilation.
 use super::objects::Color;
+mod preprocess;
+mod statements;
 
 pub(super) const REGISTERS: usize = 64;
 const INSTRUCTIONS: usize = 192;
@@ -76,6 +78,14 @@ struct Value {
 pub(super) enum Op {
     Load(Color),
     Copy(usize),
+    CopyMatrix(usize),
+    Integer(usize),
+    Index {
+        base: usize,
+        count: usize,
+        index: usize,
+        matrix: bool,
+    },
     Swizzle(usize, [usize; 4]),
     Pack([(usize, usize); 4]),
     Add(usize, usize),
@@ -103,70 +113,33 @@ pub(super) struct Stage {
 struct Compiler<'a> {
     vertex: bool,
     tokens: Vec<&'a str>,
+    functions: Vec<Function<'a>>,
+    globals: usize,
+    scope: usize,
+    calls: usize,
     at: usize,
     stage: Stage,
     depth: usize,
     wrote: bool,
 }
 
-fn tokens(source: &str) -> Result<Vec<&str>> {
-    let mut result = Vec::new();
-    let mut input = source;
-    while !input.is_empty() {
-        input = input.trim_start();
-        if input.is_empty() {
-            break;
-        }
-        if result.len() >= 2048 {
-            return Err("token limit");
-        }
-        if input.starts_with("//") || input.starts_with('#') {
-            let (line, rest) = input.split_once('\n').unwrap_or((input, ""));
-            if line.starts_with('#') && !matches!(line.trim(), "#version 100" | "#version 100 es") {
-                return Err("unsupported preprocessor directive");
-            }
-            input = rest;
-            continue;
-        }
-        if let Some(comment) = input.strip_prefix("/*") {
-            input = comment.split_once("*/").ok_or("unterminated comment")?.1;
-            continue;
-        }
-        let bytes = input.as_bytes();
-        let mut end = 1;
-        if bytes[0].is_ascii_alphabetic() || bytes[0] == b'_' {
-            while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
-                end += 1;
-            }
-        } else if bytes[0].is_ascii_digit()
-            || bytes[0] == b'.' && bytes.get(1).is_some_and(u8::is_ascii_digit)
-        {
-            while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
-                end += 1;
-            }
-            if matches!(bytes.get(end), Some(b'e' | b'E')) {
-                end += 1;
-                if matches!(bytes.get(end), Some(b'+' | b'-')) {
-                    end += 1;
-                }
-                while end < bytes.len() && bytes[end].is_ascii_digit() {
-                    end += 1;
-                }
-            }
-        } else if !b";.,()[]{}=+-*/".contains(&bytes[0]) {
-            return Err("unexpected token");
-        }
-        let (word, rest) = input.split_at(end);
-        result.push(word);
-        input = rest;
-    }
-    Ok(result)
+#[derive(Clone)]
+struct Function<'a> {
+    name: &'a str,
+    result: Type,
+    params: Vec<(&'a str, Type)>,
+    start: usize,
+    end: usize,
 }
 
 pub(super) fn compile(source: &str, kind: u32) -> Result<Stage> {
     Compiler {
         vertex: kind == VERTEX,
-        tokens: tokens(source)?,
+        tokens: preprocess::tokens(source)?,
+        functions: Vec::new(),
+        globals: 0,
+        scope: 0,
+        calls: 0,
         at: 0,
         stage: Stage {
             vars: Vec::new(),
@@ -227,7 +200,7 @@ impl<'a> Compiler<'a> {
                 name.as_bytes().first(),
                 Some(b'a'..=b'z' | b'A'..=b'Z' | b'_')
             )
-            || self.stage.vars.iter().any(|v| v.name == name)
+            || self.stage.vars[self.scope..].iter().any(|v| v.name == name)
         {
             return Err("invalid or duplicate variable");
         }
@@ -276,6 +249,12 @@ impl<'a> Compiler<'a> {
                 self.expect(";")?;
                 continue;
             }
+            self.precision();
+            if let Some(result) = Type::parse(self.peek()) {
+                self.next()?;
+                self.function(result)?;
+                continue;
+            }
             let storage = match self.next()? {
                 "attribute" if self.vertex => Attribute,
                 "uniform" => Uniform,
@@ -284,9 +263,6 @@ impl<'a> Compiler<'a> {
                 "in" if !self.vertex => Varying,
                 "out" if self.vertex => Varying,
                 "const" => return Err("unsupported global constant"),
-                "float" | "vec2" | "vec3" | "vec4" => return Err("unsupported global vector"),
-                "mat4" => return Err("unsupported global matrix"),
-                "lowp" | "mediump" | "highp" => return Err("unsupported global precision"),
                 _ => return Err("unsupported global declaration"),
             };
             self.precision();
@@ -314,58 +290,8 @@ impl<'a> Compiler<'a> {
         self.take("void");
         self.expect(")")?;
         self.expect("{")?;
-        let base = self.stage.count;
-        while !self.take("}") {
-            if self.take(";") {
-                continue;
-            }
-            self.take("const");
-            self.precision();
-            let ty = Type::parse(self.peek());
-            if ty.is_some() {
-                self.next()?;
-            }
-            loop {
-                let name = self.next()?;
-                let lhs = if let Some(kind) = ty {
-                    let reg = self.declare(name, kind, Local, 1)?;
-                    Value { reg, kind }
-                } else {
-                    let v = self
-                        .stage
-                        .vars
-                        .iter()
-                        .find(|v| v.name == name)
-                        .ok_or("unknown assignment target")?;
-                    if !(matches!(v.storage, Local | Output) || self.vertex && v.storage == Varying)
-                    {
-                        return Err("read-only target");
-                    }
-                    Value {
-                        reg: v.slot,
-                        kind: v.kind,
-                    }
-                };
-                let used = self.stage.count;
-                if self.take("=") {
-                    let rhs = self.expr(0)?;
-                    if lhs.kind != rhs.kind {
-                        return Err("assignment type mismatch");
-                    }
-                    self.emit_to(lhs.reg, Op::Copy(rhs.reg))?;
-                    if lhs.reg == self.stage.output {
-                        self.wrote = true;
-                    }
-                } else if ty.is_none() {
-                    return Err("assignment expected");
-                }
-                self.stage.count = used.max(base);
-                if ty.is_none() || !self.take(",") {
-                    break;
-                }
-            }
-            self.expect(";")?;
-        }
+        self.globals = self.stage.vars.len();
+        self.body(None)?;
         if !self.wrote || !self.peek().is_empty() {
             return Err("missing shader output or trailing code");
         }
@@ -390,29 +316,28 @@ impl<'a> Compiler<'a> {
             }
             self.next()?;
             let rhs = self.expr(priority + 1)?;
-            let (a, b) = (lhs.reg, rhs.reg);
-            use Type::{Matrix, Vector};
-            lhs = match (lhs.kind, rhs.kind, operator) {
-                (Matrix(n), Vector(m), "*") if n == m => {
-                    self.emit(Vector(n), Op::MatVec(a, b, n))?
-                }
-                (Matrix(n), Matrix(m), "*") if n == m => {
-                    self.emit(Matrix(n), Op::MatMul(a, b, n))?
-                }
-                (Vector(n), Vector(m), _) if n == m || n == 1 || m == 1 => {
-                    let op = match operator {
-                        "+" => Op::Add(a, b),
-                        "-" => Op::Sub(a, b),
-                        "*" => Op::Mul(a, b),
-                        _ => Op::Div(a, b),
-                    };
-                    self.emit(Vector(n.max(m)), op)?
-                }
-                _ => return Err("invalid operand types"),
-            };
+            lhs = self.binary(lhs, rhs, operator)?;
         }
         self.depth -= 1;
         Ok(lhs)
+    }
+    fn binary(&mut self, lhs: Value, rhs: Value, operator: &str) -> Result<Value> {
+        let (a, b) = (lhs.reg, rhs.reg);
+        use Type::{Matrix, Vector};
+        match (lhs.kind, rhs.kind, operator) {
+            (Matrix(n), Vector(m), "*") if n == m => self.emit(Vector(n), Op::MatVec(a, b, n)),
+            (Matrix(n), Matrix(m), "*") if n == m => self.emit(Matrix(n), Op::MatMul(a, b, n)),
+            (Vector(n), Vector(m), _) if n == m || n == 1 || m == 1 => {
+                let op = match operator {
+                    "+" => Op::Add(a, b),
+                    "-" => Op::Sub(a, b),
+                    "*" => Op::Mul(a, b),
+                    _ => Op::Div(a, b),
+                };
+                self.emit(Vector(n.max(m)), op)
+            }
+            _ => Err("invalid operand types"),
+        }
     }
     fn primary(&mut self) -> Result<Value> {
         let word = self.next()?;
@@ -443,47 +368,14 @@ impl<'a> Compiler<'a> {
             }
             self.call(word, &args)?
         } else {
-            let at = if self.take("[") { self.index()? } else { 0 };
-            let var = self
-                .stage
-                .vars
-                .iter()
-                .find(|v| v.name == word)
-                .ok_or("undeclared variable")?;
-            if at >= var.count {
-                return Err("array index out of bounds");
-            }
-            Value {
-                reg: var.slot + at,
-                kind: var.kind,
-            }
+            self.reference(word)?
         };
         while self.take(".") {
             let Type::Vector(n) = v.kind else {
                 return Err("swizzle requires a vector");
             };
-            let sw = self.next()?.as_bytes();
-            if sw.len() > 4 {
-                return Err("swizzle too long");
-            }
-            let mut lanes = [0; 4];
-            for (i, &c) in sw.iter().enumerate() {
-                let lane = match c {
-                    b'x' | b'r' | b's' => 0,
-                    b'y' | b'g' | b't' => 1,
-                    b'z' | b'b' | b'p' => 2,
-                    b'w' | b'a' | b'q' => 3,
-                    _ => return Err("invalid swizzle"),
-                };
-                if lane >= n {
-                    return Err("component out of range");
-                }
-                lanes[i] = lane;
-            }
-            if sw.len() == 1 {
-                lanes = [lanes[0]; 4];
-            }
-            v = self.emit(Type::Vector(sw.len()), Op::Swizzle(v.reg, lanes))?;
+            let (lanes, count) = statements::swizzle(self.next()?, n)?;
+            v = self.emit(Type::Vector(count), Op::Swizzle(v.reg, lanes))?;
         }
         Ok(v)
     }
@@ -512,6 +404,9 @@ impl<'a> Compiler<'a> {
             return self.emit(Vector(n), Op::Pack(lanes));
         }
         match (name, args) {
+            ("int", [v]) if matches!(v.kind, Vector(1) | Type::Int) => {
+                self.emit(Type::Int, Op::Integer(v.reg))
+            }
             ("texture2D", [a, b]) if a.kind == Type::Sampler && b.kind == Vector(2) => {
                 self.emit(Vector(4), Op::Sample(a.reg, b.reg))
             }
@@ -523,7 +418,7 @@ impl<'a> Compiler<'a> {
             ("clamp", [a, b, c]) => self.emit(a.kind, Op::Clamp(a.reg, b.reg, c.reg)),
             ("min", [a, b]) => self.emit(a.kind, Op::Min(a.reg, b.reg)),
             ("max", [a, b]) => self.emit(a.kind, Op::Max(a.reg, b.reg)),
-            _ => Err("unsupported function or argument types"),
+            _ => self.inline(name, args),
         }
     }
 }
