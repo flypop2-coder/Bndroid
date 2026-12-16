@@ -199,20 +199,20 @@ pub fn directory(file: &FileRef, address: u64, count: u64) -> Result<u64, i64> {
     if !file.readable() || node.kind != Kind::Directory {
         return Err(20);
     }
-    let entries = linux_rootfs::children(node.path)?;
+    use bndroid_kernel::linux_proc::task;
     let mut bytes = Vec::new();
     bytes
         .try_reserve((count as usize).min(16384))
         .map_err(|_| 12)?;
     let start = usize::try_from(file.position()).map_err(|_| 22)?;
     let mut position = start;
-    for (name, child) in entries.iter().skip(start) {
+    let mut append = |name: &str, child: Node<'static>| -> Result<bool, i64> {
         let length = (19 + name.len() + 1 + 7) & !7;
         if bytes.len() + length > (count as usize).min(16384) {
             if bytes.is_empty() {
                 return Err(22);
             }
-            break;
+            return Ok(false);
         }
         let offset = bytes.len();
         bytes.resize(offset + length, 0);
@@ -226,6 +226,35 @@ pub fn directory(file: &FileRef, address: u64, count: u64) -> Result<u64, i64> {
             Kind::Symlink => 10,
         };
         bytes[offset + 19..offset + 19 + name.len()].copy_from_slice(name.as_bytes());
+        Ok(true)
+    };
+    if node.path == task::TASKS {
+        for tid in crate::scheduler::linux_threads::task_ids()?
+            .into_iter()
+            .skip(start)
+        {
+            let entry = task::Entry::directory(tid);
+            let path = entry.path()?;
+            let name = path.rsplit('/').next().ok_or(2)?;
+            if !append(name, entry.node())? {
+                break;
+            }
+        }
+    } else if let Some(entry) = task::Entry::decode(node.inode) {
+        if !crate::scheduler::linux_threads::has_thread(entry.tid) {
+            return Err(2);
+        }
+        for (name, child) in entry.entries().skip(start) {
+            if !append(name, child)? {
+                break;
+            }
+        }
+    } else {
+        for (name, child) in linux_rootfs::children(node.path)?.into_iter().skip(start) {
+            if !append(name, child)? {
+                break;
+            }
+        }
     }
     let result = crate::linux_runtime::copy_out(address, &bytes) as i64;
     if result < 0 {

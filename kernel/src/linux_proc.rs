@@ -1,4 +1,5 @@
 //! Bounded formatting of process-owned Linux proc snapshots.
+pub mod task;
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
 
@@ -48,10 +49,12 @@ pub enum View {
     Status,
     Statm,
     Maps,
+    Comm,
 }
 impl View {
     pub fn parse(path: &str) -> Option<Self> {
         match path {
+            "proc/self/comm" => Some(Self::Comm),
             "proc/self/stat" => Some(Self::Stat),
             "proc/self/statm" => Some(Self::Statm),
             "proc/self/status" => Some(Self::Status),
@@ -100,6 +103,18 @@ impl Stat {
         core::str::from_utf8(&buf[..n]).map_err(|_| 22)
     }
 
+    pub fn command(&self) -> Result<Vec<u8>, i64> {
+        let length = self
+            .name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.name.len());
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(length + 1).map_err(|_| 12)?;
+        bytes.extend_from_slice(&self.name[..length]);
+        bytes.push(b'\n');
+        Ok(bytes)
+    }
     pub fn statm(&self, memory: &Breakdown) -> Result<Vec<u8>, i64> {
         let page = crate::memory::PAGE_SIZE as u64;
         let mut text = Text::new();
@@ -131,8 +146,8 @@ impl Stat {
         };
         writeln!(
             text,
-            "State:\t{state}\nTgid:\t{0}\nPid:\t{0}\nPPid:\t{1}\nTracerPid:\t0",
-            self.pid, self.parent
+            "State:\t{state}\nTgid:\t{}\nPid:\t{}\nPPid:\t{}\nTracerPid:\t0",
+            self.tgid, self.pid, self.parent
         )
         .map_err(|_| 12)?;
         for (key, value) in [("Uid", owner.uid), ("Gid", owner.gid)] {
@@ -157,7 +172,7 @@ impl Stat {
         }
         writeln!(
             text,
-            "Threads:\t{}\nSigBlk:\t{:016x}",
+            "Threads:\t{}\nSigBlk:\t{:016x}\nCpus_allowed:\t1\nCpus_allowed_list:\t0\nMems_allowed:\t1\nMems_allowed_list:\t0",
             self.threads, self.blocked_signals
         )
         .map_err(|_| 12)?;
@@ -166,6 +181,7 @@ impl Stat {
 }
 
 pub struct Stat {
+    pub tgid: u32,
     pub pid: u32,
     pub parent: u32,
     pub name: [u8; 16],
@@ -192,8 +208,8 @@ impl Stat {
         let mut fields = [0u64; 49]; // fields 4..52, inclusive.
         for (field, value) in [
             (4, self.parent as u64),
-            (5, self.pid as u64),
-            (6, self.pid as u64),
+            (5, self.tgid as u64),
+            (6, self.tgid as u64),
             (14, self.user_ticks),
             (15, self.kernel_ticks),
             (18, (20 + i32::from(self.nice)) as u64),
@@ -322,6 +338,7 @@ mod tests {
         let mut name = [0; 16];
         name[..9].copy_from_slice(b"a ) name!");
         let stat = Stat {
+            tgid: 42,
             pid: 42,
             parent: 1,
             name,
@@ -363,6 +380,23 @@ mod tests {
         ] {
             assert_eq!(fields[number - 3], expected);
         }
+        let thread = Stat { pid: 1051, ..stat };
+        let status = thread
+            .status(
+                &Breakdown::default(),
+                crate::linux_launch::Credentials::APPLICATION,
+            )
+            .unwrap();
+        let text = core::str::from_utf8(&status).unwrap();
+        assert!(text.contains("Tgid:\t42\nPid:\t1051\nPPid:\t1"));
+        assert!(text.contains("Cpus_allowed_list:\t0\n"));
+        assert!(thread.command().unwrap().ends_with(b"\n"));
+        assert!(
+            thread
+                .text()
+                .unwrap()
+                .starts_with(b"1051 (a ) name!) R 1 42 42 ")
+        );
         let bytes = Stat { nice: -2, ..stat }.text().unwrap();
         let fields: alloc::vec::Vec<_> = core::str::from_utf8(&bytes)
             .unwrap()

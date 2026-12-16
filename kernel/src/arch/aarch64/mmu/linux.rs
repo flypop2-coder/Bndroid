@@ -1484,6 +1484,7 @@ impl UserAddressSpace {
             });
         }
         match view {
+            View::Comm => return stat.command(),
             View::Stat => return stat.text(),
             View::Status => return stat.status(&memory, owner),
             View::Statm => return stat.statm(&memory),

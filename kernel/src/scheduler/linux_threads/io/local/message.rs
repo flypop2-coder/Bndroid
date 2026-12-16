@@ -6,7 +6,7 @@ use poll::messages::{self, Control, Credentials, MAX_RIGHTS};
 const HEADER: usize = 16;
 const MAX: usize = HEADER + MAX_RIGHTS * 4 + 32;
 const CMSG_CLOEXEC: u64 = 0x4000_0000;
-const CTRUNC: u32 = 8;
+const CTRUNC: u32 = MSG_CTRUNC as u32;
 const RIGHTS: u32 = 1;
 const CREDENTIALS: u32 = 2;
 const SOL_SOCKET: u32 = 1;

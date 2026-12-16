@@ -6,6 +6,7 @@ use message::Message;
 use poll::{LOCAL_CAPACITY, LocalKind};
 
 const MSG_PEEK: u64 = 2;
+const MSG_CTRUNC: u64 = 8;
 const MSG_TRUNC: u64 = 0x20;
 const MSG_DONTWAIT: u64 = 0x40;
 const MSG_NOSIGNAL: u64 = 0x4000;
@@ -127,7 +128,10 @@ impl Transfer {
                 | if send {
                     MSG_NOSIGNAL | 0x80
                 } else {
-                    MSG_PEEK | MSG_TRUNC | 0x4000_0000
+                    // libbase ReceiveFileDescriptorVector requests CTRUNC
+                    // and NOSIGNAL on Linux. Only deliver() sets output
+                    // truncation flags, based on bytes and rights delivered.
+                    MSG_PEEK | MSG_TRUNC | MSG_CTRUNC | MSG_NOSIGNAL | 0x4000_0000
                 };
             if flags & !allowed != 0 {
                 return Err(95);

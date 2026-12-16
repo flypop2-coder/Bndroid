@@ -769,7 +769,16 @@ fn path(dir: u64, name: &str) -> Result<Path, i64> {
     }
     let opened = file(dir)?;
     match opened.target() {
-        Target::Node(node) if node.kind == Kind::Directory => Path::normalize(node.path, name),
+        Target::Node(node) if node.kind == Kind::Directory => {
+            #[cfg(feature = "art-runtime")]
+            if let Some(entry) = bndroid_kernel::linux_proc::task::Entry::decode(node.inode) {
+                if !crate::scheduler::linux_threads::has_thread(entry.tid) {
+                    return Err(2);
+                }
+                return Path::normalize(&entry.path()?, name);
+            }
+            Path::normalize(node.path, name)
+        }
         #[cfg(feature = "apk-runtime")]
         Target::Private {
             inode,
@@ -789,13 +798,42 @@ fn node(dir: u64, name: &str, follow: bool) -> Result<Node<'static>, i64> {
         return Ok(node);
     }
     #[cfg(feature = "art-runtime")]
+    let path = if let Some(suffix) = path.as_str().strip_prefix("proc/") {
+        use crate::scheduler::linux_threads;
+        let pid = process::current_live_user_process_id().ok_or(3)? as u32;
+        if let Some(entry) = bndroid_kernel::linux_proc::task::Entry::lookup(
+            path.as_str(),
+            pid,
+            linux_threads::current_tid() as u32,
+        ) {
+            if !linux_threads::has_thread(entry.tid) {
+                return Err(2);
+            }
+            let node = entry.node();
+            if path.requires_directory() && node.kind != Kind::Directory {
+                return Err(20);
+            }
+            return Ok(node);
+        }
+        if !suffix.starts_with('0')
+            && suffix.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            && suffix.parse::<u32>() == Ok(pid)
+        {
+            Path::normalize("proc", "self")?
+        } else {
+            path
+        }
+    } else {
+        path
+    };
+    #[cfg(feature = "art-runtime")]
     let path = if let Some((pid, leaf)) = path
         .as_str()
         .strip_prefix("proc/")
         .and_then(|v| v.split_once('/'))
         && matches!(
             leaf,
-            "cmdline" | "maps" | "stat" | "status" | "statm" | "exe"
+            "cmdline" | "maps" | "stat" | "status" | "statm" | "exe" | "comm" | "task"
         )
         && !pid.starts_with('0')
         && pid.bytes().all(|b| b.is_ascii_digit())
@@ -803,7 +841,7 @@ fn node(dir: u64, name: &str, follow: bool) -> Result<Node<'static>, i64> {
             .parse::<u32>()
             .is_ok_and(|n| process::current_live_user_process_id().is_some_and(|id| n == id as u32))
     {
-        if path.requires_directory() {
+        if path.requires_directory() && leaf != "task" {
             return Err(20);
         }
         Path::normalize("proc/self", leaf)?
@@ -928,12 +966,21 @@ fn open(dir: u64, address: u64, raw_flags: u64, _mode: u32) -> Result<u64, i64> 
             stored,
             crate::userboot::linux_cmdline()?,
         )?
+    } else if let Some(entry) = bndroid_kernel::linux_proc::task::Entry::decode(node.inode)
+        && let Some(view) = entry.view()
+    {
+        FileRef::try_snapshot(
+            node.path,
+            node.inode,
+            stored,
+            process::linux_proc_snapshot(view, Some(entry.tid))?,
+        )?
     } else if let Some(view) = bndroid_kernel::linux_proc::View::parse(node.path) {
         FileRef::try_snapshot(
             node.path,
             node.inode,
             stored,
-            process::linux_proc_snapshot(view)?,
+            process::linux_proc_snapshot(view, None)?,
         )?
     } else if node.path == "proc/cpuinfo" {
         FileRef::try_snapshot(
@@ -1296,6 +1343,15 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
             let length = (end + suffix.len()).min(capacity as usize);
             return out(output, &bytes[..length]).map(|_| length as u64);
         }
+        #[cfg(feature = "art-runtime")]
+        let task_path = match opened.target() {
+            Target::Node(Node { inode, .. }) | Target::Snapshot { inode, .. } => {
+                bndroid_kernel::linux_proc::task::Entry::decode(inode)
+                    .map(|e| e.path())
+                    .transpose()?
+            }
+            _ => None,
+        };
         let path = match opened.target() {
             Target::Local { kind, inode } => {
                 let prefix = if kind == bndroid_kernel::linux_poll::LocalKind::Pipe {
@@ -1329,6 +1385,8 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
             Target::Binder(domain) => &domain.path()[1..],
             _ => return Err(2),
         };
+        #[cfg(feature = "art-runtime")]
+        let path = task_path.as_deref().unwrap_or(path);
         let mut absolute = [0; PATH_MAX + 1];
         absolute[0] = b'/';
         absolute[1..1 + path.len()].copy_from_slice(path.as_bytes());

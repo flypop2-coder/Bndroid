@@ -34,6 +34,8 @@ struct Local {
     retired_kernel_counter: u64,
     #[cfg(feature = "art-runtime")]
     resumed_counter: u64,
+    #[cfg(feature = "art-runtime")]
+    started_counter: u64,
 }
 impl Local {
     const EMPTY: Self = Self {
@@ -57,6 +59,8 @@ impl Local {
         retired_kernel_counter: 0,
         #[cfg(feature = "art-runtime")]
         resumed_counter: 0,
+        #[cfg(feature = "art-runtime")]
+        started_counter: 0,
     };
 }
 struct Locals(UnsafeCell<[Local; CONTEXT_COUNT]>);
@@ -163,21 +167,41 @@ pub fn cpu_counter(per_thread: bool) -> u64 {
 }
 
 #[cfg(feature = "art-runtime")]
-pub fn proc_stat(process: u64, parent: u32, started: u64) -> bndroid_kernel::linux_proc::Stat {
+pub fn proc_stat(
+    process: u64,
+    parent: u32,
+    started: u64,
+    thread: Option<u32>,
+) -> Result<bndroid_kernel::linux_proc::Stat, i64> {
     let main = leader(process);
-    let mut name = local(main).name;
+    let subject = match thread {
+        Some(tid) => group_thread(tid).ok_or(2)?,
+        None => main,
+    };
+    let mut name = local(subject).name;
     if name[0] == 0 {
         name[..8].copy_from_slice(b"linker64");
     }
-    let mut user = local(main).retired_user_counter;
-    let mut kernel = local(main).retired_kernel_counter;
+    let mut user = if thread.is_some() {
+        0
+    } else {
+        local(main).retired_user_counter
+    };
+    let mut kernel = if thread.is_some() {
+        0
+    } else {
+        local(main).retired_kernel_counter
+    };
+    let account = |context| thread.is_none() || context == subject;
     let mut threads = 0;
     for (context, state) in CONTEXTS.iter().enumerate().skip(DYNAMIC_USER_CONTEXT_START) {
         if owner(context) != process {
             continue;
         }
-        user = user.saturating_add(local(context).user_counter);
-        kernel = kernel.saturating_add(local(context).kernel_counter);
+        if account(context) {
+            user = user.saturating_add(local(context).user_counter);
+            kernel = kernel.saturating_add(local(context).kernel_counter);
+        }
         if matches!(
             state.state.load(Ordering::Relaxed),
             STATE_RUNNING | STATE_RUNNABLE | STATE_WAITING
@@ -187,7 +211,7 @@ pub fn proc_stat(process: u64, parent: u32, started: u64) -> bndroid_kernel::lin
         }
     }
     let active = ACCOUNT_CONTEXT.load(Ordering::Relaxed) as usize;
-    if active < CONTEXT_COUNT && owner(active) == process {
+    if active < CONTEXT_COUNT && owner(active) == process && account(active) {
         kernel = kernel.saturating_add(
             crate::arch::aarch64::timer::counter_value()
                 .wrapping_sub(ACCOUNT_START.load(Ordering::Relaxed)),
@@ -196,28 +220,33 @@ pub fn proc_stat(process: u64, parent: u32, started: u64) -> bndroid_kernel::lin
     let ticks = |counter: u64| {
         (u128::from(counter) * 100 / u128::from(crate::arch::aarch64::timer::frequency_hz())) as u64
     };
-    bndroid_kernel::linux_proc::Stat {
-        pid: process as u32,
+    Ok(bndroid_kernel::linux_proc::Stat {
+        tgid: process as u32,
+        pid: thread.unwrap_or(process as u32),
         parent,
         name,
-        state: if CONTEXTS[main].state.load(Ordering::Relaxed) == STATE_WAITING {
+        state: if CONTEXTS[subject].state.load(Ordering::Relaxed) == STATE_WAITING {
             'S'
         } else {
             'R'
         },
         user_ticks: ticks(user),
         kernel_ticks: ticks(kernel),
-        nice: local(main).nice.value(),
+        nice: local(subject).nice.value(),
         threads,
-        start_ticks: ticks(started),
+        start_ticks: ticks(if subject == main {
+            started
+        } else {
+            local(subject).started_counter
+        }),
         virtual_bytes: 0,
         resident_pages: 0,
         resident_limit: 0,
         code_start: 0,
         code_end: 0,
         stack_start: (crate::userboot::USER_STACK_END - 4096) as u64,
-        blocked_signals: local(main).signal_mask,
-    }
+        blocked_signals: local(subject).signal_mask,
+    })
 }
 fn queue() -> &'static mut FutexQueue<CONTEXT_COUNT> {
     assert!(crate::arch::aarch64::irq_is_masked());
@@ -245,7 +274,7 @@ fn leader(process: u64) -> usize {
         .find(|context| owner(*context) == process)
         .expect("Linux thread group retains its leader")
 }
-fn current_tid() -> u64 {
+pub fn current_tid() -> u64 {
     let context = current_running_context();
     let tid = local(context).tid;
     if tid == 0 {
@@ -256,6 +285,34 @@ fn current_tid() -> u64 {
 }
 
 #[cfg(feature = "art-runtime")]
+pub fn has_thread(tid: u32) -> bool {
+    tid != 0 && group_thread(tid).is_some()
+}
+
+#[cfg(feature = "linux-launch-runtime")]
+pub fn task_ids() -> Result<alloc::vec::Vec<u32>, i64> {
+    let process = owner(current_running_context());
+    let mut tids = alloc::vec::Vec::new();
+    tids.try_reserve_exact(CONTEXT_COUNT).map_err(|_| 12)?;
+    for context in DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT {
+        if live_member(process, context) {
+            let tid = local(context).tid;
+            tids.push(if tid == 0 { process as u32 } else { tid });
+        }
+    }
+    tids.sort_unstable();
+    Ok(tids)
+}
+#[cfg(feature = "art-runtime")]
+fn live_member(pid: u64, context: usize) -> bool {
+    owner(context) == pid
+        && matches!(
+            CONTEXTS[context].state.load(Ordering::Relaxed),
+            STATE_RUNNING | STATE_RUNNABLE | STATE_WAITING
+        )
+        && !local(context).leader_exited
+}
+#[cfg(feature = "art-runtime")]
 fn group_thread(wanted: u32) -> Option<usize> {
     let current = current_running_context();
     if wanted == 0 {
@@ -263,12 +320,7 @@ fn group_thread(wanted: u32) -> Option<usize> {
     }
     let pid = owner(current);
     (DYNAMIC_USER_CONTEXT_START..CONTEXT_COUNT).find(|&context| {
-        owner(context) == pid
-            && matches!(
-                CONTEXTS[context].state.load(Ordering::Relaxed),
-                STATE_RUNNING | STATE_RUNNABLE | STATE_WAITING
-            )
-            && !local(context).leader_exited
+        live_member(pid, context)
             && if local(context).tid == 0 {
                 pid as u32 == wanted
             } else {
@@ -518,6 +570,8 @@ fn clone_thread(frame: *mut TrapFrame, r: &[u64; 31]) -> Result<u64, i64> {
         name: parent.name,
         #[cfg(feature = "art-runtime")]
         nice: parent.nice,
+        #[cfg(feature = "art-runtime")]
+        started_counter: crate::arch::aarch64::timer::counter_value(),
         ..Local::EMPTY
     };
     CONTEXT_PROCESS_IDS[context].store(process, Ordering::Relaxed);

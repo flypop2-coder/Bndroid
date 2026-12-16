@@ -233,6 +233,8 @@ pub unsafe fn init(
         "proc/self/statm",
         "proc/meminfo",
         "proc/cpuinfo",
+        "proc/self/comm",
+        "proc/self/task",
     ]
     .into_iter()
     .enumerate()
@@ -241,12 +243,16 @@ pub unsafe fn init(
             .insert(Node {
                 path,
                 data: &[],
-                kind: if index < 2 {
+                kind: if index < 2 || path == "proc/self/task" {
                     Kind::Directory
                 } else {
                     Kind::File
                 },
-                mode: if index < 2 { 0o555 } else { 0o444 },
+                mode: if index < 2 || path == "proc/self/task" {
+                    0o555
+                } else {
+                    0o444
+                },
                 inode: 0x10000 + index as u64,
             })
             .map_err(|_| "reserved proc path")?;

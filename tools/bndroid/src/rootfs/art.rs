@@ -55,9 +55,9 @@ fn image_capacity(bytes: usize, work: Work, record: &Value) -> Result<usize> {
 }
 fn check_count(count: usize, work: Work, mapped: bool) -> Result<()> {
     // The guest adds the interpreter, two devices, three Binder domains,
-    // nine proc entries and four CPU nodes. Launch profiles also publish
+    // eleven proc entries and four CPU nodes. Launch profiles also publish
     // thirteen security interface entries in the same fixed-size catalog.
-    const BASE: usize = 1 + 2 + 3 + 9 + 4;
+    const BASE: usize = 1 + 2 + 3 + 11 + 4;
     const LAUNCH: usize = BASE + 13;
     let (reserved, limit) = if mapped || work.app() {
         (LAUNCH, 896)
@@ -331,11 +331,11 @@ mod tests {
         assert!(image_capacity(WEBVIEW_LARGE + 1, Work::Application, &provider).is_err());
         assert!(image_capacity(EXTENDED + 1, Work::Thread, &provider).is_err());
         for (work, tcp, count) in [
-            (Work::Basic, false, 109),
-            (Work::Framework, false, 493),
-            (Work::Thread, false, 480),
-            (Work::Application, false, 864),
-            (Work::Application, true, 864),
+            (Work::Basic, false, 107),
+            (Work::Framework, false, 491),
+            (Work::Thread, false, 478),
+            (Work::Application, false, 862),
+            (Work::Application, true, 862),
         ] {
             check_count(count, work, tcp)?;
             assert!(check_count(count + 1, work, tcp).is_err());

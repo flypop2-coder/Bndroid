@@ -8425,6 +8425,7 @@ pub fn with_linux_private_files<R>(
 #[cfg(feature = "art-runtime")]
 pub fn linux_proc_snapshot(
     view: bndroid_kernel::linux_proc::View,
+    thread: Option<u32>,
 ) -> Result<alloc::vec::Vec<u8>, i64> {
     assert!(crate::arch::aarch64::irq_is_masked());
     let id = current_live_user_process_id().ok_or(3)?;
@@ -8433,7 +8434,11 @@ pub fn linux_proc_snapshot(
         id,
         process.linux_parent,
         process.linux_started_counter,
-    );
+        thread,
+    )?;
+    if view == bndroid_kernel::linux_proc::View::Comm {
+        return stat.command();
+    }
     process
         .address_space
         .as_ref()
