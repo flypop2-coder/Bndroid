@@ -18,6 +18,7 @@ pub const WINDOW_SECONDS: u32 = 6 * 60 * 60;
 
 pub struct Surface {
     device: Device,
+    opening: super::opening::Opening,
     api: Platform,
     focus: Focus,
     pid: i32,
@@ -42,6 +43,7 @@ impl Surface {
         let uid = 10000 + (state.unwrap_or(0) & 1) as u32;
         Ok(Self {
             device,
+            opening: Default::default(),
             api,
             uid,
             pid: 0,
@@ -101,6 +103,7 @@ impl Surface {
                 if seq != self.sequence {
                     return out.status(IllegalArgument);
                 }
+                self.opening.cancel();
                 self.closed = true;
                 out.success()
             }
@@ -119,6 +122,23 @@ impl Surface {
                     out.put_int(changed)?
                 }
                 Ok(())
+            }
+            // The single-window client stages its current launcher, then
+            // the same bounded preview format used by overview. Never share
+            // this path between task owners, including during handoff.
+            11..=13
+                if !self.focus.paired
+                    && self.focus.foreground
+                    && !self.focus.stopping
+                    && self.sequence > 0 =>
+            {
+                let accepted = if code == 11 {
+                    self.opening.prepare(&self.device)
+                } else {
+                    self.opening.begin(&self.device, code == 12)
+                };
+                out.success()?;
+                out.put_int(i32::from(accepted))
             }
             // 8 preview + icon, 9 protected icon only, 10 peer icon only.
             8..=10 if self.focus.paired => {
@@ -142,6 +162,7 @@ impl Surface {
             self.device.acknowledge(preferences | 4096)?;
             self.focus.preferences = preferences | 4096;
         }
+        self.opening.cancel();
         self.device.present(placement)?;
         self.sequence = seq;
         if seq <= 3 || self.pointer.touches != 0 || self.keyboard.count != self.drawn_keys {
@@ -176,6 +197,7 @@ impl Surface {
             return out.put_int(-1);
         }
         if let Some((action, x, y)) = self.pointer.sample(|| self.device.next(POINTER))? {
+            self.opening.cancel();
             // Interactive pointer locations can reveal typed characters.
             #[cfg(feature = "capture-pointers")]
             if action != 2 {
@@ -191,6 +213,7 @@ impl Surface {
             };
             match self.keyboard.update(event) {
                 Some(Key::Close) => {
+                    self.opening.cancel();
                     if self.focus.paired {
                         self.device.acknowledge(3)?
                     }
@@ -198,6 +221,7 @@ impl Surface {
                     return out.put_int(-2);
                 }
                 Some(Key::Press(code, meta, value)) => {
+                    self.opening.cancel();
                     out.put_int(3)?;
                     out.put_int(code)?;
                     out.put_int(meta)?;
@@ -252,8 +276,10 @@ impl Broker {
                     break;
                 }
             }
-            api.dispatch(self.poll, 50)?;
+            let timeout = self.state.borrow().opening.timeout();
+            api.dispatch(self.poll, timeout)?;
             let mut s = self.state.borrow_mut();
+            s.opening.draw();
             let limit = match (s.sequence, interactive) {
                 (0, _) => 480,
                 (_, true) => u64::from(WINDOW_SECONDS),

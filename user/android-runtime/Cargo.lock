@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "bndr-abi",
  "bndr-binder",
+ "bndr-handset",
  "libc",
 ]
 

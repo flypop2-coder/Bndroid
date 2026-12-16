@@ -62,6 +62,8 @@ public final class Preview extends Instrumentation implements Application.Activi
     private ByteBuffer buffer;
     private int width, height, sequence;
     private long downTime;
+    private final MotionEvent.PointerProperties[] finger = {new MotionEvent.PointerProperties()};
+    private final MotionEvent.PointerCoords[] contact = {new MotionEvent.PointerCoords()};
     private SoftwareWindow window;
     private boolean pendingInput, hiddenFrame, completeFrame, sheetInFrame, overlaidFrame;
     // One approved frame, held only by this preview process. Never a live
@@ -261,7 +263,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             // a tap in the task switcher.
             resumePending = parking = parkedTask = false;
             handler.removeCallbacks(overview);
-            shell.reset();
+            shell.resumed();
             Log.i(TAG, "PREVIEW_OVERVIEW_RETURN");
         }
         if (current != null && current != activity)
@@ -477,7 +479,7 @@ public final class Preview extends Instrumentation implements Application.Activi
             // Slide the foreground panel over the live app without
             // moving the complete task. Never retain a panel snapshot.
             boolean slide = includeShell && shell != null && shell.edgeMoving() && panels.webVisible();
-            boolean dragging = includeShell && shell != null && !slide && shell.beginGesture(canvas, backPreview());
+            boolean dragging = includeShell && shell != null && !slide && shell.beginGesture(canvas, backPreview(), hiddenFrame);
             overlaidFrame = includeShell && shell != null && (dragging || slide || shell.shadeOpen());
             root.draw(canvas);
             if (!panels.draw(canvas, this, keyboard.visible(), ime, slide ? shell : null)) return false;
@@ -487,7 +489,7 @@ public final class Preview extends Instrumentation implements Application.Activi
                 shell.appStatus(canvas, bitmap, statusHeight > 0 && !keyboard.visible() && !panels.hasVisiblePanel()
                         && (current.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN) == 0
                         && (root.getSystemUiVisibility() & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0);
-                if (dragging) canvas.restore();
+                if (dragging) shell.endGesture(canvas);
                 shell.overlay(canvas, bitmap.getPixel(width / 2, height - 25));
             }
             if (includeShell) {
@@ -620,7 +622,32 @@ public final class Preview extends Instrumentation implements Application.Activi
         }
     }
 
+    private void animateResume() throws RemoteException {
+        int code=shell.openingCommand();
+        if (code==0) return;
+        // The Activity is already stopped. Check its current policy in
+        // addition to the decision made when taking its task snapshot.
+        if (parked.isEmpty() || panels.hasSecurePanel() ||
+                !previewAllowed(parked.peek().activity,false)) {
+            shell.openingPublished();
+            return;
+        }
+        // Peer compositing is exclusively owned by the paired broker.
+        // If resources are tight, keep the live View transition instead.
+        if (paired) return;
+        if (code==12) {
+            Canvas canvas = new Canvas(bitmap);
+            try { shell.clearLaunchSlot(canvas); }
+            finally { canvas.setBitmap(null); }
+            buffer.clear();
+            bitmap.copyPixelsToBuffer(buffer);
+        }
+        if (taskCommand(11)==1 && shell.publishCard(buffer)==8 && taskCommand(code)==1)
+            shell.openingPublished();
+    }
+
     private void unpark(boolean finish) throws RemoteException {
+        if (!finish) animateResume();
         if (paired) taskCommand(7);
         shell.command(grant, PhoneShell.RESTORE_TASK);
         resumePending = true;
@@ -774,8 +801,23 @@ public final class Preview extends Instrumentation implements Application.Activi
             window.touchMode(true);
             downTime = now;
         }
-        MotionEvent e = MotionEvent.obtain(downTime, now, action, x, y, 0);
-        e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        // The short obtain(x,y) overload describes an unknown tool even
+        // after setSource(). Native pan/zoom and Compose need a real touch
+        // stream with one stable pointer and a release at zero pressure.
+        finger[0].id = 0;
+        finger[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords point = contact[0];
+        point.clear();
+        point.x = x;
+        point.y = y;
+        if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
+            point.pressure = 1;
+            point.size = .035f;
+            point.touchMajor = point.toolMajor = 24;
+            point.touchMinor = point.toolMinor = 18;
+        }
+        MotionEvent e = MotionEvent.obtain(downTime, now, action, 1, finger, contact,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
         try {
             if (!panels.touch(e)) current.dispatchTouchEvent(e);
         } finally {
@@ -786,6 +828,7 @@ public final class Preview extends Instrumentation implements Application.Activi
 
     private void tick() {
         if (current == null || current.isFinishing()) return;
+        long start=SystemClock.uptimeMillis();
         try {
             if (surface == null) attach();
             if (needsActivation) {
@@ -817,7 +860,8 @@ public final class Preview extends Instrumentation implements Application.Activi
                     || (shell != null && shell.clockChanged(false)) || window.invalidated())
                 draw(root);
             pendingInput = false;
-            handler.postDelayed(frame, 16);
+            long elapsed=SystemClock.uptimeMillis()-start;
+            handler.postDelayed(frame,shell!=null && shell.inMotion()?Math.max(1,16-elapsed):16);
         } catch (Exception error) {
             Log.e(TAG, "PREVIEW_EXCEPTION frame", error);
             throw new IllegalStateException("Software preview failed", error);

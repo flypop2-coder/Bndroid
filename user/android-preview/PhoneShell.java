@@ -48,6 +48,7 @@ final class PhoneShell {
     private float fromScale, originX, originY;
     private boolean animating;
     private final AppMotion motion = new AppMotion();
+    private int openingSource;
 
     void notifications(NotificationShade value) { notices = value; }
 
@@ -213,7 +214,21 @@ final class PhoneShell {
         shade = false;
     }
 
+    int openingCommand() {
+        if (secure || thumbnail==null || home.reduced()) return 0;
+        return openingSource==DESK?12:openingSource==CARD?13:0;
+    }
+
+    void openingPublished() { openingSource=0; }
+
+    void resumed() {
+        int source=openingSource;
+        reset();
+        if (source!=0 && !home.reduced() && !secure) motion.resume(source==DESK);
+    }
+
     void reset() {
+        openingSource=0;
         if (home.finding()) home.show(TaskHome.HOME);
         track = 0;
         pendingPage = -1;
@@ -437,6 +452,7 @@ final class PhoneShell {
         y = py;
         if (action == MotionEvent.ACTION_DOWN) {
             animating=settling=false;
+            openingSource=0;
             motion.reset();
             touchStart=android.os.SystemClock.uptimeMillis();
             startX = x;
@@ -496,6 +512,7 @@ final class PhoneShell {
                 peerPage = false;
                 home.show(TaskHome.HOME);
             } else if (onCard && (tap || (dy > 150 && dy > Math.abs(dx)))) {
+                if (!peerPage) openingSource=CARD;
                 return peerPage ? SWITCH : RESUME;
             }
             return CONSUME;
@@ -513,6 +530,7 @@ final class PhoneShell {
             peerPage = false;
             boolean before = home.onHome(), finding = home.finding();
             int decision = home.tap(startX, startY);
+            if (before && decision==RESUME) openingSource=DESK;
             if (before && home.content()) arrive(home.finding() ? .90f : .46f);
             return deskAction(decision,finding);
         }
@@ -555,15 +573,27 @@ final class PhoneShell {
 
     boolean inMotion() { return motion.active() || animating || settling && shade; }
 
+    // Redraw only the first slot so the glass underneath travels with
+    // the dock and the application icon travels with the moving window.
+    void clearLaunchSlot(Canvas c) {
+        c.save();
+        c.clipRect(54,1372,191,1516);
+        backdrop(c,false);
+        home.dockGlass(c,light);
+        c.restore();
+    }
+
     void desktop(Canvas c) {
         backdrop(c,false);
         home.desktop(c,icons,light,-1,-1,false);
+        clearLaunchSlot(c);
     }
 
     void overview(Canvas c) {
         boolean moving=motion.overview();
         if (moving && motion.desktop(c,this)) {
             motion.draw(c,thumbnail);
+            motion.icon(c,home);
             overlay(c,0xff111b3a);
             return;
         }
@@ -699,11 +729,18 @@ final class PhoneShell {
         }
     }
 
-    boolean beginGesture(Canvas c, Bitmap previous) {
-        if (shade || resting) return false;
-        if (home.reduced()) { motion.reset(); return false; }
+    boolean beginGesture(Canvas c, Bitmap previous, boolean protectedWindow) {
+        if (shade || resting || home.reduced() || protectedWindow && motion.opening()) {
+            motion.reset();
+            return false;
+        }
         if (!motion.live(track,startX,x-startX,startY-y)) return false;
-        if (previous != null && edgeMoving()) {
+        if (motion.fromCard()) {
+            backdrop(c,true);
+            drawCard(c,true);
+        } else if (motion.opening()) {
+            if (!motion.desktop(c,this)) backdrop(c,false);
+        } else if (previous != null && edgeMoving()) {
             motion.behind(c, previous);
         } else {
             backdrop(c,true);
@@ -711,6 +748,11 @@ final class PhoneShell {
         }
         motion.begin(c);
         return true;
+    }
+
+    void endGesture(Canvas c) {
+        c.restore();
+        motion.icon(c,home);
     }
 
     void overlay(Canvas c, int bottomColor) {

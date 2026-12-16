@@ -393,8 +393,12 @@ final class TaskHome {
         glass.panel(c, tile, radius, 2, frosted, 720,1600,0,0, light ? 0xffe4ecff : 0xff182349, alpha);
     }
 
-    private void drawDock(Canvas c, Bitmap icons, boolean light, int downX, int downY) {
+    void dockGlass(Canvas c, boolean light) {
         panel(c, 22, 1349, 698, 1530, 74, light, light ? 131 : 57);
+    }
+
+    private void drawDock(Canvas c, Bitmap icons, boolean light, int downX, int downY) {
+        dockGlass(c,light);
         for (int i = 0; i < 4; i++) {
             int x = DOCK_X[i];
             int size = downY >= 1340 && downY < 1545 && Math.abs(downX - x) < 74 ? 53 : 60;

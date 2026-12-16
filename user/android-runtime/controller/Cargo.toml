@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 libc.workspace = true
 bndr-abi.workspace = true
+bndr-handset = { path = "../../../crates/bndr-handset" }
 bndr-binder = { workspace = true, features = ["framework"] }
 
 [features]

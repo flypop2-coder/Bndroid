@@ -42,6 +42,17 @@ impl Rect {
         }
     }
 
+    // Keep tall content centred as it meets the square dock icon. This
+    // same path runs in reverse on launch, without stretching app pixels.
+    fn to_icon(self, t: f32) -> Self {
+        let center_y = self.y + self.height * 0.5;
+        let mut result = self.toward(ICON, t);
+        let square = ((t - 0.54) / 0.46).clamp(0., 1.);
+        result.height = result.width * (1.0 + (1.0 - square) * (FULL.height / FULL.width - 1.0));
+        result.y = center_y + (ICON.y + ICON.height * 0.5 - center_y) * t - result.height * 0.5;
+        result
+    }
+
     fn pack(self) -> i64 {
         let lane = |n: f32| i64::from(((n + if n < 0. { -0.5 } else { 0.5 }) as i16) as u16);
         lane(self.x) | (lane(self.y) << 16) | (lane(self.width) << 32) | (lane(self.height) << 48)
@@ -84,6 +95,26 @@ pub fn predecessor(distance: i32) -> i32 {
     (offset as u16 as i32) | (shade << 16)
 }
 
+/// A live, resumed window enters from the dock or its card. Hold the
+/// initial frame for preparation and stop transforming once full size.
+pub fn opening(dock: bool, progress: f32) -> i64 {
+    // Smooth both endpoints without the overshoot of the card release.
+    let u = if progress.is_finite() {
+        progress.clamp(0., 1.)
+    } else {
+        0.
+    };
+    let s = 1. - u;
+    let t = (1. - s * s * s * s * (1. + 4. * u)).clamp(0., 1.);
+    if t >= 1. {
+        0
+    } else if dock {
+        FULL.to_icon(1. - t).pack()
+    } else {
+        CARD.toward(FULL, t).pack()
+    }
+}
+
 /// Pack signed left, top, width and height in successive 16-bit lanes.
 /// Zero means the normal untransformed live view. The release starts at the
 /// exact last drag coordinates, regardless of time spent stopping the task.
@@ -93,17 +124,7 @@ pub fn placement(track: i32, start_x: i32, dx: i32, rise: i32, target: i32, prog
         return 0;
     }
     let r = match target {
-        gesture::HOME => {
-            // Keep the app's aspect ratio until it is small enough to blend
-            // into the square icon. The renderer centre-crops the card.
-            let t = motion::ease(progress);
-            let center_y = from.y + from.height * 0.5;
-            let mut result = from.toward(ICON, t);
-            let square = ((t - 0.54) / 0.46).clamp(0., 1.);
-            result.height = result.width * (1.0 + (1.0 - square) * (1600. / 720. - 1.0));
-            result.y = center_y + (1439. - center_y) * t - result.height * 0.5;
-            result
-        }
+        gesture::HOME => from.to_icon(motion::ease(progress)),
         gesture::OVERVIEW => from.toward(CARD, motion::spring(progress)),
         RESTORE => from.toward(FULL, motion::ease(progress)),
         _ => from,
@@ -125,6 +146,27 @@ mod tests {
         }
         assert_eq!(placement(TRACK_BOTTOM, 355, 0, 480, NONE, 0.), CARD.pack());
     }
+    #[test]
+    fn opening_unfolds_from_the_icon_or_card_without_overshoot() {
+        for (dock, source) in [(true, ICON), (false, CARD)] {
+            assert_eq!(opening(dock, f32::NAN), source.pack());
+            assert_eq!(opening(dock, 0.), source.pack());
+            assert_eq!(opening(dock, 1.), 0);
+            let mut last = (0, 0);
+            for step in 0..=500 {
+                let pose = opening(dock, step as f32 / 500.);
+                let fields = if pose == 0 { FULL.pack() } else { pose };
+                let x = fields as i16;
+                let y = (fields >> 16) as i16;
+                let w = (fields >> 32) as i16;
+                let h = (fields >> 48) as i16;
+                assert!(x >= 0 && y >= 0 && x + w <= 720 && y + h <= 1600);
+                assert!(w >= last.0 && h >= last.1);
+                last = (w, h);
+            }
+        }
+    }
+
     #[test]
     fn previous_window_reaches_full_brightness_without_uncovering_the_edge() {
         for dx in 1..=720 {

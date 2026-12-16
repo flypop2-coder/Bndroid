@@ -30,6 +30,7 @@ final class Handset {
     static native int swipe(int track, int dx, int dy, int width, long elapsed, boolean last);
     static native float offset(float delta, float width, boolean outer);
     static native int predecessor(int left);
+    static native long opening(boolean dock, float progress);
     static native long placement(int track,int startX,int dx,int rise,int target,float progress);
     static native float spring(float progress);
     static native float ease(float progress);

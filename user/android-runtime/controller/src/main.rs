@@ -2,6 +2,8 @@
 #[cfg(target_os = "android")]
 mod device;
 mod focus;
+#[cfg(any(target_os = "android", test))]
+mod opening;
 mod input;
 #[cfg(target_os = "android")]
 mod surface;

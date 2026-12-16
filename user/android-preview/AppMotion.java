@@ -6,7 +6,7 @@ import android.os.SystemClock;
 /** Presentation state only. The live View is transformed in place. Once
  * stopped, only a task card already approved for display can animate. */
 final class AppMotion {
-    private static final int RESTORE = -1;
+    private static final int RESTORE = -1, OPEN_DOCK = -2, OPEN_CARD = -3;
     private final RectF box = new RectF(), image = new RectF();
     private final Rect sample = new Rect();
     private final Path mask = new Path();
@@ -24,6 +24,15 @@ final class AppMotion {
         }
     }
     boolean active() { return target != 0; }
+
+    void resume(boolean dock) {
+        reset();
+        target=dock?OPEN_DOCK:OPEN_CARD;
+        began=-1;
+    }
+
+    boolean opening() { return target==OPEN_DOCK || target==OPEN_CARD; }
+    boolean fromCard() { return target==OPEN_CARD; }
 
     void release(int edge, int startX, int horizontal, int up, int destination) {
         reset();
@@ -56,7 +65,9 @@ final class AppMotion {
         long now=SystemClock.uptimeMillis();
         if (began<0) began=now;
         fraction=(now-began)/(float)duration;
-        if (fraction>=1 || !decode(Handset.placement(track,start,dx,rise,target,fraction))) {
+        long pose=opening()?Handset.opening(target==OPEN_DOCK,fraction)
+                :Handset.placement(track,start,dx,rise,target,fraction);
+        if (fraction>=1 || !decode(pose)) {
             reset();
             return false;
         }
@@ -64,6 +75,7 @@ final class AppMotion {
     }
 
     boolean live(int edge, int startX, int horizontal, int up) {
+        if (opening()) return frame(target==OPEN_DOCK?525:410);
         if (target==RESTORE) return frame(200);
         return decode(Handset.placement(edge,startX,horizontal,up,0,0));
     }
@@ -93,7 +105,7 @@ final class AppMotion {
 
     void begin(Canvas c) {
         float radius=Math.min(53,Math.max(0,(720-box.width())*.23f+Math.abs(box.left)*.19f));
-        Glass.shape(mask,box,radius);
+        Glass.shape(mask,box,Math.min(radius,box.width()*.255f));
         paint.setColor(0x4202122b);
         c.save();
         c.translate(-Math.signum(box.left)*5,9);
@@ -101,8 +113,9 @@ final class AppMotion {
         c.restore();
         c.save();
         c.clipPath(mask);
-        c.translate(box.left,box.top);
-        c.scale(box.width()/720,box.height()/1600);
+        float scale=Math.max(box.width()/720,box.height()/1600);
+        c.translate(box.centerX()-360*scale,box.centerY()-800*scale);
+        c.scale(scale,scale);
         c.drawColor(Color.WHITE);
     }
 
@@ -114,7 +127,7 @@ final class AppMotion {
     // The short-lived cache contains just the launcher, never app pixels.
     // Android still owns the real foreground window and the task snapshot.
     boolean desktop(Canvas c, PhoneShell shell) {
-        if (target!=PhoneShell.HOME) return false;
+        if (target!=PhoneShell.HOME && target!=OPEN_DOCK) return false;
         if (background==null) {
             try {
                 background=Bitmap.createBitmap(720,1600,Bitmap.Config.ARGB_8888);
@@ -130,9 +143,21 @@ final class AppMotion {
         return true;
     }
 
+    // Blend the actual dock graphic as the crop becomes square. It
+    // contains no pixels from the Android task, even during resume.
+    void icon(Canvas c,TaskHome home) {
+        if (target!=PhoneShell.HOME && target!=OPEN_DOCK) return;
+        float alpha=Math.min(1,Math.max(0,(290-box.width())/170));
+        if (alpha<=0) return;
+        int size=Math.round(box.width());
+        c.saveLayerAlpha(box,Math.round(255*alpha));
+        home.appIcon(c,false,Math.round(box.left),Math.round(box.centerY()-size*.5f),size);
+        c.restore();
+    }
+
     void draw(Canvas c,Bitmap thumbnail) {
         boolean icon=target==PhoneShell.HOME;
-        float fade=icon?Math.min(1, Math.max(0, (fraction-.31f)/.48f)):0;
+        float fade=icon?Math.min(1, Math.max(0, (215-box.width())/95)):0;
         float radius=icon?Math.min(53,box.width()*.255f):45;
         Glass.shape(mask,box,radius);
         paint.setColor(0x4903102b);
