@@ -11,17 +11,8 @@ from android_entry import MIME, encode, receipt
 GUEST = "system/etc/bndroid-document.bin"
 LIMIT = 8 * 1024 * 1024
 AUTHORITY = "org.bndroid.session.files"
-TYPES = {
-    "txt": "text/plain", "log": "text/plain", "md": "text/markdown",
-    "json": "application/json", "csv": "text/csv", "xml": "application/xml",
-    "pdf": "application/pdf", "html": "text/html", "htm": "text/html",
-    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
-    "bmp": "image/bmp", "gif": "image/gif", "webp": "image/webp",
-    "avif": "image/avif", "heic": "image/heic", "svg": "image/svg+xml",
-    "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg",
-    "mp4": "video/mp4", "webm": "video/webm", "vcf": "text/x-vcard",
-    "zip": "application/zip", "epub": "application/epub+zip",
-}
+TYPES = dict(line.split("\t") for line in
+             Path(__file__).with_name("android-mime.tsv").read_text(encoding="ascii").splitlines())
 HASH = re.compile("[0-9a-f]{64}")
 
 

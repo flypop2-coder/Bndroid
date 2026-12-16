@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 ACTIONS = {"view": "android.intent.action.VIEW", "send": "android.intent.action.SEND",
            "search": "android.intent.action.SEARCH"}
 DEFAULT = "android.intent.category.DEFAULT"
-MIME = r"[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}"
+MIME = r"[a-z0-9][a-z0-9!#$&^_.+-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}"
 MAX_BYTES = 8192
 
 

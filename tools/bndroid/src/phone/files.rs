@@ -35,66 +35,12 @@ pub fn name(path: &Path) -> Result<&str> {
     Ok(v)
 }
 
-const TYPES: &[(&str, &str)] = &[
-    ("txt", "text/plain"),
-    ("log", "text/plain"),
-    ("md", "text/markdown"),
-    ("json", "application/json"),
-    ("csv", "text/csv"),
-    ("xml", "application/xml"),
-    ("pdf", "application/pdf"),
-    ("html", "text/html"),
-    ("htm", "text/html"),
-    ("jpg", "image/jpeg"),
-    ("jpeg", "image/jpeg"),
-    ("png", "image/png"),
-    ("bmp", "image/bmp"),
-    ("gif", "image/gif"),
-    ("webp", "image/webp"),
-    ("avif", "image/avif"),
-    ("heic", "image/heic"),
-    ("svg", "image/svg+xml"),
-    ("mp3", "audio/mpeg"),
-    ("wav", "audio/wav"),
-    ("ogg", "audio/ogg"),
-    ("mp4", "video/mp4"),
-    ("webm", "video/webm"),
-    ("vcf", "text/x-vcard"),
-    ("zip", "application/zip"),
-    ("epub", "application/epub+zip"),
-    ("mkv", "video/x-matroska"),
-    ("mov", "video/quicktime"),
-    ("m4v", "video/mp4"),
-    ("mpeg", "video/mpeg"),
-    ("mpg", "video/mpeg"),
-    ("ts", "video/mp2t"),
-    ("avi", "video/x-msvideo"),
-    ("m4a", "audio/mp4"),
-    ("opus", "audio/ogg"),
-    ("flac", "audio/flac"),
-    ("aac", "audio/aac"),
-    ("3gp", "video/3gpp"),
-    ("srt", "application/x-subrip"),
-    ("vtt", "text/vtt"),
-    ("doc", "application/msword"),
-    (
-        "docx",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ),
-    (
-        "xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ),
-    (
-        "pptx",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ),
-    ("odt", "application/vnd.oasis.opendocument.text"),
-    ("ics", "text/calendar"),
-    ("rtf", "application/rtf"),
-    ("tar", "application/x-tar"),
-    ("gz", "application/gzip"),
-];
+// Keep ordered aliases (e.g. jpg before jpeg) for generated content URIs.
+fn formats() -> impl Iterator<Item = (&'static str, &'static str)> {
+    include_str!("../../../../scripts/android-mime.tsv")
+        .lines()
+        .map(|line| line.split_once('\t').expect("file type table"))
+}
 pub fn valid_mime(mime: &str) -> bool {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[a-z0-9][a-z0-9!#$&^_.+\-]{0,126}/[a-z0-9][a-z0-9!#$&^_.+\-]{0,126}$")
@@ -109,7 +55,7 @@ pub fn mime(path: &Path, explicit: Option<&str>) -> Result<String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     let found = explicit
-        .or_else(|| TYPES.iter().find(|(k, _)| *k == ext).map(|t| t.1))
+        .or_else(|| formats().find(|(k, _)| *k == ext).map(|t| t.1))
         .context("请用 --mime-type 指定文件类型。")?;
     ensure!(valid_mime(found), "请指定具体的小写 MIME 类型。");
     Ok(found.to_owned())
@@ -210,8 +156,7 @@ pub fn imports(root: &Path, paths: &[PathBuf], photos: bool) -> Result<Vec<Impor
         name(&path)?;
         ensure!(seen.insert(path.clone()), "请选择不同的文件。");
         let mime = mime(&path, None)?;
-        let extension = TYPES
-            .iter()
+        let extension = formats()
             .find(|(_, m)| *m == mime)
             .context("未知文件格式。")?
             .0;
@@ -238,6 +183,17 @@ pub fn imports(root: &Path, paths: &[PathBuf], photos: bool) -> Result<Vec<Impor
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_formats_are_unambiguous() {
+        let mut names = BTreeSet::new();
+        for (name, mime) in formats() {
+            assert!(names.insert(name) && valid_mime(mime));
+        }
+        assert_eq!(
+            mime(Path::new("report.ODT"), None).unwrap(),
+            "application/vnd.oasis.opendocument.text"
+        );
+    }
     #[test]
     fn admitted_files_use_numbered_slots_and_keep_original() {
         let tmp = tempfile::tempdir().unwrap();

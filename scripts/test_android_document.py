@@ -82,6 +82,16 @@ class DocumentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             load(self.file)
 
+    def test_office_document_routes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for ext in ("odt", "ods", "odp", "docx", "xlsx", "pptx"):
+                path = Path(folder) / ("Example." + ext.upper())
+                path.write_bytes(b"office")
+                kind, mime, uri = decode(wire(load(path)[1]))
+                self.assertEqual(kind, "view")
+                self.assertTrue(mime.startswith("application/vnd."))
+                self.assertTrue(uri.endswith("/item." + ext))
+
     def test_mime_and_scope(self):
         path = self.root / "photo.JPEG"
         path.write_bytes(b"data")

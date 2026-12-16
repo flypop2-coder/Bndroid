@@ -202,7 +202,7 @@ fn valid_scheme(s: &str) -> bool {
 }
 pub fn valid_mime(s: &str) -> bool {
     let word = |part: &str| {
-        (1..=63).contains(&part.len())
+        (1..=127).contains(&part.len())
             && part.bytes().enumerate().all(|(i, b)| {
                 b.is_ascii_lowercase() || b.is_ascii_digit() || i > 0 && b"!#$&^_.+-".contains(&b)
             })
@@ -239,6 +239,10 @@ mod tests {
         }
         assert!(valid_scheme("https") && valid_scheme("org.app+test"));
         assert!(valid_mime("text/plain") && valid_mime("application/ld+json"));
+        assert!(valid_mime(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ));
+        assert!(!valid_mime(&format!("application/{}", "a".repeat(128))));
         for mime in ["*/plain", "a/", "text/a/b", "Text/plain", "a/🚲"] {
             assert!(!valid_mime(mime))
         }
