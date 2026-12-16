@@ -18,12 +18,50 @@ static RENDERERS: AtomicU64 = AtomicU64::new(0);
 static RENDERER_EXITS: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(feature = "apk-webview")]
-static RENDERER_REQUESTS: bndroid_kernel::linux_apk::RendererRequests =
-    bndroid_kernel::linux_apk::RendererRequests::new();
+static RENDERER_REQUESTS: bndroid_kernel::linux_apk::LaunchRequests =
+    bndroid_kernel::linux_apk::LaunchRequests::new();
 
-#[cfg(feature = "apk-webview")]
-pub(crate) fn take_launch() -> Option<u64> {
-    RENDERER_REQUESTS.take()
+#[cfg(feature = "apk-workers")]
+static WORKER_REQUESTS: [bndroid_kernel::linux_apk::LaunchRequests; bndr_sm::workers::SLOTS] =
+    [const { bndroid_kernel::linux_apk::LaunchRequests::new() }; bndr_sm::workers::SLOTS];
+#[cfg(feature = "apk-workers")]
+static WORKERS: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "apk-workers")]
+static WORKER_EXITS: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "apk-workers")]
+pub(crate) fn worker_reaped(exited: bool) {
+    WORKERS.fetch_add(1, Ordering::Release);
+    if exited {
+        WORKER_EXITS.fetch_add(1, Ordering::Release);
+    }
+}
+
+fn worker_counts() -> (u64, u64) {
+    #[cfg(feature = "apk-workers")]
+    return (
+        WORKERS.load(Ordering::Acquire),
+        WORKER_EXITS.load(Ordering::Acquire),
+    );
+    #[cfg(not(feature = "apk-workers"))]
+    (0, 0)
+}
+
+#[cfg(any(feature = "apk-webview", feature = "apk-workers"))]
+pub(crate) fn take_launch(request: u64) -> Option<u64> {
+    #[cfg(feature = "apk-webview")]
+    if request == 0 {
+        return RENDERER_REQUESTS.take(u64::from(bndr_sm::webview::PROFILE));
+    }
+    #[cfg(feature = "apk-workers")]
+    {
+        let index = request.checked_sub(1)? as usize;
+        return WORKER_REQUESTS
+            .get(index)?
+            .take((bndroid_kernel::linux_apk::WORKER_FIRST + index) as u64);
+    }
+    #[cfg(not(feature = "apk-workers"))]
+    None
 }
 
 #[cfg(feature = "apk-webview")]
@@ -381,7 +419,10 @@ fn fcntl(descriptor: u64, command: u64, argument: u64) -> u64 {
 
 pub(crate) fn getrandom(address: u64, requested: u64, flags: u64) -> u64 {
     let address = user_address(address);
-    if flags & !3 != 0 {
+    // GRND_INSECURE permits an early return but does not require weaker
+    // entropy. Linux rejects combining it with GRND_RANDOM.
+    let flags = flags as u32;
+    if flags & !7 != 0 || flags & 6 == 6 {
         return errno(EINVAL);
     }
     let count = requested.min(256) as usize;
@@ -419,6 +460,17 @@ fn prctl(registers: &[u64; 31]) -> u64 {
         #[cfg(feature = "apk-pair")]
         crate::linux_clipboard::TRANSFER => {
             crate::linux_clipboard::transfer(registers).unwrap_or_else(errno)
+        }
+        #[cfg(feature = "apk-workers")]
+        bndr_sm::workers::REQUEST if registers[2..5] == [0; 3] => {
+            let Some(profile) = crate::process::linux_security_profile(None) else {
+                return errno(1);
+            };
+            let Some(slot) = WORKER_REQUESTS.get(registers[1] as usize) else {
+                return errno(22);
+            };
+            slot.request((profile, crate::process::linux_current_credentials()))
+                .unwrap_or_else(errno)
         }
         #[cfg(feature = "apk-webview")]
         bndr_abi::android::installer::webview::REQUEST if registers[1..5] == [0; 4] => {
@@ -727,16 +779,14 @@ pub fn monitor() -> ! {
                 }
             }
             #[cfg(feature = "apk-runtime")]
-            if matches!(syscalls.failure, 0x7409..=0x740d)
+            if matches!(syscalls.failure, 0x7409..=0x740e)
                 && crate::scheduler::user_init_fault_snapshot().count == 0
                 && processes.live == 1
                 && processes.reaped
                     == if syscalls.failure == 0x7409 {
                         3
-                    } else if cfg!(feature = "apk-webview") {
-                        5 + renderer_counts().0
                     } else {
-                        5
+                        5 + renderer_counts().0 + worker_counts().0
                     }
                 && memory.pages == 0
                 && memory.tables == 0
@@ -747,6 +797,7 @@ pub fn monitor() -> ! {
                 let (reason, uid) = match syscalls.failure {
                     0x7409 => ("package-stage", 1003),
                     0x740a => ("application-exit", 10000),
+                    0x740e => ("worker-exit", 10000),
                     0x740b => ("manager-exit", 1001),
                     0x740d => ("renderer-exit", bndr_sm::webview::ISOLATED_UID),
                     _ => ("controller-exit", 1002),
@@ -782,6 +833,15 @@ pub fn monitor() -> ! {
             } else {
                 2
             };
+            let (workers, worker_exits) = worker_counts();
+            #[cfg(feature = "apk-workers")]
+            {
+                let started: u64 = WORKER_REQUESTS.iter().map(|r| r.started()).sum();
+                assert_eq!(workers, started);
+                assert!(workers - worker_exits <= bndr_sm::workers::SLOTS as u64);
+                crate::kprintln!("APK_WORKER_POOL started={} reaped={}", started, workers);
+            }
+            let children = children + workers;
             assert_eq!(processes.created, children + 1);
             assert_eq!(processes.reaped, children);
             // Every recycled renderer must have returned zero. Only the
@@ -802,6 +862,7 @@ pub fn monitor() -> ! {
             } else {
                 2
             };
+            let exits = exits + worker_exits;
             assert_eq!(processes.terminated_exited, exits);
             assert_eq!(processes.terminated_killed, children - exits);
             assert_eq!(processes.terminated_faulted, 0);

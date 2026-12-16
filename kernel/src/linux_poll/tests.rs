@@ -387,7 +387,7 @@ fn readiness_only_visits_the_requested_tree_and_expires_after_each_call() {
     assert_eq!(h.mask_using(parent, |_| IN), Ok(0));
 }
 
-#[cfg(feature = "apk-expanded-rootfs")]
+#[cfg(feature = "apk-demand-paging")]
 #[test]
 fn large_guests_can_wait_on_hundreds_of_independent_loopers() {
     let mut hub = Hub::new();

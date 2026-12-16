@@ -1037,6 +1037,17 @@ fn commit_prepared_spawn(
         let files = bndroid_kernel::linux_fd::Table::standard();
         #[cfg(feature = "apk-runtime")]
         let files = files.and_then(|mut files| {
+            #[cfg(feature = "apk-workers")]
+            if bndroid_kernel::linux_apk::worker_profile(prepared.info.linux_profile) {
+                let owner = slots_ref().iter().filter_map(|slot| slot.process.as_deref())
+                    .find(|p| p.image_id == UserImageId::LinuxApp && p.linux_profile == 2
+                        && p.linux_credentials == bndroid_kernel::linux_launch::Credentials::APPLICATION)
+                    .ok_or(3)?;
+                files.share_volume(&owner.linux_files, process_slot as u32 + 1)?;
+                // Per-process descriptors and sockets. Never acquire a
+                // transport or display grant via the shared data mount.
+                return Ok(files);
+            }
             if let Some(package) = crate::userboot::linux_launch(prepared.info.linux_profile)
                 .and_then(|profile| profile.data_package)
             {
@@ -1050,16 +1061,16 @@ fn commit_prepared_spawn(
                 let volume = bndroid_kernel::linux_private::Volume::new(package)?;
                 #[cfg(feature = "apk-checkpoint")]
                 let volume = crate::linux_checkpoint::open(package)?;
-                files.private = volume;
+                files.mount(volume, process_slot as u32 + 1);
                 if prepared.info.linux_profile == 2
                     && let Some(inode) = crate::linux_rootfs::pictures_inode()
                 {
-                    files.private.mount_pictures(inode);
+                    files.volume().mount_pictures(inode);
                 }
                 if prepared.info.linux_profile == 2
                     && let Some(inode) = crate::linux_rootfs::expansion_inode(package)
                 {
-                    files.private.mount_expansions(inode);
+                    files.volume().mount_expansions(inode);
                 }
             }
             Ok::<_, i64>(files)
@@ -1411,6 +1422,20 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
         panic!("terminal Process generation or role was inconsistent");
     }
     let image_id = process.image_id;
+    #[cfg(feature = "apk-workers")]
+    if image_id == UserImageId::LinuxApp && bndroid_kernel::linux_apk::worker_profile(process.linux_profile) {
+        crate::linux_runtime::worker_reaped(
+            termination_reason == bndr_abi::ProcessTerminationReason::Exited && terminal.exit_code == 0,
+        );
+        crate::kprintln!(
+            "APK_WORKER_END pid={} uid={} profile={} reason={} code={}",
+            id.raw(),
+            process.linux_credentials.uid,
+            process.linux_profile,
+            termination_reason.raw(),
+            terminal.exit_code
+        );
+    }
     #[cfg(feature = "apk-webview")]
     if image_id == UserImageId::LinuxApp
         && process.linux_profile == bndr_sm::webview::PROFILE as usize
@@ -1431,8 +1456,8 @@ fn reap_terminal_child(terminal: scheduler::TerminalUserSnapshot) {
         && bndroid_kernel::linux_launch::role(process.linux_profile) == 2
     {
         #[cfg(feature = "apk-checkpoint")]
-        crate::linux_checkpoint::close(&process.linux_files.private, id.raw());
-        let (locks, maps, private) = process.linux_files.private.io_counts();
+        crate::linux_checkpoint::close(&process.linux_files.volume(), id.raw());
+        let (locks, maps, private) = process.linux_files.volume().io_counts();
         crate::kprintln!(
             "APK_PRIVATE_IO pid={} locks={} shared_maps={} private_maps={}",
             id.raw(),
@@ -2692,7 +2717,7 @@ pub fn resize_app_file(inode: u64, length: u64, now: u64) -> Result<u64, i64> {
     );
     owner
         .linux_files
-        .private
+        .volume()
         .resize(inode, length, now, |memory, n| {
             mmu::UserAddressSpace::linux_resize_memory_file(memory, n, spaces)
         })
@@ -2756,7 +2781,7 @@ pub fn app_storage() -> Result<[u8; 16], i64> {
                 )
         })
         .ok_or(3)?;
-    let (total, free) = target.linux_files.private.capacity_bytes();
+    let (total, free) = target.linux_files.volume().capacity_bytes();
     let mut bytes = [0u8; 16];
     bytes[..8].copy_from_slice(&total.to_le_bytes());
     bytes[8..].copy_from_slice(&free.to_le_bytes());
@@ -8402,24 +8427,32 @@ pub fn with_linux_files<R>(operation: impl FnOnce(&mut bndroid_kernel::linux_fd:
     operation(&mut process.linux_files)
 }
 
-/// Private file descriptions cannot cross Binder. Split the current process
-/// borrow so edits to its volume can invalidate aliases in the same address
-/// space without re-entering the global process table.
+/// Resize and open(O_TRUNC) must revoke stale mappings in all processes,
+/// including a worker or isolated renderer holding a transferred mapping.
+/// Split off the caller's file table before constructing the mapping walk.
 #[cfg(feature = "apk-runtime")]
 pub fn with_linux_private_files<R>(
-    operation: impl FnOnce(&mut bndroid_kernel::linux_fd::Table, &mut mmu::UserAddressSpace) -> R,
+    operation: impl FnOnce(
+        &mut bndroid_kernel::linux_fd::Table,
+        &mut dyn FnMut(&bndroid_kernel::linux_memfd::MemoryFile, u64) -> Result<u64, i64>,
+    ) -> R,
 ) -> R {
     assert!(crate::arch::aarch64::irq_is_masked());
-    let id = scheduler::current_process_id().expect("private file operation has a process");
-    let process = lookup_mut(ProcessId(id)).expect("live Linux file owner");
+    let id = ProcessId(scheduler::current_process_id().expect("private file operation has a process"));
+    let (before, tail) = slots_mut().split_at_mut(id.slot().expect("live Linux process"));
+    let (slot, after) = tail.split_first_mut().expect("occupied process slot");
+    let process = slot.process.as_deref_mut().expect("live Linux file owner");
+    assert_eq!(id, process.id);
     assert_eq!(process.image_id, UserImageId::LinuxApp);
-    operation(
-        &mut process.linux_files,
-        process
-            .address_space
-            .as_mut()
-            .expect("live Linux address space"),
-    )
+    let mut resize = |memory: &bndroid_kernel::linux_memfd::MemoryFile, length| {
+        let spaces = process.address_space.iter_mut().chain(
+            before.iter_mut().chain(after.iter_mut())
+                .filter_map(|slot| slot.process.as_deref_mut())
+                .filter_map(|other| other.address_space.as_mut()),
+        );
+        mmu::UserAddressSpace::linux_resize_memory_file(memory, length, spaces)
+    };
+    operation(&mut process.linux_files, &mut resize)
 }
 
 #[cfg(feature = "art-runtime")]
@@ -8456,12 +8489,9 @@ pub fn linux_return_state_is_valid(id: u64, pc: usize, stack: usize) -> Option<b
     Some(process.address_space.as_ref().is_some_and(|space| {
         pc.is_multiple_of(4)
             && space.linux_executable(pc)
-            && stack.is_multiple_of(16)
-            // Detached Bionic threads unmap their stack before the final exit
-            // syscall. EL0 SP never selects a kernel exception stack; an
-            // unmapped user access is handled by normal fault containment.
-            && stack > 0
-            && stack < bndroid_kernel::linux_vm::ARENA_END as usize
+            // Interrupted code can have an intermediate SP. Detached
+            // Bionic threads can also unmap their stack before exit.
+            && bndroid_kernel::linux_vm::user_stack_pointer(stack as u64)
     }))
 }
 

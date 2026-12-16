@@ -72,6 +72,11 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
     FEATURES+=,apk-tcp
   fi
   USER_FEATURES+=,apk-runtime
+  if [[ "${BNDROID_QEMU_WORKERS:-0}" == 1 ]]; then
+    FEATURES+=,apk-workers,apk-ram-3g
+    USER_FEATURES+=,apk-workers
+    MEMORY=3G
+  fi
   if [[ "${BNDROID_QEMU_WEBVIEW:-0}" == 1 ]]; then
     FEATURES+=,apk-webview
     USER_FEATURES+=,apk-webview
@@ -93,8 +98,8 @@ elif [[ "$BNDROID_ART_MODE" == framework-apk ]]; then
       MEMORY=3G
       echo "本次会话启用 960 MiB 只读系统镜像和 3 GiB 临时内存。"
     elif [[ "$ROOTFS_FEATURE" == apk-expanded-rootfs ]]; then
-      MEMORY=2G
-      echo "本次会话启用 640 MiB 只读系统镜像和 2 GiB 临时内存。"
+      if [[ "$MEMORY" != 3G ]]; then MEMORY=2G; fi
+      echo "本次会话启用 640 MiB 只读系统镜像和 ${MEMORY%G} GiB 临时内存。"
     else
       echo "本次会话启用 352 MiB 只读系统镜像。"
     fi

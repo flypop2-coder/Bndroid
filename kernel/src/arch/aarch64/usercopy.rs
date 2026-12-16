@@ -310,7 +310,7 @@ pub(crate) fn try_fixup_data_abort(frame: &mut TrapFrame, esr: u64, far: u64) ->
     #[cfg(feature = "art-runtime")]
     if crate::process::current_live_user_image_id() == Some(bndr_abi::UserImageId::LinuxApp)
         && crate::process::with_current_linux_address_space(|space| {
-            space.linux_demand_fault(esr, far)
+            space.linux_demand_fault(esr, far, None)
         })
     {
         crate::scheduler::linux_threads::minor_fault();

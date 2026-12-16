@@ -6920,7 +6920,8 @@ pub enum SyscallNumber {
     #[cfg(feature = "androidbox-icon-resources5")]
     AndroidPackageIconRead = 67,
     /// Init receives the next requested, pre-authorized Linux profile.
-    /// All arguments must be zero. No guest application sees this ABI.
+    /// x0 selects the waiting slot (zero for the renderer), x1 and x2
+    /// are reserved. No guest application sees this ABI.
     #[cfg(feature = "linux-abi-runtime")]
     ProcessTakeLaunch = 68,
 }

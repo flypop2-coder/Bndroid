@@ -13,6 +13,9 @@ fn call(op: u64, a: u64, b: u64, c: u64, d: u64) -> Result<i32> {
         Ok(n)
     }
 }
+pub fn request_worker(slot: usize) -> Result {
+    call(android::installer::workers::REQUEST, slot as u64, 0, 0, 0).map(|_| ())
+}
 pub fn request_renderer() -> Result {
     call(android::installer::webview::REQUEST, 0, 0, 0, 0).map(|_| ())
 }

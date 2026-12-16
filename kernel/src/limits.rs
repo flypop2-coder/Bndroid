@@ -4,21 +4,33 @@
 // kernel stack with the same zero-based dynamic index.  Keeping this limit in
 // one module prevents the process table from accepting an identity for which
 // the scheduler cannot construct (or later prove stopped) an execution slot.
-#[cfg(feature = "resident-platform-shutdown-runtime")]
+#[cfg(any(
+    feature = "resident-platform-shutdown-runtime",
+    feature = "apk-workers"
+))]
 pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 9;
 #[cfg(all(
-    not(feature = "resident-platform-shutdown-runtime"),
+    not(any(
+        feature = "resident-platform-shutdown-runtime",
+        feature = "apk-workers"
+    )),
     feature = "androidbox-process0"
 ))]
 pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 8;
 #[cfg(all(
-    not(feature = "resident-platform-shutdown-runtime"),
+    not(any(
+        feature = "resident-platform-shutdown-runtime",
+        feature = "apk-workers"
+    )),
     not(feature = "androidbox-process0"),
     not(any(feature = "input-server-runtime", feature = "apk-pair"))
 ))]
 pub(crate) const DYNAMIC_PROCESS_CAPACITY: usize = 7;
 #[cfg(all(
-    not(feature = "resident-platform-shutdown-runtime"),
+    not(any(
+        feature = "resident-platform-shutdown-runtime",
+        feature = "apk-workers"
+    )),
     not(feature = "androidbox-process0"),
     any(feature = "input-server-runtime", feature = "apk-pair")
 ))]

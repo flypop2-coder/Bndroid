@@ -82,7 +82,31 @@ pub mod display {
 pub mod installer {
     pub const CONTROL_SERVICE: &core::ffi::CStr = c"bndroid.application";
     pub const CONTROL_DESCRIPTOR: &core::ffi::CStr = c"org.bndroid.core.IApplicationControl";
-    pub const VERSION: i32 = 39;
+    pub const VERSION: i32 = 41;
+    pub mod workers {
+        pub const REQUEST: u64 = 0x424e5750;
+        pub const SLOTS: usize = 4;
+        pub const MAX_GENERATIONS: u64 = 16;
+        pub const fn first(webview: bool) -> usize {
+            5 + webview as usize
+        }
+        pub const fn sequence(slot: usize) -> i64 {
+            3 + slot as i64
+        }
+        pub const SEQUENCES: [&str; SLOTS] = ["seq=3", "seq=4", "seq=5", "seq=6"];
+        pub const NICE: &str = "--nice-name=bndroid.worker";
+        pub fn private_name(package: &str, process: &str) -> bool {
+            process.len() <= 255
+                && process
+                    .strip_prefix(package)
+                    .and_then(|s| s.strip_prefix(':'))
+                    .is_some_and(|s| {
+                        !s.is_empty()
+                            && s.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"_.$-".contains(&b))
+                    })
+        }
+    }
     pub mod webview {
         pub const NAME: &str = "com.google.android.webview";
         pub const LIBRARY: &str = "com.google.android.trichromelibrary";
@@ -105,11 +129,11 @@ pub mod installer {
         }
         // Bound the total number of renderer generations during this
         // temporary session. At most one is alive at any time.
-        pub const MAX_GENERATIONS: u64 = 16;
+        pub const MAX_GENERATIONS: u64 = super::workers::MAX_GENERATIONS;
     }
     pub const MAX_PROPERTIES: i32 = 512;
-    // Flat PackageInfo replies must fit one Binder transaction. The per-
-    // component index is independent of both this limit and stack depth.
+    // Keep room for concurrent Binder transactions in an app's 1 MiB mapping.
+    pub const MAX_PACKAGE_REPLY: i32 = 768 * 1024;
     pub const MAX_INLINE_COMPONENTS: i32 = 128;
     pub const MAX_COMPONENTS: i32 = 4096;
     pub const MAX_SERVICES: i32 = 512;

@@ -4,7 +4,46 @@ use crate::package::{self, Package, check};
 use crate::system::notifications::Notifications;
 use bndr_binder::{codes::*, *};
 mod foreground;
+mod workers;
 use bndr_sm::android_service::{Action, Service};
+pub use workers::Workers;
+
+struct Subscription {
+    target: usize,
+    intent: Frame,
+    connection: Handle,
+    create: bool,
+}
+impl Subscription {
+    fn read(
+        pkg: &Package,
+        p: &Parcel,
+        instance: bool,
+        target: usize,
+        intent: Frame,
+    ) -> Result<Self> {
+        p.expect(-1)?;
+        let connection = p.object()?;
+        let flags = p.long()?;
+        // Public lifetime and scheduling hints only. Do not pass through
+        // external service, permission inheritance or activity grants.
+        const BIND_HINTS: i64 = 0x4000_01ff;
+        check(connection.remote() && flags & !BIND_HINTS == 0)?;
+        if instance {
+            p.expect(-1)?
+        }
+        check(p.name()? == pkg.id.name)?;
+        p.expect(0)?;
+        p.finish()?;
+        connection.associate(Class::define(c"android.app.IServiceConnection")?)?;
+        Ok(Self {
+            target,
+            intent,
+            connection,
+            create: flags & 1 != 0,
+        })
+    }
+}
 
 struct Client {
     connection: Handle,
@@ -26,7 +65,6 @@ struct Instance {
 }
 pub struct Services {
     class: Class,
-    connection: Class,
     slots: [Option<Instance>; 8],
     ending: bool,
     pub failed: bool,
@@ -57,7 +95,6 @@ impl Services {
     pub fn new() -> Result<Self> {
         Ok(Self {
             class: Class::define(c"org.bndroid.core.IServiceToken")?,
-            connection: Class::define(c"android.app.IServiceConnection")?,
             slots: std::array::from_fn(|_| None),
             ending: false,
             failed: false,
@@ -125,7 +162,12 @@ impl Services {
         let entry = &catalog.services[target];
         cx.send(&s, APPLICATION_CREATE_SERVICE, |msg| {
             msg.copy(&entry.info)?;
-            msg.copy(catalog.compatibility.as_deref().ok_or(BAD_VALUE)?)?;
+            let compatibility = if cx.pkg.data()?.workers.process(target).is_ok() {
+                cx.pkg.data()?.workers.compatibility()?
+            } else {
+                catalog.compatibility.as_deref().ok_or(BAD_VALUE)?
+            };
+            msg.copy(compatibility)?;
             msg.put_int(2)
         })
         .inspect_err(|_| self.failed = true)?;
@@ -219,19 +261,18 @@ impl Services {
     }
     fn subscribe(&mut self, cx: &Context, p: &Parcel, instance: bool) -> Result {
         check(!self.ending)?;
-        let (target, intent) = cx.pkg.data()?.catalog.service(p, false)?;
-        p.expect(-1)?;
-        let connection = p.object()?;
-        let flags = p.long()?;
-        check(connection.remote() && flags & !3 == 0)?;
-        if instance {
-            p.expect(-1)?
-        }
-        check(p.name()? == cx.pkg.id.name)?;
-        p.expect(0)?;
-        p.finish()?;
-        connection.associate(self.connection)?;
-        let create = flags & 1 != 0;
+        let (target, intent) = cx.pkg.local_service(p, false)?;
+        let request = Subscription::read(cx.pkg, p, instance, target, intent)?;
+        self.connect(cx, request)
+    }
+
+    fn connect(&mut self, cx: &Context, request: Subscription) -> Result {
+        let Subscription {
+            target,
+            intent,
+            connection,
+            create,
+        } = request;
         let i = self.lookup(cx, target, create)?;
         let class = self.class;
         let s = self.slot(i)?;
@@ -269,6 +310,10 @@ impl Services {
     fn unbind(&mut self, cx: &Context, p: &Parcel) -> Result {
         let connection = p.object()?;
         p.finish()?;
+        self.disconnect(cx, &connection)
+    }
+
+    fn disconnect(&mut self, cx: &Context, connection: &Handle) -> Result {
         let mut any = false;
         for i in 0..self.slots.len() {
             let Some(s) = self.slots[i].as_mut() else {
@@ -277,7 +322,7 @@ impl Services {
             let Some(entry) = s
                 .clients
                 .iter_mut()
-                .find(|c| c.as_ref().is_some_and(|c| c.connection == connection))
+                .find(|c| c.as_ref().is_some_and(|c| &c.connection == connection))
             else {
                 continue;
             };
@@ -334,7 +379,7 @@ impl Services {
         })
     }
     fn peek(&self, cx: &Context, p: &Parcel) -> Option<&Handle> {
-        let (target, _) = cx.pkg.data().ok()?.catalog.service(p, false).ok()?;
+        let (target, _) = cx.pkg.local_service(p, false).ok()?;
         if p.int() != Ok(-1) || p.name().ok()? != cx.pkg.id.name || !p.end() {
             return None;
         }
@@ -364,7 +409,7 @@ impl Services {
     }
     fn request(&mut self, cx: &Context, p: &Parcel, start: bool) -> Result<usize> {
         check(!self.ending)?;
-        let (target, intent) = cx.pkg.data()?.catalog.service(p, !start)?;
+        let (target, intent) = cx.pkg.local_service(p, !start)?;
         p.expect(-1)?;
         let foreground = start && p.boolean()?;
         if start {

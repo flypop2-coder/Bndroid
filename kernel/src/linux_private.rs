@@ -1,5 +1,5 @@
 //! Session-private Android data backed by charged guest pages. The namespace
-//! lives in the process descriptor table. Each inode owns one backing and
+//! is shared by admitted processes of one app. Each inode owns one backing and
 //! open descriptions retain it across unlink, atomic replacement and dup.
 use crate::linux_memfd::MemoryFile;
 use crate::linux_poll::{self, inotify};
@@ -15,7 +15,7 @@ pub mod state;
 
 // Checkpoints retain their versioned entry budget. A temporary volume
 // for a large app also holds cache indices and per-SDK preference files.
-pub const MAX_ENTRIES: usize = if cfg!(feature = "apk-expanded-rootfs")
+pub const MAX_ENTRIES: usize = if cfg!(feature = "apk-demand-paging")
     && !cfg!(any(feature = "apk-checkpoint", feature = "apk-pair"))
 {
     if crate::memory::LARGE_GUEST {
@@ -37,7 +37,7 @@ const fn quota(expanded: bool, persisted: bool, paired: bool) -> u64 {
     }
 }
 pub const MAX_BYTES: u64 = quota(
-    cfg!(feature = "apk-expanded-rootfs"),
+    cfg!(feature = "apk-demand-paging"),
     cfg!(feature = "apk-checkpoint"),
     cfg!(feature = "apk-pair"),
 );
@@ -226,6 +226,10 @@ fn check_components(path: &str) -> Result<(), i64> {
 }
 
 impl Volume {
+    pub(crate) fn is_empty_mount(&self) -> bool {
+        self.package.is_none()
+    }
+
     pub const fn empty() -> Self {
         Self {
             package: None,
@@ -938,29 +942,29 @@ mod tests {
     #[test]
     fn local_ipc_only_exports_anonymous_files_with_original_access_and_quota() {
         let mut t = Table::empty();
-        t.private = Volume::new("org.example").unwrap();
+        t.mount(Volume::new("org.example").unwrap(), 4);
         let name = path("cache/temp");
         let fd = t
             .open_private(&name, CREATE | 2, 0o600, 0, no_resize)
             .unwrap();
         let file = t.file(fd).unwrap();
-        assert!(t.private.scratch_view(&file).is_err());
+        assert!(t.volume().scratch_view(&file).is_err());
         let ro = t.open_private(&name, 0, 0, 0, no_resize).unwrap();
-        t.private.unlink(&name, false, 0).unwrap();
-        let read = t.private.scratch_view(&t.file(ro).unwrap()).unwrap();
+        t.volume().unlink(&name, false, 0).unwrap();
+        let read = t.volume().scratch_view(&t.file(ro).unwrap()).unwrap();
         assert!(read.readable() && !read.writable() && !read.executable_backing());
-        let anonymous = t.private.scratch_view(&file).unwrap();
+        let anonymous = t.volume().scratch_view(&file).unwrap();
         assert!(matches!(anonymous.target(), Target::Memory { .. }));
         assert!(anonymous.readable());
         assert!(anonymous.writable() && !anonymous.executable_backing());
         assert_eq!(read.scratch_inode(), anonymous.scratch_inode());
         let inode = anonymous.scratch_inode().unwrap();
         assert_eq!(
-            t.private.resize(inode, MAX_BYTES + 1, 0, no_resize),
+            t.volume().resize(inode, MAX_BYTES + 1, 0, no_resize),
             Err(27)
         );
         assert!(crate::linux_binder::FileTransfer::new(0, anonymous.clone()).is_err());
-        assert!(t.private.scratch_view(&anonymous).is_err());
+        assert!(t.volume().scratch_view(&anonymous).is_err());
         assert!(
             Volume::new("org.other")
                 .unwrap()
@@ -972,8 +976,8 @@ mod tests {
     #[test]
     fn private_watches_follow_the_last_descriptor_and_pair_moves() {
         let mut table = Table::empty();
-        table.private = Volume::new("org.example").unwrap();
-        let dir = table.private.stat(&path("files")).unwrap().inode;
+        table.mount(Volume::new("org.example").unwrap(), 4);
+        let dir = table.volume().stat(&path("files")).unwrap().inode;
         let observer = FileRef::try_inotify(0).unwrap();
         assert!(crate::linux_binder::FileTransfer::new(0, observer.clone()).is_err());
         let id = observer.poll().unwrap().id;
@@ -989,9 +993,9 @@ mod tests {
         table.close(fd).unwrap();
         assert_eq!(linux_poll::with(|hub| hub.inotify_bytes(id)), Ok(64));
         table.close(copy).unwrap();
-        assert_eq!(table.private.rename(&a, &a, true, 2), Err(17));
-        table.private.rename(&a, &b, false, 3).unwrap();
-        table.private.unlink(&b, false, 4).unwrap();
+        assert_eq!(table.volume().rename(&a, &a, true, 2), Err(17));
+        table.volume().rename(&a, &b, false, 3).unwrap();
+        table.volume().unlink(&b, false, 4).unwrap();
         let mut cookie = 0;
         for (mask, name) in [
             (inotify::CREATE, b'a'),
@@ -1193,13 +1197,13 @@ mod tests {
     #[test]
     fn independent_opens_and_unlinks_retain_only_live_inodes() {
         let mut table = Table::standard().unwrap();
-        table.private = Volume::new("org.example").unwrap();
+        table.mount(Volume::new("org.example").unwrap(), 4);
         let p = path("files/data");
         let first = table
             .open_private(&p, CREATE | EXCL | 2 | CLOEXEC, 0o666, 1, no_resize)
             .unwrap();
         assert_eq!(table.fd_flags(first), Ok(1));
-        assert_eq!(table.private.stat(&p).unwrap().mode, 0o600);
+        assert_eq!(table.volume().stat(&p).unwrap().mode, 0o600);
         assert_eq!(
             table.open_private(&p, CREATE | EXCL, 0o600, 2, no_resize),
             Err(17)
@@ -1209,30 +1213,30 @@ mod tests {
         table.file(first).unwrap().set_position(7);
         assert_eq!(table.file(second).unwrap().position(), 0);
         assert_eq!(table.file(alias).unwrap().position(), 7);
-        let before = table.private.stat(&p).unwrap();
+        let before = table.volume().stat(&p).unwrap();
         assert!(
             matches!(table.file(second).unwrap().target(), Target::Private {inode, directory:false} if inode == before.inode)
         );
         assert!(crate::linux_binder::FileTransfer::new(0, table.file(first).unwrap()).is_err());
         assert_eq!(
             table
-                .private
+                .volume()
                 .resize(before.inode, MAX_BYTES + 1, 3, no_resize),
             Err(27)
         );
-        table.private.unlink(&p, false, 3).unwrap();
-        assert_eq!(table.private.stat(&p), Err(2));
-        assert!(!table.private.stat_inode(before.inode).unwrap().linked);
+        table.volume().unlink(&p, false, 3).unwrap();
+        assert_eq!(table.volume().stat(&p), Err(2));
+        assert!(!table.volume().stat_inode(before.inode).unwrap().linked);
         table.open_private(&p, CREATE, 0o600, 4, no_resize).unwrap();
-        assert_ne!(table.private.stat(&p).unwrap().inode, before.inode);
+        assert_ne!(table.volume().stat(&p).unwrap().inode, before.inode);
         for fd in [first, second, alias] {
             table.close(fd).unwrap();
         }
         assert_eq!(
-            table.private.available().1,
+            table.volume().available().1,
             MAX_ENTRIES - INITIAL_ENTRIES - 1
         );
-        assert_eq!(table.private.stat_inode(before.inode), Err(9));
+        assert_eq!(table.volume().stat_inode(before.inode), Err(9));
     }
 
     #[test]

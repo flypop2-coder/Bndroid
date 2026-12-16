@@ -12,14 +12,14 @@ use bndroid_kernel::linux_pages;
 // pages. The page allocator enforces the independent ownership budget.
 const MAX_PAGES: usize = if memory::LARGE_GUEST {
     672 * 1024
-} else if cfg!(feature = "apk-expanded-rootfs") {
+} else if cfg!(feature = "apk-demand-paging") {
     384 * 1024
 } else {
     linux_pages::MAX_PAGES
 };
 const MAX_TABLES: usize = if memory::LARGE_GUEST {
     3072
-} else if cfg!(feature = "apk-expanded-rootfs") {
+} else if cfg!(feature = "apk-demand-paging") {
     2048
 } else if cfg!(feature = "apk-runtime") {
     768
@@ -103,8 +103,8 @@ impl Drop for Frame {
 struct Page {
     address: usize,
     frame: Frame,
-    // Logical permission for range checks. A clean private file page
-    // remains read-only in the MMU until the first permitted store.
+    // Resident permission, after selecting one side of any JIT mapping.
+    // A clean private file page remains read-only until the first store.
     protection: Protection,
     cow: bool,
 }
@@ -266,6 +266,47 @@ impl LinuxMappings {
         ADDRESS_SPACE_TLB_INVALIDATION_COUNT.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Only an anonymous private page can change JIT mode. Keep its VMA
+    /// intact and switch the leaf with break-before-make so no CPU can
+    /// retain a writable translation while executing generated code.
+    #[cfg(feature = "apk-runtime")]
+    #[inline(never)]
+    fn switch_jit(&mut self, asid: u8, address: usize, fetch: bool) -> bool {
+        let Some(region) = self.layout.region_at(address as u64) else {
+            return false;
+        };
+        if region.protection != Protection::Jit || region.file_backed || region.shared {
+            return false;
+        }
+        let Some(page) = self.pages.get(address) else {
+            return false;
+        };
+        if page.cow || page.protection != Protection::Jit.leaf(!fetch) {
+            return false;
+        }
+        let Some(leaf) = self.leaf(address) else {
+            return false;
+        };
+        let Ok(_guard) = PageTableGuard::acquire() else {
+            return false;
+        };
+        assert_eq!(unsafe { ptr::read_volatile(leaf) }, page_descriptor(page));
+        unsafe {
+            ptr::write_volatile(leaf, 0);
+            Self::invalidate_leaf(asid, address);
+        }
+        if fetch {
+            crate::userboot::synchronize_instruction_cache(page.frame.start_address(), PAGE_SIZE);
+        }
+        let page = self.pages.get_mut(address).expect("resident JIT page");
+        page.protection = Protection::Jit.leaf(fetch);
+        unsafe {
+            ptr::write_volatile(leaf, page_descriptor(page));
+            Self::invalidate_leaf(asid, address);
+        }
+        true
+    }
+
     /// Break just one clean MAP_PRIVATE alias on an L3 write fault.
     /// The retained file still owns the source frame. No VMA split, heap
     /// growth or file lock is needed, including inside copy_to_user.
@@ -338,12 +379,7 @@ impl LinuxMappings {
         {
             return Ok(false);
         }
-        let protection = match region.protection {
-            Protection::Read => 1,
-            Protection::ReadWrite => 3,
-            Protection::ReadExecute => 5,
-            Protection::None => unreachable!(),
-        };
+        let protection = region.protection.linux_flags();
         let change = self
             .layout
             .protect(address as u64, PAGE_SIZE as u64, protection)?;
@@ -398,7 +434,7 @@ impl LinuxMappings {
         let Some(region) = self.layout.region_at(address as u64) else {
             return Ok(false);
         };
-        let protection = region.protection;
+        let protection = region.protection.leaf(execute);
         let bytes = region.file_fault_bytes(address as u64);
         if ((region.file_backed || region.shared) && bytes.is_none())
             || protection == Protection::None
@@ -567,12 +603,7 @@ impl LinuxMappings {
             self.apply(l1, asid, change, None)?;
             return Ok(address);
         }
-        let protection = match region.protection {
-            Protection::None => 0,
-            Protection::Read => 1,
-            Protection::ReadWrite => 3,
-            Protection::ReadExecute => 5,
-        };
+        let protection = region.protection.linux_flags();
         if !fixed {
             let mut growth = self.layout.map(old_end, new - old, protection, 0x100022, 0);
             if let Ok(change) = growth.as_mut()
@@ -712,12 +743,12 @@ impl LinuxMappings {
             // Java heap before its first write, competes with DEX loading.
             // Keep the VMA and leaf tables, reuse resident pages, and let
             // demand_private supply a zeroed page on the first access.
-            let lazy_zero = cfg!(feature = "apk-expanded-rootfs")
+            let lazy_zero = cfg!(feature = "apk-demand-paging")
                 && source.is_none()
                 && count >= 16
                 && matches!(
                     change.protection,
-                    Some(Protection::Read | Protection::ReadWrite)
+                    Some(Protection::Read | Protection::ReadWrite | Protection::Jit)
                 );
             if !lazy_zero
                 && !(change.replace
@@ -807,7 +838,7 @@ impl LinuxMappings {
                     pending.pages.push(Page {
                         address,
                         frame: Frame(physical),
-                        protection: change.protection.unwrap(),
+                        protection: change.protection.unwrap().leaf(false),
                         cow: !region.shared,
                     });
                     continue;
@@ -860,7 +891,7 @@ impl LinuxMappings {
                 pending.pages.push(Page {
                     address,
                     frame,
-                    protection: change.protection.unwrap(),
+                    protection: change.protection.unwrap().leaf(false),
                     cow: region.private_memory(),
                 });
             }
@@ -934,7 +965,7 @@ impl LinuxMappings {
             self.pages.insert(page);
         }
         if let Some(protection) = change.protection {
-            self.pages.protect(target.clone(), protection);
+            self.pages.protect(target.clone(), protection.leaf(false));
         }
         for page in self.pages.range(target) {
             if page.protection == Protection::ReadExecute {
@@ -980,6 +1011,16 @@ impl LinuxMappings {
     }
 
     pub(super) fn access(&self, address: usize) -> Option<UserPageAccess> {
+        // A kernel copy can write a JIT page in read/execute mode. Check
+        // the VMA first and let the guarded copy fault switch the leaf.
+        #[cfg(feature = "apk-runtime")]
+        if self
+            .layout
+            .region_at(address as u64)
+            .is_some_and(|r| r.protection == Protection::Jit)
+        {
+            return Some(UserPageAccess::ReadWrite);
+        }
         let protection = self.resident(address).map(|page| page.protection);
         #[cfg(feature = "art-runtime")]
         let protection = protection.or_else(|| {
@@ -995,7 +1036,7 @@ impl LinuxMappings {
         protection.and_then(|protection| match protection {
             Protection::None => None,
             Protection::Read => Some(UserPageAccess::ReadOnly),
-            Protection::ReadWrite => Some(UserPageAccess::ReadWrite),
+            Protection::ReadWrite | Protection::Jit => Some(UserPageAccess::ReadWrite),
             Protection::ReadExecute => Some(UserPageAccess::ReadExecute),
         })
     }
@@ -1098,6 +1139,7 @@ impl LinuxMappings {
 fn page_descriptor(page: &Page) -> u64 {
     match page.protection {
         Protection::None => 0,
+        Protection::Jit => unreachable!("JIT pages require a selected leaf mode"),
         Protection::Read => user_ro_nx_page_descriptor(page.frame.start_address()).unwrap(),
         Protection::ReadWrite if page.cow => {
             user_ro_nx_page_descriptor(page.frame.start_address()).unwrap()
@@ -1288,17 +1330,28 @@ impl UserAddressSpace {
         (self.mappings.pages.len() + self.linux.pages.peak()) as u64
     }
     #[cfg(feature = "art-runtime")]
-    pub fn linux_demand_fault(&mut self, esr: u64, address: u64) -> bool {
+    pub fn linux_demand_fault(&mut self, esr: u64, address: u64, _user_pc: Option<u64>) -> bool {
         let class = (esr >> 26) & 63;
-        if !matches!(class, 0x20 | 0x24 | 0x25)
-            || esr & ((1 << 7) | (1 << 8) | (1 << 9) | (1 << 10)) != 0
-        {
+        if !matches!(class, 0x20 | 0x24 | 0x25) || esr & ((1 << 7) | (1 << 9) | (1 << 10)) != 0 {
             return false;
         }
         let page = address as usize & !(PAGE_SIZE - 1);
-        let write = class != 0x20 && esr & (1 << 6) != 0;
+        // A user cache maintenance instruction (e.g. dc civac over a
+        // fresh JIT range) can fault on a missing translation. CM sets
+        // WnR but never writes bytes. It must not break COW or grant RW.
+        let write = class != 0x20 && esr & ((1 << 6) | (1 << 8)) == (1 << 6);
         match esr & 63 {
+            #[cfg(feature = "apk-runtime")]
+            0x0f if class == 0x20 => return self.linux.switch_jit(self.asid(), page, true),
             0x0f if write => {
+                // A store into its own instruction page cannot be retried
+                // under W^X. Refuse it instead of trapping indefinitely.
+                #[cfg(feature = "apk-runtime")]
+                if !_user_pc.is_some_and(|pc| pc as usize & !(PAGE_SIZE - 1) == page)
+                    && self.linux.switch_jit(self.asid(), page, false)
+                {
+                    return true;
+                }
                 return self
                     .linux
                     .copy_on_write(self.asid(), page, class == 0x25)
@@ -1455,7 +1508,7 @@ impl UserAddressSpace {
                 if view == View::Stat {
                     continue;
                 }
-                if region.protection == Protection::ReadWrite && !region.shared {
+                if region.protection.writable() && !region.shared {
                     memory.data_bytes += bytes;
                 }
                 if let Some(file) = region.file {
@@ -1509,8 +1562,8 @@ impl UserAddressSpace {
                     start: region.start,
                     end: region.end,
                     read: region.protection != Protection::None,
-                    write: region.protection == Protection::ReadWrite,
-                    execute: region.protection == Protection::ReadExecute,
+                    write: region.protection.writable(),
+                    execute: region.protection.executable(),
                     shared: region.shared,
                     offset,
                     inode,
@@ -1631,9 +1684,9 @@ impl UserAddressSpace {
             return self.linux.discard(self.asid(), address, length);
         }
         #[cfg(feature = "art-runtime")]
-        if matches!(advice, 0..=3) {
-            // NORMAL/RANDOM/SEQUENTIAL/WILLNEED are advisory. This profile
-            // populates files eagerly and performs no speculative eviction.
+        if matches!(advice, 0..=3 | 14..=17) {
+            // Prefetch, huge page and dump hints do not alter guest pages.
+            // This kernel uses 4 KiB leaves and never produces core dumps.
             // Validate the whole user-owned range, including inaccessible VMAs.
             return self.linux_msync(address, length, 0);
         }
@@ -1662,6 +1715,11 @@ impl UserAddressSpace {
             .pages
             .iter()
             .any(|p| p.virtual_address == page && p.access == UserPageAccess::ReadExecute)
+            || self
+                .linux
+                .layout
+                .region_at(page as u64)
+                .is_some_and(|r| r.protection == Protection::Jit)
             || self.linux.access(page) == Some(UserPageAccess::ReadExecute)
     }
     #[cfg(feature = "bionic-dynamic-runtime")]

@@ -2,17 +2,20 @@
 //! object is published while the parser is still sending parts.
 mod activities;
 mod catalog;
+mod info;
 mod intents;
 mod permissions;
 mod providers;
 mod queries;
 mod templates;
+mod workers;
 pub(crate) use activities::{Target, Targets};
 use bndr_binder::{codes::*, *};
 pub(crate) use catalog::*;
 pub(crate) use intents::{BroadcastRoute, Call, authority};
 use std::{cell::Cell, rc::Rc};
 pub(crate) use templates::*;
+pub use workers::WorkerCatalog;
 
 use bndr_abi::android::installer::{self, PART, VERSION};
 
@@ -41,7 +44,7 @@ struct Pending {
 
 pub struct Installed {
     pub application: Frame,
-    pub info: Frame,
+    info: info::PackageInfo,
     pub activity: Frame,
     pub catalog: Catalog,
     pub tick: Frame,
@@ -49,6 +52,7 @@ pub struct Installed {
     pub published: Cell<bool>,
     bind: Option<Frame>,
     pub renderer_bind: Option<Frame>,
+    pub workers: WorkerCatalog,
     pub preview: Option<Preview>,
     pub display: Option<Display>,
     pub tasks: Option<Tasks>,
@@ -274,7 +278,7 @@ impl Installed {
         p.expect(id.target)?;
         check(p.long()? == id.version)?;
         let application = item(p)?;
-        let info = item(p)?;
+        let info = info::PackageInfo::read(p)?;
         let activity = item(p)?;
         let catalog = Catalog::read(p, id.screen)?;
         let tick = item(p)?;
@@ -289,6 +293,7 @@ impl Installed {
         }
         let bind = Some(item(p)?);
         let renderer_bind = catalog.webview.as_ref().map(|_| item(p)).transpose()?;
+        let workers = WorkerCatalog::read(p, id, &catalog)?;
         let mut preview = if id.screen {
             let (instrumentation, arguments, keyboard, touch) =
                 (item(p)?, item(p)?, item(p)?, item(p)?);
@@ -342,6 +347,7 @@ impl Installed {
             published: Cell::new(false),
             bind,
             renderer_bind,
+            workers,
             preview,
             display,
             tasks,

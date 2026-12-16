@@ -350,3 +350,78 @@ pub fn widgets(data: &Wire, spec: &Spec, pkg: &Installed) -> Result<()> {
     }
     data.patch(start, count)
 }
+
+/// Prepare only explicit, same-package, same-UID private services. A
+/// service requiring an isolated runtime or a private provider graph must
+/// never be silently executed in the owner process.
+pub fn workers(
+    data: &Wire,
+    spec: &Spec,
+    pkg: &Installed,
+    fd: &Obj,
+    boundaries: &mut Vec<i32>,
+) -> Result<()> {
+    if spec.opt("workers") != Some("1") {
+        return data.count(0);
+    }
+    let vm = data.vm;
+    let package = spec.get("package")?;
+    ensure!(
+        spec.has("screen") && !spec.has("peer") && spec.num("uid")? == 10000,
+        "invalid worker owner"
+    );
+    let mut with_providers = std::collections::BTreeSet::new();
+    for provider in &pkg.providers {
+        if vm.flag(provider, "enabled")? {
+            with_providers.insert(vm.label(provider, "processName")?);
+        }
+    }
+    let allowed_flags = vm.constant("android/content/pm/ServiceInfo", "FLAG_STOP_WITH_TASK")?;
+    let mut eligible = Vec::new();
+    for (index, info) in pkg.services.iter().enumerate() {
+        let process = vm.label(info, "processName")?;
+        if !installer::workers::private_name(package, &process)
+            || with_providers.contains(&process)
+            || !vm.flag(info, "enabled")?
+            || vm.flag(info, "exported")?
+            || vm.maybe(info, "permission")?.is_some()
+            || vm.num(info, "flags")? & !allowed_flags != 0
+            || vm.label(info, "packageName")? != package
+            || vm.label(info, "name")?.len() > 255
+        {
+            continue;
+        }
+        let app = vm.field(
+            info,
+            "applicationInfo",
+            "Landroid/content/pm/ApplicationInfo;",
+        )?;
+        ensure!(
+            vm.num(&app, "uid")? == spec.num("uid")?,
+            "worker UID mismatch"
+        );
+        eligible.push((index, process, info));
+    }
+    data.count(eligible.len())?;
+    if eligible.is_empty() {
+        return Ok(());
+    }
+    // The IApplicationThread proxy writes one template including the
+    // framework-owned FD. The first string is replaced at dispatch with
+    // a validated manifest process name, never with a caller-supplied path.
+    thread::bind(data, spec, &pkg.app, &[], fd, None)?;
+    data.item(&display::compatibility(
+        vm,
+        &pkg.app,
+        &display::configuration(vm, spec)?,
+    )?)?;
+    for (i, (index, process, info)) in eligible.into_iter().enumerate() {
+        if i.is_multiple_of(16) {
+            boundaries.push(data.pos()?);
+        }
+        data.count(index)?;
+        data.string(&process)?;
+        filter(data, &explicit(vm, info)?, Some(false))?;
+    }
+    Ok(())
+}

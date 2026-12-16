@@ -275,6 +275,12 @@ pub fn template(mut rows: Vec<Profile>, package: &Identity) -> Result<Vec<Profil
     Ok(rows)
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Children {
+    pub renderer: bool,
+    pub workers: bool,
+}
+
 /// Only pass class paths to the managed runtime. Every line entering the
 /// kernel's launch grammar is checked before being concatenated.
 pub fn launch(
@@ -284,7 +290,7 @@ pub fn launch(
     environment: &[String],
     heap: Option<&str>,
     reusable: bool,
-    renderer: bool,
+    children: Children,
 ) -> Result<Launch> {
     let mut profiles = plan(mode, package)?;
     if matches!(mode, Mode::Apk | Mode::Activitythread | Mode::Client) {
@@ -335,7 +341,7 @@ pub fn launch(
     } else {
         profiles.clone()
     };
-    if renderer {
+    if children.renderer {
         use bndr_sm::webview;
         ensure!(
             mode == Mode::Apk
@@ -368,6 +374,32 @@ pub fn launch(
         }
         compiled.push(child.clone());
         profiles.push(child);
+    }
+    if children.workers {
+        use bndr_sm::workers;
+        ensure!(
+            mode == Mode::Apk
+                && package.is_some_and(|id| id.screen.is_some())
+                && profiles.len() == workers::first(children.renderer),
+            "invalid worker profile"
+        );
+        for seq in workers::SEQUENCES {
+            // Inherit the app's FIND grants only. Its storage is attached by
+            // the kernel after checking the package and live primary process.
+            let mut child = Profile::role(10000, PROCESS);
+            child.index = profiles.len();
+            child.service_grants.clone_from(&profiles[2].service_grants);
+            child.args.clone_from(&compiled[2].args);
+            let entry = child
+                .args
+                .len()
+                .checked_sub(3)
+                .context("worker VM arguments")?;
+            child.args[entry] = workers::NICE.into();
+            child.args[entry + 2] = seq.into();
+            compiled.push(child.clone());
+            profiles.push(child);
+        }
     }
     let mut manifest = String::new();
     let mut put = |key: &str, item: &str| -> Result<()> {
@@ -507,7 +539,7 @@ mod tests {
                 &[env.into()],
                 Some("128m"),
                 reuse,
-                false,
+                Children::default(),
             )
         };
         let flags = "BOOTCLASSPATH=/system/framework/framework.jar";
@@ -531,13 +563,27 @@ mod tests {
             &[flags.into()],
             Some("224m"),
             true,
-            true,
+            Children {
+                renderer: true,
+                workers: true,
+            },
         )
         .unwrap();
         assert_eq!(web.profiles[2].args[0], "-Xmx224m");
         assert_eq!(web.profiles[4].args[0], "-Xmx128m");
         assert_eq!(web.profiles[5].args[0], "-Xmx128m");
         assert_eq!(web.profiles[5].args.last().unwrap(), "seq=2");
+        assert_eq!(web.profiles.len(), 6 + bndr_sm::workers::SLOTS);
+        for i in 6..web.profiles.len() {
+            let child = &web.profiles[i];
+            assert_eq!(child.uid, 10000);
+            assert!(child.data_package.is_none() && child.device_grants.is_empty());
+            assert_eq!(child.service_grants, web.profiles[2].service_grants);
+            assert_eq!(
+                child.args.last().unwrap(),
+                bndr_sm::workers::SEQUENCES[i - 6]
+            );
+        }
         assert!(
             compile(&first, false, flags)
                 .unwrap()

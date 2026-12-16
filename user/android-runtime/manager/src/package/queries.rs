@@ -205,18 +205,18 @@ impl Package {
                 out.copy(&c.features)
             }
             PM_PACKAGES | PM_APPLICATIONS => {
-                p.long()?;
+                let flags = p.long()?;
                 let user = p.int()?;
                 p.finish()?;
                 out.success()?;
                 if user != 0 {
                     return empty_list(out);
                 }
-                out.copy(if code == PM_PACKAGES {
-                    &c.packages
+                if code == PM_PACKAGES {
+                    data.info.reply(out, flags, Some(&c.packages))
                 } else {
-                    &c.applications
-                })
+                    out.copy(&c.applications)
+                }
             }
             PM_TARGET_SDK | PM_INSTALLER => {
                 let own = p.name()? == pkg;
@@ -431,7 +431,7 @@ impl Package {
                 Some(match code {
                     PM_APPLICATION_INFO => &data.application,
                     PM_ACTIVITY_INFO => &data.activity,
-                    _ => &data.info,
+                    _ => return data.info.reply(out, flags, None),
                 })
             }
             _ => None,

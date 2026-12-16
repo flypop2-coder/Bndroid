@@ -20,6 +20,32 @@ PROCESS = "LINUX_PROCESS_EXIT pid=4294967298 code=0 native_handles=0\nLINUX_PROC
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_private_services_require_matching_requests_and_process_generations(self):
+        from android_catalog import worker_exits, application_entries
+        config = {"workers": 4}
+
+        def entry(pid, cls="android.app.ActivityThread"):
+            return f"ANDROID_LOG pid={pid} buffer=0 priority=3 tag=AndroidRuntime message=Calling main entry {cls}\n"
+        primary = entry(4294967300, "PackageStage") + entry(8589934596)
+        request = "APK_WORKER_REQUEST slot=0 target=7\n"
+        join = "APK_WORKER_ATTACHED pid=6 uid=10000 profile=5 seq=3\n"
+        stop = "APK_PROCESS_END pid=8589934596 uid=10000 profile=2 reason=3 code=137\n"
+        end = "APK_WORKER_END pid=4294967302 uid=10000 profile=5 reason=3 code=137\n"
+        pool = "APK_WORKER_POOL started=1 reaped=1\n"
+        log = primary + request + entry(4294967302) + join + stop + end + pool
+        self.assertEqual(worker_exits(log, config), ({"4294967302"}, set()))
+        self.assertEqual(application_entries(log, config), application_entries(primary, {}))
+        for bad in (log.replace(request, ""), log.replace(join, ""), log.replace(stop, ""),
+                    log.replace("reaped=1", "reaped=0"), log.replace("uid=10000", "uid=10001"),
+                    log.replace("seq=3", "seq=4"), log.replace("slot=0", "slot=1"),
+                    log.replace("pid=6 ", "pid=7 "), log + end, log.replace(end, "")):
+            self.assertIsNone(worker_exits(bad, config))
+        self.assertIsNone(worker_exits(log, dict(config, webview=True)))
+        self.assertEqual(application_entries(log.replace(entry(4294967302), ""), config), [])
+        normal = log.replace(end, "LINUX_PROCESS_EXIT pid=4294967302 code=0 native_handles=0\n"
+                            + end.replace("reason=3 code=137", "reason=1 code=0"))
+        self.assertEqual(worker_exits(normal, config), ({"4294967302"}, {"4294967302"}))
+
     def test_unused_webview_needs_explicit_empty_pool(self):
         from art_runtime_evidence import renderer_exits
         pool = "APK_RENDERER_POOL started=0 reaped=0\n"

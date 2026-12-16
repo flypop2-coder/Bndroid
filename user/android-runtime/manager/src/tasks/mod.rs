@@ -280,7 +280,7 @@ impl Stack {
             out.success()?;
             return out.put_int(0);
         }
-        if child || chained {
+        if chained {
             return reject(out);
         }
         p.seek(at)?;
@@ -298,6 +298,26 @@ impl Stack {
             println!("APK_TASK_ABORTED reason=session-stop");
             out.success()?;
             return out.put_int(102);
+        }
+        if child {
+            if cx.peer.pid == 0
+                || self.exiting
+                || self.visits.len() >= MAX_VISITS
+                || self.serial == u32::MAX
+                || call.launch != Launch::Push
+                || call.nested
+                || call.request != -1
+                || call.target.name == self.name(cx.pkg, self.index())
+            {
+                return reject(out);
+            }
+            println!("APK_TASK_FORWARD seq={seq} component={}", call.target.name);
+            self.pending = Pending::Forwarding {
+                call,
+                peer: cx.peer,
+            };
+            out.success()?;
+            return out.put_int(0);
         }
         if promoted {
             if !self.visits.is_empty()

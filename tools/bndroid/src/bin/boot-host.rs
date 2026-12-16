@@ -116,7 +116,7 @@ fn main() -> Result<()> {
                 &environment,
                 heap.as_deref(),
                 reusable,
-                false,
+                profiles::Children::default(),
             )?,
         )?,
         Request::Properties { session } => {

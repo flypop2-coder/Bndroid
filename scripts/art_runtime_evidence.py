@@ -66,13 +66,16 @@ def apk_failure(text, package=None):
         reason = marker["reason"]
         webview = bool(package and package.get("webview"))
         uid = {"package-stage": "1003", "application-exit": "10000", "manager-exit": "1001",
-               "controller-exit": "1002", "renderer-exit": "99000"}[reason]
+               "controller-exit": "1002", "renderer-exit": "99000", "worker-exit": "10000"}[reason]
         if reason == "renderer-exit" and not webview:
             return "invalid-apk-failure"
         renderers = len(re.findall(r"^APK_RENDERER_END pid=\d+ uid=99000 reason=\d+ code=\d+$", text, re.MULTILINE))
         if webview and reason != "package-stage" and renderers > 16:
             return "invalid-apk-failure"
-        reaped = "3" if reason == "package-stage" else str(5 + (renderers if webview else 0))
+        workers = len(re.findall(r"^APK_WORKER_END pid=\d+ uid=10000 profile=[5-9] reason=\d+ code=\d+$", text, re.MULTILINE))
+        if workers > 64 or (workers or reason == "worker-exit") and not (package and package.get("workers")):
+            return "invalid-apk-failure"
+        reaped = "3" if reason == "package-stage" else str(5 + workers + (renderers if webview else 0))
         if (marker["uid"] != uid or not cleanup or cleanup["reaped"] != reaped
                 or cleanup["live_processes"] != "1"
                 or any(cleanup[k] != "0" for k in ("live_pages", "live_tables", "live_files"))):
@@ -194,6 +197,15 @@ def apk_status(text, package, attached, client, exits):
             or "Warning: VM did not shut down cleanly" in text or "Warning: unable to detach main thread" in text):
         return "missing-package-shutdown"
     exits.remove(owner)
+    if package.get("workers"):
+        from android_catalog import worker_exits
+        children = worker_exits(text, package)
+        if children is None:
+            return "invalid-worker-cleanup"
+        for child in children[1]:
+            if child not in exits:
+                return "invalid-worker-exit"
+            exits.remove(child)
     if package.get("webview"):
         retired = renderer_exits(text)
         if retired is None:
@@ -745,6 +757,15 @@ def completion_status(text, mode, package=None):
         required.update(native_processes="5", native_exits="3", native_killed="2", native_reaped="5")
     elif mode == "framework-activitythread":
         required.update(native_processes="4", native_exits="2", native_killed="2", native_reaped="4")
+    if mode == "framework-apk" and package and package.get("workers"):
+        from android_catalog import worker_exits
+        children = worker_exits(text, package)
+        if children is None:
+            return "invalid-worker-cleanup"
+        seen, retired = children
+        for key, count in (("native_processes", len(seen)), ("native_reaped", len(seen)),
+                           ("native_exits", len(retired)), ("native_killed", len(seen - retired))):
+            required[key] = str(int(required[key]) + count)
     if any(proof.get(key) != value for key, value in required.items()):
         return "invalid-cleanup-proof"
     exits = re.findall(r"^LINUX_PROCESS_EXIT pid=(\d+) code=0 native_handles=0$", text, re.MULTILINE)

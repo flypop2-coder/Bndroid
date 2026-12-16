@@ -75,6 +75,7 @@ pub enum TaskEvent {
     ReorderResumed,
     ForwardRoot,
     SkippedResume,
+    ForwardChild,
 }
 
 #[derive(Clone, Copy)]
@@ -495,18 +496,26 @@ impl Application {
             };
             return Ok(());
         }
-        // A promoted root may open its successor and finish in onCreate.
-        // Only this synchronous request installs a replacement token.
-        // The pending resume ack must still name the original root.
-        if event == ForwardRoot {
-            if self.expected != ReplacementResumed || self.depth != 0 {
+        // An Activity may forward and finish in onCreate. Only the
+        // authenticated foreground token can install its replacement. The
+        // pending resume acknowledgment must still name the old token.
+        if matches!(event, ForwardRoot | ForwardChild) {
+            if live.len() == MAX_VISITS
+                || (event == ForwardRoot
+                    && (self.expected != ReplacementResumed || self.depth != 0))
+                || (event == ForwardChild && (self.expected != ChildResumed || self.depth == 0))
+            {
                 return Err(Error::InvalidState);
             }
-            if caller != root || child == 0 || child == root {
+            if caller != live.last().copied().unwrap_or(root)
+                || child == 0
+                || child == root
+                || live.contains(&child)
+            {
                 return Err(Error::Stale);
             }
-            self.visits[0] = child;
-            self.depth = 1;
+            self.visits[self.depth] = child;
+            self.depth += 1;
             self.expected = SkippedResume;
             return Ok(());
         }
@@ -568,7 +577,7 @@ impl Application {
             Open | NewIntent | IntentPaused | IntentResumed | ReplaceParent
             | ReplacementResumed | ClearTop | ClearPaused | ClearStopped | ClearDestroyed
             | ClearResumed | RecreateTop | ClearRecreated | Reorder | ReorderPaused
-            | ReorderStopped | ReorderResumed | ForwardRoot => unreachable!(),
+            | ReorderStopped | ReorderResumed | ForwardRoot | ForwardChild => unreachable!(),
             SkippedResume => ReplacingDestroyed,
             ReplacingPaused => ReplacingStopped,
             ReplacingStopped => ReplacingDestroyed,
@@ -951,6 +960,49 @@ mod tests {
         app.launch(7, 101, 301, 401).unwrap();
         app.started(APP, 7, 301, 401).unwrap();
         app
+    }
+
+    #[test]
+    fn forwarding_in_child_on_create_preserves_the_suspended_parent() {
+        use TaskEvent::*;
+        let mut app = started_application();
+        let async_peer = Peer { pid: 0, ..APP };
+        app.task_event(APP, 7, 301, 501, Open).unwrap();
+        app.task_event(APP, 7, 301, 501, ParentPaused).unwrap();
+        app.task_event(async_peer, 7, 301, 501, ParentStopped)
+            .unwrap();
+        assert!(app.launching_child());
+        assert_eq!(
+            app.task_event(async_peer, 7, 501, 502, ForwardChild),
+            Err(Error::PermissionDenied)
+        );
+        for (old, next) in [(301, 502), (501, 301), (501, 501), (501, 0)] {
+            assert_eq!(
+                app.task_event(APP, 7, old, next, ForwardChild),
+                Err(Error::Stale)
+            );
+        }
+        app.task_event(APP, 7, 501, 502, ForwardChild).unwrap();
+        assert!(
+            app.task_event(async_peer, 7, 301, 501, ChildResumed)
+                .is_err()
+        );
+        app.task_event(async_peer, 7, 501, 502, SkippedResume)
+            .unwrap();
+        app.task_event(async_peer, 7, 501, 502, ReplacingDestroyed)
+            .unwrap();
+        app.task_event(async_peer, 7, 502, 502, ReplacementResumed)
+            .unwrap();
+        assert!(app.task_event(APP, 7, 501, 501, Close).is_err());
+        app.task_event(APP, 7, 502, 502, Close).unwrap();
+        app.task_event(APP, 7, 502, 502, ChildPaused).unwrap();
+        app.task_event(async_peer, 7, 502, 502, ChildStopped)
+            .unwrap();
+        app.task_event(async_peer, 7, 502, 502, ChildDestroyed)
+            .unwrap();
+        app.task_event(async_peer, 7, 301, 502, ParentResumed)
+            .unwrap();
+        assert!(app.task_event(APP, 7, 301, 503, Open).is_ok());
     }
 
     #[test]

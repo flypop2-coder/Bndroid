@@ -20,7 +20,7 @@ pub const MAX_PAGES: usize = if memory::LARGE_GUEST {
     236 * 1024
 } else if cfg!(feature = "apk-pair") {
     311296
-} else if cfg!(feature = "apk-expanded-rootfs") {
+} else if cfg!(feature = "apk-demand-paging") {
     // 2 GiB less the 640 MiB initrd and 192 MiB for the kernel,
     // page tables and devices. Shared archive aliases are not charged.
     304 * 1024

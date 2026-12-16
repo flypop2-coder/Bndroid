@@ -3498,11 +3498,11 @@ pub fn dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
             if !crate::process::current_is_init() {
                 return complete(frame, Status::PermissionDenied, 0, 0);
             }
-            if [arg0, arg1, arg2] != [0; 3] {
+            if arg0 > bndr_abi::android::installer::workers::SLOTS as u64 || [arg1, arg2] != [0; 2] {
                 return complete(frame, Status::InvalidArgument, 0, 0);
             }
-            #[cfg(feature = "apk-webview")]
-            if let Some(profile) = crate::linux_runtime::take_launch() {
+            #[cfg(any(feature = "apk-webview", feature = "apk-workers"))]
+            if let Some(profile) = crate::linux_runtime::take_launch(arg0) {
                 return complete(frame, Status::Ok, profile, 0);
             }
             complete(frame, Status::ShouldWait, 0, 0)

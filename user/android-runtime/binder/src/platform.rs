@@ -205,7 +205,7 @@ impl Platform {
     }
 }
 fn profile_from_sid(sid: &[u8]) -> Option<u32> {
-    let [n @ b'0'..=b'7'] = sid
+    let [n @ b'0'..=b'9'] = sid
         .strip_prefix(b"u:r:bndroid_profile_")?
         .strip_suffix(b":s0")?
     else {
@@ -219,8 +219,9 @@ mod tests {
     #[test]
     fn only_exact_profile_labels() {
         assert_eq!(profile_from_sid(b"u:r:bndroid_profile_2:s0"), Some(2));
+        assert_eq!(profile_from_sid(b"u:r:bndroid_profile_9:s0"), Some(9));
         for bad in [
-            b"u:r:bndroid_profile_8:s0".as_slice(),
+            b"u:r:bndroid_profile_10:s0".as_slice(),
             b"u:r:bndroid_profile_02:s0",
             b"u:r:bndroid_profile_2:s0x",
             b"",

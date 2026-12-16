@@ -26,7 +26,7 @@ pub const ONESHOT: u32 = 1 << 30;
 // This table is shared by all processes. Large Android guests can have
 // hundreds of Looper eventfd/epoll pairs plus renderer channels. Entries
 // are allocated only on creation and retired on last close.
-pub const MAX_OBJECTS: usize = if cfg!(feature = "apk-expanded-rootfs") {
+pub const MAX_OBJECTS: usize = if cfg!(feature = "apk-demand-paging") {
     2 * crate::linux_fd::CAPACITY
 } else {
     256

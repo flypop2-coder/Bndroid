@@ -467,9 +467,63 @@ def network_catalog_proof(text, stage, package):
     return stage.get("network_routes") == str(len(addresses))
 
 
+def worker_exits(text, package):
+    """Match each private process to its exact launch, attachment and reap."""
+    if type(package.get("workers")) is not int or package["workers"] != 4:
+        return None
+    first = 6 if package.get("webview") else 5
+    active, seen, normal, retired = {}, set(), set(), set()
+    requests = set()
+    owner_stopped = False
+    for line in text.splitlines():
+        if line.startswith("APK_PROCESS_END "):
+            owner_stopped = True
+        elif match := re.fullmatch(r"APK_WORKER_REQUEST slot=([0-3]) target=(\d+)", line):
+            slot = int(match[1])
+            if slot in requests or owner_stopped or int(match[2]) >= 512:
+                return None
+            requests.add(slot)
+        elif match := re.fullmatch(r"APK_WORKER_ATTACHED pid=([1-9]\d*) uid=10000 profile=(\d+) seq=([3-6])", line):
+            slot = int(match[3]) - 3
+            if (int(match[2]) != first + slot or slot not in requests or slot in active
+                    or int(match[1]) in active.values()):
+                return None
+            requests.remove(slot)
+            active[slot] = int(match[1])
+        elif match := re.fullmatch(r"LINUX_PROCESS_EXIT pid=(\d+) code=0 native_handles=0", line):
+            if (int(match[1]) & 0xffffffff) in active.values():
+                normal.add(match[1])
+        elif match := re.fullmatch(r"APK_WORKER_END pid=(\d+) uid=10000 profile=(\d+) reason=(\d+) code=(\d+)", line):
+            pid, profile, reason, code = match.groups()
+            slot = int(profile) - first
+            if pid in seen or int(pid) >> 32 == 0 or active.pop(slot, None) != (int(pid) & 0xffffffff):
+                return None
+            if reason == "1" and code == "0" and pid in normal:
+                retired.add(pid)
+            elif not (reason == "3" and code == "137" and owner_stopped and pid not in normal):
+                return None
+            seen.add(pid)
+        elif line.startswith(("APK_WORKER_REQUEST ", "APK_WORKER_ATTACHED ", "APK_WORKER_END ")):
+            return None
+    pools = re.findall(r"^APK_WORKER_POOL (.*)$", text, re.MULTILINE)
+    if (requests or active or len(seen) > 64 or normal != retired
+            or pools != [f"started={len(seen)} reaped={len(seen)}"]):
+        return None
+    return seen, retired
+
+
 def application_entries(text, package):
     entries = re.findall(r"^ANDROID_LOG pid=(\d+) buffer=0 priority=3 tag=AndroidRuntime "
                          r"message=Calling main entry ([^ \n]+) *\n", text, re.MULTILINE)
+    if package.get("workers"):
+        retired = worker_exits(text, package)
+        if retired is None:
+            return []
+        ids, _ = retired
+        extra = [name for pid, name in entries if pid in ids]
+        if len(extra) != len(ids) or any(name != "android.app.ActivityThread" for name in extra):
+            return []
+        entries = [row for row in entries if row[0] not in ids]
     if not package.get("webview"):
         return entries
     children = re.findall(r"^APK_RENDERER_ATTACHED pid=(\d+) uid=99000 profile=5 seq=2$", text, re.MULTILINE)

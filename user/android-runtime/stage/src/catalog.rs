@@ -170,7 +170,7 @@ impl Catalog {
         boundaries.push(data.pos()?);
         discovery::write(data, pkg, boundaries, spec.has("screen"))?;
         boundaries.push(data.pos()?);
-        discovery::list(data, std::slice::from_ref(&pkg.summary))?;
+        discovery::list(data, std::slice::from_ref(&pkg.pkg))?;
         boundaries.push(data.pos()?);
         discovery::list(data, std::slice::from_ref(&pkg.app))?;
         let origin=vm.construct("android/content/pm/InstallSourceInfo","(Ljava/lang/String;Landroid/content/pm/SigningInfo;Ljava/lang/String;Ljava/lang/String;)V",&[nil(),nil(),nil(),nil()])?;

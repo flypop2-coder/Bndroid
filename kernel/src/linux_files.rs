@@ -233,6 +233,8 @@ fn socket_option(r: &[u64; 31]) -> Result<u64, i64> {
                 let id = socket.poll().ok_or(EBADF)?.id;
                 bndroid_kernel::linux_poll::with(|h| h.tcp_option(id, level, option, None))? as u32
             }
+            // The AF_UNIX ring bounds both send and receive queues.
+            (1, 7 | 8) if unix => bndroid_kernel::linux_poll::LOCAL_CAPACITY as u32,
             (1, 3) => kind, // SO_TYPE
             (1, 4) => 0,    // SO_ERROR, no asynchronous transport errors
             #[cfg(feature = "apk-runtime")]
@@ -373,13 +375,13 @@ pub fn dispatch(r: &[u64; 31]) -> Option<u64> {
         }
         23 => process::with_linux_files(|t| t.duplicate(r[0], 0, false)),
         24 => {
-            if r[2] & !0x80000 != 0 {
+            if r[2] as u32 & !0x80000 != 0 {
                 Err(EINVAL)
             } else {
-                process::with_linux_files(|t| t.duplicate_to(r[0], r[1], r[2] != 0))
+                process::with_linux_files(|t| t.duplicate_to(r[0], r[1], r[2] as u32 != 0))
             }
         }
-        25 => fcntl(r[0], r[1], r[2]),
+        25 => fcntl(r[0], r[1] as u32 as u64, r[2]),
         #[cfg(feature = "apk-runtime")]
         26..=28 => private::watch(r),
         // Android's ashmem compatibility path uses these ioctls when the
@@ -589,7 +591,7 @@ fn read_memory(file: &FileRef, address: u64, count: u64, offset: Option<u64>) ->
     if total != 0
         && let Target::Private { inode, .. } = file.target()
     {
-        process::with_linux_files(|t| t.private.accessed(inode));
+        process::with_linux_files(|t| t.volume().accessed(inode));
     }
     Ok(total)
 }
@@ -788,7 +790,7 @@ fn path(dir: u64, name: &str) -> Result<Path, i64> {
         Target::Private {
             inode,
             directory: true,
-        } => process::with_linux_files(|t| t.private.relative(inode, name)),
+        } => process::with_linux_files(|t| t.volume().relative(inode, name)),
         _ => Err(20),
     }
 }
@@ -1026,10 +1028,10 @@ fn fcntl(fd: u64, command: u64, argument: u64) -> Result<u64, i64> {
     match command {
         0 | 1030 => process::with_linux_files(|t| t.duplicate(fd, argument, command == 1030)),
         1 => process::with_linux_files(|t| t.fd_flags(fd)),
-        2 => process::with_linux_files(|t| t.set_fd_flags(fd, argument)).map(|_| 0),
+        2 => process::with_linux_files(|t| t.set_fd_flags(fd, argument & 1)).map(|_| 0),
         3 => file(fd).map(|f| f.flags() as u64),
         4 => file(fd)
-            .and_then(|f| f.set_status_flags(u32::try_from(argument).map_err(|_| EINVAL)?))
+            .and_then(|f| f.set_status_flags(argument as u32))
             .map(|_| 0),
         #[cfg(feature = "art-runtime")]
         1032 => match file(fd)?.target() {
@@ -1268,7 +1270,7 @@ fn stat(target: Target, address: u64) -> Result<u64, i64> {
         Target::Memory { inode, length } => (inode, 0o100777, length, 0),
         #[cfg(feature = "apk-runtime")]
         Target::Private { inode, .. } => {
-            let info = process::with_linux_files(|t| t.private.stat_inode(inode))?;
+            let info = process::with_linux_files(|t| t.volume().stat_inode(inode))?;
             return private::stat(info, address);
         }
         Target::Properties { inode, length } => (inode, 0o100444, length, 0),
@@ -1354,7 +1356,7 @@ fn readlink(dir: u64, pathname: u64, output: u64, capacity: u64) -> Result<u64, 
         let opened = file(fd).map_err(|_| 2)?;
         #[cfg(feature = "apk-runtime")]
         if let Target::Private { inode, .. } = opened.target() {
-            let bytes = process::with_linux_files(|t| t.private.link(inode))?;
+            let bytes = process::with_linux_files(|t| t.volume().link(inode))?;
             let length = bytes.len().min(capacity as usize);
             return out(output, &bytes[..length]).map(|_| length as u64);
         }
@@ -1448,7 +1450,7 @@ fn mmap_file(args: [u64; 6]) -> Result<u64, i64> {
         let address = process::with_current_linux_address_space(|space| {
             space.linux_mmap_memory(args, &opened)
         })?;
-        process::with_linux_files(|table| table.private.record_mapping(args[3] & 3 == 1));
+        process::with_linux_files(|table| table.volume().record_mapping(args[3] & 3 == 1));
         return Ok(address);
     }
     #[cfg(feature = "art-runtime")]

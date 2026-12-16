@@ -9,6 +9,7 @@ mod input;
 mod intents;
 mod manifest;
 mod network;
+mod package_info;
 mod parcel;
 mod permissions;
 mod preview;
@@ -52,7 +53,7 @@ fn publish(vm: &Vm, spec: &Spec, pkg: &Installed, catalog: &mut Catalog, fd: &Ob
     data.long(vm.long(&pkg.pkg, "getLongVersionCode", "()J", &[])?)?;
     data.item(&pkg.app)?;
     boundaries.push(data.pos()?);
-    data.item(&pkg.summary)?;
+    package_info::write(&data, pkg, &mut boundaries).context("PackageInfo")?;
     boundaries.push(data.pos()?);
     data.item(&pkg.launcher)?;
     catalog
@@ -93,6 +94,8 @@ fn publish(vm: &Vm, spec: &Spec, pkg: &Installed, catalog: &mut Catalog, fd: &Ob
         boundaries.push(data.pos()?);
         provider.bind(&data, spec, fd).context("renderer binding")?;
     }
+    boundaries.push(data.pos()?);
+    discovery::workers(&data, spec, pkg, fd, &mut boundaries)?;
     boundaries.push(data.pos()?);
     if spec.is("activity") {
         tasks::write(&data, &manager, spec, pkg, &preview, &mut boundaries)

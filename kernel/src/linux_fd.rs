@@ -775,9 +775,24 @@ pub struct Table {
     // descriptor tables in fallibly allocated storage, not in copied frames.
     entries: Vec<Option<Descriptor>>,
     #[cfg(feature = "apk-runtime")]
-    pub private: crate::linux_private::Volume,
+    volume: alloc::rc::Rc<core::cell::RefCell<crate::linux_private::Volume>>,
+    #[cfg(feature = "apk-runtime")]
+    owner: u32,
     #[cfg(feature = "apk-runtime")]
     pub loopback: Option<bool>,
+}
+#[cfg(feature = "apk-runtime")]
+impl Drop for Table {
+    fn drop(&mut self) {
+        // A worker can exit without close(2). Remove its POSIX locks and
+        // open-description locks before init reuses this PID.
+        if alloc::rc::Rc::strong_count(&self.volume) > 1 {
+            for i in 0..self.entries.len() {
+                self.release_private_descriptor(i);
+                self.entries[i] = None;
+            }
+        }
+    }
 }
 impl Table {
     /// Reserve every destination before installing any descriptor. These are
@@ -834,15 +849,49 @@ impl Table {
     pub fn set_umask(&mut self, new: u32) -> u32 {
         core::mem::replace(&mut self.creation_mask, new & 0o777)
     }
-    pub const fn empty() -> Self {
+    pub fn empty() -> Self {
         Self {
             creation_mask: 0o022,
             entries: Vec::new(),
             #[cfg(feature = "apk-runtime")]
-            private: crate::linux_private::Volume::empty(),
+            volume: alloc::rc::Rc::new(core::cell::RefCell::new(
+                crate::linux_private::Volume::empty(),
+            )),
+            #[cfg(feature = "apk-runtime")]
+            owner: 1,
             #[cfg(feature = "apk-runtime")]
             loopback: None,
         }
+    }
+    /// All volume access stays inside the serialized process domain.
+    /// Open files, offsets, umask and descriptor numbers remain per process.
+    #[cfg(feature = "apk-runtime")]
+    pub fn volume(&self) -> core::cell::RefMut<'_, crate::linux_private::Volume> {
+        self.volume.borrow_mut()
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn mount(&mut self, volume: crate::linux_private::Volume, pid: u32) {
+        assert_ne!(pid, 0);
+        self.volume = alloc::rc::Rc::new(core::cell::RefCell::new(volume));
+        self.owner = pid;
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn share_volume(&mut self, app: &Self, pid: u32) -> Result<(), i64> {
+        if pid == 0 || pid == app.owner || app.volume().is_empty_mount() {
+            return Err(13);
+        }
+        self.volume = app.volume.clone();
+        self.owner = pid;
+        Ok(())
+    }
+    #[cfg(feature = "apk-runtime")]
+    pub fn record_lock(
+        &self,
+        file: &FileRef,
+        command: u64,
+        bytes: &mut [u8; 32],
+    ) -> Result<u64, i64> {
+        self.volume().record_lock(self.owner, file, command, bytes)
     }
     pub fn standard() -> Result<Self, i64> {
         let mut result = Self::empty();
@@ -861,9 +910,14 @@ impl Table {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    // Linux takes descriptors as (unsigned) int. AArch64 callers can
+    // leave unrelated bits in the upper half of an argument register.
+    fn index(descriptor: u64) -> usize {
+        descriptor as u32 as usize
+    }
     fn get(&self, descriptor: u64) -> Result<&Descriptor, i64> {
         self.entries
-            .get(usize::try_from(descriptor).map_err(|_| EBADF)?)
+            .get(Self::index(descriptor))
             .and_then(Option::as_ref)
             .ok_or(EBADF)
     }
@@ -878,7 +932,7 @@ impl Table {
         if flags & !1 != 0 {
             return Err(EINVAL);
         }
-        self.entries[descriptor as usize]
+        self.entries[Self::index(descriptor)]
             .as_mut()
             .unwrap()
             .close_on_exec = flags != 0;
@@ -886,9 +940,10 @@ impl Table {
     }
     pub fn close(&mut self, descriptor: u64) -> Result<(), i64> {
         self.get(descriptor)?;
+        let index = Self::index(descriptor);
         #[cfg(feature = "apk-runtime")]
-        self.release_private_descriptor(descriptor as usize);
-        self.entries[descriptor as usize] = None;
+        self.release_private_descriptor(index);
+        self.entries[index] = None;
         Ok(())
     }
     #[cfg(feature = "apk-runtime")]
@@ -898,7 +953,7 @@ impl Table {
             && d.file.flags() & 0x200000 == 0
         {
             if !directory {
-                self.private.unlock_inode(inode);
+                self.volume().unlock_inode(self.owner, inode);
             }
             // dup and dup3 share a description. A kernel mapping can retain
             // it after close, so count descriptor aliases, not backing pages.
@@ -909,7 +964,7 @@ impl Table {
                         .is_some_and(|e| d.file.same_description(&e.file))
             }) {
                 d.file.release_flock();
-                self.private.closed(inode, d.file.writable());
+                self.volume().closed(inode, d.file.writable());
             }
         }
     }
@@ -927,7 +982,7 @@ impl Table {
             return Err(EMFILE);
         }
         let file = self
-            .private
+            .volume()
             .open(path, flags, mode & !self.creation_mask, now, resize)?;
         self.insert(file, 0, flags & 0x80000 != 0)
     }
@@ -994,20 +1049,21 @@ impl Table {
         self.insert(self.file(old)?, minimum, close_on_exec)
     }
     pub fn duplicate_to(&mut self, old: u64, new: u64, close_on_exec: bool) -> Result<u64, i64> {
-        if old == new {
+        let new = Self::index(new);
+        if Self::index(old) == new {
             return Err(EINVAL);
         }
-        if new >= CAPACITY as u64 {
+        if new >= CAPACITY {
             return Err(EBADF);
         }
         let file = self.file(old)?;
         #[cfg(feature = "apk-runtime")]
-        self.release_private_descriptor(new as usize);
-        self.entries[new as usize] = Some(Descriptor {
+        self.release_private_descriptor(new);
+        self.entries[new] = Some(Descriptor {
             file,
             close_on_exec,
         });
-        Ok(new)
+        Ok(new as u64)
     }
 }
 
@@ -1116,6 +1172,21 @@ mod tests {
         assert_eq!(table.insert(file(), 0, false).unwrap(), first);
         assert_eq!(table.file(first).unwrap().position(), 0);
     }
+    #[test]
+    fn arm64_descriptor_arguments_ignore_high_register_bits() {
+        let mut table = Table::standard().unwrap();
+        let old = (1u64 << 32) | 1;
+        let new = (2u64 << 32) | 59;
+        assert_eq!(table.duplicate_to(old, 1, false), Err(EINVAL));
+        assert_eq!(table.duplicate_to(old, new, false), Ok(59));
+        assert!(table.file(new).unwrap().writable());
+        table.set_fd_flags(new, 1).unwrap();
+        assert_eq!(table.fd_flags(59), Ok(1));
+        assert_eq!(table.close(new), Ok(()));
+        assert_eq!(table.fd_flags(59), Err(EBADF));
+        assert_eq!(table.close(0x1_ffff_ffff), Err(EBADF));
+    }
+
     #[test]
     fn invalid_dup_does_not_close_the_destination() {
         let mut table = Table::standard().unwrap();

@@ -1,5 +1,5 @@
-//! Bounded APK identity input. Only the two pre-authorized, compiled
-//! profiles can consume it. The guest parser verifies the actual signed APK.
+//! Bounded APK identity input. Process roles are pre-authorized at
+//! boot. The guest parser verifies the actual signed APK.
 use crate::linux_launch::{Credentials, Profile, valid_package};
 
 pub const LIMIT: usize = 512;
@@ -32,42 +32,52 @@ pub fn is_manager(caller: (usize, Credentials)) -> bool {
             }
 }
 
+pub const WORKER_FIRST: usize = bndr_sm::workers::first(cfg!(feature = "apk-webview"));
+pub const WORKER_COUNT: usize = if cfg!(feature = "apk-workers") {
+    bndr_sm::workers::SLOTS
+} else {
+    0
+};
+
+pub fn worker_profile(profile: usize) -> bool {
+    (WORKER_FIRST..WORKER_FIRST + WORKER_COUNT).contains(&profile)
+}
+
 /// A single coalescing request from the manager to init. There are no
 /// caller-supplied images, handles, UIDs or arguments in this handoff.
 /// The low bit denotes one pending startup. The upper bits count starts.
-#[cfg(feature = "apk-webview")]
+#[cfg(any(feature = "apk-webview", feature = "apk-workers"))]
 #[derive(Default)]
-pub struct RendererRequests(core::sync::atomic::AtomicU64);
+pub struct LaunchRequests(core::sync::atomic::AtomicU64);
 
-#[cfg(feature = "apk-webview")]
-impl RendererRequests {
+#[cfg(any(feature = "apk-webview", feature = "apk-workers"))]
+impl LaunchRequests {
     pub const fn new() -> Self {
         Self(core::sync::atomic::AtomicU64::new(0))
     }
 
     pub fn request(&self, peer: (usize, Credentials)) -> Result<u64, i64> {
-        use bndr_abi::android::installer::webview;
         use core::sync::atomic::Ordering;
         if !is_manager(peer) || peer.0 != MANAGER {
             return Err(1);
         }
         self.0
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-                (state / 2 < webview::MAX_GENERATIONS).then_some(state | 1)
+                (state / 2 < bndr_sm::workers::MAX_GENERATIONS).then_some(state | 1)
             })
             .map(|_| 0)
             .map_err(|_| 11)
     }
 
     /// Only init consumes requests, after reaping the previous generation.
-    pub fn take(&self) -> Option<u64> {
+    pub fn take(&self, profile: u64) -> Option<u64> {
         use core::sync::atomic::Ordering;
         self.0
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
                 (state & 1 != 0).then_some(state + 1)
             })
             .ok()
-            .map(|_| u64::from(bndr_abi::android::installer::webview::PROFILE))
+            .map(|_| profile)
     }
 
     pub fn started(&self) -> u64 {
@@ -154,7 +164,7 @@ fn component(value: &str) -> bool {
 impl<'a> Binding<'a> {
     pub fn parse(profiles: &[Profile], input: &'a [u8]) -> Result<Self, &'static str> {
         let has_renderer = cfg!(feature = "apk-webview");
-        if profiles.len() != 5 + has_renderer as usize || !requires_record(profiles) {
+        if profiles.len() != WORKER_FIRST + WORKER_COUNT || !requires_record(profiles) {
             return Err("unexpected APK boot record");
         }
         if has_renderer {
@@ -197,6 +207,36 @@ impl<'a> Binding<'a> {
         }
         let manager = &profiles[MANAGER];
         let app = &profiles[APPLICATION];
+        for (slot, worker) in profiles[WORKER_FIRST..].iter().enumerate() {
+            let Some(n) = app.arguments.len().checked_sub(3) else {
+                return Err("missing worker parent arguments");
+            };
+            // A worker can only run this app's ActivityThread. No path,
+            // startup environment, privilege or identity comes from the APK.
+            if worker.credentials != Credentials::APPLICATION
+                || worker.manager_domains != 0
+                || worker.device_grants != 0
+                || worker.data_package.is_some()
+                || !worker.property_grants.is_empty()
+                || !worker.control_grants.is_empty()
+                || worker.environment != app.environment
+                || worker.arguments.len() != app.arguments.len()
+                || worker.arguments[..n] != app.arguments[..n]
+                || worker.arguments[n..]
+                    != [
+                        bndr_sm::workers::NICE.as_bytes(),
+                        b"android.app.ActivityThread",
+                        bndr_sm::workers::SEQUENCES[slot].as_bytes(),
+                    ]
+                || worker.service_grants != app.service_grants
+                || worker
+                    .service_grants
+                    .iter()
+                    .any(|g| g.rights != bndr_sm::service_authority::FIND)
+            {
+                return Err("invalid app worker launch");
+            }
+        }
         let manager_id = Credentials {
             uid: 1001,
             gid: 1001,
@@ -347,7 +387,8 @@ mod tests {
     #[cfg(feature = "apk-webview")]
     fn renderer_demand_is_authenticated_coalesced_and_bounded() {
         use bndr_abi::android::installer::webview;
-        let requests = RendererRequests::new();
+        let requests = LaunchRequests::new();
+        let profile = u64::from(webview::PROFILE);
         let manager = (
             1,
             Credentials {
@@ -357,19 +398,52 @@ mod tests {
         );
         assert_eq!(requests.request((2, manager.1)), Err(1));
         assert_eq!(requests.request((1, Credentials::APPLICATION)), Err(1));
-        assert_eq!(requests.take(), None);
+        assert_eq!(requests.take(profile), None);
         for generation in 1..=webview::MAX_GENERATIONS {
             assert_eq!(requests.request(manager), Ok(0));
             assert_eq!(requests.request(manager), Ok(0));
-            assert_eq!(requests.take(), Some(u64::from(webview::PROFILE)));
-            assert_eq!(requests.take(), None);
+            assert_eq!(requests.take(profile), Some(u64::from(webview::PROFILE)));
+            assert_eq!(requests.take(profile), None);
             assert_eq!(requests.started(), generation);
         }
         assert_eq!(requests.request(manager), Err(11));
-        assert_eq!(requests.take(), None);
+        assert_eq!(requests.take(profile), None);
     }
 
-    const COUNT: usize = 5 + cfg!(feature = "apk-webview") as usize;
+    const COUNT: usize = WORKER_FIRST + WORKER_COUNT;
+    fn fill_workers(profiles: &mut [Profile; COUNT]) {
+        for slot in 0..WORKER_COUNT {
+            let mut args = profiles[2].arguments.to_vec();
+            let last = args.len() - 3;
+            args[last] = bndr_sm::workers::NICE.as_bytes();
+            args[last + 2] = bndr_sm::workers::SEQUENCES[slot].as_bytes();
+            profiles[WORKER_FIRST + slot].arguments = Box::leak(args.into_boxed_slice());
+        }
+    }
+
+    #[cfg(feature = "apk-workers")]
+    #[test]
+    fn workers_cannot_inject_privileges_or_another_entrypoint() {
+        let plan = profiles();
+        assert!(Binding::parse(&plan, RECORD).is_ok());
+        for i in WORKER_FIRST..COUNT {
+            assert!(worker_profile(i));
+            for change in 0..6 {
+                let mut bad = plan;
+                match change {
+                    0 => bad[i].device_grants = 1,
+                    1 => bad[i].data_package = Some("org.foreign"),
+                    2 => bad[i].arguments = APP_ARGS,
+                    3 => bad[i].credentials.uid = 1001,
+                    4 => bad[i].environment = &[b"CLASSPATH=unknown"],
+                    _ => bad[i].property_grants = &["persist.sys.locale"],
+                }
+                assert!(Binding::parse(&bad, RECORD).is_err());
+            }
+        }
+        assert!(!worker_profile(2));
+        assert!(!worker_profile(COUNT));
+    }
     fn profiles() -> [Profile; COUNT] {
         let mut p = [Profile {
             arguments: &[],
@@ -402,6 +476,7 @@ mod tests {
             ];
             p[5].arguments = RENDERER_ARGS;
         }
+        fill_workers(&mut p);
         p
     }
 
@@ -417,6 +492,7 @@ mod tests {
         web[2] = b"-Xmx128m";
         let app = Box::leak(Box::new(app));
         plan[2].arguments = app;
+        fill_workers(&mut plan);
         plan[5].arguments = Box::leak(Box::new(web));
         assert!(Binding::parse(&plan, RECORD).is_ok());
         for invalid in [b"-Xmx224m".as_slice(), b"-Xmx512m", b"-Xms128m"] {

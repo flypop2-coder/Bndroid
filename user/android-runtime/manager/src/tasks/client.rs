@@ -110,6 +110,35 @@ impl Stack {
         if cx.owner.returning_to_parent() && !self.resumed {
             return self.finish_on_return(cx, p, result, present, out);
         }
+        if let Pending::Forwarding { peer, .. } = &self.pending {
+            if *peer != cx.peer || self.resumed || cx.peer.pid == 0 {
+                return out.status(IllegalState);
+            }
+            let (event, reply) = if let Some(v) = self.visits.last() {
+                check(v.on_top && cx.owner.launching_child())?;
+                let reply =
+                    v.call
+                        .finish(cx.pkg.data()?.tasks()?.children()?, p, result, present)?;
+                (ForwardChild, reply)
+            } else {
+                if present != 0 || p.int() != Ok(0) || !p.end() || !services.empty() {
+                    return out.status(IllegalState);
+                }
+                (ForwardRoot, None)
+            };
+            let next = self.class.token()?;
+            cx.event(self.top(), &next, event)?;
+            if let Some(reply) = reply {
+                self.visits.last_mut().ok_or(FAILED)?.call.result = Some(reply);
+            }
+            let Pending::Forwarding { call, .. } = std::mem::take(&mut self.pending) else {
+                return Err(FAILED);
+            };
+            self.cover(call, next);
+            self.pending = Pending::Skipping { destroying: false };
+            out.success()?;
+            return out.put_bool(true);
+        }
         if let Some(visit) = self.visits.last_mut() {
             if !visit.on_top && !self.resumed {
                 return self.retire(cx, p, result, present, out);
@@ -137,20 +166,6 @@ impl Stack {
         let mode = p.int()?;
         if !p.end() || !(0..=2).contains(&mode) {
             return out.status(IllegalArgument);
-        }
-        if let Pending::Forwarding { peer, .. } = &self.pending {
-            if mode != 0 || *peer != cx.peer || self.resumed || !services.empty() {
-                return out.status(IllegalState);
-            }
-            let next = self.class.token()?;
-            cx.event(self.top(), &next, ForwardRoot)?;
-            let Pending::Forwarding { call, .. } = std::mem::take(&mut self.pending) else {
-                return Err(FAILED);
-            };
-            self.cover(call, next);
-            self.pending = Pending::Skipping { destroying: false };
-            out.success()?;
-            return out.put_bool(true);
         }
         if !self.resumed && matches!(self.pending, Pending::Entry { .. }) && mode == 0 {
             return self.replace_entry(cx, services, out);
@@ -312,7 +327,11 @@ impl Stack {
                 println!("APK_TASK_SKIPPED_RESUME seq={}", cx.seq);
             }
             Pending::Forwarding { .. } => {
-                cx.event(self.top(), self.top(), ReplacementResumed)?;
+                if cx.owner.launching_child() {
+                    self.visit_event(cx, ChildResumed)?;
+                } else {
+                    cx.event(self.top(), self.top(), ReplacementResumed)?;
+                }
                 let Pending::Forwarding { call, peer } = std::mem::take(&mut self.pending) else {
                     return Err(FAILED);
                 };

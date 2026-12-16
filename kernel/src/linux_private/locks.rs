@@ -1,7 +1,6 @@
-//! POSIX process-owned record locks on the private volume. There is one
-//! process per volume and private file descriptions cannot be transferred.
-//! Threads and separate opens share this owner. F_GETLK never reports the
-//! caller's own lock, and F_SETLKW has no competing owner to wait for.
+//! Private POSIX record locks are owned by PID, independent of descriptor
+//! aliases. An application's other processes may share reads. A conflicting
+//! update never replaces an existing lock or writes partial state.
 use super::Volume;
 use crate::linux_fd::{FileRef, Target};
 use alloc::vec::Vec;
@@ -14,6 +13,7 @@ const MAX_LOCKS: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Lock {
+    owner: u32,
     start: u64,
     end: u64, // exclusive
     kind: i16,
@@ -46,6 +46,7 @@ impl Lock {
             return Err(75);
         }
         Ok(Self {
+            owner: 0,
             start: start as u64,
             end: end as u64,
             kind,
@@ -57,13 +58,28 @@ impl Lock {
 pub(super) struct Ranges(Vec<Lock>);
 
 impl Ranges {
+    fn conflict(&self, request: Lock) -> Option<Lock> {
+        if request.kind == UNLOCK {
+            return None;
+        }
+        self.0
+            .iter()
+            .copied()
+            .filter(|lock| {
+                lock.owner != request.owner
+                    && (lock.kind == WRITE || request.kind == WRITE)
+                    && lock.start < request.end
+                    && request.start < lock.end
+            })
+            .min_by_key(|lock| (lock.start, lock.owner))
+    }
     fn apply(&mut self, edit: Lock) -> Result<(), i64> {
         // An overwrite can split a range in two, then insert one new range.
         // Commit only after coalescing, so allocation failures are atomic.
         let mut next = Vec::new();
         next.try_reserve_exact(self.0.len() + 2).map_err(|_| 12)?;
         for &lock in &self.0 {
-            if lock.end <= edit.start || lock.start >= edit.end {
+            if lock.owner != edit.owner || lock.end <= edit.start || lock.start >= edit.end {
                 next.push(lock);
                 continue;
             }
@@ -83,9 +99,9 @@ impl Ranges {
         if edit.kind != UNLOCK {
             next.push(edit);
         }
-        next.sort_unstable_by_key(|lock| lock.start);
+        next.sort_unstable_by_key(|lock| (lock.owner, lock.start));
         next.dedup_by(|right, left| {
-            if left.end == right.start && left.kind == right.kind {
+            if left.owner == right.owner && left.end == right.start && left.kind == right.kind {
                 left.end = right.end;
                 true
             } else {
@@ -101,8 +117,9 @@ impl Ranges {
 }
 
 impl Volume {
-    pub fn record_lock(
+    pub(crate) fn record_lock(
         &mut self,
+        owner: u32,
         file: &FileRef,
         command: u64,
         bytes: &mut [u8; 32],
@@ -119,9 +136,24 @@ impl Volume {
         }
         let index = self.by_inode(inode)?;
         let entry = &mut self.entries[index];
-        let request = Lock::decode(bytes, file.position(), entry.length())?;
+        let mut request = Lock::decode(bytes, file.position(), entry.length())?;
+        request.owner = owner;
+        let conflict = entry.locks.conflict(request);
         if command == 5 && request.kind != UNLOCK {
-            bytes[..2].copy_from_slice(&UNLOCK.to_le_bytes());
+            if let Some(lock) = conflict {
+                let length = if lock.end == END {
+                    0
+                } else {
+                    lock.end - lock.start
+                };
+                bytes.fill(0);
+                bytes[..2].copy_from_slice(&lock.kind.to_le_bytes());
+                bytes[8..16].copy_from_slice(&lock.start.to_le_bytes());
+                bytes[16..24].copy_from_slice(&length.to_le_bytes());
+                bytes[24..28].copy_from_slice(&lock.owner.to_le_bytes());
+            } else {
+                bytes[..2].copy_from_slice(&UNLOCK.to_le_bytes());
+            }
             return Ok(0);
         }
         if !matches!(command, 6 | 7) {
@@ -131,6 +163,9 @@ impl Volume {
         {
             return Err(9);
         }
+        if conflict.is_some() {
+            return Err(11);
+        }
         entry.locks.apply(request)?;
         self.lock_updates = self.lock_updates.saturating_add(1);
         Ok(0)
@@ -138,9 +173,12 @@ impl Volume {
 
     /// POSIX releases this process's record locks on close of any ordinary
     /// descriptor for this inode, including implicit close by dup3.
-    pub(crate) fn unlock_inode(&mut self, inode: u64) {
+    pub(crate) fn unlock_inode(&mut self, owner: u32, inode: u64) {
         if let Ok(index) = self.by_inode(inode) {
-            self.entries[index].locks.0.clear();
+            self.entries[index]
+                .locks
+                .0
+                .retain(|lock| lock.owner != owner);
         }
     }
 }
@@ -168,6 +206,7 @@ mod tests {
         assert_eq!(
             Lock::decode(&bytes(READ, 1, -5, 0), 12, 900),
             Ok(Lock {
+                owner: 0,
                 start: 7,
                 end: END,
                 kind: READ
@@ -176,6 +215,7 @@ mod tests {
         assert_eq!(
             Lock::decode(&bytes(WRITE, 2, 3, -4), 4, 8),
             Ok(Lock {
+                owner: 0,
                 start: 7,
                 end: 11,
                 kind: WRITE
@@ -196,11 +236,13 @@ mod tests {
     fn ranges_split_merge_and_fail_without_losing_the_previous_lock() {
         let mut ranges = Ranges::default();
         let all = Lock {
+            owner: 4,
             start: 0,
             end: END,
             kind: READ,
         };
         let edit = Lock {
+            owner: 4,
             start: 4,
             end: 9,
             kind: WRITE,
@@ -229,6 +271,7 @@ mod tests {
         for n in 0..MAX_LOCKS as u64 {
             ranges
                 .apply(Lock {
+                    owner: 4,
                     start: 2 * n,
                     end: 2 * n + 1,
                     kind: WRITE,
@@ -241,9 +284,53 @@ mod tests {
     }
 
     #[test]
+    fn shared_volume_has_separate_descriptors_and_pid_owned_locks() {
+        let mut app = Table::standard().unwrap();
+        let mut worker = Table::standard().unwrap();
+        assert_eq!(worker.share_volume(&app, 6), Err(13));
+        app.mount(Volume::new("org.example").unwrap(), 4);
+        assert_eq!(worker.share_volume(&app, 4), Err(13));
+        worker.share_volume(&app, 6).unwrap();
+        let path = Path::normalize("", "/data/user/0/org.example/files/db").unwrap();
+        let a = app.open_private(&path, 0x42, 0o600, 1, no_resize).unwrap();
+        assert!(worker.file(a).is_err());
+        let b = worker.open_private(&path, 2, 0, 2, no_resize).unwrap();
+        let one = app.file(a).unwrap();
+        let two = worker.file(b).unwrap();
+        one.set_position(10);
+        assert_eq!(two.position(), 0);
+        app.record_lock(&one, 6, &mut bytes(READ, 0, 2, 8)).unwrap();
+        worker
+            .record_lock(&two, 6, &mut bytes(READ, 0, 0, 0))
+            .unwrap();
+        assert_eq!(
+            worker.record_lock(&two, 6, &mut bytes(WRITE, 0, 5, 1)),
+            Err(11)
+        );
+        let mut result = bytes(WRITE, 0, 2, 1);
+        worker.record_lock(&two, 5, &mut result).unwrap();
+        let mut expected = bytes(READ, 0, 2, 8);
+        expected[24..28].copy_from_slice(&4u32.to_le_bytes());
+        assert_eq!(result, expected);
+        app.close(a).unwrap();
+        worker
+            .record_lock(&two, 6, &mut bytes(WRITE, 0, 0, 0))
+            .unwrap();
+        let next = app.open_private(&path, 2, 0, 3, no_resize).unwrap();
+        let three = app.file(next).unwrap();
+        assert_eq!(
+            app.record_lock(&three, 6, &mut bytes(WRITE, 0, 3, 4)),
+            Err(11)
+        );
+        drop(worker);
+        app.record_lock(&three, 6, &mut bytes(WRITE, 0, 3, 4))
+            .unwrap();
+    }
+
+    #[test]
     fn private_process_locks_follow_inode_until_close_or_replacement() {
         let mut table = Table::standard().unwrap();
-        table.private = Volume::new("org.example").unwrap();
+        table.mount(Volume::new("org.example").unwrap(), 4);
         let path = Path::normalize("", "/data/user/0/org.example/files/db").unwrap();
         let rw = table
             .open_private(&path, 0x42, 0o600, 1, no_resize)
@@ -252,22 +339,21 @@ mod tests {
         let file = table.file(rw).unwrap();
         let other = table.file(ro).unwrap();
         let mut request = bytes(WRITE, 0, 0x4000_0000, 1);
-        let index = table.private.lookup(&path).unwrap();
-        assert_eq!(table.private.record_lock(&other, 6, &mut request), Err(9));
-        table.private.record_lock(&file, 7, &mut request).unwrap();
-        table.private.record_lock(&other, 5, &mut request).unwrap();
+        let index = table.volume().lookup(&path).unwrap();
+        assert_eq!(table.record_lock(&other, 6, &mut request), Err(9));
+        table.record_lock(&file, 7, &mut request).unwrap();
+        table.record_lock(&other, 5, &mut request).unwrap();
         assert_eq!(request, bytes(UNLOCK, 0, 0x4000_0000, 1));
-        assert_eq!(table.private.entries[index].locks.0.len(), 1);
+        assert_eq!(table.volume().entries[index].locks.0.len(), 1);
         table.duplicate_to(rw, ro, false).unwrap();
-        assert!(table.private.entries[index].locks.0.is_empty());
+        assert!(table.volume().entries[index].locks.0.is_empty());
         table
-            .private
             .record_lock(&file, 6, &mut bytes(READ, 0, 0, 0))
             .unwrap();
-        table.private.unlink(&path, false, 3).unwrap();
-        assert_eq!(table.private.entries[index].locks.0.len(), 1);
+        table.volume().unlink(&path, false, 3).unwrap();
+        assert_eq!(table.volume().entries[index].locks.0.len(), 1);
         table.close(ro).unwrap();
-        assert!(table.private.entries[index].locks.0.is_empty());
+        assert!(table.volume().entries[index].locks.0.is_empty());
         assert!(!file.executable_backing());
     }
 }

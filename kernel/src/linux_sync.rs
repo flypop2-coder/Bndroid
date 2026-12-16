@@ -203,7 +203,7 @@ pub const APK_THREAD_SLOTS: usize = if crate::memory::LARGE_GUEST {
     // The 3 GiB guest runs the app's media and web pools concurrently.
     // Kernel stacks are allocated on clone and reclaimed on exit.
     352
-} else if cfg!(feature = "apk-expanded-rootfs") {
+} else if cfg!(feature = "apk-demand-paging") {
     224
 } else {
     96

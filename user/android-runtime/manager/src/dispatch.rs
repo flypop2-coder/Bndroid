@@ -131,6 +131,11 @@ impl Manager {
             return out.status(Security);
         };
         let peer = Peer { pid, uid, profile };
+        // With no WebView provider, the first private service uses
+        // profile 5. Verify the worker SID, process ID and app UID first.
+        if profile >= 5 && uid == 10000 {
+            return self.worker_dispatch(route, peer, code, p, out);
+        }
         if profile == bndr_sm::webview::PROFILE {
             let Some(pkg) = self.pkg.as_ref() else {
                 return out.status(Security);
@@ -173,18 +178,17 @@ impl Manager {
                 if matches!(route, Route::Activity) && code == ACTIVITY_UNREGISTER {
                     return self.activity(peer, code, p, out);
                 }
-                // Chromium can post its final unbind after the last Activity
-                // and the isolated renderer have both been destroyed. Do not
-                // touch local services or a replacement renderer's handles.
+                // Framework cleanup also unbinds previously refused calls.
+                // Only touch a known connection. A stale handle reports false.
                 if matches!(route, Route::Activity)
                     && code == ACTIVITY_UNBIND_SERVICE
-                    && self
-                        .pkg
-                        .as_ref()
-                        .is_some_and(|pkg| pkg.data().is_ok_and(|p| p.catalog.webview.is_some()))
+                    && let Some(pkg) = self.pkg.as_ref()
                 {
                     if self.renderer.owns_connection(p)? {
                         return self.renderer.unbind(p, out);
+                    }
+                    if self.workers.try_connection(pkg, code, p, out)? {
+                        return Ok(());
                     }
                     let handle = p.object()?;
                     p.finish()?;
@@ -271,6 +275,35 @@ impl Manager {
             }
         }
     }
+    pub(crate) fn process_report(app: &Handle, code: u32, p: &Parcel) -> Result {
+        match code {
+            ACTIVITY_OPTIMIZATION => {
+                package::application(p, app)?;
+                let filter = p.name()?;
+                let reason = p.name()?;
+                p.finish()?;
+                check(
+                    filter
+                        .bytes()
+                        .chain(reason.bytes())
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-+.".contains(&b)),
+                )?;
+                println!("APK_OPTIMIZATION filter={filter} reason={reason}");
+                Ok(())
+            }
+            ACTIVITY_FROZEN => {
+                let values = (p.int()?, p.int()?, p.int()?, p.int()?);
+                p.finish()?;
+                println!(
+                    "APK_BINDER_REPORT values={},{},{},{}",
+                    values.0, values.1, values.2, values.3
+                );
+                Ok(())
+            }
+            _ => Err(UNKNOWN),
+        }
+    }
+
     fn activity(&mut self, peer: Peer, code: u32, p: &Parcel, out: &mut Parcel) -> Result {
         let snapshot = self.snapshot();
         let pkg = self.pkg.as_mut().ok_or(UNKNOWN)?;
@@ -358,30 +391,8 @@ impl Manager {
                 out.success()?;
                 out.put_bool(false)
             }
-            ACTIVITY_OPTIMIZATION => {
-                package::application(p, app)?;
-                let filter = p.name()?;
-                let reason = p.name()?;
-                p.finish()?;
-                check(
-                    filter
-                        .bytes()
-                        .chain(reason.bytes())
-                        .all(|b| b.is_ascii_alphanumeric() || b"_-+.".contains(&b)),
-                )?;
-                println!("APK_OPTIMIZATION filter={filter} reason={reason}");
-                Ok(())
-            }
+            ACTIVITY_OPTIMIZATION | ACTIVITY_FROZEN => Self::process_report(app, code, p),
             ACTIVITY_CHECK_PERMISSION | ACTIVITY_CHECK_DEVICE => pkg.check_permission(code, p, out),
-            ACTIVITY_FROZEN => {
-                let values = (p.int()?, p.int()?, p.int()?, p.int()?);
-                p.finish()?;
-                println!(
-                    "APK_BINDER_REPORT values={},{},{},{}",
-                    values.0, values.1, values.2, values.3
-                );
-                Ok(())
-            }
             ACTIVITY_BIND_INSTANCE | ACTIVITY_BIND_SERVICE
                 if pkg.data()?.catalog.webview.is_some()
                     && self.renderer.matches_bind(pkg, app, p)? =>
@@ -390,6 +401,26 @@ impl Manager {
             }
             ACTIVITY_UNBIND_SERVICE if self.renderer.owns_connection(p)? => {
                 self.renderer.unbind(p, out)
+            }
+            ACTIVITY_BIND_SERVICE | ACTIVITY_BIND_INSTANCE
+                if !pkg.data()?.workers.empty()
+                    && self.workers.try_bind(
+                        &services::Context {
+                            pkg,
+                            app,
+                            tokens: self.stack.tokens(),
+                        },
+                        code,
+                        p,
+                        out,
+                    )? =>
+            {
+                Ok(())
+            }
+            ACTIVITY_UNBIND_SERVICE | ACTIVITY_SERVICE_GROUP
+                if self.workers.try_connection(pkg, code, p, out)? =>
+            {
+                Ok(())
             }
             _ if pkg.id.screen && Services::handles(code) => {
                 let cx = services::Context {

@@ -187,7 +187,7 @@ impl Renderer {
                 // Only expose the owning install's public package metadata.
                 if name == pkg.id.name && self.bind_sent {
                     match code {
-                        PM_PACKAGE_INFO => return out.copy(&pkg.data()?.info),
+                        PM_PACKAGE_INFO => return out.copy(pkg.data()?.summary()),
                         PM_APPLICATION_INFO => return out.copy(&pkg.data()?.application),
                         _ => (),
                     }

@@ -39,6 +39,7 @@ struct Manager {
     system: System,
     events: events::Events,
     services: services::Services,
+    workers: services::Workers,
     renderer: renderer::Renderer,
     sessions: sessions::Sessions,
     usage: usage::Usage,
@@ -147,6 +148,7 @@ fn run() -> Result {
         stack: tasks::Stack::new()?,
         system: System::new(&state, api)?,
         services: services::Services::new()?,
+        workers: services::Workers::default(),
         renderer: renderer::Renderer::default(),
         sessions: sessions::Sessions::new(&state, api)?,
         usage: usage::Usage::new(&state, api)?,
@@ -168,6 +170,7 @@ fn run() -> Result {
             let manager = guard.as_mut().ok_or(76)?;
             manager.observe_death().map_err(|_| 76)?;
             manager.renderer.observe_death();
+            manager.workers.observe_death();
             if manager.failed || manager.services.failed {
                 return Err(76);
             }

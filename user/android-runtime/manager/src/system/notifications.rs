@@ -221,6 +221,21 @@ impl Notifications {
             | NOTIFY_GROUPS_EMPTY | NOTIFY_GROUPS_CREATE | NOTIFY_GROUP | NOTIFY_GROUP_DELETE => {
                 self.channels.query(pkg, code, p, out)
             }
+            // This package owns its notifications. No independently
+            // installed notification delegate is available in this session.
+            NOTIFY_SET_DELEGATE => {
+                let delegate = p.read_string(255)?;
+                p.finish()?;
+                if delegate.is_some() {
+                    return out.status(Security);
+                }
+                out.success()
+            }
+            NOTIFY_GET_DELEGATE => {
+                p.finish()?;
+                out.success()?;
+                out.put_string(None)
+            }
             NOTIFY_POST => self.post(pkg, screen && enabled, p, out),
             NOTIFY_DISMISS | NOTIFY_DISMISS_ALL | NOTIFY_ACTIVE => {
                 let filter = if code == NOTIFY_DISMISS {

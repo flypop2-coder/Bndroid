@@ -20,7 +20,7 @@ const PACKAGE_FLAGS: [&str; 10] = [
 
 pub struct Installed {
     pub pkg: Obj,
-    pub summary: Obj,
+    pub arrays: [Obj; 4],
     pub app: Obj,
     pub launcher: Obj,
     pub destinations: Vec<Obj>,
@@ -252,26 +252,20 @@ impl Installed {
             }
         }
         let launcher = launcher.context("missing installed launch activity")?;
-        // A flat PackageInfo containing thousands of components cannot fit
-        // in a single Android Binder reply. Keep the complete parsed arrays
-        // for local lookups and ask the platform to produce a summary for
-        // ordinary package queries. Signing/permission fields are retained.
-        let summary = if declared.len() > installer::MAX_INLINE_COMPONENTS as usize {
-            let mut flags = options;
-            for key in [
-                "GET_ACTIVITIES",
-                "GET_RECEIVERS",
-                "GET_SERVICES",
-                "GET_PROVIDERS",
-            ] {
-                flags &= !vm.constant("android/content/pm/PackageManager", key)?;
-            }
-            let compact = generate(flags)?;
-            restore_implicit(vm, &parsed, &compact)?;
-            compact
-        } else {
-            pkg.clone()
+        // Keep the framework's exact arrays separately. The base PackageInfo
+        // still receives permission updates before it is serialized.
+        let detach = |key: &str, kind: &str| -> Result<Obj> {
+            let sig = format!("[Landroid/content/pm/{kind};");
+            let objects = vm.field(&pkg, key, &sig)?;
+            vm.set(&pkg, key, &sig, nil())?;
+            Ok(objects)
         };
+        let arrays = [
+            detach("activities", "ActivityInfo")?,
+            detach("receivers", "ActivityInfo")?,
+            detach("services", "ServiceInfo")?,
+            detach("providers", "ProviderInfo")?,
+        ];
         // ApplicationInfo metadata can include a whole SDK configuration.
         // A basic component query must not duplicate that Bundle for every
         // activity, receiver and service. Preserve each component's own
@@ -302,7 +296,7 @@ impl Installed {
         vm.log(&format!("Parsed {name} data_dir={data}"))?;
         Ok(Self {
             pkg,
-            summary,
+            arrays,
             app: installed,
             launcher,
             destinations,

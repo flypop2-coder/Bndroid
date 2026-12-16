@@ -1,0 +1,319 @@
+//! Bound-only service processes in the same signed package. Process names
+//! are selected from the package stage. The owner submits explicit intents,
+//! the child acknowledges lifecycles, and the manager owns all tokens.
+use super::*;
+use crate::{Manager, Peer, Route, events, kernel, system};
+use bndr_abi::android::installer::workers as abi;
+
+struct Worker {
+    target: usize,
+    pid: u32,
+    thread: Option<Handle>,
+    watch: Option<DeathWatch>,
+    bound: bool,
+    waiting: Vec<Subscription>,
+    services: Services,
+    receivers: events::Receivers,
+}
+
+#[derive(Default)]
+pub struct Workers {
+    slots: [Option<Worker>; abi::SLOTS],
+}
+
+impl Worker {
+    fn owns(&self, connection: &Handle) -> bool {
+        self.waiting.iter().any(|r| r.connection == *connection)
+            || self.services.slots.iter().flatten().any(|s| {
+                s.clients
+                    .iter()
+                    .flatten()
+                    .any(|c| c.connection == *connection)
+            })
+    }
+
+    fn subscribe(&mut self, pkg: &Package, request: Subscription) -> Result {
+        if !self.bound {
+            if self
+                .waiting
+                .iter()
+                .any(|r| r.target == request.target && r.connection == request.connection)
+            {
+                return Ok(());
+            }
+            check(self.waiting.len() < 8 && request.create)?;
+            self.waiting.push(request);
+            return Ok(());
+        }
+        let cx = Context {
+            pkg,
+            app: self.thread.as_ref().ok_or(DEAD)?,
+            tokens: vec![],
+        };
+        self.services.connect(&cx, request)
+    }
+
+    fn release(&mut self, pkg: &Package, connection: &Handle) -> Result {
+        if !self.bound {
+            self.waiting.retain(|r| r.connection != *connection);
+            return Ok(());
+        }
+        let cx = Context {
+            pkg,
+            app: self.thread.as_ref().ok_or(DEAD)?,
+            tokens: vec![],
+        };
+        self.services.disconnect(&cx, connection)
+    }
+
+    fn attach(
+        &mut self,
+        class: Class,
+        slot: usize,
+        peer: Peer,
+        request: system::Query<'_>,
+    ) -> Result {
+        let system::Query { pkg, p, out, .. } = request;
+        let handle = p.object()?;
+        let seq = abi::sequence(slot);
+        if self.thread.is_some() || peer.pid == 0 || !handle.remote() || p.long()? != seq {
+            return out.status(Security);
+        }
+        p.finish()?;
+        handle.associate(class)?;
+        let watch = DeathWatch::new(&handle)?;
+        pkg.data()?.workers.attach(&handle, self.target)?;
+        self.pid = peer.pid;
+        self.thread = Some(handle);
+        self.watch = Some(watch);
+        println!(
+            "APK_WORKER_ATTACHED pid={} uid={} profile={} seq={seq}",
+            peer.pid, peer.uid, peer.profile
+        );
+        out.success()
+    }
+
+    fn finish_attach(&mut self, slot: usize, request: system::Query<'_>) -> Result {
+        let system::Query { pkg, p, out, .. } = request;
+        check(!self.bound && p.long()? == abi::sequence(slot) && p.long()? >= 0)?;
+        p.finish()?;
+        self.bound = true;
+        println!(
+            "APK_WORKER_BOUND pid={} queued={}",
+            self.pid,
+            self.waiting.len()
+        );
+        for pending in std::mem::take(&mut self.waiting) {
+            self.subscribe(pkg, pending)?;
+        }
+        out.success()
+    }
+}
+
+impl Workers {
+    pub fn observe_death(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(child) = slot
+                && child.watch.as_ref().is_some_and(|w| w.count() != 0)
+            {
+                println!("APK_WORKER_DETACHED pid={}", child.pid);
+                *slot = None;
+            }
+        }
+    }
+
+    fn submit(&mut self, pkg: &Package, request: Subscription) -> Result {
+        let catalog = &pkg.data()?.workers;
+        let process = catalog.process(request.target)?;
+        for worker in self.slots.iter_mut().flatten() {
+            if catalog.process(worker.target)? == process {
+                return worker.subscribe(pkg, request);
+            }
+        }
+        let index = self
+            .slots
+            .iter()
+            .position(Option::is_none)
+            .ok_or(NO_MEMORY)?;
+        check(request.create)?;
+        let child = Worker {
+            target: request.target,
+            pid: 0,
+            thread: None,
+            watch: None,
+            bound: false,
+            waiting: vec![request],
+            services: Services::new()?,
+            receivers: events::Receivers::default(),
+        };
+        kernel::request_worker(index)?;
+        println!("APK_WORKER_REQUEST slot={index} target={}", child.target);
+        self.slots[index] = Some(child);
+        Ok(())
+    }
+
+    pub fn try_bind(
+        &mut self,
+        cx: &Context,
+        code: u32,
+        p: &Parcel,
+        out: &mut Parcel,
+    ) -> Result<bool> {
+        let start = p.pos();
+        let data = cx.pkg.data()?;
+        let target = (|| {
+            package::application(p, cx.app)?;
+            check(p.binder()?.is_none_or(|h| cx.tokens.contains(&&h)))?;
+            data.workers.service(cx.pkg, p)
+        })();
+        let Ok((target, intent)) = target else {
+            p.seek(start)?;
+            return Ok(false);
+        };
+        let status = Subscription::read(cx.pkg, p, code == ACTIVITY_BIND_INSTANCE, target, intent)
+            .and_then(|request| self.submit(cx.pkg, request));
+        if let Err(error) = status {
+            eprintln!(
+                "APK_WORKER_BIND_REJECTED target={target} offset={} status={error}",
+                p.pos() - start
+            );
+        }
+        reply(out, status.is_ok())?;
+        Ok(true)
+    }
+
+    pub fn try_connection(
+        &mut self,
+        pkg: &Package,
+        code: u32,
+        p: &Parcel,
+        out: &mut Parcel,
+    ) -> Result<bool> {
+        let start = p.pos();
+        let connection = p.object()?;
+        if !self
+            .slots
+            .iter()
+            .flatten()
+            .any(|worker| worker.owns(&connection))
+        {
+            p.seek(start)?;
+            return Ok(false);
+        }
+        if code == ACTIVITY_SERVICE_GROUP {
+            p.int()?;
+            p.int()?;
+            p.finish()?;
+            out.success()?;
+        } else {
+            p.finish()?;
+            for worker in self
+                .slots
+                .iter_mut()
+                .flatten()
+                .filter(|w| w.owns(&connection))
+            {
+                worker.release(pkg, &connection)?;
+            }
+            reply(out, true)?;
+        }
+        Ok(true)
+    }
+}
+
+impl Manager {
+    pub(crate) fn worker_dispatch(
+        &mut self,
+        route: Route,
+        peer: Peer,
+        code: u32,
+        p: &Parcel,
+        out: &mut Parcel,
+    ) -> Result {
+        let pkg = self.pkg.as_ref().ok_or(INVALID_OPERATION)?;
+        let first = abi::first(pkg.data()?.catalog.webview.is_some());
+        let slot = (peer.profile as usize)
+            .checked_sub(first)
+            .ok_or(PERMISSION_DENIED)?;
+        let Some(child) = self.workers.slots.get_mut(slot).and_then(Option::as_mut) else {
+            return out.status(Security);
+        };
+        let oneway = match route {
+            Route::Activity => matches!(
+                code,
+                ACTIVITY_SERVICE_DONE | ACTIVITY_FROZEN | ACTIVITY_OPTIMIZATION
+            ),
+            Route::Package => code == PM_NOTIFY_USE,
+            Route::UserService(service) => service.oneway(code),
+            _ => false,
+        };
+        if self.dead
+            || peer.uid != 10000
+            || (peer.pid == 0 && !oneway)
+            || (child.pid != 0 && peer.pid != 0 && child.pid != peer.pid)
+        {
+            return out.status(Security);
+        }
+        let q = system::Query { pkg, code, p, out };
+        if matches!(route, Route::Activity) && code == ACTIVITY_ATTACH {
+            return child.attach(self.ports.thread, slot, peer, q);
+        }
+        let Some(thread) = child.thread.as_ref() else {
+            return out.status(Security);
+        };
+        match route {
+            Route::Activity if code == ACTIVITY_FINISH_ATTACH => child.finish_attach(slot, q),
+            Route::Activity => match code {
+                ACTIVITY_OPTIMIZATION | ACTIVITY_FROZEN => Self::process_report(thread, code, p),
+                ACTIVITY_CURRENT_USER | ACTIVITY_MONKEY => {
+                    p.finish()?;
+                    out.success()?;
+                    out.put_int(0)
+                }
+                ACTIVITY_PROVIDER => pkg.provider(thread, p, out),
+                ACTIVITY_CHECK_PERMISSION | ACTIVITY_CHECK_DEVICE => {
+                    pkg.check_permission(code, p, out)
+                }
+                ACTIVITY_MEMORY
+                | ACTIVITY_MEMORY_INFO
+                | ACTIVITY_CONFIGURATION
+                | ACTIVITY_BACKGROUND_RESTRICTED
+                | ACTIVITY_PROCESS_ERRORS
+                | ACTIVITY_PROCESSES => system::process_state(q, false, self.uptime),
+                ACTIVITY_RECEIVER | ACTIVITY_UNREGISTER => {
+                    child.receivers.query(pkg, thread, code, p, out)
+                }
+                ACTIVITY_SERVICE_DONE
+                | ACTIVITY_PUBLISH_SERVICE
+                | ACTIVITY_UNBIND_FINISHED
+                | ACTIVITY_STOP_TOKEN
+                    if child.bound =>
+                {
+                    let cx = Context {
+                        pkg,
+                        app: thread,
+                        tokens: vec![],
+                    };
+                    child
+                        .services
+                        .query(&cx, code, p, out, &mut self.system.notifications)
+                }
+                _ => reject(peer, route, code, out),
+            },
+            Route::Package => pkg.query(code, p, out, peer.uid as i32),
+            Route::Permission => pkg.permissions(code, p, out),
+            Route::Settings => pkg.settings(code, p, out),
+            Route::Display => self.display.display(pkg, code, p, out),
+            Route::UserService(service) => self.system.query(service, q),
+            _ => reject(peer, route, code, out),
+        }
+    }
+}
+
+fn reject(peer: Peer, route: Route, code: u32, out: &mut Parcel) -> Result {
+    eprintln!(
+        "APK_WORKER_DENIED profile={} route={route:?} code={code}",
+        peer.profile
+    );
+    out.status(Security)
+}

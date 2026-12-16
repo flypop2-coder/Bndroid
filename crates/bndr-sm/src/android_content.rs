@@ -95,8 +95,31 @@ pub fn app_route(bytes: &[u8]) -> bool {
 /// Activity. No intent resolution, file access or URI grant follows from
 /// this check. In particular, content:// must use the provider checks.
 pub fn local_link(bytes: &[u8]) -> bool {
-    fn read(mut input: Cursor<'_>) -> Option<()> {
-        if input.word()? != 1 || input.word()? != -1 || !matches!(input.word()?, 1 | 3) {
+    read_link(bytes, None)
+}
+
+/// VIEW is only delivered to the explicitly named, installed Activity.
+/// Unlike app-specific links it cannot select an arbitrary scheme.
+pub fn web_view(bytes: &[u8]) -> bool {
+    read_link(bytes, Some(b"android.intent.action.VIEW"))
+}
+
+fn read_link(bytes: &[u8], action: Option<&[u8]>) -> bool {
+    fn read(mut input: Cursor<'_>, action: Option<&[u8]>) -> Option<()> {
+        if input.word()? != 1 {
+            return None;
+        }
+        if let Some(action) = action {
+            if input.word()? != action.len() as i32
+                || input.take(action.len())? != action
+                || input.take(4 - action.len() % 4)?.iter().any(|&b| b != 0)
+            {
+                return None;
+            }
+        } else if input.word()? != -1 {
+            return None;
+        }
+        if !matches!(input.word()?, 1 | 3) {
             return None;
         }
         let size = usize::try_from(input.word()?).ok()?;
@@ -112,6 +135,9 @@ pub fn local_link(bytes: &[u8]) -> bool {
             return None;
         }
         let (scheme, location) = value.split_once("://")?;
+        if action.is_some() && !matches!(scheme, "http" | "https") {
+            return None;
+        }
         let mut chars = scheme.bytes();
         if !chars.next()?.is_ascii_alphabetic()
             || scheme.len() > 64
@@ -168,7 +194,7 @@ pub fn local_link(bytes: &[u8]) -> bool {
         }
         Some(())
     }
-    read(Cursor(bytes)).is_some()
+    read(Cursor(bytes), action).is_some()
 }
 
 fn uri_body(bytes: &[u8], activity: bool) -> Option<Key> {
@@ -299,6 +325,28 @@ mod tests {
         bytes
     }
 
+    #[test]
+    fn explicit_web_view_is_limited_to_well_formed_web_locations() {
+        let action = Some("android.intent.action.VIEW");
+        let url = "https://example.org/doc?locale=ja#top";
+        let good = intent(action, url);
+        assert!(web_view(&good));
+        assert!(web_view(&intent(action, "http://localhost/")));
+        assert!(!web_view(&intent(None, url)));
+        assert!(!web_view(&intent(Some("android.intent.action.EDIT"), url)));
+        for i in 0..good.len() {
+            assert!(!web_view(&good[..i]));
+        }
+        for bad in [
+            "reader://view/foo",
+            "file://host/doc",
+            "content://a.b/p",
+            "https://a@b",
+            "https://a/%0a",
+        ] {
+            assert!(!web_view(&intent(action, bad)));
+        }
+    }
     #[test]
     fn explicit_navigation_accepts_queries_without_granting_an_authority() {
         for uri in [

@@ -4,7 +4,6 @@ use super::{
     AT_FDCWD, EBADF, EINVAL, FileRef, O_PATH, PATH_MAX, Path, Target, file, input, name, out, path,
     process, runtime,
 };
-use crate::arch::aarch64::mmu::UserAddressSpace;
 use bndroid_kernel::linux_private::{MAX_BYTES, MAX_ENTRIES, Stat};
 
 pub fn now() -> u64 {
@@ -32,7 +31,7 @@ pub fn resolve(dir: u64, name: &str, follow: bool) -> Result<Option<Path>, i64> 
         // The read-only archive checks the calling profile after resolution.
         return Ok(None);
     }
-    process::with_linux_files(|t| t.private.resolve(&path, follow))
+    process::with_linux_files(|t| t.volume().resolve(&path, follow))
 }
 
 fn owned(dir: u64, address: u64) -> Result<Path, i64> {
@@ -57,7 +56,7 @@ pub fn readlink(dir: u64, value: &str, output: u64, capacity: u64) -> Result<Opt
     };
     let mut bytes = [0u8; PATH_MAX];
     let len = process::with_linux_files(|t| {
-        t.private
+        t.volume()
             .readlink(inode, &mut bytes[..(capacity as usize).min(PATH_MAX)])
     })?;
     out(output, &bytes[..len])?;
@@ -94,30 +93,20 @@ pub fn watch(r: &[u64; 31]) -> Result<u64, i64> {
 }
 
 pub fn stat_path(path: &Path) -> Result<Stat, i64> {
-    process::with_linux_files(|t| t.private.stat(path))
+    process::with_linux_files(|t| t.volume().stat(path))
 }
 
 pub fn resize(inode: u64, length: u64) -> Result<u64, i64> {
     let stamp = now();
-    #[cfg(feature = "apk-webview")]
-    if process::linux_security_profile(None) == Some(2) {
-        return process::resize_app_file(inode, length, stamp);
-    }
-    process::with_linux_private_files(|table, space| {
-        table
-            .private
-            .resize(inode, length, stamp, |memory, length| {
-                UserAddressSpace::linux_resize_memory_file(memory, length, core::iter::once(space))
-            })
+    process::with_linux_private_files(|table, resize| {
+        table.volume().resize(inode, length, stamp, resize)
     })
 }
 
 pub fn open(path: &Path, flags: u32, mode: u32) -> Result<u64, i64> {
     let stamp = now();
-    process::with_linux_private_files(|table, space| {
-        table.open_private(path, flags, mode, stamp, |memory, length| {
-            UserAddressSpace::linux_resize_memory_file(memory, length, core::iter::once(space))
-        })
+    process::with_linux_private_files(|table, resize| {
+        table.open_private(path, flags, mode, stamp, resize)
     })
 }
 
@@ -125,7 +114,7 @@ pub fn lock(fd: u64, command: u64, address: u64) -> Result<u64, i64> {
     let opened = file(fd)?;
     let mut bytes = [0; 32];
     input(address, &mut bytes)?;
-    process::with_linux_files(|t| t.private.record_lock(&opened, command, &mut bytes))?;
+    process::with_linux_files(|t| t.record_lock(&opened, command, &mut bytes))?;
     if command == 5 {
         out(address, &bytes)?;
     }
@@ -152,7 +141,7 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
             let path = leaf(r[0], r[1])?;
             process::with_linux_files(|t| {
                 let mode = r[2] as u32 & !t.umask();
-                t.private.mkdir(path, mode, stamp)
+                t.volume().mkdir(path, mode, stamp)
             })
         }
         35 => {
@@ -160,13 +149,13 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
                 return Err(EINVAL);
             }
             let path = leaf(r[0], r[1])?;
-            process::with_linux_files(|t| t.private.unlink(&path, r[2] != 0, stamp))
+            process::with_linux_files(|t| t.volume().unlink(&path, r[2] != 0, stamp))
         }
         36 => {
             let mut bytes = [0; PATH_MAX + 1];
             let text = name(r[0], &mut bytes)?;
             let path = leaf(r[1], r[2])?;
-            process::with_linux_files(|t| t.private.symlink(path, text, stamp))
+            process::with_linux_files(|t| t.volume().symlink(path, text, stamp))
         }
         37 => {
             // This volume stores one name per inode. Report the filesystem
@@ -193,7 +182,7 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
             }
             let source = leaf(r[0], r[1])?;
             let dest = leaf(r[2], r[3])?;
-            process::with_linux_files(|t| t.private.rename(&source, &dest, flags != 0, stamp))
+            process::with_linux_files(|t| t.volume().rename(&source, &dest, flags != 0, stamp))
         }
         45 => {
             let info = stat_path(&owned(AT_FDCWD as u64, r[0])?)?;
@@ -229,7 +218,7 @@ pub fn modify(r: &[u64; 31]) -> Result<u64, i64> {
             } else {
                 (stat_path(&owned(r[0], r[1])?)?.inode, r[2])
             };
-            process::with_linux_files(|t| t.private.chmod(ino, mode as u32))
+            process::with_linux_files(|t| t.volume().chmod(ino, mode as u32))
         }
         54 | 55 => {
             let (uid, gid) = if r[8] == 55 {
@@ -267,7 +256,7 @@ pub fn directory(file: &FileRef, inode: u64, address: u64, count: u64) -> Result
         return Err(EBADF);
     }
     let (bytes, offset) = process::with_linux_files(|t| {
-        t.private
+        t.volume()
             .list(inode, file.position() as usize, count.min(16384) as usize)
     })?;
     out(address, &bytes)?;
@@ -304,7 +293,7 @@ pub fn stat(info: Stat, address: u64) -> Result<u64, i64> {
 
 pub fn statfs(output: u64) -> Result<u64, i64> {
     let mut bytes = [0; 120];
-    let (blocks, slots) = process::with_linux_files(|t| t.private.available());
+    let (blocks, slots) = process::with_linux_files(|t| t.volume().available());
     for (offset, value) in [
         (0, 0x0102_1994_u64),
         (8, 4096),

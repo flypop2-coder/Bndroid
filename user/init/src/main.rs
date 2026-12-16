@@ -2387,18 +2387,18 @@ fn linux_abi_init(system_root: u64) -> ! {
     }
 }
 
-#[cfg(feature = "apk-webview")]
-fn supervise_renderer(children: &mut [u64]) -> bool {
-    if children[4] == 0 {
+#[cfg(any(feature = "apk-webview", feature = "apk-workers"))]
+fn supervise_child(children: &mut [u64], position: usize, request_id: u64, expected_profile: u64) -> bool {
+    if children[position] == 0 {
         if children[2] == 0 || children[3] == 0 {
             return true;
         }
-        let request = syscall(SyscallNumber::ProcessTakeLaunch, 0, 0, 0);
+        let request = syscall(SyscallNumber::ProcessTakeLaunch, request_id, 0, 0);
         if request.status == Status::ShouldWait.raw() {
             return true;
         }
         if request.status != Status::Ok.raw()
-            || request.out1 != u64::from(bndr_abi::android::installer::webview::PROFILE)
+            || request.out1 != expected_profile
             || request.out2 != 0
         {
             return false;
@@ -2406,12 +2406,12 @@ fn supervise_renderer(children: &mut [u64]) -> bool {
         let Some(child) = spawn_linux_profile(request.out1) else {
             return false;
         };
-        children[4] = child;
+        children[position] = child;
         return true;
     }
-    // Killing the renderer first aborts live WebViews. Chromium may exit
-    // cleanly on its own as soon as the application closes its IPC pipe.
-    let child = children[4];
+    // Keep app-owned services alive until their owner exits. A child
+    // can also exit cleanly when its last IPC pipe is closed.
+    let child = children[position];
     let stopping = children[2] == 0;
     let mut waited = syscall(
         SyscallNumber::ProcessWait,
@@ -2438,7 +2438,7 @@ fn supervise_renderer(children: &mut [u64]) -> bool {
     if waited.status != Status::Ok.raw() {
         return false;
     }
-    children[4] = 0;
+    children[position] = 0;
     if terminated {
         return stopping
             && waited.out1 == PROCESS_KILLED_EXIT_CODE
@@ -2452,9 +2452,13 @@ fn supervise_renderer(children: &mut [u64]) -> bool {
 #[cfg(feature = "activity-thread-runtime")]
 fn linux_abi_init(system_root: u64) -> ! {
     const GROUPS: usize = if cfg!(feature = "apk-pair") { 2 } else { 1 };
-    const CHILDREN: usize = 4 * GROUPS + cfg!(feature = "apk-webview") as usize;
+    const RENDERERS: usize = cfg!(feature = "apk-webview") as usize;
+    const WORKERS: usize = if cfg!(feature = "apk-workers") {
+        bndr_abi::android::installer::workers::SLOTS
+    } else { 0 };
+    const CHILDREN: usize = 4 * GROUPS + RENDERERS + WORKERS;
     let mut children = [0; CHILDREN];
-    // The optional fifth slot is reserved for a renderer requested later.
+    // Renderer and private service slots start empty and are filled on demand.
     for index in 0..4 * GROUPS {
         let base = index / 4 * 5;
 
@@ -2485,9 +2489,17 @@ fn linux_abi_init(system_root: u64) -> ! {
     }
     while children.iter().any(|pid| *pid != 0) {
         #[cfg(feature = "apk-webview")]
-        if !supervise_renderer(&mut children) {
+        if !supervise_child(&mut children, 4, 0, u64::from(bndr_abi::android::installer::webview::PROFILE)) {
             cleanup_linux_children(&mut children);
             fail(0x740d);
+        }
+        #[cfg(feature = "apk-workers")]
+        for slot in 0..WORKERS {
+            let profile = bndr_abi::android::installer::workers::first(RENDERERS != 0) + slot;
+            if !supervise_child(&mut children, 4 + RENDERERS + slot, slot as u64 + 1, profile as u64) {
+                cleanup_linux_children(&mut children);
+                fail(0x740e);
+            }
         }
         for group in 0..GROUPS {
             let base = group * 4;

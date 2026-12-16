@@ -932,6 +932,7 @@ fn add_userspace_feature_cfgs(command: &mut Command) {
         "apk-runtime",
         "apk-pair",
         "apk-webview",
+        "apk-workers",
     ] {
         let key = format!("CARGO_FEATURE_{}", feature.replace('-', "_").to_uppercase());
         if env::var_os(key).is_some() {

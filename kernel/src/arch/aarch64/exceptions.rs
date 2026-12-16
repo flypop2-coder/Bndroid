@@ -232,7 +232,8 @@ extern "C" fn lower_sync_dispatch(frame: *mut TrapFrame) -> *mut TrapFrame {
             }
             let address = crate::linux_runtime::user_address(far);
             if crate::process::with_current_linux_address_space(|space| {
-                space.linux_demand_fault(esr, address)
+                // SAFETY: exception entry owns this saved EL0 frame.
+                space.linux_demand_fault(esr, address, Some(unsafe { (*frame).elr_el1 }))
             }) {
                 crate::scheduler::linux_threads::minor_fault();
                 return frame;

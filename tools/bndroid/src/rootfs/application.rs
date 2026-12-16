@@ -272,6 +272,18 @@ pub(super) fn install(
     if mapped {
         first.package["cacerts"] = receipt["source"]["apk"]["cacerts"].clone();
     }
+    if std::env::var("BNDROID_QEMU_WORKERS").as_deref() == Ok("1") {
+        ensure!(
+            first.package["screen"].is_string() && !pair,
+            "private services require a single displayed application"
+        );
+        first
+            .files
+            .get_mut(PROPS)
+            .context("missing package properties")?
+            .extend_from_slice(b"workers=1\n");
+        first.package["workers"] = json!(bndr_sm::workers::SLOTS);
+    }
     if let Some(peer) = &mut second {
         first.pair(peer)?;
         peer.pair(&first)?;

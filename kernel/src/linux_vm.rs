@@ -28,7 +28,7 @@ pub const LOW_END: u64 = if crate::memory::LARGE_GUEST || RAM == 2 << 30 {
 };
 const _: () = assert!(LOW_END - LOW_START >= 768 << 20);
 const _: () = assert!(LOW_END <= RAM || LOW_START >= RAM + crate::memory::MANAGED_BYTES as u64);
-pub const MAX_REGIONS: usize = if cfg!(feature = "apk-expanded-rootfs") {
+pub const MAX_REGIONS: usize = if cfg!(feature = "apk-demand-paging") {
     8192
 } else if cfg!(feature = "framework-runtime") {
     4096
@@ -48,6 +48,9 @@ pub enum Protection {
     Read,
     ReadWrite,
     ReadExecute,
+    /// Private anonymous JIT memory. No hardware page ever has both
+    /// write and execute permissions. Faults switch one leaf at a time.
+    Jit,
 }
 impl Protection {
     pub fn from_linux(raw: u64) -> Result<Self, i64> {
@@ -57,8 +60,44 @@ impl Protection {
             3 => Ok(Self::ReadWrite),
             #[cfg(feature = "bionic-dynamic-runtime")]
             5 => Ok(Self::ReadExecute),
+            // This AArch64 guest does not implement execute-only EPAN.
+            #[cfg(feature = "apk-runtime")]
+            4 => Ok(Self::ReadExecute),
+            #[cfg(feature = "apk-runtime")]
+            6 | 7 => Ok(Self::Jit),
             _ => Err(EACCES),
         }
+    }
+    pub const fn writable(self) -> bool {
+        matches!(self, Self::ReadWrite | Self::Jit)
+    }
+    pub const fn executable(self) -> bool {
+        matches!(self, Self::ReadExecute | Self::Jit)
+    }
+    pub const fn leaf(self, fetch: bool) -> Self {
+        match self {
+            Self::Jit if fetch => Self::ReadExecute,
+            Self::Jit => Self::ReadWrite,
+            other => other,
+        }
+    }
+    pub const fn linux_flags(self) -> u64 {
+        match self {
+            Self::None => 0,
+            Self::Read => 1,
+            Self::ReadWrite => 3,
+            Self::ReadExecute => 5,
+            Self::Jit => 7,
+        }
+    }
+    fn permitted(self, shared: bool, backing: Option<FileBacking>) -> bool {
+        if self == Self::Jit {
+            return !shared && backing.is_none();
+        }
+        backing.is_none_or(|file| {
+            (!self.executable() || file.may_execute)
+                && (!shared || !self.writable() || file.may_write)
+        })
     }
 }
 
@@ -281,11 +320,7 @@ impl Layout {
             return Err(EINVAL);
         }
         let protection = Protection::from_linux(prot)?;
-        if protection == Protection::ReadExecute && file_bytes.is_some_and(|f| !f.may_execute) {
-            return Err(EACCES);
-        }
-        if shared && file_bytes.is_some_and(|f| !f.may_write) && protection == Protection::ReadWrite
-        {
+        if !protection.permitted(shared, file_bytes) {
             return Err(EACCES);
         }
         let size = rounded_length(length)?;
@@ -321,18 +356,10 @@ impl Layout {
         let protection = Protection::from_linux(prot)?;
         let size = rounded_length(length)?;
         let end = checked_range(address, size)?;
-        if protection == Protection::ReadExecute
-            && self
-                .regions
-                .iter()
-                .any(|r| r.start < end && address < r.end && r.file.is_some_and(|f| !f.may_execute))
-        {
-            return Err(EACCES);
-        }
-        if protection == Protection::ReadWrite
-            && self.regions.iter().any(|r| {
-                r.start < end && address < r.end && r.shared && r.file.is_some_and(|f| !f.may_write)
-            })
+        if self
+            .regions
+            .iter()
+            .any(|r| r.start < end && address < r.end && !protection.permitted(r.shared, r.file))
         {
             return Err(EACCES);
         }
@@ -586,6 +613,14 @@ pub fn checked_range(start: u64, size: u64) -> Result<u64, i64> {
     Ok(end)
 }
 
+/// An interrupt can arrive between two ordinary instructions adjusting
+/// SP. AAPCS64 alignment applies at a public interface and when accessing
+/// memory through SP. The MMU keeps SCTLR_EL1.SA0 set for the latter.
+/// This value never becomes the kernel exception stack.
+pub fn user_stack_pointer(sp: u64) -> bool {
+    sp != 0 && sp < ARENA_END
+}
+
 pub fn is_arena_address(address: u64) -> bool {
     (ARENA_START..ARENA_END).contains(&address)
         || (cfg!(feature = "art-runtime") && (LOW_START..LOW_END).contains(&address))
@@ -594,6 +629,15 @@ pub fn is_arena_address(address: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interrupted_sp_may_be_transiently_unaligned_but_must_remain_in_userspace() {
+        for i in 0..16 {
+            assert!(user_stack_pointer(ARENA_START + PAGE - i));
+        }
+        for invalid in [0, ARENA_END, u64::MAX] {
+            assert!(!user_stack_pointer(invalid));
+        }
+    }
     #[test]
     fn randomized_first_fit_preserves_fixed_hints_holes_and_large_allocations() {
         let base = ARENA_START + 77 * PAGE;
@@ -1212,6 +1256,51 @@ mod tests {
         assert_eq!(hole.protect(ARENA_START, PAGE * 5, 1).err(), Some(ENOMEM));
         assert!(hole.unmap(ARENA_START + PAGE, PAGE * 2).is_ok());
     }
+    #[cfg(feature = "apk-runtime")]
+    #[test]
+    fn jit_leaves_alternate_only_in_anonymous_private_regions() {
+        let layout = Layout::default()
+            .map(0, 2 * PAGE, 7, 0x22, 0)
+            .unwrap()
+            .layout;
+        let p = layout.regions[0].protection;
+        assert_eq!(p.leaf(false), Protection::ReadWrite);
+        assert_eq!(p.leaf(true), Protection::ReadExecute);
+        assert_eq!(p.linux_flags(), 7);
+        let rx = layout.protect(ARENA_START, PAGE, 5).unwrap().layout;
+        assert_eq!(
+            rx.regions[0].protection.leaf(false),
+            Protection::ReadExecute
+        );
+        assert_eq!(
+            rx.protect(ARENA_START, PAGE, 7).unwrap().layout.regions,
+            layout.regions
+        );
+        let file = FileBacking {
+            available: PAGE,
+            offset: 0,
+            inode: 1,
+            path: "code",
+            memory: false,
+            may_execute: true,
+            may_write: true,
+        };
+        for flags in [0x21, 0x22] {
+            assert_eq!(
+                layout
+                    .map_with_backing(0, PAGE, 7, flags, 0, Some(file))
+                    .err(),
+                Some(EACCES)
+            );
+        }
+        assert_eq!(layout.map(0, PAGE, 7, 0x21, 0).err(), Some(EACCES));
+        let mixed = layout
+            .map_with_backing(ARENA_START + PAGE, PAGE, 3, 0x32, 0, Some(file))
+            .unwrap()
+            .layout;
+        assert_eq!(mixed.protect(ARENA_START, 2 * PAGE, 7).err(), Some(EACCES));
+        assert_eq!(mixed.regions[1].protection, Protection::ReadWrite);
+    }
     #[test]
     fn rejects_overflows_kernel_addresses_and_unsupported_rights() {
         let layout = Layout::default();
@@ -1223,6 +1312,7 @@ mod tests {
         ] {
             assert!(layout.map(address, length, 3, flags, 0).is_err());
         }
+        #[cfg(not(feature = "apk-runtime"))]
         assert_eq!(layout.map(0, PAGE, 7, 0x22, 0).err(), Some(EACCES));
         if !cfg!(feature = "art-runtime") {
             assert_eq!(layout.map(0, PAGE, 3, 0x21, 0).err(), Some(EINVAL));

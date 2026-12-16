@@ -89,7 +89,7 @@ impl Message {
                         let f = file(u64::from(word(fd, 0)))?;
                         #[cfg(feature = "apk-webview")]
                         let f = if matches!(f.target(), Target::Private { .. }) {
-                            crate::process::with_linux_files(|t| t.private.scratch_view(&f))?
+                            crate::process::with_linux_files(|t| t.volume().scratch_view(&f))?
                         } else {
                             f
                         };

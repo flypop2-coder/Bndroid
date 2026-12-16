@@ -91,7 +91,8 @@ impl<'a> Check<'a> {
         );
         self.last = visit;
         self.visits.push(visit);
-        if self.rows.peek().is_some_and(|row| row.starts_with(REPLACE)) {
+        let replacing = self.rows.peek().is_some_and(|row| row.starts_with(REPLACE));
+        if replacing {
             let depth = self.visits.len();
             self.expect(&format!("{REPLACE}{args} depth={depth}"))?;
             for (step, name) in [
@@ -102,22 +103,31 @@ impl<'a> Check<'a> {
                 self.preview(name)?;
                 self.expect(&format!("{STEP}{args} step={step}"))?;
             }
-            // A forwarding splash can finish before its first resume.
-            // It has a live token and destruction callback but no window.
-            while self
-                .rows
-                .peek()
-                .is_some_and(|r| r.starts_with("APK_TASK_SKIPPED_RESUME"))
-            {
-                ensure!(depth == 1 && self.last < 7, "invalid root handoff");
-                self.expect(&format!("APK_TASK_SKIPPED_RESUME seq={seq}"))?;
-                self.last += 1;
-                self.expect(&format!("{STEP}seq={seq} visit={} step=16", self.last))?;
-            }
-            self.expect(&format!("APK_TASK_REPLACED seq={seq} depth={}", depth - 1))?;
             self.visits.pop();
+        }
+        // A forwarding child or promoted splash can finish in onCreate.
+        // It has a live token and destruction callback, but no window.
+        // Only its successor attaches and owns the eventual return.
+        let depth = self.visits.len();
+        let mut forwarded = false;
+        while self
+            .rows
+            .peek()
+            .is_some_and(|r| r.starts_with("APK_TASK_SKIPPED_RESUME"))
+        {
+            ensure!(
+                depth < 7 && (!replacing || depth == 0),
+                "invalid forwarding depth"
+            );
+            self.expect(&format!("APK_TASK_SKIPPED_RESUME seq={seq}"))?;
+            self.last = self.last.checked_add(1).context("visit overflow")?;
+            self.expect(&format!("{STEP}seq={seq} visit={} step=16", self.last))?;
+            forwarded = true;
+        }
+        if replacing || forwarded {
+            self.expect(&format!("APK_TASK_REPLACED seq={seq} depth={depth}"))?;
             if let Some(top) = self.visits.last_mut() {
-                *top = visit
+                *top = self.last
             }
         }
         self.attach(self.visits.is_empty(), false)
@@ -296,6 +306,30 @@ mod tests {
             let altered = end.replacen(key, "invalid", 1);
             assert!(verify(&format!("{start}{altered}"), 41, true).is_err());
         }
+    }
+
+    #[test]
+    fn early_child_forwarding_attaches_and_pops_only_the_successor() {
+        let prefix = "ANDROID_LOG pid=41 buffer=0 priority=4 tag=bndroid-preview message=PREVIEW_";
+        let metrics = "METRICS width=720 height=1600 density=320 insets=56,48 child=";
+        let log = format!(
+            "{prefix}{metrics}0\n{prefix}ATTACHED display=0 focus=1\nAPK_FRAME seq=1 touches=0\n\
+             APK_TASK_OPEN seq=1 visit=1\nAPK_TASK_SKIPPED_RESUME seq=1\n\
+             APK_TASK_STEP seq=1 visit=2 step=16\nAPK_TASK_REPLACED seq=1 depth=1\n\
+             {prefix}{metrics}1\n{prefix}CHILD_ATTACHED\nAPK_TASK_STEP seq=1 visit=2 step=9\n"
+        );
+        verify(&log, 41, true).unwrap();
+        for field in [
+            "SKIPPED_RESUME",
+            "step=16",
+            "depth=1",
+            "visit=2 step=9",
+            "CHILD_ATTACHED",
+            "child=1",
+        ] {
+            assert!(verify(&log.replacen(field, "invalid", 1), 41, true).is_err());
+        }
+        assert!(verify(&log.replace("visit=2 step=9", "visit=1 step=9"), 41, true).is_err());
     }
 
     #[test]

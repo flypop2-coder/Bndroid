@@ -102,6 +102,8 @@ APPLICATION_STOP_SERVICE	android/app/IApplicationThread	scheduleStopService	(Lan
 APPLICATION_TRANSACTION	android/app/IApplicationThread	scheduleTransaction	(Landroid/app/servertransaction/ClientTransaction;)V
 APPLICATION_UNBIND_SERVICE	android/app/IApplicationThread	scheduleUnbindService	(Landroid/os/IBinder;Landroid/os/IBinder;Landroid/content/Intent;)V
 NOTIFY_BUBBLES	android/app/INotificationManager	areBubblesAllowed	(Ljava/lang/String;)Z
+NOTIFY_SET_DELEGATE	android/app/INotificationManager	setNotificationDelegate	(Ljava/lang/String;Ljava/lang/String;)V
+NOTIFY_GET_DELEGATE	android/app/INotificationManager	getNotificationDelegate	(Ljava/lang/String;)Ljava/lang/String;
 NOTIFY_ENABLED	android/app/INotificationManager	areNotificationsEnabled	(Ljava/lang/String;)Z
 NOTIFY_PACKAGE	android/app/INotificationManager	areNotificationsEnabledForPackage	(Ljava/lang/String;I)Z
 NOTIFY_DISMISS_ALL	android/app/INotificationManager	cancelAllNotifications	(Ljava/lang/String;I)V

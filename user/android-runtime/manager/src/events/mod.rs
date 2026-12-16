@@ -6,7 +6,7 @@ mod senders;
 use crate::package::Package;
 use alarms::Alarms;
 use bndr_binder::*;
-use receivers::Receivers;
+pub(crate) use receivers::Receivers;
 use senders::Senders;
 #[derive(Clone, Copy)]
 struct Clocks {

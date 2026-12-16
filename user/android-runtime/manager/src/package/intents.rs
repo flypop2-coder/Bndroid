@@ -192,6 +192,31 @@ impl Filter {
             length: self.length,
         })
     }
+    // Intent.setPackage() adds a String8 immediately after the two flag
+    // words. Match only the exact installed package and keep both the
+    // component and all trailing fields from the framework template.
+    fn with_package(&self, at: i32, name: &str) -> Result<Self> {
+        check(name.is_ascii() && !name.is_empty() && name.len() <= 255)?;
+        let mut bytes = (name.len() as i32).to_le_bytes().to_vec();
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.resize((bytes.len() + 4) & !3, 0);
+        let data = Frame::from_flat(&bytes)?;
+        let patch = |src: &Parcel| -> Result<Frame> {
+            check(at >= 28 && at + 4 <= self.before && src.flat(at, 4)? == [0xff; 4])?;
+            let mut body = src.slice(0, at)?;
+            body.seek(at)?;
+            body.copy(&data)?;
+            body.append(src, at + 4, src.size() - at - 4)?;
+            Ok(body)
+        };
+        Ok(Self {
+            plain: patch(&self.plain)?,
+            sample: patch(&self.sample)?,
+            before: self.before + data.size() - 4,
+            length: self.length,
+        })
+    }
+
     fn with_prefix(&self, bytes: &[u8]) -> Result<Self> {
         check(self.before >= 20)?;
         Ok(Self {
@@ -252,6 +277,37 @@ impl Filter {
         })
     }
 }
+// Narrow the set of templates before reading a variable-length Intent.
+// This is only a lookup hint. The complete template is validated afterwards.
+pub(super) fn component_hint(p: &Parcel, package: &str) -> Result<(String, i32)> {
+    let at = p.pos();
+    let answer = (|| {
+        let skip = |p: &Parcel| -> Result {
+            let n = bounded(p, -1, 8192)?;
+            if n >= 0 {
+                p.seek(p.pos() + ((n + 4) & !3))?;
+            }
+            Ok(())
+        };
+        p.expect(1)?;
+        skip(p)?; // action
+        match p.int()? {
+            0 => {}
+            1..=3 => skip(p)?, // URI
+            _ => return Err(BAD_VALUE),
+        }
+        skip(p)?; // type
+        skip(p)?; // identifier
+        let flags = p.int()?;
+        p.int()?; // extended flags
+        skip(p)?; // explicit package
+        check(p.name()? == package)?;
+        Ok((p.name()?, flags))
+    })();
+    p.seek(at)?;
+    answer
+}
+
 pub(super) fn explicit_action(p: &Parcel) -> Result<Option<Vec<u8>>> {
     let at = p.pos();
     p.expect(1)?;
@@ -424,7 +480,10 @@ impl Package {
         let len = end + 16 + ((bounded(p, 1, 1024)? + 4) & !3);
         check(len <= 1120)?;
         let bytes = p.flat(start, len)?;
-        if android_content::app_route(&bytes) || android_content::local_link(&bytes) {
+        if android_content::app_route(&bytes)
+            || android_content::local_link(&bytes)
+            || android_content::web_view(&bytes)
+        {
             return Ok(bytes);
         }
         let key = android_content::activity_data(&bytes).ok_or(BAD_VALUE)?;
@@ -555,6 +614,27 @@ impl Package {
             } else {
                 None
             };
+            if let Some(link) = prefix.as_deref().filter(|v| android_content::web_view(v))
+                && !startup
+                && target.mode.implicit() == Launch::Push
+                && let Ok(body) = trial(p, || {
+                    let packaged = target
+                        .normal
+                        .filter
+                        .with_package(target.normal.flags + 8, &self.id.name)?;
+                    let scoped = packaged.with_prefix(link)?;
+                    if let Ok(intent) = scoped.parse(p) {
+                        return Ok(intent);
+                    }
+                    let bundle = scoped.extras(p)?;
+                    check(android_extras::local_activity(&bundle, &self.id.name))?;
+                    scoped.with_bundle(&bundle)
+                })
+            {
+                let call = Call::read(p, caller, target, body, false, Launch::Push)?;
+                println!("APK_CONTENT_START result={}", u8::from(call.request >= 0));
+                return Ok(call);
+            }
             let decoded = trial(p, || target.decoded(p, prefix.as_deref(), entry));
             if decoded.is_err()
                 && !startup

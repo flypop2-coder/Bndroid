@@ -441,21 +441,33 @@ impl Catalog {
     pub fn disabled(&self, name: &str) -> bool {
         self.component(name).is_some_and(|c| c.state.get() == 2)
     }
-    pub fn service(&self, p: &Parcel, stopping: bool) -> Result<(usize, Frame)> {
-        let action = super::intents::explicit_action(p)?;
-        for target in &self.local {
-            let installed = &self.services[target.installed];
-            if !stopping && self.disabled(&installed.name) {
-                continue;
-            }
-            let result = match action.as_deref() {
-                Some(prefix) => target.filter.prefixed(p, prefix),
-                None => target.filter.parse(p),
-            };
-            if let Ok(intent) = result {
-                return Ok((target.installed, intent));
-            }
-        }
-        Err(BAD_VALUE)
+    pub(super) fn service<'a>(
+        &self,
+        package: &str,
+        p: &Parcel,
+        stopping: bool,
+        mut candidates: impl Iterator<Item = (usize, &'a Filter)>,
+    ) -> Result<(usize, Frame)> {
+        let (name, _) = super::intents::component_hint(p, package)?;
+        check(stopping || !self.disabled(&name))?;
+        let (target, filter) = candidates
+            .find(|(index, _)| self.services[*index].name == name)
+            .ok_or(BAD_VALUE)?;
+        Ok((target, filter.result_intent(p)?))
+    }
+}
+
+impl Package {
+    pub fn local_service(&self, p: &Parcel, stopping: bool) -> Result<(usize, Frame)> {
+        let catalog = &self.data()?.catalog;
+        catalog.service(
+            &self.id.name,
+            p,
+            stopping,
+            catalog
+                .local
+                .iter()
+                .map(|item| (item.installed, &item.filter)),
+        )
     }
 }

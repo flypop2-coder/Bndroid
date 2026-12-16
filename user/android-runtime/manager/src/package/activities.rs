@@ -226,37 +226,19 @@ impl Targets {
     }
 
     fn component_hint(&self, p: &Parcel) -> Result<(String, i32)> {
-        let at = p.pos();
-        let answer = (|| {
-            let skip = |p: &Parcel| -> Result {
-                let n = bounded(p, -1, 8192)?;
-                if n >= 0 {
-                    p.seek(p.pos() + ((n + 4) & !3))?;
-                }
-                Ok(())
-            };
-            p.expect(1)?;
-            skip(p)?; // action
-            match p.int()? {
-                0 => {}
-                1..=3 => skip(p)?, // URI
-                _ => return Err(BAD_VALUE),
-            }
-            skip(p)?; // type
-            skip(p)?; // identifier
-            let flags = p.int()?;
-            p.int()?; // extended flags
-            skip(p)?; // explicit package
-            check(p.name()? == self.package)?;
-            Ok((p.name()?, flags))
-        })();
-        p.seek(at)?;
-        answer
+        super::intents::component_hint(p, &self.package)
     }
     pub fn report_miss(&self, p: &Parcel, catalog: &Catalog) {
-        if let Ok((name, flags)) = self.component_hint(p)
-            && let Some(c) = catalog.component(&name)
-        {
+        if let Ok((name, flags)) = self.component_hint(p) {
+            let Some(c) = catalog.component(&name) else {
+                // Never log the untrusted string, intent extras or URI.
+                // Distinguish an omitted component from a malformed intent.
+                eprintln!(
+                    "APK_ACTIVITY_MISS indexed=0 flags={flags:x} size={}",
+                    p.remaining()
+                );
+                return;
+            };
             eprintln!(
                 "APK_ACTIVITY_MISS class={} admitted={} state={} flags={:x} size={}",
                 c.name,
