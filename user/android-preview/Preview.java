@@ -85,7 +85,15 @@ public final class Preview extends Instrumentation implements Application.Activi
         } catch (android.system.ErrnoException error) {
             Log.w(TAG, "Native font cache unavailable", error);
         }
-        Application app = super.newApplication(loader, name, context);
+        Application app;
+        try {
+            app = super.newApplication(loader, name, context);
+        } catch (RuntimeException | Error | InstantiationException | IllegalAccessException | ClassNotFoundException failure) {
+            // A custom Application may have installed its own crash handler
+            // before attach finished. Record the failure before rethrowing.
+            Log.e(TAG, "PREVIEW_APPLICATION_ATTACH_FAILED", failure);
+            throw failure;
+        }
         Log.i(TAG, "PREVIEW_HEAP max_bytes=" + Runtime.getRuntime().maxMemory());
         // Some apps replace Instrumentation during attach() and forward only
         // a subset of Application callbacks. Use that path just to discover

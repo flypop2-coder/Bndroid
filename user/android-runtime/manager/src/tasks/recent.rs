@@ -4,6 +4,17 @@ use super::*;
 use crate::system::System;
 
 impl Stack {
+    fn starting_root(&self, cx: &Context) -> bool {
+        // The initial ActivityRecord already belongs to the requester
+        // while its Application is attaching. It is not yet on screen.
+        cx.pkg.id.screen
+            && !self.draining
+            && !self.exiting
+            && matches!(
+                cx.owner.snapshot().0,
+                Phase::BindingApplication | Phase::Bound
+            )
+    }
     fn in_history(&self, cx: &Context) -> bool {
         !self.draining
             && !self.exiting
@@ -36,7 +47,7 @@ impl Stack {
                 p.finish()?;
                 let include = max > 0
                     && matches!(display, -1 | 0)
-                    && self.in_history(cx)
+                    && (self.in_history(cx) || self.starting_root(cx))
                     && !(visible_recents && self.excluded);
                 out.success()?;
                 out.put_int(i32::from(include))?;
@@ -67,7 +78,7 @@ impl Stack {
     }
     fn write_info(&self, cx: &Context, out: &mut Parcel, recent: bool) -> Result {
         let tasks = cx.pkg.data()?.tasks()?;
-        let visible = self.overview == Overview::Active;
+        let visible = self.overview == Overview::Active && !self.starting_root(cx);
         let templates = if recent {
             &tasks.recent
         } else {
